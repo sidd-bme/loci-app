@@ -93,8 +93,6 @@ async function exerciseLayoutAndPlates(page, evidence) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= PIXEL, `unexpected horizontal overflow: ${overflow}px`);
 
-  const downloads = page.locator('.download-table-wrap');
-  assert.ok(await downloads.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'downloads fit without horizontal scrolling');
   const heroImg = page.locator('.hero-plate img');
   await heroImg.waitFor({ state: 'visible' });
   const heroDims = await heroImg.evaluate(async img => {
@@ -103,6 +101,26 @@ async function exerciseLayoutAndPlates(page, evidence) {
   });
   assert.ok(heroDims.w >= 1200 && heroDims.h >= 800 && heroDims.alt.trim().length > 10, 'hero plate loads cleanly');
 
+  if (await page.locator('.start-tour').isVisible()) {
+    await page.locator('.start-tour').click();
+    await page.locator('.hero[data-inside]:not([data-cropped])').waitFor();
+  }
+  // The Model Zoo is now a desktop recording in the opening index.
+  await page.locator('#choose-analysis').click();
+  const modelPreview = page.locator('#analysis img');
+  await modelPreview.waitFor({ state: 'visible' });
+  assert.deepEqual(await modelPreview.evaluate(async el => {
+    await el.decode();
+    return [el.naturalWidth, el.naturalHeight];
+  }), [1366, 900], 'Model Zoo capture at native resolution');
+
+  await page.locator('#builds > summary').click();
+  const downloads = page.locator('.download-table-wrap');
+  await downloads.waitFor({state: 'visible'});
+  assert.ok(await downloads.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'downloads fit without horizontal scrolling');
+
+  await visit(page, 'examples.html#modes');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   const plates = page.locator('#modes .modality-plate');
   assert.equal(await plates.count(), 6, 'all six modality plates visible');
   const srcs = new Set();
@@ -130,14 +148,6 @@ async function exerciseLayoutAndPlates(page, evidence) {
     row.tracks.forEach((top, i) => near(top, first.tracks[i], 'aligned image, heading, description and divider'));
   }
 
-  // The Model Zoo is now a desktop recording in the opening index.
-  await page.locator('#choose-analysis').click();
-  const modelPreview = page.locator('#analysis img');
-  await modelPreview.waitFor({ state: 'visible' });
-  assert.deepEqual(await modelPreview.evaluate(async el => {
-    await el.decode();
-    return [el.naturalWidth, el.naturalHeight];
-  }), [1366, 900], 'Model Zoo capture at native resolution');
   evidence.push({ overflow, heroDims, plates: srcs.size });
 }
 
@@ -505,6 +515,7 @@ async function exerciseDownloadsAndCitation(page) {
     assert.match(await links.nth(0).getAttribute('href'), /beta\.3-darwin-arm64\.zip$/);
     assert.equal(await links.nth(1).getAttribute('href'), 'https://apps.microsoft.com/detail/9N9HLLK187WN');
   }
+  await page.locator('#builds > summary').click();
   const storeRowText = (await page.locator('.download-table tbody tr').nth(1).innerText()).toLowerCase();
   assert.ok(storeRowText.includes('1.0.124.0') && storeRowText.includes('store'), 'Store row lists 1.0.124.0');
   assert.equal(storeRowText.includes('unsigned'), false, 'Store row carries no unsigned warning');
@@ -517,6 +528,7 @@ async function exerciseDownloadsAndCitation(page) {
   assert.ok(checksumText.includes('2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32'), 'Mac beta 3 SHA-256 inside disclosure');
   assert.ok(checksumText.includes('e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c'), 'Win beta 5 SHA-256 inside disclosure');
 
+  await page.locator('#citation > summary').click();
   const citeSelect = page.locator('#cite-version');
   const citeCode = page.locator('#cite-bibtex');
   assert.ok(await citeCode.isHidden(), 'the citation is quiet until requested');
@@ -665,8 +677,8 @@ try {
     assert.equal(await grid.evaluate(el => el.style.transform), '');
   });
 
-  await check('embryo orbit follows visibility and resumes automatically', { viewport: DESKTOP }, async page => {
-    await visit(page);
+  await check('plant orbit follows visibility and resumes automatically', { viewport: DESKTOP }, async page => {
+    await visit(page, 'examples.html');
     const video = page.locator('.volume-orbit video');
     const jumpTo = selector => page.locator(selector).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     assert.ok(await video.evaluate(v => v.paused && v.loop && v.muted && v.preload === 'none'));
@@ -675,6 +687,15 @@ try {
       const v = document.querySelector('.volume-orbit video');
       return !v.paused && !v.hidden && v.videoWidth > 0 && v.currentTime > 0.2;
     });
+    const turn = page.getByRole('slider', {name: 'Recorded camera position'});
+    await turn.fill('43');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.volume-orbit video');
+      return v.paused && Math.abs(v.currentTime / v.duration - 0.2) < 0.01;
+    });
+    await turn.press('ArrowRight');
+    assert.equal(await turn.inputValue(), '44');
+    await page.waitForFunction(() => !document.querySelector('.volume-orbit video').paused);
     await jumpTo('#modes');
     await page.waitForFunction(() => document.querySelector('.volume-orbit video').paused);
     const stoppedAt = await video.evaluate(v => v.currentTime);
@@ -687,8 +708,9 @@ try {
     }, stoppedAt);
   });
 
-  await check('reduced motion keeps the static embryo poster', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
-    await visit(page, '#engineering');
+  await check('reduced motion keeps the static plant poster', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
+    await page.goto(base.href + '#engineering', {waitUntil: 'domcontentloaded'});
+    await page.waitForURL('**/examples.html#engineering');
     const video = page.locator('.volume-orbit video');
     await page.locator('.volume-orbit').scrollIntoViewIfNeeded();
     assert.ok(await video.evaluate(v => v.paused && v.currentTime === 0 && v.hidden));
@@ -724,20 +746,143 @@ try {
     await exerciseTheme(page);
   });
 
+  await check('focus control tracks captured sections and opens the workbench', { viewport: { width: 375, height: 667 }, hasTouch: true }, async page => {
+    await visit(page);
+    const focus = page.locator('#wing-focus');
+    await focus.waitFor();
+    await focus.press('End');
+    await page.waitForFunction(() => {
+      const video = document.querySelector('#imaging video');
+      return video.paused && !video.seeking && video.currentTime >= 100 / 30 && video.currentTime < 117 / 30;
+    });
+    assert.equal(await page.locator('.plane-no b').textContent(), '47');
+    await focus.press('Home');
+    await page.waitForFunction(() => {
+      const video = document.querySelector('#imaging video');
+      return !video.seeking && video.currentTime < 16 / 30;
+    });
+    assert.equal(await page.locator('.plane-no b').textContent(), '09');
+    await page.locator('.start-tour').click();
+    await page.locator('.hero[data-inside]:not([data-cropped])').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#imaging video').paused);
+    assert.ok(await page.locator('.tour-guide').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    assert.equal(await page.locator('.tour-screen video[src]').count(), 1);
+  });
+
+  await check('agent trace follows recorded calls and operator handoff', { viewport: DESKTOP }, async page => {
+    await visit(page, '#automation');
+    const session = page.locator('.agent-session');
+    const video = session.locator('video');
+    await page.waitForFunction(() => document.querySelector('.agent-session video').currentTime > 0);
+    assert.equal(await video.getAttribute('data-src'), 'media/motion/agent.mp4');
+    const trace = await page.evaluate(async () => (await fetch('media/motion/agent.json')).json());
+    const times = await session.locator('[data-at]').evaluateAll(items => items.map(el => Number(el.dataset.at)));
+    assert.deepEqual(times.slice(0, 5), [
+      trace.calls[0].start_ms, trace.calls[1].start_ms, trace.calls[2].start_ms, trace.calls[4].start_ms, trace.calls[4].end_ms,
+    ]);
+    assert.deepEqual(times.slice(5), trace.manual.slice(0, 5).map(row => row.at_ms));
+    assert.ok(await video.evaluate((el, ms) => Math.abs(el.duration * 1000 - ms) < 40, trace.clip_duration_ms));
+    await page.waitForFunction(() => document.querySelector('.session-log li[data-at="2446"].is-current, .session-log li[data-at="2446"].is-past'));
+    await session.locator('[data-jump="12700"]').click();
+    await page.waitForFunction(() => {
+      const video = document.querySelector('.session-screen video');
+      return !video.paused && !video.seeking && video.currentTime >= 12.7;
+    });
+    await session.locator('[data-jump="12700"][aria-current="step"]').waitFor();
+    assert.equal(await session.locator('.session-header strong').innerText(), 'Researcher');
+    await session.locator('[data-jump="4750"]').click();
+    await session.locator('[data-jump="4750"][aria-current="step"]').waitFor();
+    assert.equal(await session.locator('.session-header strong').innerText(), 'Agent');
+    await session.locator('.session-screen').click();
+    await page.waitForFunction(() => document.querySelector('dialog video')?.currentTime > 0);
+    assert.ok(await video.evaluate(el => el.paused));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.session-screen video').paused);
+  });
+
+
+  await check('fast wheel bursts stop at individual features', { viewport: DESKTOP }, async page => {
+    await visit(page);
+    const tour = page.locator('.tour-track[data-follow]');
+    await tour.waitFor();
+    const expectStop = async id => {
+      await page.locator('#' + id + ':visible').waitFor();
+      await page.waitForFunction(() => {
+        const track = document.querySelector('.tour-track');
+        const pin = parseFloat(track.style.getPropertyValue('--pin'));
+        return Math.abs(track.querySelector('.workbench-tour').getBoundingClientRect().top - pin) <= 1 &&
+          !track.closest('.hero').hasAttribute('data-cropped');
+      });
+    };
+    const flick = async dy => {
+      // A single wheel gesture contains multiple events, including momentum.
+      await page.evaluate(delta => {
+        const element = document.querySelector('.tour-screen');
+        for (const k of [1, 0.8, 0.65, 0.4, 0.2, 0.05]) {
+          const event = new WheelEvent('wheel', {deltaY: delta * k, bubbles: true, cancelable: true});
+          if (element.dispatchEvent(event)) throw new Error('A momentum event escaped the stop');
+        }
+      }, dy);
+    };
+    for (const id of ['imaging', 'measurements', 'volumes', 'spatial', 'analysis', 'kinetics']) {
+      await flick(1500);
+      await expectStop(id);
+      await page.waitForTimeout(220); // New gesture after the momentum tail
+    }
+    await flick(-1500);
+    await expectStop('analysis');
+    await page.locator('#choose-kinetics').click();
+    await expectStop('kinetics');
+    await page.mouse.wheel(0, 780);
+    await page.waitForFunction(() => document.querySelector('.workbench-tour').getBoundingClientRect().top < 0);
+    await page.goto(base.href + '#volumes');
+    await expectStop('volumes');
+    await page.locator('.tour-guide a').click();
+    assert.equal(new URL(page.url()).hash, '#automation');
+  });
+
+  await check('Model Zoo families, variants, list and direct links', { viewport: PHONE }, async page => {
+    await visit(page, 'models.html#micro-sam-vit-t-lm');
+    const family = page.locator('.model-family:has(#micro-sam-vit-t-lm)');
+    const picker = family.locator('select');
+    assert.equal(await picker.inputValue(), 'micro-sam-vit-t-lm');
+    assert.equal(await picker.locator('option').count(), 6);
+    await picker.selectOption('micro-sam-vit-l-em-organelles');
+    const chosen = family.locator('.model-entry:visible');
+    assert.equal(await chosen.getAttribute('id'), 'micro-sam-vit-l-em-organelles');
+    await chosen.locator('a.open-image').click();
+    await page.locator('#dialog-variant').selectOption('micro-sam-vit-b-lm');
+    await page.locator('dialog[open] img[src*="/micro-sam-vit-b-lm/"]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('dialog').waitFor({ state: 'hidden' });
+    assert.equal(await chosen.getAttribute('id'), 'micro-sam-vit-b-lm');
+    assert.equal(new URL(page.url()).hash, '#micro-sam-vit-b-lm');
+    await page.locator('[data-layout="list"]').first().click();
+    await page.locator('#model-directory[data-layout="list"]').waitFor();
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.locator('#model-directory[data-layout="list"]').waitFor();
+    assert.equal(await picker.inputValue(), 'micro-sam-vit-b-lm');
+    await page.locator('button[data-layout="grid"]').click();
+    await page.locator('#model-directory[data-layout="grid"]').waitFor();
+  });
+
+
   await check('task index, Cell Painting and reduced motion', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
     await visit(page);
     const list = page.locator('.tour-choices');
     const tabs = list.getByRole('tab');
-    assert.equal(await tabs.count(), 7);
+    assert.equal(await tabs.count(), 6);
     assert.equal(await page.locator('.tour-screen video[src]').count(), 0);
     await tabs.first().press('ArrowDown');
     await page.locator('#measurements:visible').waitFor();
     await tabs.nth(1).press('End');
-    await page.locator('#automate:visible').waitFor();
-    assert.equal(await list.locator('[aria-selected="true"]').getAttribute('aria-controls'), 'automate');
+    await page.locator('#kinetics:visible').waitFor();
+    assert.equal(await list.locator('[aria-selected="true"]').getAttribute('aria-controls'), 'kinetics');
     assert.equal(await page.locator('.tour-screen video[src]').count(), 0);
-    await page.locator('#automate .tour-caption a').click();
+    await page.locator('.tour-guide a').click();
     assert.equal(new URL(page.url()).hash, '#automation');
+    assert.equal(await page.locator('.session-screen video[src]').count(), 0);
+    await page.locator('a[href="examples.html#cell-painting"]').click();
     const frame = page.locator('.agent-frame');
     for (const id of [31, 34, 30, 25]) {
       const match = page.locator('.agent-example [data-cell="' + id + '"]');
@@ -853,9 +998,14 @@ try {
 
     // Current development collection and both public catalogs
     await visit(page, 'models.html');
-    const licenses = page.locator('.model-entry:visible details dt').filter({ hasText: 'Model weights license' });
+    const choices = () => page.locator('.model-family:visible').evaluateAll(tiles => tiles.flatMap(tile => {
+      const picker = tile.querySelector('select');
+      return picker ? [...picker.options].map(option => option.value) : [tile.querySelector('.model-entry').id];
+    }));
+    const licenses = page.locator('.model-entry details dt').filter({ hasText: 'Model weights license' });
     assert.equal(await licenses.count(), 91);
-    assert.equal(await page.locator('.model-entry:visible').count(), 91);
+    assert.equal(await page.locator('.model-entry:visible').count(), 45);
+    assert.deepEqual((await choices()).sort(), await page.locator('.model-entry').evaluateAll(entries => entries.map(el => el.id).sort()));
     assert.equal(await page.locator('[data-setup="local"]').count(), 88);
     assert.equal(await page.locator('[data-setup="study"]').count(), 1);
     assert.equal(await page.locator('[data-setup="external"]').count(), 2);
@@ -878,27 +1028,28 @@ try {
     assert.match(await pair.locator('.open-image').getAttribute('href'), /overlay\.webp$/);
     await page.getByLabel('Find a model').fill('spotiflow smfish');
     // Both checkpoints have a real yeast smFISH image.
-    assert.deepEqual(await page.locator('.model-entry:visible').evaluateAll(nodes => nodes.map(el => el.id).sort()),
+    assert.deepEqual((await choices()).sort(),
       ['spotiflow-smfish-3d', 'spotiflow-synth-3d']);
     await page.getByLabel('Find a model').fill('');
     await page.getByRole('combobox', { name: 'Release' }).click();
     await page.locator('#model-release-menu [role="option"][data-value="current"]').click();
-    assert.equal(await licenses.count(), 17);
+    assert.deepEqual((await choices()).sort(), await page.locator('.model-entry:not([data-route="absent"])').evaluateAll(entries =>
+      entries.filter(el => [...el.querySelectorAll('dt')].some(dt => dt.textContent === 'Model weights license')).map(el => el.id).sort()));
     assert.equal(await page.locator('.reader-head img').count(), 0, 'catalog images appear only in their entries');
-    assert.equal(await page.locator('.model-entry:visible').count(), 17, 'Store/Win116/Mac99 shows all 17 profiles');
+    assert.equal((await choices()).length, 17, 'Store/Win116/Mac99 shows all 17 profiles');
     await page.getByRole('combobox', { name: 'Workflow' }).click();
     await page.locator('#model-route-menu [role="option"][data-value="external"]').click();
-    assert.equal(await page.locator('.model-entry:visible').count(), 2, 'current release has 2 external profiles');
+    assert.equal((await choices()).length, 2, 'current release has 2 external profiles');
     await page.getByRole('combobox', { name: 'Release' }).click();
     await page.locator('#model-release-menu [role="option"][data-value="beta3"]').click();
-    assert.equal(await page.locator('.model-entry:visible').count(), 4, 'Mac beta 3 has 4 external profiles');
+    assert.equal((await choices()).length, 4, 'Mac beta 3 has 4 external profiles');
     await page.getByLabel('Find a model').fill('organoid');
     assert.equal(await page.locator('.model-entry:visible').count(), 1);
     await page.locator('.model-entry:visible summary').click();
     assert.match(await page.locator('.model-entry:visible details').innerText(), /Track over time/);
     await page.getByLabel('Find a model').fill('zzzz');
     await page.getByRole('button', { name: 'Clear filters' }).click();
-    assert.equal(await page.locator('.model-entry:visible').count(), 15, 'Mac beta 3 has 15 total profiles');
+    assert.equal((await choices()).length, 15, 'Mac beta 3 has 15 total profiles');
 
     // Workbench page: real captures, volume switcher, 8 themes, no fake simulator
     await visit(page, 'workbench.html');

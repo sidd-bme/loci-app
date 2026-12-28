@@ -13,10 +13,10 @@
   <meta property="og:title" content="Inside the workbench | Loci">
   <meta property="og:description" content="Recordings in motion across stacks, linked measurements, 3D volumes, models and eight desktop themes.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/workbench.html">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
-  <meta property="og:image:width" content="1366">
-  <meta property="og:image:height" content="900">
-  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/wing.webp">
+  <meta property="og:image:width" content="2048">
+  <meta property="og:image:height" content="1350">
+  <meta property="og:image:alt" content="Two confocal channels in a Drosophila wing imaginal disc, open in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -106,9 +106,9 @@
         <h2 id="wb-overview-heading" class="visually-hidden">Interactive workbench preview</h2>
 
         <div class="wb-stage">
-          <a class="open-image" id="wb-stage-link" data-preview href="media/motion/stack.webp" data-title="Exploring a mouse kidney stack in Loci" aria-label="Enlarge the workbench stage">
-            <img id="wb-stage-img" src="media/motion/stack.webp" width="1366" height="900" fetchpriority="high" alt="Mouse kidney fluorescence stack in Loci in Black, showing cyan, pink and gold channels with Z-plane and channel controls.">
-            <video id="wb-stage-video" data-preview-video data-src="media/motion/stack.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+          <a class="open-image" id="wb-stage-link" data-preview data-recording="media/motion/wing-full.mp4" href="media/motion/wing.webp" data-title="Moving through a confocal stack in Loci" aria-label="Enlarge the workbench stage">
+            <img id="wb-stage-img" src="media/motion/wing.webp" width="2048" height="1350" fetchpriority="high" alt="A two-channel confocal stack of a Drosophila wing imaginal disc with the Z control on the right.">
+            <video id="wb-stage-video" data-preview-video data-src="media/motion/wing.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
           </a>
 
           <div class="wb-pins" id="wb-pins" hidden>
@@ -121,35 +121,35 @@
 
         <div class="wb-chapters" id="wb-chapters" role="group" aria-label="Choose a live workbench recording">
           <button type="button" class="wb-chapter-btn" data-wb-chapter="stack" aria-pressed="true"
-            data-poster="media/motion/stack.webp" data-video="media/motion/stack.mp4"
-            data-title="Exploring a mouse kidney stack in Loci"
-            data-alt="Mouse kidney fluorescence stack in Loci showing Z-plane stepping and channel toggles.">
+            data-recording="media/motion/wing-full.mp4" data-poster="media/motion/wing.webp" data-video="media/motion/wing.mp4"
+            data-title="Moving through a confocal stack in Loci"
+            data-alt="Loci moving between planes 9 and 47 of a two-channel confocal wing disc.">
             <strong>Explore a stack</strong>
-            <span>Step through 16 slices and switch channels.</span>
+            <span>Follow a structure across optical sections.</span>
           </button>
 
           <button type="button" class="wb-chapter-btn" data-wb-chapter="measurements" aria-pressed="false"
-            data-poster="media/motion/measurements.webp" data-video="media/motion/measurements.mp4"
-            data-title="Locating measured objects from a table in Loci"
-            data-alt="Mouse kidney plane 9 beside a scatter plot and object table locating thresholded regions 191, 203 and 59.">
+            data-poster="media/motion/linked.webp" data-video="media/motion/linked.mp4"
+            data-title="Locating measured objects from a plot in Loci"
+            data-alt="Loci links the selected point in an area and intensity plot to its nucleus in a U2OS field.">
             <strong>Find an object</strong>
-            <span>Find the region behind a row in the table.</span>
+            <span>Trace a point in a plot back to the image.</span>
           </button>
 
           <button type="button" class="wb-chapter-btn" data-wb-chapter="mip" aria-pressed="false"
-            data-poster="media/motion/mip.webp" data-video="media/motion/mip.mp4"
-            data-title="Linked 3D orthogonal slices and rotated MIP in Loci"
-            data-alt="Zebrafish eGFP-Jam3b 3D block showing linked XY, XZ and YZ orthogonal slices alongside a rotating maximum intensity projection.">
+            data-poster="media/motion/shoot.webp" data-video="media/motion/shoot.mp4"
+            data-title="A four-channel 3D view in Loci"
+            data-alt="A rotating view of an Arabidopsis shoot tip with four fluorescence channels visible.">
             <strong>Look around in 3D</strong>
-            <span>Link three slices to a rotating projection.</span>
+            <span>Rotate a four-channel confocal volume.</span>
           </button>
 
           <button type="button" class="wb-chapter-btn" data-wb-chapter="models" aria-pressed="false"
-            data-poster="media/motion/models.webp" data-video="media/motion/models.mp4"
-            data-title="Comparing raw inputs and predictions in the Model Zoo"
-            data-alt="Model Zoo in Loci comparing paired raw inputs and predicted outlines on PUMA tissue and LIVECell phase contrast.">
+            data-poster="media/motion/browse.webp" data-video="media/motion/browse.mp4"
+            data-title="Browsing the Model Zoo in Loci"
+            data-alt="A scroll through model cards and the model list in Loci.">
             <strong>Browse the Model Zoo</strong>
-            <span>Compare predictions with the source image.</span>
+            <span>Scan the image gallery or switch to a list.</span>
           </button>
         </div>
 
@@ -192,39 +192,40 @@
 
         <section class="screen-story" id="volumes">
           <div data-rise>
-            <h3>One sample, several views</h3>
-            <p>Follow a blood vessel in a zebrafish or find the same point in three slices of a brain atlas. The fourth pane projects the volume into a single view.</p>
+            <h3>See a volume from every angle</h3>
+            <p>Look at a shoot tip from above or locate a point in three linked slices of a brain atlas.</p>
             <div class="wb-capture-switch js-only" role="group" aria-label="Choose volume capture">
-              <button type="button" class="wb-switch-pill" aria-pressed="true" data-wb-vol-src="media/gallery/zebrafish.png" data-wb-vol-title="Zebrafish blood vessels" data-wb-vol-alt="Zebrafish aortic junctions in three optical views and a maximum intensity projection.">Zebrafish</button>
+              <button type="button" class="wb-switch-pill" aria-pressed="true" data-wb-vol-src="media/motion/shoot.webp" data-wb-vol-title="Arabidopsis shoot tip" data-wb-vol-alt="Four confocal channels blended in a 3D volume of an Arabidopsis shoot tip.">Shoot tip</button>
               <button type="button" class="wb-switch-pill" aria-pressed="false" data-wb-vol-src="media/workbench/mri.png" data-wb-vol-title="Linked anatomical MRI volume (.nii)" data-wb-vol-alt="Axial, coronal, and sagittal slices of the MNI ICBM152 T1 MRI template linked to its 3D view in LPS orientation">Brain atlas</button>
             </div>
             <a href="guide.html#volumes">Navigate optical sections and 3D views</a>
           </div>
-          <a class="optical-frame open-image" id="wb-vol-link" href="media/gallery/zebrafish.png" data-title="Zebrafish blood vessels" aria-label="Open the full four-pane volume workspace">
-            <img id="wb-vol-img" src="media/gallery/zebrafish.png" width="1366" height="900" loading="lazy" decoding="async" alt="Zebrafish aortic junctions in three optical views and a maximum intensity projection.">
+          <a class="optical-frame open-image" id="wb-vol-link" href="media/motion/shoot.webp" data-title="Arabidopsis shoot tip" aria-label="Enlarge the volume workspace">
+            <img id="wb-vol-img" src="media/motion/shoot.webp" width="1900" height="1252" loading="lazy" decoding="async" alt="Four confocal channels blended in a 3D volume of an Arabidopsis shoot tip.">
           </a>
         </section>
 
         <section class="screen-story">
           <div data-rise>
-            <h3>Count transcripts in tissue</h3>
-            <p>See which transcripts fall inside a cell boundary. Here a simulated edit changes the count.</p>
+            <h3>Map gene expression</h3>
+            <p>Select a spot in a tissue section to see the counts for a gene. Follow the same gene across a mouse brain section.</p>
             <a href="examples.html#spatial">Explore spatial data</a>
           </div>
-          <a class="optical-frame open-image" href="media/gallery/xenium.png" data-title="Count transcripts in tissue">
-            <img src="media/gallery/xenium.png" width="1366" height="900" loading="lazy" decoding="async" alt="Mouse brain Xenium field in Loci with transcripts and cell outlines.">
+          <a class="optical-frame open-image" data-preview href="media/motion/visium.webp" data-title="Map gene expression">
+            <img src="media/motion/visium.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Three spots in a Visium section of a mouse brain, with a count for each spot.">
+            <video data-preview-video data-src="media/motion/visium.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
           </a>
         </section>
 
         <section class="screen-story">
           <div data-rise>
             <h3>Ask an agent to find similar cells</h3>
-            <p>An agent sends a request to Loci. Here it compares cells in a Cell Painting image and returns a ranked list. Select a match to see it on the image.</p>
-            <a href="./#automation">Inspect the matches</a>
+            <p>An agent compares cells across five imaging channels. The researcher repeats the analysis and locates a match on the image.</p>
+            <a href="examples.html#cell-painting">Inspect the matches</a>
           </div>
-          <a class="optical-frame open-image" data-preview href="media/agent/activity.png" data-title="Ask an agent to find similar cells">
-            <img src="media/agent/activity.png" width="1366" height="900" loading="lazy" decoding="async" alt="Activity from a scripted agent connection to Loci and the cell ranking on the desktop.">
-            <video data-preview-video data-src="media/agent/replay.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+          <a class="optical-frame open-image" data-preview href="media/motion/agent.webp" data-title="Ask an agent to find similar cells">
+            <img src="media/motion/agent.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Activity from a scripted agent connection to Loci and the cell ranking on the desktop.">
+            <video data-preview-video data-src="media/motion/agent.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
           </a>
         </section>
 
@@ -244,34 +245,34 @@
 
     <section class="wb-section" id="films" aria-labelledby="wb-films-heading">
       <div class="section-head">
-        <h2 id="wb-films-heading">Two ways to find a region</h2>
+        <h2 id="wb-films-heading">Explore structure and signal</h2>
       </div>
       <div class="films">
           <section class="clip" aria-labelledby="wb-vol-film-title">
             <figure>
               <div class="film-well">
-                <a class="open-image" data-preview href="media/motion/mip.webp" data-title="Start with a point in 3D">
-                  <img src="media/motion/mip.webp" loading="lazy" decoding="async" width="1366" height="900" alt="Crosshairs link the same point across three slices of the zebrafish volume.">
-                  <video id="wb-volume-film" data-tour-film data-preview-video data-src="media/motion/mip.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+                <a class="open-image" data-preview href="media/motion/shoot.webp" data-title="Start with a volume">
+                  <img src="media/motion/shoot.webp" loading="lazy" decoding="async" width="1900" height="1252" alt="Follow the shape of a shoot tip across 40 optical sections rendered together in Loci.">
+                  <video id="wb-volume-film" data-tour-film data-preview-video data-src="media/motion/shoot.mp4" muted loop playsinline preload="none" width="1900" height="1252" aria-hidden="true"></video>
                 </a>
               </div>
               <figcaption>
-                <h3 id="wb-vol-film-title">Start with a point in 3D</h3>
-                <p>Crosshairs link the same point across three slices of the zebrafish volume.</p>
+                <h3 id="wb-vol-film-title">Start with a volume</h3>
+                <p>Follow the shape of a shoot tip across 40 optical sections rendered together in Loci.</p>
               </figcaption>
             </figure>
           </section>
           <section class="clip" aria-labelledby="wb-meas-film-title">
             <figure>
               <div class="film-well">
-                <a class="open-image" data-preview href="media/motion/measurements.webp" data-title="Start with a measurement">
-                  <img src="media/motion/measurements.webp" loading="lazy" decoding="async" width="1366" height="900" alt="Each selected row takes you back to a region in a mouse kidney section.">
-                  <video id="wb-measurements-film" data-tour-film data-preview-video data-src="media/motion/measurements.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+                <a class="open-image" data-preview href="media/motion/linked.webp" data-title="Start with a measurement">
+                  <img src="media/motion/linked.webp" loading="lazy" decoding="async" width="1366" height="900" alt="Choosing a point on the plot highlights the corresponding nucleus and its measurements.">
+                  <video id="wb-measurements-film" data-tour-film data-preview-video data-src="media/motion/linked.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
                 </a>
               </div>
               <figcaption>
                 <h3 id="wb-meas-film-title">Start with a measurement</h3>
-                <p>Each selected row takes you back to a region in a mouse kidney section.</p>
+                <p>Choosing a point on the plot highlights the corresponding nucleus and its measurements.</p>
               </figcaption>
             </figure>
           </section>

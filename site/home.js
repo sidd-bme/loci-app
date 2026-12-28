@@ -22,6 +22,327 @@
     window.setTimeout(settle, 580);
   }
 
+  // The section numbers were read from the Z control of the 30 fps
+  // recording. Repeated frames at the ends give the focus sweep its ease.
+  function focusStack(hero) {
+    const strip = hero.querySelector('.focus-strip');
+    const range = strip.querySelector('input');
+    const value = strip.querySelector('b');
+    const video = hero.querySelector('#imaging video');
+    const starts = [0, 16, 20, 24, ...Array.from({length: 33}, (_, i) => 28 + i * 2), 96, 100];
+    const reflection = 216; // The reverse run returns to Z46 at frame 117 and Z9 at 201.
+    let pending, resume, held = false;
+    function read(time) {
+      if (held || !Number.isFinite(time)) return;
+      const frame = Math.floor(time * 30 + 0.001);
+      const forward = Math.min(frame, reflection - frame);
+      let index = starts.length - 1;
+      while (index > 0 && starts[index] > forward) index--;
+      const z = String(index + 9);
+      if (range.value !== z) {
+        range.value = z;
+        value.textContent = z.padStart(2, '0');
+      }
+    }
+    function update(_, metadata) {
+      pending = 0;
+      read(metadata?.mediaTime ?? video.currentTime);
+      if (video.paused || !hero.hasAttribute('data-cropped') || motionOff()) return;
+      if (video.requestVideoFrameCallback) pending = video.requestVideoFrameCallback(update);
+    }
+    function start() {
+      if (!pending) update();
+    }
+    function release() {
+      clearTimeout(resume);
+      held = false;
+      if (hero.querySelector('#imaging [data-playing]') && window.lociMotion.previews.motionAllowed() &&
+          !document.hidden && !document.querySelector('dialog[open]')) {
+        video.play().catch(() => {});
+      }
+    }
+    range.addEventListener('input', () => {
+      if (!Number.isFinite(video.duration)) return;
+      held = true;
+      video.pause();
+      value.textContent = range.value.padStart(2, '0');
+      const frame = starts[Number(range.value) - 9];
+      window.lociMotion.seekRecording(video, (frame + 0.5) / 30);
+      clearTimeout(resume);
+      resume = setTimeout(release, 1950);
+    });
+    video.addEventListener('playing', () => {
+      strip.hidden = false;
+      start();
+    });
+    if (!video.requestVideoFrameCallback) video.addEventListener('timeupdate', start);
+    if (!video.paused) strip.hidden = false;
+    return cropped => {
+      if (cropped) start();
+      else if (held) release();
+    };
+  }
+
+  // Use a single recording throughout. Opening the field reveals the actual
+  // Loci controls around the same optical section, without a second decoder.
+  function openingField(hero, group) {
+    const intro = hero.querySelector('.home-intro');
+    const lens = intro.querySelector('.lens-field');
+    const stage = group.querySelector('.tour-stage-wrap');
+    const header = document.getElementById('site-header');
+    const watch = focusStack(hero);
+    let covering = false;
+    new IntersectionObserver(([entry]) => {
+      header.classList.toggle('over-field', entry.isIntersecting);
+    }, {rootMargin: '-64px 0px 0px'}).observe(hero);
+    function prepare(enable) {
+      covering = enable && innerHeight >= 555 && (innerWidth > 800 || innerHeight > innerWidth);
+      hero.toggleAttribute('data-cover', covering);
+      if (!covering) {
+        for (const name of ['data-cropped', 'data-inside']) hero.removeAttribute(name);
+        hero.style.removeProperty('--intro');
+        watch(false);
+      }
+    }
+    function align(pin) {
+      if (!covering) return;
+      const field = lens.getBoundingClientRect();
+      const frame = stage.getBoundingClientRect();
+      const y = frame.top - group.getBoundingClientRect().top + pin;
+      const dx = field.left + field.width / 2 - (frame.left + frame.width * 0.457);
+      const fieldY = field.top - intro.getBoundingClientRect().top + parseFloat(getComputedStyle(intro).top);
+      const dy = fieldY + field.height / 2 - (y + frame.width * 900 / 1366 * 0.49);
+      const zoom = Math.min(field.width, field.height) / (0.506 * frame.width);
+      hero.style.setProperty('--dx', dx + 'px');
+      hero.style.setProperty('--dy', dy + 'px');
+      hero.style.setProperty('--grow', zoom - 1);
+    }
+    function paint(y) {
+      if (!covering) return;
+      // Layout can end on a fractional pixel while scrollY is integral.
+      const cropped = y < -1;
+      const progress = cropped ? Math.min(1, -y / Math.max(1, scrollY - y)) : 0;
+      const changed = cropped !== hero.hasAttribute('data-cropped');
+      hero.style.setProperty('--intro', (progress * progress * (3 - 2 * progress)).toFixed(5));
+      hero.style.setProperty('--shift', (cropped ? y : 0) + 'px');
+      hero.toggleAttribute('data-inside', progress <= 0.5);
+      hero.toggleAttribute('data-cropped', cropped);
+      if (changed) watch(cropped);
+    }
+    return {prepare, align, paint};
+  }
+
+
+  // Each stop has a real scroll position. Navigation links, the scrollbar
+  // and keyboard can jump directly to any part of the page.
+  function tourStops(group, tabs, select) {
+    const track = group.parentElement;
+    const hero = track.closest('.hero');
+    const opening = openingField(hero, group);
+    const last = tabs.length - 1;
+    const index = group.querySelector('.tour-index');
+    const scale = group.querySelector('.tour-scale');
+    let stride = 0, pin = 0, position = 0;
+    let lastMove = 0, direction = 0, taken = false, intent = 0;
+    let quietUntil = 0, frame = 0;
+    function offset() {
+      return pin - track.getBoundingClientRect().top;
+    }
+    // Keep the zoom and scroll on the same clock. A new gesture, a
+    // navigation command or an accessibility change can interrupt it.
+    let moving = 0;
+    function cancelMove() {
+      cancelAnimationFrame(moving);
+      moving = 0;
+    }
+    function approachStop(destination) {
+      cancelMove();
+      const start = performance.now();
+      const from = scrollY;
+      function advance(now) {
+        if (!stride || motionOff() || document.querySelector('dialog[open]')) return cancelMove();
+        const t = Math.max(0, Math.min((now - start) / 590, 1));
+        const fraction = t * t * (3 - 2 * t);
+        const to = destination === null ? 0 : Math.ceil(scrollY - offset() + destination * stride);
+        window.scrollTo({top: from + (to - from) * fraction, behavior: 'instant'});
+        opening.paint(offset());
+        moving = t < 1 ? requestAnimationFrame(advance) : 0;
+      }
+      moving = requestAnimationFrame(advance);
+    }
+    for (const type of ['pointerdown', 'keydown', 'hashchange', 'pagehide']) {
+      window.addEventListener(type, cancelMove, { passive: true });
+    }
+    function place(i, approach = false) {
+      if (!stride) return;
+      position = Math.min(last, Math.max(0, i));
+      quietUntil = performance.now() + 320;
+      if (approach) return approachStop(position);
+      cancelMove();
+      window.scrollBy({top: Math.ceil(position * stride - offset()), behavior: 'instant'});
+      opening.paint(offset());
+    }
+    function measure() {
+      const available = innerHeight - group.offsetHeight;
+      const enable = !motionOff() && !navigator.connection?.saveData && available >= 72;
+      const previous = stride;
+      const y = offset();
+      opening.prepare(enable);
+      const top = scrollY + track.getBoundingClientRect().top;
+      pin = Math.round(Math.min(top - 82, Math.max(66, available / 2 + 29)));
+      stride = enable ? Math.round(innerHeight * 0.76) : 0;
+      track.toggleAttribute('data-follow', enable);
+      track.style.setProperty('--travel', stride * last + 'px');
+      track.style.setProperty('--pin', pin + 'px');
+      opening.align(pin);
+      opening.paint(offset());
+      if (previous && y >= -1 && y <= last * previous + 1 && previous !== stride) {
+        place(position);
+      }
+    }
+    function scrub() {
+      frame = 0;
+      if (!stride || moving || document.querySelector('dialog[open]')) return;
+      const y = offset();
+      opening.paint(y);
+      const step = Math.min(last, Math.max(0, Math.round(y / stride)));
+      if (y < -1 && !position && tabs[0].getAttribute('aria-selected') !== 'true') {
+        select(0, 'scroll');
+      }
+      if (step === position) return;
+      position = step;
+      select(step, 'scroll');
+    }
+
+    // A trackpad flick sends a stream of decreasing wheel deltas. Spend it
+    // on exactly one stop, including the landing at either end. Pass through
+    // a fresh outward gesture, zoom, horizontal motion and native controls.
+    function wheel(event) {
+      if (!stride || event.defaultPrevented || !event.cancelable || event.ctrlKey ||
+          event.metaKey || event.altKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+          document.querySelector('dialog[open], .mobile-menu[open]')) return;
+      const now = performance.now();
+      const sign = Math.sign(event.deltaY);
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
+      const y = offset();
+      const end = last * stride;
+      if (now - lastMove > 175 || sign !== direction) {
+        taken = false;
+        intent = 0;
+      }
+      direction = sign;
+      lastMove = now;
+      if (taken && y > -innerHeight && y < end + innerHeight) {
+        event.preventDefault();
+        quietUntil = now + 260;
+        return;
+      }
+      if (hero.hasAttribute('data-cover') && y < 1 && (y < -1 || (sign < 0 && !position))) {
+        if (sign < 0 && scrollY < 1) return;
+        event.preventDefault();
+        intent += Math.abs(delta);
+        if (intent < 14) return;
+        taken = true;
+        if (sign < 0) {
+          approachStop(null);
+        } else {
+          place(0, true);
+          select(0, 'scroll');
+        }
+        return;
+      }
+      if ((y < -1 && y + delta < 0) || (y > end + 1 && y + delta > end)) return;
+      if (y < -1 || y > end + 1) {
+        const edge = y < 0 ? 0 : last;
+        event.preventDefault();
+        taken = true;
+        place(edge, Math.abs(y - edge * stride) < innerHeight);
+        select(edge, 'scroll');
+        return;
+      }
+      if (!taken && (sign < 0 && position === 0 || sign > 0 && position === last)) return;
+      event.preventDefault();
+      quietUntil = now + 260;
+      intent += Math.abs(delta);
+      if (intent < 14) return;
+      taken = true;
+      place(position + sign);
+      select(position, 'scroll');
+    }
+    // A vertical finger stroke belongs to the tour only while the first
+    // screen or a pinned stop is visible. Leave pinch, horizontal swipes,
+    // controls and both exits to the browser.
+    let finger;
+    hero.addEventListener('touchstart', event => {
+      finger = null;
+      if (!stride || event.touches.length !== 1 || event.target.closest('button, #wing-focus')) return;
+      const y = offset();
+      if (y > stride * last + 1) return;
+      const {clientX, clientY} = event.touches[0];
+      finger = {clientX, clientY, y, handled: false};
+    }, {passive: true});
+    hero.addEventListener('touchmove', event => {
+      if (!finger || event.touches.length !== 1 || !stride || !event.cancelable) return;
+      const dx = finger.clientX - event.touches[0].clientX;
+      const dy = finger.clientY - event.touches[0].clientY;
+      if (!finger.handled && (Math.abs(dx) > Math.abs(dy) ||
+          (dy < 0 && finger.y <= 1) || (dy > 0 && finger.y >= stride * last - 1))) {
+        finger = null;
+        return;
+      }
+      event.preventDefault();
+      if (finger.handled || Math.abs(dy) < 28) return;
+      finger.handled = true;
+      place(finger.y < -1 ? 0 : position + Math.sign(dy), finger.y < -1);
+      select(position, 'scroll');
+    }, {passive: false});
+
+    measure();
+    const observer = new ResizeObserver(() => requestAnimationFrame(measure));
+    observer.observe(group);
+    observer.observe(hero.querySelector('.home-intro'));
+    document.fonts.ready.then(measure);
+    window.addEventListener('resize', measure);
+    reduced.addEventListener('change', measure);
+    forcedColors.addEventListener('change', measure);
+    window.addEventListener('scroll', () => {
+      quietUntil = performance.now() + 230;
+      if (stride && !frame && !moving) frame = requestAnimationFrame(scrub);
+    }, { passive: true });
+    window.addEventListener('wheel', wheel, { passive: false });
+    scale.max = last;
+    scale.addEventListener('input', () => select(Number(scale.value)));
+    scale.parentElement.addEventListener('click', event => {
+      if (event.target === scale || !event.detail) return;
+      event.preventDefault();
+      const box = scale.getBoundingClientRect();
+      select(Math.round(last * (event.clientX - box.left) / box.width));
+    });
+    return {
+      hoverable: () => performance.now() > quietUntil,
+      go(i, cause) {
+        if (cause === 'start') {
+          place(0, true);
+          return;
+        }
+        if (cause === 'link' && (!location.hash || location.hash === '#top')) return;
+        if (cause === 'manual' || cause === 'link') {
+          if (stride) place(i);
+          else if (cause === 'link' || group.getBoundingClientRect().top < 54) {
+            group.scrollIntoView({block: 'start', behavior: 'instant'});
+          }
+        }
+      },
+      update(i) {
+        index.textContent = String(i + 1).padStart(2, '0');
+        scale.value = i;
+        scale.setAttribute('aria-valuetext', tabs[i].textContent.trim());
+        group.style.setProperty('--position', i / last);
+      },
+    };
+  }
+
+
   // Static links work without scripts. Only explicit choices change the URL.
   function views(group) {
     const list = group.querySelector('[data-choices]');
@@ -33,28 +354,21 @@
     let active = -1;
     let request = 0;
     let hover;
+    let stops;
 
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-orientation', tour ? 'vertical' : 'horizontal');
 
     function select(index, cause = 'manual') {
       clearTimeout(hover);
+      hover = 0;
       const ticket = ++request;
       index = (index + tabs.length) % tabs.length;
       const next = panels[index];
       if (cause === 'manual') {
-        if (tour && innerWidth < 752 && group.getBoundingClientRect().top < 58) {
-          group.scrollIntoView({block: 'start', behavior: motionOff() ? 'instant' : 'smooth'});
-        }
         try { history.replaceState(history.state, '', tabs[index].hash); } catch { /* file URL */ }
       }
-      if (tour && cause === 'manual' && group.parentElement.hasAttribute('data-follow')) {
-        // End scroll-driven selection without moving the view under the pointer.
-        const top = group.getBoundingClientRect().top;
-        group.parentElement.removeAttribute('data-follow');
-        const dy = group.getBoundingClientRect().top - top;
-        if (dy) window.scrollBy({top: dy, behavior: 'instant'});
-      }
+      stops?.go(index, cause);
       if (active === index) return;
       const image = next.querySelector('.tour-screen img');
       function swap() {
@@ -62,6 +376,7 @@
         const last = panels[active];
         const previous = last?.querySelector('.tour-screen img')?.currentSrc;
         active = index;
+        stops?.update(index);
         tabs.forEach((tab, i) => {
           tab.tabIndex = i === index ? 0 : -1;
           tab.setAttribute('aria-selected', String(i === index));
@@ -80,7 +395,7 @@
       if (!image || cause === 'link' || (image.complete && image.naturalWidth)) return swap();
       image.loading = 'eager';
       image.decode().then(swap, () => {
-        if (ticket === request && cause === 'manual') swap();
+        if (ticket === request) swap();
       });
     }
 
@@ -109,8 +424,11 @@
       tab.style.setProperty('--row', i);
       tab.addEventListener('pointermove', event => {
         if (event.pointerType !== 'mouse' || motionOff() || navigator.connection?.saveData ||
-            group.matches(':focus-within') || hover) return;
-        hover = setTimeout(() => select(i, 'hover'), 95);
+            group.matches(':focus-within') || !stops.hoverable() || hover) return;
+        hover = setTimeout(() => {
+          hover = 0;
+          if (stops.hoverable()) select(i, 'hover');
+        }, 110);
       });
       tab.addEventListener('pointerleave', () => {
         clearTimeout(hover);
@@ -127,46 +445,22 @@
       const index = panels.findIndex(p => p.contains(target));
       if (index >= 0 || target?.id === group.dataset.tabs || active < 0) {
         select(Math.max(0, index), 'link');
-        if (index >= 0 && target) (tour ? group.parentElement : target).scrollIntoView({block: 'start', behavior: 'instant'});
+        if (!tour && index >= 0 && target) target.scrollIntoView({block: 'start', behavior: 'instant'});
       }
     }
-    group.classList.add('is-ready');
+    if (tour) stops = tourStops(group, tabs, select);
     followLocation();
+    group.classList.add('is-ready');
+    if (tour) {
+      document.querySelector('.start-tour').addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        stops.go(0, 'start');
+        select(0, 'scroll');
+      });
+    }
     window.addEventListener('hashchange', followLocation);
     if (!tour) return;
-
-    // A short stretch of natural scroll plays the index on a full-height screen.
-    // Keep native scrolling, focus and link navigation in charge at all times.
-    const track = group.parentElement;
-    let distance = 0, pin = 0, lastStep = 0, frame = 0;
-    function measure() {
-      const available = innerHeight - group.offsetHeight;
-      const enabled = !location.hash && !motionOff() && !navigator.connection?.saveData && innerWidth >= 960 && available >= 112 && available < innerHeight * 0.5;
-      track.toggleAttribute('data-follow', enabled);
-      distance = enabled ? Math.round(Math.min(innerHeight * 0.56, 520)) : 0;
-      pin = Math.min(180, Math.max(88, available / 2 + 22));
-      track.style.setProperty('--travel', distance + 'px');
-      track.style.setProperty('--pin', pin + 'px');
-    }
-    function scrub() {
-      frame = 0;
-      if (!distance || !track.hasAttribute('data-follow')) return;
-      const y = pin - track.getBoundingClientRect().top;
-      const step = Math.round(Math.min(1, Math.max(0, y / distance)) * (tabs.length - 1));
-      if (step === lastStep) return;
-      lastStep = step;
-      if (y < -40 || y > distance + 40 || group.matches(':focus-within') ||
-          document.querySelector('dialog[open]') || location.hash) return;
-      select(step, 'scroll');
-    }
-    measure();
-    new ResizeObserver(measure).observe(group);
-    window.addEventListener('resize', measure);
-    reduced.addEventListener('change', measure);
-    forcedColors.addEventListener('change', measure);
-    window.addEventListener('scroll', () => {
-      if (distance && !frame) frame = requestAnimationFrame(scrub);
-    }, { passive: true });
 
     let start, swiped = false;
     group.addEventListener('pointerdown', event => {
@@ -193,17 +487,18 @@
   }
 
 
-  // Show the whole window first. On phones, bring the control and its effect
+  // Show the whole window first. Bring the control and its effect
   // into the same crop, then pull back. The full-window player stays uncropped.
   function frameDetails() {
     const phone = matchMedia('(max-width: 47rem)');
     const shots = {
-      imaging: [0.96, 0.31, 1.98],
-      measurements: [0.43, 0.61, 1.72],
-      volumes: [0.72, 0.79, 2.05],
-      analysis: [0.82, 0.68, 1.58],
+      measurements: [0.57, 0.44, 1.33, 1.09],
+      volumes: [0.5, 0.5, 1.55, 1.24],
+      spatial: [0.65, 0.52, 1.46, 1.12],
+      kinetics: [0.39, 0.65, 1.42, 1.1],
+      automation: [0.85, 0.42, 1.7, 1.32],
     };
-    for (const [id, [x, y, scale]] of Object.entries(shots)) {
+    for (const [id, [x, y, narrow, wide]] of Object.entries(shots)) {
       const video = document.getElementById(id)?.querySelector('video');
       if (!video) continue;
       video.style.transformOrigin = (100 * x) + '% ' + (100 * y) + '%';
@@ -211,12 +506,14 @@
       const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
       function update() {
         frame = 0;
-        if (!phone.matches || motionOff() || video.paused) {
+        if (motionOff() || video.paused || !Number.isFinite(video.duration)) {
           video.style.removeProperty('transform');
           return;
         }
         const t = video.currentTime;
-        const amount = ease((t - 0.75) / 1.05) * ease((video.duration - t - 0.35) / 0.95);
+        const scale = phone.matches ? narrow : wide;
+        const end = id === 'automation' ? 12.6 : video.duration - 0.35;
+        const amount = ease((t - 0.75) / 1.05) * ease((end - t) / 0.95);
         video.style.transform = 'scale(' + (1 + amount * (scale - 1)).toFixed(4) + ')';
         frame = requestAnimationFrame(update);
       }
@@ -251,276 +548,102 @@
     });
   }
 
-  // Horizontal sample gallery with range counter, progress bar, edge fades, keyboard stepping and mouse drag.
-  function sampleRail(rail) {
-    if (!rail) return;
-    const viewport = rail.closest('.sample-viewport');
-    const controls = document.querySelector('.strip-controls');
-    const [previous, next] = controls.querySelectorAll('button');
-    const rangeLabel = document.getElementById('sample-range');
-    const progressTrack = document.getElementById('sample-progress');
-    const progressThumb = progressTrack?.querySelector('.sample-progress-thumb');
-    const items = [...rail.children];
-    let rafId = 0;
-
-    function getSnapPoints() {
-      const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
-      if (max <= 1 || !items.length) return [0];
-      const origin = items[0].offsetLeft;
-      const raw = items.map(el => Math.min(max, Math.max(0, el.offsetLeft - origin)));
-      raw.push(max);
-      const unique = [];
-      for (const pos of raw.sort((a, b) => a - b)) {
-        if (!unique.length || pos - unique[unique.length - 1] > 2) unique.push(pos);
-      }
-      return unique;
-    }
-
-    function updateRange() {
-      if (!rangeLabel || !items.length) return;
-      const railBox = rail.getBoundingClientRect();
-      const visible = [];
-      items.forEach((item, index) => {
-        const box = item.getBoundingClientRect();
-        const overlap = Math.min(box.right, railBox.right) - Math.max(box.left, railBox.left);
-        if (box.width > 0 && overlap / box.width >= 0.55) visible.push(index);
+  // The marks on the two lists are clip times in ms, from the recorded
+  // MCP trace and the operator's subsequent inspection (motion/agent.json).
+  function agentSession(section) {
+    const video = section.querySelector('video');
+    const steps = [...section.querySelectorAll('[data-at]')];
+    const handoff = section.querySelector('.session-phase:last-child li');
+    const manualStart = steps.indexOf(handoff);
+    const pulse = section.querySelector('.signal');
+    const actor = section.querySelector('.session-header strong');
+    const timeline = section.querySelector('.session-chapters');
+    const chapters = [...timeline.querySelectorAll('button')];
+    let chapter = -1;
+    for (const button of chapters) {
+      button.addEventListener('click', () => {
+        if (!video.closest('[data-playing]') || motionOff()) return;
+        window.lociMotion.seekRecording(video, Number(button.dataset.jump) / 1000);
       });
-      if (!visible.length) {
-        let best = 0;
-        let bestDist = Infinity;
-        const origin = items[0].offsetLeft;
-        items.forEach((item, index) => {
-          const dist = Math.abs((item.offsetLeft - origin) - rail.scrollLeft);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = index;
-          }
+    }
+    function trackTime(t) {
+      const next = chapters.findLastIndex(button => t >= Number(button.dataset.jump));
+      if (next < 0) return;
+      if (chapter !== next) {
+        chapter = next;
+        chapters.forEach((button, i) => {
+          if (i === chapter) button.setAttribute('aria-current', 'step');
+          else button.removeAttribute('aria-current');
+          button.style.setProperty('--elapsed', i < chapter ? 1 : 0);
         });
-        visible.push(best);
       }
-      const first = visible[0] + 1;
-      const last = visible[visible.length - 1] + 1;
-      rangeLabel.textContent = first === last
-        ? `${first} of ${items.length}`
-        : `${first}–${last} of ${items.length}`;
+      const a = Number(chapters[next].dataset.jump);
+      const b = Number(chapters[next + 1]?.dataset.jump ?? video.duration * 1000);
+      chapters[next].style.setProperty('--elapsed', ((t - a) / (b - a)).toFixed(4));
     }
-
+    let frame = 0;
+    let current = -1;
+    function mark(active) {
+      if (active === current) return;
+      current = active;
+      const manual = active >= manualStart;
+      section.toggleAttribute('data-manual', manual);
+      actor.textContent = manual ? 'Researcher' : 'Agent';
+      steps.forEach((step, i) => {
+        step.classList.toggle('is-current', active === i);
+        step.classList.toggle('is-past', i < active);
+      });
+    }
     function sync() {
-      rafId = 0;
-      const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
-      const hasOverflow = max > 1;
-      controls.hidden = !hasOverflow;
-      if (progressTrack) progressTrack.hidden = !hasOverflow;
-
-      const canPrev = rail.scrollLeft > 2;
-      const canNext = rail.scrollLeft < max - 2;
-      previous.disabled = !canPrev;
-      next.disabled = !canNext;
-      if (viewport) {
-        viewport.dataset.canPrev = String(canPrev);
-        viewport.dataset.canNext = String(canNext);
-      }
-
-      if (progressTrack && progressThumb && hasOverflow) {
-        const fraction = rail.scrollWidth > 0 ? Math.min(1, rail.clientWidth / rail.scrollWidth) : 1;
-        const progress = max > 0 ? Math.max(0, Math.min(1, rail.scrollLeft / max)) : 0;
-        const trackW = progressTrack.clientWidth;
-        const thumbW = Math.max(24, trackW * fraction);
-        const offset = progress * Math.max(0, trackW - thumbW);
-        progressThumb.style.width = `${thumbW.toFixed(1)}px`;
-        progressThumb.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
-      }
-
-      updateRange();
+      if (video.paused || motionOff()) return;
+      const t = video.currentTime * 1000;
+      trackTime(t);
+      let active = -1;
+      while (active + 1 < steps.length && t >= Number(steps[active + 1].dataset.at)) active++;
+      mark(active);
+      if (active >= 0 && t < Number(handoff.dataset.at)) {
+        const a = Number(steps[active].dataset.at);
+        const b = Number(steps[active + 1].dataset.at);
+        const progress = (t - a) / (b - a);
+        const returning = steps[active + 1] === handoff;
+        pulse.style.strokeDashoffset = (returning ? progress : -progress).toFixed(3);
+        pulse.style.opacity = Math.sin(Math.PI * progress).toFixed(3);
+      } else pulse.style.opacity = 0;
+      frame = requestAnimationFrame(sync);
     }
-
-    function scheduleSync() {
-      if (!rafId) rafId = requestAnimationFrame(sync);
+    function start() {
+      cancelAnimationFrame(frame);
+      timeline.hidden = false;
+      sync();
     }
-
-    function stepBy(delta) {
-      const snaps = getSnapPoints();
-      let nearest = 0;
-      let bestDist = Infinity;
-      snaps.forEach((pos, idx) => {
-        const dist = Math.abs(pos - rail.scrollLeft);
-        if (dist < bestDist) {
-          bestDist = dist;
-          nearest = idx;
-        }
-      });
-      const targetIdx = Math.max(0, Math.min(snaps.length - 1, nearest + delta));
-      rail.scrollTo({ left: snaps[targetIdx], behavior: reduced.matches ? 'instant' : 'smooth' });
-    }
-
-    for (const button of [previous, next]) {
-      button.addEventListener('click', () => stepBy(Number(button.dataset.scroll)));
-    }
-
-    rail.addEventListener('keydown', event => {
-      if (event.target !== rail) return;
-      if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        stepBy(1);
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        stepBy(-1);
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        rail.scrollTo({ left: 0, behavior: reduced.matches ? 'instant' : 'smooth' });
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        rail.scrollTo({ left: rail.scrollWidth, behavior: reduced.matches ? 'instant' : 'smooth' });
+    video.addEventListener('playing', start);
+    video.addEventListener('pause', () => {
+      cancelAnimationFrame(frame);
+      pulse.style.opacity = 0;
+      if (motionOff()) {
+        mark(-1);
+        timeline.hidden = true;
       }
     });
-
-    // Pointer mouse drag (touch and trackpad remain native).
-    let drag = null;
-    let suppressClick = false;
-
-    function finishDrag(snapToNearest) {
-      if (!drag) return;
-      const wasDragging = drag.active;
-      const pointerId = drag.pointerId;
-      drag = null;
-      if (wasDragging) {
-        if (rail.hasPointerCapture(pointerId)) rail.releasePointerCapture(pointerId);
-        rail.classList.remove('is-dragging');
-        suppressClick = true;
-        window.setTimeout(() => { suppressClick = false; }, 0);
-        if (snapToNearest) {
-          const snaps = getSnapPoints();
-          let target = snaps[0];
-          let best = Infinity;
-          for (const pos of snaps) {
-            const dist = Math.abs(pos - rail.scrollLeft);
-            if (dist < best) {
-              best = dist;
-              target = pos;
-            }
-          }
-          rail.scrollTo({ left: target, behavior: reduced.matches ? 'instant' : 'smooth' });
-        }
-      }
-    }
-
-    rail.addEventListener('pointerdown', event => {
-      if (!event.isPrimary || event.pointerType !== 'mouse' || event.button !== 0) return;
-      drag = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        startScroll: rail.scrollLeft,
-        active: false,
-      };
-    });
-
-    rail.addEventListener('pointermove', event => {
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
-      if (!drag.active) {
-        if (Math.abs(dx) < 6 || Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
-        drag.active = true;
-        rail.setPointerCapture(event.pointerId);
-        rail.classList.add('is-dragging');
-      }
-      event.preventDefault();
-      rail.scrollLeft = drag.startScroll - dx;
-    });
-
-    rail.addEventListener('pointerup', event => {
-      if (drag && event.pointerId === drag.pointerId) finishDrag(true);
-    });
-    rail.addEventListener('pointercancel', () => finishDrag(false));
-    rail.addEventListener('lostpointercapture', () => finishDrag(true));
-    window.addEventListener('blur', () => finishDrag(false));
-    window.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && drag?.active) finishDrag(false);
-    });
-
-    rail.addEventListener('click', event => {
-      if (!suppressClick) return;
-      suppressClick = false;
-      event.preventDefault();
-      event.stopPropagation();
-    }, true);
-    rail.addEventListener('dragstart', event => {
-      if (drag) event.preventDefault();
-    });
-
-    rail.addEventListener('scroll', scheduleSync, { passive: true });
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(scheduleSync).observe(rail);
-    } else {
-      window.addEventListener('resize', scheduleSync);
-    }
-    sync();
+    if (!video.paused) start();
   }
+  agentSession(document.querySelector('.agent-session'));
 
-  // Cell Painting is a replay of saved views. A row selects a real desktop
-  // capture; only replace the image, score and description as a unit.
-  function cellPainting(study) {
-    const entries = [...study.querySelectorAll('[data-cell]')];
-    const frame = study.querySelector('.agent-frame');
-    const img = frame.querySelector('img');
-    const note = study.querySelector('.cell-note');
-    const descriptions = {
-      31: 'Cell 31 is the reference. Loci compared the image around its nucleus with the other 43 regions.',
-      25: note.textContent,
-      34: 'Cell 34 is the closest match with a crop that shares no pixels with the reference.',
-      30: 'Cell 30 ranks third. Its crop also has no overlap with the reference.',
-    };
-    let ticket = 0;
-
-    async function choose(entry) {
-      const key = entry.dataset.cell;
-      const current = ++ticket;
-      const source = entry.querySelector('img');
-      source.loading = 'eager';
-      try { await source.decode(); } catch {
-        if (ticket === current) note.textContent = 'Could not load this view. Select the cell to try again.';
-        return;
-      }
-      if (ticket !== current) return;
-      const old = img.currentSrc;
-      img.src = frame.href = entry.getAttribute('href');
-      frame.dataset.title = 'Cell ' + key + ' in Loci';
-      img.alt = 'Cell ' + key + ' centred in the Cell Painting field beside the list of matches.';
-      note.textContent = descriptions[key];
-      for (const link of entries) link.setAttribute('aria-pressed', String(entry === link));
-      if (old && old !== img.src) window.lociMotion.crossfadeFrame(frame, old);
-    }
-    entries.forEach((entry, index) => {
-      entry.setAttribute('role', 'button');
-      entry.setAttribute('aria-pressed', String(entry.href === frame.href));
-      entry.addEventListener('click', event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        choose(entry);
-      });
-      entry.addEventListener('keydown', event => {
-        const keys = { ArrowDown: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: entries.length - 1, ' ': index };
-        if (!Object.hasOwn(keys, event.key)) return;
-        event.preventDefault();
-        const next = entries[(keys[event.key] + entries.length) % entries.length];
-        next.focus();
-        choose(next);
-      });
-    });
-  }
 
   const access = document.getElementById('assistant');
   access.open = location.hash === '#assistant';
   function openNotes() {
     const node = document.getElementById(location.hash.slice(1));
+    // Preserve incoming bookmarks after the sample gallery moved.
+    if (node?.closest('.study-more')) {
+      location.replace('examples.html' + location.hash);
+      return;
+    }
     const disclosure = node?.closest('details');
     if (disclosure) disclosure.open = true;
   }
   openNotes();
   window.addEventListener('hashchange', openNotes);
   for (const group of document.querySelectorAll('[data-tabs]')) views(group);
-  cellPainting(document.querySelector('.agent-example'));
   stepCells(document.getElementById('trace-workbench'));
-  sampleRail(document.getElementById('sample-rail'));
 })();

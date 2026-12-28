@@ -13,10 +13,10 @@
   <meta property="og:title" content="Loci — A workbench for the life sciences">
   <meta property="og:description" content="Explore microscopy images, measure cells and map gene expression in one free, open-source desktop app for Mac and Windows.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
-  <meta property="og:image:width" content="1366">
-  <meta property="og:image:height" content="900">
-  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/wing.webp">
+  <meta property="og:image:width" content="2048">
+  <meta property="og:image:height" content="1350">
+  <meta property="og:image:alt" content="Two confocal channels in a Drosophila wing imaginal disc, open in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -54,7 +54,7 @@
 <body class="home">
   <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="site-header" id="site-header">
+  <header class="site-header over-field" id="site-header">
     <div class="header-inner">
       <a class="brand" href="./" aria-label="Loci home">
         <img src="media/loci-symbol.webp" width="26" height="26" alt="" fetchpriority="high">
@@ -104,75 +104,97 @@
     <section class="hero" id="top" aria-labelledby="hero-heading">
       <div class="container">
         <div class="home-intro">
-          <h1 id="hero-heading">A workbench for <span>the life sciences</span></h1>
-          <p>Microscopy, spatial biology and plate data in one free desktop app.</p>
+          <div class="cover-copy">
+            <h1 id="hero-heading">The life science <span>workbench</span></h1>
+            <p>Explore images, measure cells and map gene activity in Loci. Free and open source for Mac and Windows.</p>
+            <div class="cover-actions">
+              <a class="start-tour" href="#imaging">Explore Loci <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" width="20" height="20"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a>
+              <a href="#download">Download</a>
+            </div>
+          </div>
+          <div class="lens">
+            <div class="lens-field" aria-hidden="true"></div>
+            <div class="focus-strip" hidden>
+              <div class="focus-label">
+                <span>Fly wing disc</span>
+                <label for="wing-focus">Drag to focus</label>
+                <span class="plane-no" aria-hidden="true">Z <b>09</b> / 62</span>
+              </div>
+              <input type="range" id="wing-focus" min="9" max="47" value="9" aria-label="Optical section through a fly wing disc">
+            </div>
+          </div>
         </div>
 
         <div class="tour-track" id="film">
           <div class="workbench-tour" data-tabs="top">
-            <nav class="tour-choices" data-choices aria-label="Things you can do in Loci">
-              <a href="#imaging" id="choose-imaging"><span class="sample-chip" aria-hidden="true"></span><span>Explore a stack</span></a>
-              <a href="#measurements" id="choose-measurements"><span class="sample-chip" aria-hidden="true"></span><span>Measure intensity</span></a>
-              <a href="#volumes" id="choose-volumes"><span class="sample-chip" aria-hidden="true"></span><span>View in 3D</span></a>
-              <a href="#spatial" id="choose-spatial"><span class="sample-chip" aria-hidden="true"></span><span>Map gene activity</span></a>
-              <a href="#analysis" id="choose-analysis"><span class="sample-chip" aria-hidden="true"></span><span>Compare models</span></a>
-              <a href="#kinetics" id="choose-kinetics"><span class="sample-chip" aria-hidden="true"></span><span>Read a plate</span></a>
-              <a href="#automate" id="choose-automate"><span class="sample-chip" aria-hidden="true"></span><span>Work with an agent</span></a>
-            </nav>
+            <div class="tour-menu">
+              <nav class="tour-choices" data-choices aria-label="Things you can do in Loci">
+                <a href="#imaging" id="choose-imaging"><span class="sample-chip" aria-hidden="true"></span><span>Explore a stack</span></a>
+                <a href="#measurements" id="choose-measurements"><span class="sample-chip" aria-hidden="true"></span><span>Measure intensity</span></a>
+                <a href="#volumes" id="choose-volumes"><span class="sample-chip" aria-hidden="true"></span><span>View in 3D</span></a>
+                <a href="#spatial" id="choose-spatial"><span class="sample-chip" aria-hidden="true"></span><span>Map gene activity</span></a>
+                <a href="#analysis" id="choose-analysis"><span class="sample-chip" aria-hidden="true"></span><span>Compare models</span></a>
+                <a href="#kinetics" id="choose-kinetics"><span class="sample-chip" aria-hidden="true"></span><span>Read a plate</span></a>
+              </nav>
+              <div class="tour-guide js-only">
+                <span class="tour-index" aria-hidden="true">01</span>
+                <label class="tour-ruler">
+                  <span class="visually-hidden">Choose a feature</span>
+                  <input type="range" value="0" min="0" max="5" step="1" class="tour-scale">
+                </label>
+                <span aria-hidden="true">06</span>
+                <a href="#automation">Skip tour <span aria-hidden="true">↓</span></a>
+              </div>
+            </div>
             <div class="tour-stage-wrap">
               <div class="tour-view hero-plate" id="imaging">
-                <a class="tour-screen open-image" data-preview href="media/motion/stack.webp" data-title="Mouse kidney in Loci" aria-label="Enlarge mouse kidney view">
-                  <img src="media/motion/stack.webp" width="1366" height="900" fetchpriority="high" alt="Fluorescence in a mouse kidney stack with channel controls on the right.">
-                  <video data-preview-video data-src="media/motion/stack.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+                <a class="tour-screen open-image" data-preview data-recording="media/motion/wing-full.mp4" href="media/motion/wing.webp" data-title="Wing imaginal disc in Loci" aria-label="Enlarge the confocal stack">
+                  <img src="media/motion/wing.webp" width="2048" height="1350" fetchpriority="high" alt="Confocal sections of a Drosophila wing disc with E-cadherin in turquoise and a GFP-marked clone in pink.">
+                  <video data-preview-video data-src="media/motion/wing.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="workbench.html">Mouse kidney, 16 optical sections<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="workbench.html">Move through a confocal stack and adjust each channel independently.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
               <div class="tour-view" id="measurements">
-                <a class="tour-screen open-image" data-preview href="media/motion/measurements.webp" data-title="Fluorescence in Loci" aria-label="Enlarge fluorescence view">
-                  <img src="media/motion/measurements.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A measurements table linked to thresholded regions of a kidney section.">
-                  <video data-preview-video data-src="media/motion/measurements.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+                <a class="tour-screen open-image" data-preview href="media/motion/linked.webp" data-title="Linked measurements in Loci" aria-label="Enlarge the linked measurements">
+                  <img src="media/motion/linked.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A plot of nuclear area and mean intensity. Choosing a point marks the corresponding nucleus in the image.">
+                  <video data-preview-video data-src="media/motion/linked.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="#workflows">Fluorescence by region<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="#workflows">Select a point on the plot to find its nucleus on the image.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
               <div class="tour-view" id="volumes">
-                <a class="tour-screen open-image" data-preview href="media/motion/mip.webp" data-title="Zebrafish in Loci" aria-label="Enlarge zebrafish view">
-                  <img src="media/motion/mip.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Three linked slices and a rotating maximum intensity projection of zebrafish aortic junctions.">
-                  <video data-preview-video data-src="media/motion/mip.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+                <a class="tour-screen open-image" data-preview href="media/motion/shoot.webp" data-title="Arabidopsis shoot tip in Loci" aria-label="Enlarge the rotating plant volume">
+                  <img src="media/motion/shoot.webp" width="1900" height="1252" loading="lazy" decoding="async" alt="Four confocal channels in a rotating 3D view of an Arabidopsis shoot apical meristem.">
+                  <video data-preview-video data-src="media/motion/shoot.mp4" width="1900" height="1252" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="#engineering">Zebrafish, three slices and a 3D projection<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#engineering">Rotate a multichannel stack to see how structures fit together in 3D.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
               <div class="tour-view" id="spatial">
-                <a class="tour-screen open-image" href="media/workbench/expression.png" data-title="Mouse brain in Loci" aria-label="Enlarge mouse brain view">
-                  <img src="media/workbench/expression.png" width="1260" height="828" loading="lazy" decoding="async" alt="A spot on a mouse brain section linked to a row in a gene expression table.">
+                <a class="tour-screen open-image" data-preview href="media/motion/visium.webp" data-title="Mouse brain in Loci" aria-label="Enlarge mouse brain view">
+                  <img src="media/motion/visium.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Loci moves between three capture spots on a mouse brain section and shows the Slc17a7 count for each.">
+                  <video data-preview-video data-src="media/motion/visium.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="examples.html#spatial">Gene counts in mouse brain<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#spatial">See where a gene is expressed and read counts at individual spots.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
               <div class="tour-view" id="analysis">
-                <a class="tour-screen open-image" data-preview href="media/motion/models.webp" data-title="Model Zoo in Loci" aria-label="Enlarge model zoo view">
-                  <img src="media/motion/models.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Model Zoo showing original images and example segmentation results.">
-                  <video data-preview-video data-src="media/motion/models.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+                <a class="tour-screen open-image" data-preview href="media/motion/browse.webp" data-title="Model Zoo in Loci" aria-label="Enlarge model zoo view">
+                  <img src="media/motion/browse.webp" width="1366" height="900" loading="lazy" decoding="async" alt="The Model Zoo in Loci scrolls through image previews, switches to list view and returns to the grid.">
+                  <video data-preview-video data-src="media/motion/browse.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="#models-overview">Input and predicted outlines<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="models.html">Switch between grid and list views to find a model for your images.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
               <div class="tour-view" id="kinetics">
-                <a class="tour-screen open-image" href="media/gallery/kinetics.png" data-title="Plate reader in Loci" aria-label="Enlarge plate reader view">
-                  <img src="media/gallery/kinetics.png" width="1366" height="900" loading="lazy" decoding="async" alt="Time series for two wells from a 96-well plate in Loci.">
+                <a class="tour-screen open-image" data-preview href="media/motion/plate.webp" data-title="Plate reader in Loci" aria-label="Enlarge plate reader view">
+                  <img src="media/motion/plate.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A Gen5 instrument export in Loci showing 13 absorbance readings for wells H3 and G3 on a 96-well plate.">
+                  <video data-preview-video data-src="media/motion/plate.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="#modes">Absorbance over time<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#mode-plate-kinetics">Follow wells across time and compare their absorbance curves.<span aria-hidden="true"> ↗</span></a></p>
               </div>
 
-              <div class="tour-view" id="automate">
-                <a class="tour-screen open-image" href="media/agent/activity.png" data-preview data-title="Cell Painting in Loci" aria-label="Enlarge cell painting view">
-                  <img src="media/agent/activity.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci’s agent activity panel and the matching Cell Painting result.">
-                  <video data-preview-video data-src="media/agent/replay.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
-                </a>
-                <p class="tour-caption"><a href="#automation">Find cells like this one<span aria-hidden="true"> ↗</span></a></p>
-              </div>
             </div>
           </div>
         </div>
@@ -188,45 +210,72 @@
       </div>
     </section>
 
+    <div id="automate"></div>
     <section class="section agent-study" id="automation" aria-labelledby="automation-heading">
       <div class="container">
         <div class="agent-copy">
-          <h2 id="automation-heading" data-rise>Which cells look like cell&nbsp;31?</h2>
-          <p>An agent asks Loci to find cells that resemble cell 31. In this scripted example, Loci compares 44 cells in one field.</p>
+          <h2 id="automation-heading" data-rise>Bring your agent into Loci</h2>
+          <p>Ask your AI agent to find similar cells or run a model. Follow each step in Loci and check the results on your image.</p>
         </div>
-        <div class="agent-example">
-          <div class="agent-results">
-            <h3>Inspect a match <span>Cosine similarity</span></h3>
-            <div class="cell-list" role="group" aria-label="Cell Painting results">
-              <a href="media/agent/cell-31.png" data-cell="31" aria-label="Cell 31, reference">
-                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-31.png" width="1366" height="900" loading="lazy" alt=""></span>
-                <span>Cell 31</span><span class="similarity">Reference</span>
-              </a>
-              <a href="media/agent/cell-25.png" data-cell="25" aria-label="Cell 25, first match, similarity 0.9489">
-                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-25.png" width="1366" height="900" loading="lazy" alt=""></span>
-                <span>Cell 25</span><span class="similarity">0.9489</span>
-              </a>
-              <a href="media/agent/cell-34.png" data-cell="34" aria-label="Cell 34, second match, similarity 0.9472">
-                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-34.png" width="1366" height="900" loading="lazy" alt=""></span>
-                <span>Cell 34</span><span class="similarity">0.9472</span>
-              </a>
-              <a href="media/agent/cell-30.png" data-cell="30" aria-label="Cell 30, third match, similarity 0.9471">
-                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-30.png" width="1366" height="900" loading="lazy" alt=""></span>
-                <span>Cell 30</span><span class="similarity">0.9471</span>
-              </a>
+        <div class="agent-session" aria-label="Agent session replay" role="group">
+          <div class="session-trace">
+            <div class="session-header">
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M2 7q0-3 3-3h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3zM7 9l3 3-3 3m6 0h4"/></svg>
+              <strong>Agent</strong><span>Session replay</span>
             </div>
-            <p class="cell-note" role="status">Cell 25 ranks first. Its crop overlaps cell 31’s, so compare the two other matches as well.</p>
+            <div class="session-phases">
+              <div class="session-phase">
+                <p class="session-request">Find cells that look like this one.</p>
+                <ol class="session-log">
+                  <li data-at="2446">Read the open study</li>
+                  <li data-at="3251">Find available models</li>
+                  <li data-at="3735">Check the five channels</li>
+                  <li data-at="4750">Compare cell profiles</li>
+                  <li data-at="11609">Return the matches</li>
+                </ol>
+              </div>
+              <div class="session-phase" aria-hidden="true">
+                <p class="session-request">Check the matches in Loci.</p>
+                <ol class="session-log">
+                  <li data-at="12700">Open the analysis tools</li>
+                  <li data-at="13267">Run the comparison again</li>
+                  <li data-at="13833">View the ranked results</li>
+                  <li data-at="14533">Select the reference cell</li>
+                  <li data-at="15600">Locate the closest match</li>
+                </ol>
+              </div>
+            </div>
           </div>
-          <figure>
-            <a class="agent-frame open-image" href="media/agent/cell-25.png" data-title="Cell 25 in Loci">
-              <img src="media/agent/cell-25.png" width="1366" height="900" loading="lazy" alt="Cell 25 selected beside the ranked list in Loci. Colours mark individual nuclei.">
-            </a>
-            <figcaption><a class="open-image session-recording" data-title="Agent activity and desktop inspection" href="media/agent/activity.png" data-recording="media/agent/replay.mp4">See the agent session <span aria-hidden="true">↗</span></a>
-              <a href="media/credits.html#jump">JUMP Cell Painting</a></figcaption>
-          </figure>
+          <a class="session-bridge" href="#assistant" aria-label="How the Model Context Protocol connects an agent to Loci">
+            <svg viewBox="0 0 160 200" preserveAspectRatio="none" fill="none" aria-hidden="true">
+              <g id="request-lines">
+                <path pathLength="1" d="M0 12C50 12 30 100 80 100S110 188 160 188"/>
+                <path pathLength="1" d="M0 56C50 56 30 100 80 100S110 144 160 144"/>
+                <path pathLength="1" d="M0 100H160"/>
+                <path pathLength="1" d="M0 144C50 144 30 100 80 100S110 56 160 56"/>
+                <path pathLength="1" d="M0 188C50 188 30 100 80 100S110 12 160 12"/>
+              </g>
+              <use href="#request-lines" class="signal"/>
+            </svg>
+            <span>MCP</span>
+          </a>
+          <a class="session-screen open-image" data-preview href="media/motion/agent.webp" data-title="Agent activity in Loci" aria-label="Enlarge the Loci recording">
+            <img src="media/motion/agent.webp" width="1366" height="900" loading="lazy" alt="An MCP session comparing Cell Painting profiles in Loci, followed by the researcher locating a match on the image.">
+            <video data-preview-video data-src="media/motion/agent.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+          </a>
+          <div class="session-chapters" role="group" aria-label="Jump to a point in the recording" hidden>
+            <button type="button" data-jump="0"><span>01</span>Request</button>
+            <button type="button" data-jump="4750"><span>02</span>Compare</button>
+            <button type="button" data-jump="12700"><span>03</span>Inspect</button>
+          </div>
         </div>
+        <div class="session-caption">
+          <span>A scripted agent uses the Model Context Protocol (MCP) to compare cells. The researcher then repeats the analysis and inspects a match.</span>
+          <a href="examples.html#cell-painting">Inspect the matches <span aria-hidden="true">↗</span></a>
+        </div>
+
         <div class="agent-foot">
-          <p>Choose which images and tools your agent can use. Follow its work in Loci and inspect the results yourself.</p>
+          <p>Loci runs the analysis on your computer. You choose which images and tools to share.</p>
           <a class="flow-link" href="guide.html#assistant">Connect an agent <span aria-hidden="true">↗</span></a>
         </div>
         <details class="agent-detail" id="assistant" open>
@@ -273,7 +322,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
     <section class="section sample-lab" id="workflows" aria-labelledby="workflows-heading">
       <div class="container" data-tabs="workflows">
         <div class="section-intro" id="why-loci">
-          <h2 id="workflows-heading" data-rise style="--delay: 0ms"><span id="why-heading">Measure a cell</span></h2>
+          <h2 id="workflows-heading" data-rise style="--delay: 0ms"><span id="why-heading">From plot to pixel</span></h2>
         </div>
         <nav class="chapter-choices" data-choices aria-label="Measurement examples">
           <a id="choose-spacing" href="#spacing">Cell spacing</a>
@@ -283,8 +332,8 @@ Label  Area_um2  Mean_450nm  Mean_605nm
 
         <div id="spacing" class="proof-block">
           <div class="proof-header">
-            <h3>How far apart are these cells?</h3>
-            <p>Choose a cell or a dot on the plot. The line marks its nearest neighbour.</p>
+            <h3>Find the cell behind a measurement</h3>
+            <p>Measure area, intensity and spacing for each object. Choose a dot to see the cell and its nearest neighbour.</p>
           </div>
           <div class="trace-workbench" id="trace-workbench" data-trace-state="idle">
             <div class="trace-stage-col">
@@ -343,8 +392,8 @@ Label  Area_um2  Mean_450nm  Mean_605nm
 
         <div class="proof-block" id="cross-channel" data-raw-state="idle">
           <div class="proof-header">
-            <h3>Does contrast change the measurement?</h3>
-            <p>Change the brightness in this 256 × 256 pixel crop. Compare the display with the original β-actin intensity and the average for each outline.</p>
+            <h3>Measure the original signal</h3>
+            <p>Adjust the display without changing the values you measure. Move the sliders and compare the original β-actin signal with the display.</p>
           </div>
 
           <div class="raw-lab-grid">
@@ -432,8 +481,8 @@ Label  Area_um2  Mean_450nm  Mean_605nm
         <div id="review" class="proof-block">
           <div class="revision-module" id="revision-diff" data-revision-state="idle">
             <div class="module-subhead">
-              <h3>What happens if you remove an outline?</h3>
-              <p>A scripted edit removed all 2,000 pixels of Cell 1 at the edge. Check how that changes the nearest neighbour for Cell 2.</p>
+              <h3>Correct individual outlines</h3>
+              <p>Compare measurements before and after a mask edit. Here a scripted edit removes Cell 1 at the edge of the field.</p>
             </div>
 
             <div class="seg-bar" role="group" aria-label="Select revision view">
@@ -472,33 +521,12 @@ Label  Area_um2  Mean_450nm  Mean_605nm
       </div>
     </section>
 
-    <section class="section depth" id="engineering" aria-labelledby="engineering-heading">
-      <div class="container">
-        <div class="depth-text">
-          <h2 id="engineering-heading" data-rise>See the stack in 3D</h2>
-          <p>Switch from a single slice to a 3D projection. Here the camera turns around a mouse embryo at one time point.</p>
-          <a class="flow-link" href="workbench.html#volumes">Explore 3D views <span aria-hidden="true">↗</span></a>
-        </div>
-        <figure class="orbit-study">
-          <div class="volume-orbit">
-            <a class="optical-frame open-image" href="media/embryo-volume.webp" data-title="Mouse embryo in Loci, McDole et al." aria-label="Enlarge the mouse embryo volume view">
-              <img src="media/embryo-volume.webp" width="1904" height="882" loading="lazy" decoding="async" alt="A light-sheet volume of a mouse embryo in Loci. H2B-eGFP marks the nuclei in mint.">
-              <video src="media/embryo-orbit.mp4" muted playsinline loop preload="none" aria-hidden="true" hidden></video>
-            </a>
-          </div>
-
-          <figcaption><span>Mouse embryo, light-sheet microscopy. <a href="media/credits.html#volume">McDole et al.</a></span>
-          </figcaption>
-        </figure>
-      </div>
-    </section>
-
     <section class="section model-study" id="models-overview" aria-labelledby="zoo-heading">
       <div class="container">
         <div class="model-intro">
-          <h2 id="zoo-heading" data-rise style="--delay: 0ms">Check the outlines</h2>
-          <p data-rise style="--delay: 60ms">Slide between the image and the prediction. Then explore models for tracking, denoising, finding spots and profiling cells.</p>
-          <a class="flow-link" href="models.html">Explore the Model Zoo <span aria-hidden="true">→</span></a>
+          <h2 id="zoo-heading" data-rise style="--delay: 0ms">Run models on your images</h2>
+          <p data-rise style="--delay: 60ms">Find models for segmentation, tracking and image restoration. Compare the predictions with the input, then download the weights you need.</p>
+          <a class="flow-link" href="models.html">Browse 45 model families <span aria-hidden="true">→</span></a>
         </div>
         <div class="wipe-module">
           <div class="seg-bar" role="group" aria-label="Model examples">
@@ -528,94 +556,58 @@ Label  Area_um2  Mean_450nm  Mean_605nm
       </div>
     </section>
 
-    <section class="section sample-strip" id="modes" aria-labelledby="modes-heading">
+    <section class="section study" id="study" aria-labelledby="study-heading">
       <div class="container">
-        <div class="strip-head">
-          <div class="strip-title-group">
-            <h2 id="modes-heading" data-rise style="--delay: 0ms">More experiments in Loci</h2>
+        <div class="study-output">
+          <div class="study-copy">
+            <h2 id="study-heading">From files to figures</h2>
+            <p>Keep images, masks and measurements together in a study. Reopen a result to see where it came from.</p>
+            <p>Export labelled channels, a colour merge and a calibrated scale bar in one figure. Save the measurements as a table for R or Python.</p>
+            <a class="flow-link" href="guide.html#exports">Explore export options <span aria-hidden="true">→</span></a>
           </div>
-          <div class="strip-controls" hidden>
-            <span class="strip-range mono tabular" id="sample-range">1–2 of 6</span>
-            <button type="button" class="step-arrow" data-scroll="-1" aria-controls="sample-rail" aria-label="Previous samples">←</button>
-            <button type="button" class="step-arrow" data-scroll="1" aria-controls="sample-rail" aria-label="Next samples">→</button>
-          </div>
-        </div>
-        <div class="sample-viewport" data-can-prev="false" data-can-next="true">
-          <div class="sample-rail" id="sample-rail" tabindex="0" role="region" aria-label="Six sample types">
-            <article class="modality-plate" id="mode-liver-histology">
-              <a class="optical-frame open-image" href="media/gallery/liver.png" data-title="Liver histology in Loci" aria-label="Enlarge the Liver histology workbench">
-                <img src="media/gallery/liver.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci showing a 512 by 512 Picrosirius red liver histology crop at native resolution">
-              </a>
-              <h3>Liver histology</h3>
-              <p>Inspect the fine structure of a stained section.</p>
-              <p class="plate-spec mono">Picrosirius red, 512 × 512 RGB, 0.221 µm/px</p>
-            </article>
-
-            <article class="modality-plate" id="mode-enteric-neurons">
-              <a class="optical-frame open-image" href="media/gallery/enteric.png" data-title="Enteric neurons in Loci" aria-label="Enlarge the Enteric neurons workbench">
-                <img src="media/gallery/enteric.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci comparing three fluorescence channels in mouse gut with blue DAPI, orange nNOS and mint Hu display colours">
-              </a>
-              <h3>Enteric neurons</h3>
-              <p>Compare signals across three fluorescence channels in mouse gut tissue.</p>
-              <p class="plate-spec mono">Mouse gut, DAPI / nNOS / Hu (3 channels)</p>
-            </article>
-
-            <article class="modality-plate" id="mode-yeast-tracking">
-              <a class="optical-frame open-image" href="media/gallery/yeast.png" data-title="Live-cell yeast tracking in Loci" aria-label="Enlarge the Live-cell tracking workbench">
-                <img src="media/gallery/yeast.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci tracking budding yeast masks across 16 frames (T225 to T240) with 58 generated tracks and summary charts">
-              </a>
-              <h3>Live-cell tracking</h3>
-              <p>Follow budding yeast across 16 frames.</p>
-              <p class="plate-spec mono">Cell-ACDC Position 1, T225–240, 58 tracks</p>
-            </article>
-
-            <article class="modality-plate" id="mode-zebrafish-volume">
-              <a class="optical-frame open-image" href="media/gallery/zebrafish.png" data-title="Aortic junctions 3D volume in Loci" aria-label="Enlarge the Aortic junctions workbench">
-                <img src="media/gallery/zebrafish.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci displaying a zebrafish eGFP-Jam3b 3D block across orthogonal planes and a rotated maximum intensity projection">
-              </a>
-              <h3>Aortic junctions</h3>
-              <p>Compare orthogonal slices with a rotated maximum intensity projection.</p>
-              <p class="plate-spec mono">Zebrafish 3D, 128 × 128 × 32, display 136–388</p>
-            </article>
-
-            <article class="modality-plate" id="mode-xenium-spatial">
-              <a class="optical-frame open-image" href="media/gallery/xenium.png" data-title="Spatial transcripts boundary review in Loci" aria-label="Enlarge the Spatial transcripts workbench">
-                <img src="media/gallery/xenium.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci displaying a 208 by 208 Xenium mouse brain crop with ATP1A1/CD45/E-Cadherin fluorescence and a simulated cell boundary adjustment">
-              </a>
-              <h3>Spatial transcripts</h3>
-              <p>See how a simulated edit changes which transcripts fall inside a cell.</p>
-              <p class="plate-spec mono">Xenium Prime mouse brain, 208 × 208 crop</p>
-            </article>
-
-            <article class="modality-plate" id="mode-plate-kinetics">
-              <a class="optical-frame open-image" href="media/gallery/kinetics.png" data-title="Plate kinetics in Loci" aria-label="Enlarge the Plate kinetics workbench">
-                <img src="media/gallery/kinetics.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci rendering a 96-well Gen5 absorbance plate beside kinetic time-series curves for wells B3 and A8">
-              </a>
-              <h3>Plate kinetics</h3>
-              <p>Compare absorbance over time in two wells.</p>
-              <p class="plate-spec mono">Gen5 96-well absorbance, wells B3 &amp; A8</p>
-            </article>
-          </div>
-        </div>
-        <div class="sample-progress" id="sample-progress" aria-hidden="true" hidden>
-          <span class="sample-progress-thumb"></span>
+          <figure>
+            <a class="study-print open-image" data-rise href="media/motion/wing-figure.png" data-title="Wing imaginal disc, figure exported by Loci">
+              <img loading="lazy" decoding="async" src="media/motion/wing-figure.png" width="3168" height="1718" alt="E-cadherin and GFP channels beside the colour merge of the same optical section, with a 50 µm scale bar.">
+            </a>
+            <figcaption>
+              <span>From the <a href="#imaging">opening stack</a>, section 10 of 62</span>
+              <a href="media/motion/wing-figure.png" download="loci-wing-figure.png">Download PNG <span aria-hidden="true">↓</span></a>
+            </figcaption>
+          </figure>
         </div>
 
-        <div class="sample-links">
-          <span id="mode-organoid-lineage" class="visually-hidden"></span>
-          <a class="flow-link" href="examples.html#specimen">Open the sample explorer <span aria-hidden="true">→</span></a>
-          <a class="flow-link" href="compare.html">Compare imaging tools <span aria-hidden="true">→</span></a>
-        </div>
+        <nav class="study-more" aria-label="More examples">
+          <a class="flow-link" href="examples.html#engineering" id="engineering">Turn a 3D volume <span aria-hidden="true">→</span></a>
+          <a class="flow-link" href="examples.html#modes" id="modes">Explore more data types <span aria-hidden="true">→</span></a>
+          <a class="flow-link" href="compare.html">How Loci fits your workflow <span aria-hidden="true">→</span></a>
+          <span class="visually-hidden" id="mode-liver-histology"></span>
+          <span class="visually-hidden" id="mode-enteric-neurons"></span>
+          <span class="visually-hidden" id="mode-yeast-tracking"></span>
+          <span class="visually-hidden" id="mode-zebrafish-volume"></span>
+          <span class="visually-hidden" id="mode-xenium-spatial"></span>
+          <span class="visually-hidden" id="mode-plate-kinetics"></span>
+          <span class="visually-hidden" id="mode-organoid-lineage"></span>
+        </nav>
       </div>
     </section>
+
 
     <section id="download" class="section section-subtle" aria-labelledby="download-heading">
       <div class="container">
         <div class="section-head">
           <h2 id="download-heading" data-rise style="--delay: 0ms">Download Loci</h2>
-          <p data-rise style="--delay: 60ms">Free and open source. <a href="updates.html">See what’s in each release</a>.</p>
+          <p data-rise style="--delay: 60ms">Free for Mac and Windows. <a href="updates.html">Compare releases</a>.</p>
         </div>
 
+        <div class="hero-downloads download-actions">
+            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg>
+              Download for Mac</a>
+            <a class="windows-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get for Windows <span aria-hidden="true">↗</span></a>
+          </div>
+
+        <details class="install-details" id="builds">
+          <summary>All downloads and system requirements</summary>
         <div class="download-table-wrap" role="region" aria-labelledby="download-heading" tabindex="0">
           <table class="download-table">
             <thead>
@@ -686,6 +678,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
           </table>
         </div>
 
+        </details>
         <details class="install-details">
           <summary>Installing Loci</summary>
           <p><strong>Mac</strong> — Unzip the download and move Loci to Applications. The beta is ad hoc signed and has not been notarized by Apple. See the <a href="guide.html#install">installation guide</a> if macOS blocks the first launch.</p>
@@ -705,9 +698,10 @@ Label  Area_um2  Mean_450nm  Mean_605nm
             </dl>
         </details>
 
-        <div class="citation">
+        <details class="install-details" id="citation">
+          <summary>Cite Loci</summary>
+          <div class="citation">
           <div class="cite-panel">
-            <h3>Cite Loci</h3>
             <div class="cite-controls">
               <label for="cite-version" class="visually-hidden">Select Loci release for BibTeX</label>
               <select id="cite-version">
@@ -729,7 +723,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
           </div>
         </div>
 
-        <p class="release-notes-link"><a class="flow-link" href="updates.html">Release history <span aria-hidden="true">→</span></a></p>
+        </details>
 
         <details class="checksum-disclosure" id="checksums">
           <summary>Check a download</summary>

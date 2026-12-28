@@ -13,10 +13,10 @@
   <meta property="og:title" content="Model Zoo | Loci">
   <meta property="og:description" content="View examples from the Loci Model Zoo. Explore segmentation, spot detection, cell profiling, tracking, image restoration and virtual staining.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/models.html">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
-  <meta property="og:image:width" content="1366">
-  <meta property="og:image:height" content="900">
-  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/wing.webp">
+  <meta property="og:image:width" content="2048">
+  <meta property="og:image:height" content="1350">
+  <meta property="og:image:alt" content="Two confocal channels in a Drosophila wing imaginal disc, open in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -90,7 +90,7 @@
   <main id="main" class="reader container">
     <header class="reader-head library-title">
       <h1 id="zoo-spotlight-heading">Model Zoo</h1>
-      <p>Find a model for your experiment. Compare each result with the image it came from, then check what works in your version of Loci.</p>
+      <p>Find a model for your images. Switch between weights and sizes, then compare the result with the original.</p>
     </header>
 
     <div class="catalog-tools" id="filters" data-catalog-tools hidden>
@@ -124,13 +124,23 @@
     </div>
 
     <div class="catalog-status">
+      <div class="library-views js-only" role="group" aria-label="Model layout">
+        <button type="button" data-layout="grid" aria-pressed="true" aria-controls="model-directory">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="2" width="5.5" height="5.5" rx="1"/><rect x="10.5" y="2" width="5.5" height="5.5" rx="1"/><rect x="2" y="10.5" width="5.5" height="5.5" rx="1"/><rect x="10.5" y="10.5" width="5.5" height="5.5" rx="1"/></svg>
+          Grid
+        </button>
+        <button type="button" data-layout="list" aria-pressed="false" aria-controls="model-directory">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 3.5h2m3 0h9M2 9h2m3 0h9M2 14.5h2m3 0h9"/></svg>
+          List
+        </button>
+      </div>
       <p id="model-count" class="catalog-count" role="status">91 model choices</p>
       <a href="media/zoo/credits.html">Image sources and licenses</a>
     </div>
 
     <div class="model-grid" id="model-directory">
       <!-- catalog:start -->
-      <article class="model-entry" id="cellpose-sam-v2" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="Cellpose-SAM v2 Cellpose-SAM v2 Whole cells &amp; cytoplasm (2D) Brightfield, phase-contrast &amp; 2D fluorescence 2D whole cells &amp; cytoplasm Brightfield &amp; phase-contrast 2D fluorescence">
+      <article class="model-entry" id="cellpose-sam-v2" data-family="Cellpose-SAM" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="Cellpose-SAM v2 Cellpose-SAM v2 Whole cells &amp; cytoplasm (2D) Brightfield, phase-contrast &amp; 2D fluorescence 2D whole cells &amp; cytoplasm Brightfield &amp; phase-contrast 2D fluorescence">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cellpose-sam-v2/overlay.webp" data-title="Cellpose-SAM v2 — Overlay" data-input="media/zoo/cellpose-sam-v2/original.webp" data-result="media/zoo/cellpose-sam-v2/overlay.webp">
@@ -180,7 +190,7 @@
           <a href="media/zoo/credits.html#puma-tissue-cpu">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-fluo-live" data-task="Spot detection" data-setup="local" data-route="local" data-route-beta3="local" data-search="Spotiflow for live-cell fluorescence Spotiflow for live-cell fluorescence Fluorescent puncta in live-cell microscopy Single-channel 2D fluorescence Fluorescence Live cells Telomeres">
+      <article class="model-entry" id="spotiflow-fluo-live" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="local" data-route-beta3="local" data-search="Spotiflow for live-cell fluorescence Spotiflow for live-cell fluorescence Fluorescent puncta in live-cell microscopy Single-channel 2D fluorescence Fluorescence Live cells Telomeres">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-fluo-live/overlay.webp" data-title="Spotiflow for live-cell fluorescence — Predicted spot centers" data-input="media/zoo/spotiflow-fluo-live/original.webp" data-result="media/zoo/spotiflow-fluo-live/overlay.webp">
@@ -305,7 +315,7 @@
           <a href="media/zoo/credits.html#livecell-phase-contrast">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="gelgenie-universal-v1" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="GelGenie GelGenie Universal Electrophoresis, Gel, Bands Gel electrophoresis. Start here and review faint, overlapping or sharp bands. Electrophoresis Gel Bands">
+      <article class="model-entry" id="gelgenie-universal-v1" data-family="GelGenie" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="GelGenie GelGenie Universal Electrophoresis, Gel, Bands Gel electrophoresis. Start here and review faint, overlapping or sharp bands. Electrophoresis Gel Bands">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/gelgenie-universal-v1/overlay.webp" data-title="GelGenie Universal — Candidate gel bands" data-input="media/zoo/gelgenie-universal-v1/original.webp" data-result="media/zoo/gelgenie-universal-v1/overlay.webp">
@@ -330,7 +340,7 @@
           <a href="media/zoo/credits.html#gelgenie-universal-v1">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-b-em-organelles" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Base (ViT-B) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-b-em-organelles" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Base (ViT-B) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-b-em-organelles/overlay.webp" data-title="µSAM EM organelles Base — Overlay" data-input="media/zoo/micro-sam-vit-b-em-organelles/original.webp" data-result="media/zoo/micro-sam-vit-b-em-organelles/overlay.webp">
@@ -355,7 +365,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-b-em-organelles">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="stardist-2d-versatile-fluo" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="StarDist Versatile Fluorescence Nuclei StarDist Versatile Fluorescence Nuclei Crowded fluorescence nuclei (2D) 2D fluorescence (DAPI, Hoechst &amp; nuclear stains) 2D fluorescence nuclei DAPI / Hoechst / nuclear stains Dense crowded nuclei">
+      <article class="model-entry" id="stardist-2d-versatile-fluo" data-family="StarDist" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="StarDist Versatile Fluorescence Nuclei StarDist Versatile Fluorescence Nuclei Crowded fluorescence nuclei (2D) 2D fluorescence (DAPI, Hoechst &amp; nuclear stains) 2D fluorescence nuclei DAPI / Hoechst / nuclear stains Dense crowded nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/stardist-2d-versatile-fluo/overlay.webp" data-title="StarDist Versatile Fluorescence Nuclei — Overlay" data-input="media/zoo/stardist-2d-versatile-fluo/original.webp" data-result="media/zoo/stardist-2d-versatile-fluo/overlay.webp">
@@ -380,7 +390,7 @@
           <a href="media/zoo/credits.html#stardist-2d-versatile-fluo">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-ovules-ds1x" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="PlantSeg for Arabidopsis ovules PlantSeg for Arabidopsis ovules Cells in fixed Arabidopsis ovules 3D confocal cell-wall fluorescence plant tissue confocal cell wall ZYX">
+      <article class="model-entry" id="plantseg-ovules-ds1x" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="PlantSeg for Arabidopsis ovules PlantSeg for Arabidopsis ovules Cells in fixed Arabidopsis ovules 3D confocal cell-wall fluorescence plant tissue confocal cell wall ZYX">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-ovules-ds1x/original.webp" data-title="PlantSeg for Arabidopsis ovules — Input">
@@ -430,7 +440,7 @@
           <a href="media/zoo/credits.html#dynacell-ipsc-nucleus">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cellpose-sam" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Cellpose-SAM v2 Cellpose-SAM original Whole cells &amp; cytoplasm (2D) Brightfield, phase-contrast &amp; 2D fluorescence 2D whole cells &amp; cytoplasm Brightfield &amp; phase-contrast 2D fluorescence">
+      <article class="model-entry" id="cellpose-sam" data-family="Cellpose-SAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Cellpose-SAM v2 Cellpose-SAM original Whole cells &amp; cytoplasm (2D) Brightfield, phase-contrast &amp; 2D fluorescence 2D whole cells &amp; cytoplasm Brightfield &amp; phase-contrast 2D fluorescence">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cellpose-sam/overlay.webp" data-title="Cellpose-SAM original — Overlay" data-input="media/zoo/cellpose-sam/original.webp" data-result="media/zoo/cellpose-sam/overlay.webp">
@@ -455,7 +465,7 @@
           <a href="media/zoo/credits.html#cellpose-sam">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-t-lm" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM Tiny (ViT-T) One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-t-lm" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM Tiny (ViT-T) One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-t-lm/overlay.webp" data-title="µSAM LM Tiny — Overlay" data-input="media/zoo/micro-sam-vit-t-lm/original.webp" data-result="media/zoo/micro-sam-vit-t-lm/overlay.webp">
@@ -480,7 +490,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-t-lm">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-b-lm" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="μSAM for light and electron microscopy μSAM Light Microscopy Generalist One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-b-lm" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="μSAM for light and electron microscopy μSAM Light Microscopy Generalist One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-b-lm/overlay.webp" data-title="µSAM LM Base — Overlay" data-input="media/zoo/micro-sam-vit-b-lm/original.webp" data-result="media/zoo/micro-sam-vit-b-lm/overlay.webp">
@@ -505,7 +515,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-b-lm">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-l-lm" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM Large (ViT-L) One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-l-lm" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM Large (ViT-L) One object selected by a box One native scalar light microscopy plane 2D light microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-l-lm/overlay.webp" data-title="µSAM LM Large — Overlay" data-input="media/zoo/micro-sam-vit-l-lm/original.webp" data-result="media/zoo/micro-sam-vit-l-lm/overlay.webp">
@@ -530,7 +540,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-l-lm">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-t-em-organelles" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Tiny (ViT-T) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-t-em-organelles" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Tiny (ViT-T) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-t-em-organelles/overlay.webp" data-title="µSAM EM organelles Tiny — Overlay" data-input="media/zoo/micro-sam-vit-t-em-organelles/original.webp" data-result="media/zoo/micro-sam-vit-t-em-organelles/overlay.webp">
@@ -555,7 +565,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-t-em-organelles">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="micro-sam-vit-l-em-organelles" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Large (ViT-L) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
+      <article class="model-entry" id="micro-sam-vit-l-em-organelles" data-family="µSAM" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="μSAM for light and electron microscopy µSAM EM organelles · Large (ViT-L) One mitochondrion or nucleus selected by a box One native scalar electron microscopy plane 2D electron microscopy Box prompt">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/micro-sam-vit-l-em-organelles/overlay.webp" data-title="µSAM EM organelles Large — Overlay" data-input="media/zoo/micro-sam-vit-l-em-organelles/original.webp" data-result="media/zoo/micro-sam-vit-l-em-organelles/overlay.webp">
@@ -580,7 +590,7 @@
           <a href="media/zoo/credits.html#micro-sam-vit-l-em-organelles">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="stardist-2d-paper-dsb2018" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="StarDist Versatile Fluorescence Nuclei StarDist 2D · DSB 2018 Crowded fluorescence nuclei (2D) 2D fluorescence (DAPI, Hoechst &amp; nuclear stains) 2D fluorescence nuclei DAPI / Hoechst / nuclear stains Dense crowded nuclei">
+      <article class="model-entry" id="stardist-2d-paper-dsb2018" data-family="StarDist" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="StarDist Versatile Fluorescence Nuclei StarDist 2D · DSB 2018 Crowded fluorescence nuclei (2D) 2D fluorescence (DAPI, Hoechst &amp; nuclear stains) 2D fluorescence nuclei DAPI / Hoechst / nuclear stains Dense crowded nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/stardist-2d-paper-dsb2018/overlay.webp" data-title="StarDist 2D DSB 2018 — Overlay" data-input="media/zoo/stardist-2d-paper-dsb2018/original.webp" data-result="media/zoo/stardist-2d-paper-dsb2018/overlay.webp">
@@ -655,7 +665,7 @@
           <a href="media/zoo/credits.html#mouse-embryo-live-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="instanseg-fluorescence" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="InstanSeg for fluorescence InstanSeg for fluorescence Nuclei and whole cells in multiplex fluorescence images 2D fluorescence and multiplex tissue imaging Multiplex fluorescence Nuclei Whole cells">
+      <article class="model-entry" id="instanseg-fluorescence" data-family="InstanSeg" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="InstanSeg for fluorescence InstanSeg for fluorescence Nuclei and whole cells in multiplex fluorescence images 2D fluorescence and multiplex tissue imaging Multiplex fluorescence Nuclei Whole cells">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/instanseg-fluorescence/overlay.webp" data-title="InstanSeg for fluorescence — Whole-cell outlines" data-input="media/zoo/instanseg-fluorescence/original.webp" data-result="media/zoo/instanseg-fluorescence/overlay.webp">
@@ -755,7 +765,7 @@
           <a href="media/zoo/credits.html#mindgrab">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="stardist-tapenade-3d" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="Tapenade StarDist 3D Tapenade StarDist 3D Gastruloid nuclei 3D nuclear fluorescence from whole-mount two-photon microscopy Gastruloids Two-photon fluorescence 3D nuclei">
+      <article class="model-entry" id="stardist-tapenade-3d" data-family="StarDist" data-task="Segmentation" data-setup="local" data-route="local" data-route-beta3="local" data-search="Tapenade StarDist 3D Tapenade StarDist 3D Gastruloid nuclei 3D nuclear fluorescence from whole-mount two-photon microscopy Gastruloids Two-photon fluorescence 3D nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/stardist-tapenade-3d/overlay.webp" data-title="Tapenade StarDist 3D — Nuclear contours" data-input="media/zoo/stardist-tapenade-3d/original.webp" data-result="media/zoo/stardist-tapenade-3d/overlay.webp">
@@ -780,7 +790,7 @@
           <a href="media/zoo/credits.html#stardist-tapenade-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="n2v2-sem" data-task="Restoration" data-setup="external" data-route="external" data-route-beta3="external" data-search="Noise2Void 2 for SEM Noise2Void 2 for SEM Cellular ultrastructure 2D scanning electron microscopy Electron microscopy 2D Denoising">
+      <article class="model-entry" id="n2v2-sem" data-family="Noise2Void" data-task="Restoration" data-setup="external" data-route="external" data-route-beta3="external" data-search="Noise2Void 2 for SEM Noise2Void 2 for SEM Cellular ultrastructure 2D scanning electron microscopy Electron microscopy 2D Denoising">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/n2v2-sem/overlay.webp" data-title="Noise2Void 2 for SEM — Denoised estimate" data-input="media/zoo/n2v2-sem/original.webp" data-result="media/zoo/n2v2-sem/overlay.webp">
@@ -805,7 +815,7 @@
           <a href="media/zoo/credits.html#n2v2-sem">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-general" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · General Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots General">
+      <article class="model-entry" id="spotiflow-general" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · General Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots General">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-general/overlay.webp" data-title="Spotiflow General — Predicted spot centers" data-input="media/zoo/spotiflow-general/original.webp" data-result="media/zoo/spotiflow-general/overlay.webp">
@@ -830,7 +840,7 @@
           <a href="media/zoo/credits.html#spotiflow-general">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-hybiss" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · HybISS Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots HybISS">
+      <article class="model-entry" id="spotiflow-hybiss" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · HybISS Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots HybISS">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-hybiss/overlay.webp" data-title="Spotiflow HybISS — Predicted spot centers" data-input="media/zoo/spotiflow-hybiss/original.webp" data-result="media/zoo/spotiflow-hybiss/overlay.webp">
@@ -855,7 +865,7 @@
           <a href="media/zoo/credits.html#spotiflow-hybiss">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-synth-complex" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · Synthetic Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots Synthetic">
+      <article class="model-entry" id="spotiflow-synth-complex" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · Synthetic Fluorescent spots in one native plane Single-channel 2D fluorescence Fluorescence 2D spots Synthetic">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-synth-complex/overlay.webp" data-title="Spotiflow Synthetic — Predicted spot centers" data-input="media/zoo/spotiflow-synth-complex/original.webp" data-result="media/zoo/spotiflow-synth-complex/overlay.webp">
@@ -880,7 +890,7 @@
           <a href="media/zoo/credits.html#spotiflow-synth-complex">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-synth-3d" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · Synthetic 3D Fluorescent spots in one native Z stack Single-channel 3D fluorescence Fluorescence Z stack Synthetic 3D">
+      <article class="model-entry" id="spotiflow-synth-3d" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · Synthetic 3D Fluorescent spots in one native Z stack Single-channel 3D fluorescence Fluorescence Z stack Synthetic 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-synth-3d/overlay.webp" data-title="Spotiflow Synthetic 3D — 99 candidates" data-input="media/zoo/spotiflow-synth-3d/original.webp" data-result="media/zoo/spotiflow-synth-3d/overlay.webp">
@@ -905,7 +915,7 @@
           <a href="media/zoo/credits.html#spotiflow-synth-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="spotiflow-smfish-3d" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · smFISH 3D Fluorescent spots in one native Z stack Single-channel 3D fluorescence Fluorescence Z stack smFISH 3D">
+      <article class="model-entry" id="spotiflow-smfish-3d" data-family="Spotiflow" data-task="Spot detection" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Spotiflow for live-cell fluorescence Spotiflow · smFISH 3D Fluorescent spots in one native Z stack Single-channel 3D fluorescence Fluorescence Z stack smFISH 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/spotiflow-smfish-3d/overlay.webp" data-title="Spotiflow smFISH 3D — 24 candidates" data-input="media/zoo/spotiflow-smfish-3d/original.webp" data-result="media/zoo/spotiflow-smfish-3d/overlay.webp">
@@ -930,7 +940,7 @@
           <a href="media/zoo/credits.html#spotiflow-smfish-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-stem-2d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg stem 2D PlantSeg stem 2D Arabidopsis, Confocal, 2D Confocal Arabidopsis shoot apex Arabidopsis Confocal 2D">
+      <article class="model-entry" id="plantseg-stem-2d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg stem 2D PlantSeg stem 2D Arabidopsis, Confocal, 2D Confocal Arabidopsis shoot apex Arabidopsis Confocal 2D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-stem-2d/overlay.webp" data-title="PlantSeg stem 2D — Overlay" data-input="media/zoo/plantseg-stem-2d/original.webp" data-result="media/zoo/plantseg-stem-2d/overlay.webp">
@@ -955,7 +965,7 @@
           <a href="media/zoo/credits.html#plantseg-stem-2d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-ovules-2d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovules 2D PlantSeg ovules 2D Arabidopsis, Confocal, 2D Confocal Arabidopsis ovule walls Arabidopsis Confocal 2D">
+      <article class="model-entry" id="plantseg-ovules-2d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovules 2D PlantSeg ovules 2D Arabidopsis, Confocal, 2D Confocal Arabidopsis ovule walls Arabidopsis Confocal 2D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-ovules-2d/overlay.webp" data-title="PlantSeg ovules 2D — Overlay" data-input="media/zoo/plantseg-ovules-2d/original.webp" data-result="media/zoo/plantseg-ovules-2d/overlay.webp">
@@ -980,7 +990,7 @@
           <a href="media/zoo/credits.html#plantseg-ovules-2d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-ovule-nuclei-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovule nuclei PlantSeg ovule nuclei Arabidopsis, Confocal, 3D Confocal Arabidopsis ovule nuclei Arabidopsis Confocal 3D">
+      <article class="model-entry" id="plantseg-ovule-nuclei-3d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovule nuclei PlantSeg ovule nuclei Arabidopsis, Confocal, 3D Confocal Arabidopsis ovule nuclei Arabidopsis Confocal 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-ovule-nuclei-3d/overlay.webp" data-title="PlantSeg ovule nuclei — Overlay" data-input="media/zoo/plantseg-ovule-nuclei-3d/original.webp" data-result="media/zoo/plantseg-ovule-nuclei-3d/overlay.webp">
@@ -1005,7 +1015,7 @@
           <a href="media/zoo/credits.html#plantseg-ovule-nuclei-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-ovules-ds2-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovule walls PlantSeg ovule walls Arabidopsis, Confocal, 3D Confocal Arabidopsis ovule walls at half lateral resolution Arabidopsis Confocal 3D">
+      <article class="model-entry" id="plantseg-ovules-ds2-3d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg ovule walls PlantSeg ovule walls Arabidopsis, Confocal, 3D Confocal Arabidopsis ovule walls at half lateral resolution Arabidopsis Confocal 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-ovules-ds2-3d/overlay.webp" data-title="PlantSeg ovule walls — Overlay" data-input="media/zoo/plantseg-ovules-ds2-3d/original.webp" data-result="media/zoo/plantseg-ovules-ds2-3d/overlay.webp">
@@ -1030,7 +1040,7 @@
           <a href="media/zoo/credits.html#plantseg-ovules-ds2-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-stem-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg stem 3D PlantSeg stem 3D Arabidopsis, Confocal, 3D Confocal Arabidopsis shoot apex Arabidopsis Confocal 3D">
+      <article class="model-entry" id="plantseg-stem-3d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg stem 3D PlantSeg stem 3D Arabidopsis, Confocal, 3D Confocal Arabidopsis shoot apex Arabidopsis Confocal 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-stem-3d/overlay.webp" data-title="PlantSeg stem 3D — Overlay" data-input="media/zoo/plantseg-stem-3d/original.webp" data-result="media/zoo/plantseg-stem-3d/overlay.webp">
@@ -1055,7 +1065,7 @@
           <a href="media/zoo/credits.html#plantseg-stem-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="plantseg-lateral-root-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg lateral root PlantSeg lateral root Arabidopsis, Light sheet, 3D Light-sheet Arabidopsis lateral root primordia Arabidopsis Light sheet 3D">
+      <article class="model-entry" id="plantseg-lateral-root-3d" data-family="PlantSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="PlantSeg lateral root PlantSeg lateral root Arabidopsis, Light sheet, 3D Light-sheet Arabidopsis lateral root primordia Arabidopsis Light sheet 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/plantseg-lateral-root-3d/overlay.webp" data-title="PlantSeg lateral root — Overlay" data-input="media/zoo/plantseg-lateral-root-3d/original.webp" data-result="media/zoo/plantseg-lateral-root-3d/overlay.webp">
@@ -1130,7 +1140,7 @@
           <a href="media/zoo/credits.html#mouse-embryo-fixed-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="gelgenie-finetuned-v1" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="GelGenie GelGenie Fine-tuned Electrophoresis, Gel, Bands Sharper gel bands. Review extra detections around gel edges and wells. Electrophoresis Gel Bands">
+      <article class="model-entry" id="gelgenie-finetuned-v1" data-family="GelGenie" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="GelGenie GelGenie Fine-tuned Electrophoresis, Gel, Bands Sharper gel bands. Review extra detections around gel edges and wells. Electrophoresis Gel Bands">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/gelgenie-finetuned-v1/overlay.webp" data-title="GelGenie Fine-tuned — Candidate gel bands" data-input="media/zoo/gelgenie-finetuned-v1/original.webp" data-result="media/zoo/gelgenie-finetuned-v1/overlay.webp">
@@ -1155,7 +1165,7 @@
           <a href="media/zoo/credits.html#gelgenie-finetuned-v1">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-multiresunet-cells" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for bacterial cells MultiResUNet for bacterial cells Fluorescence, DeepBacs Widefield bacterial fluorescence (DeepBacs) Fluorescence DeepBacs">
+      <article class="model-entry" id="biapy-multiresunet-cells" data-family="BiaPy for bacterial cells" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for bacterial cells MultiResUNet for bacterial cells Fluorescence, DeepBacs Widefield bacterial fluorescence (DeepBacs) Fluorescence DeepBacs">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-multiresunet-cells/overlay.webp" data-title="MultiResUNet for bacterial cells — Candidate cell regions" data-input="media/zoo/biapy-multiresunet-cells/original.webp" data-result="media/zoo/biapy-multiresunet-cells/overlay.webp">
@@ -1180,7 +1190,7 @@
           <a href="media/zoo/credits.html#biapy-multiresunet-cells">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-multiresunet-nuclei" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for nuclei MultiResUNet for nuclei Fluorescence, Nuclei Fluorescence nuclei (2018 Data Science Bowl subset) Fluorescence Nuclei">
+      <article class="model-entry" id="biapy-multiresunet-nuclei" data-family="BiaPy for nuclei" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for nuclei MultiResUNet for nuclei Fluorescence, Nuclei Fluorescence nuclei (2018 Data Science Bowl subset) Fluorescence Nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-multiresunet-nuclei/overlay.webp" data-title="MultiResUNet for nuclei — Candidate nuclear regions" data-input="media/zoo/biapy-multiresunet-nuclei/original.webp" data-result="media/zoo/biapy-multiresunet-nuclei/overlay.webp">
@@ -1205,7 +1215,7 @@
           <a href="media/zoo/credits.html#biapy-multiresunet-nuclei">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-multiresunet-mitochondria" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for mitochondria MultiResUNet for mitochondria EM, Mitochondria, Lucchi++ Electron microscopy of mitochondria (Lucchi++) EM Mitochondria Lucchi++">
+      <article class="model-entry" id="biapy-multiresunet-mitochondria" data-family="BiaPy for mitochondria" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for mitochondria MultiResUNet for mitochondria EM, Mitochondria, Lucchi++ Electron microscopy of mitochondria (Lucchi++) EM Mitochondria Lucchi++">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-multiresunet-mitochondria/overlay.webp" data-title="MultiResUNet for mitochondria — Mitochondrial score" data-input="media/zoo/biapy-multiresunet-mitochondria/original.webp" data-result="media/zoo/biapy-multiresunet-mitochondria/overlay.webp">
@@ -1230,7 +1240,7 @@
           <a href="media/zoo/credits.html#biapy-multiresunet-mitochondria">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-resunetpp-cells" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for bacterial cells ResUNet++ for bacterial cells Fluorescence, DeepBacs Widefield bacterial fluorescence (DeepBacs) Fluorescence DeepBacs">
+      <article class="model-entry" id="biapy-resunetpp-cells" data-family="BiaPy for bacterial cells" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for bacterial cells ResUNet++ for bacterial cells Fluorescence, DeepBacs Widefield bacterial fluorescence (DeepBacs) Fluorescence DeepBacs">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-resunetpp-cells/overlay.webp" data-title="ResUNet++ for bacterial cells — Candidate cell regions" data-input="media/zoo/biapy-resunetpp-cells/original.webp" data-result="media/zoo/biapy-resunetpp-cells/overlay.webp">
@@ -1255,7 +1265,7 @@
           <a href="media/zoo/credits.html#biapy-resunetpp-cells">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-resunetpp-nuclei" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for nuclei ResUNet++ for nuclei Fluorescence, Nuclei Fluorescence nuclei (2018 Data Science Bowl subset) Fluorescence Nuclei">
+      <article class="model-entry" id="biapy-resunetpp-nuclei" data-family="BiaPy for nuclei" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for nuclei ResUNet++ for nuclei Fluorescence, Nuclei Fluorescence nuclei (2018 Data Science Bowl subset) Fluorescence Nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-resunetpp-nuclei/overlay.webp" data-title="ResUNet++ for nuclei — Candidate nuclear regions" data-input="media/zoo/biapy-resunetpp-nuclei/original.webp" data-result="media/zoo/biapy-resunetpp-nuclei/overlay.webp">
@@ -1280,7 +1290,7 @@
           <a href="media/zoo/credits.html#biapy-resunetpp-nuclei">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="biapy-resunetpp-mitochondria" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for mitochondria ResUNet++ for mitochondria EM, Mitochondria, Lucchi++ Electron microscopy of mitochondria (Lucchi++) EM Mitochondria Lucchi++">
+      <article class="model-entry" id="biapy-resunetpp-mitochondria" data-family="BiaPy for mitochondria" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="BiaPy for mitochondria ResUNet++ for mitochondria EM, Mitochondria, Lucchi++ Electron microscopy of mitochondria (Lucchi++) EM Mitochondria Lucchi++">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/biapy-resunetpp-mitochondria/overlay.webp" data-title="ResUNet++ for mitochondria — Mitochondrial score" data-input="media/zoo/biapy-resunetpp-mitochondria/original.webp" data-result="media/zoo/biapy-resunetpp-mitochondria/overlay.webp">
@@ -1305,7 +1315,7 @@
           <a href="media/zoo/credits.html#biapy-resunetpp-mitochondria">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="n2v2-sem-torch" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for SEM N2V2 for SEM SEM, Electron microscopy Scanning electron microscopy, Buchholz et al. SEM example acquisition SEM Electron microscopy">
+      <article class="model-entry" id="n2v2-sem-torch" data-family="Noise2Void" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for SEM N2V2 for SEM SEM, Electron microscopy Scanning electron microscopy, Buchholz et al. SEM example acquisition SEM Electron microscopy">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/n2v2-sem-torch/overlay.webp" data-title="N2V2 for SEM — Denoised estimate" data-input="media/zoo/n2v2-sem-torch/original.webp" data-result="media/zoo/n2v2-sem-torch/overlay.webp">
@@ -1330,7 +1340,7 @@
           <a href="media/zoo/credits.html#n2v2-sem-torch">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="n2v-sem-torch" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for SEM Noise2Void for SEM SEM, Electron microscopy Scanning electron microscopy, Buchholz et al. SEM example acquisition SEM Electron microscopy">
+      <article class="model-entry" id="n2v-sem-torch" data-family="Noise2Void" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for SEM Noise2Void for SEM SEM, Electron microscopy Scanning electron microscopy, Buchholz et al. SEM example acquisition SEM Electron microscopy">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/n2v-sem-torch/overlay.webp" data-title="Noise2Void for SEM — Denoised estimate" data-input="media/zoo/n2v-sem-torch/original.webp" data-result="media/zoo/n2v-sem-torch/overlay.webp">
@@ -1355,7 +1365,7 @@
           <a href="media/zoo/credits.html#n2v-sem-torch">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="n2v-hagen-torch" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for actin Noise2Void for actin Fluorescence, Microscopy Laser-scanning confocal fluorescence, bovine pulmonary artery endothelial actin Fluorescence Microscopy">
+      <article class="model-entry" id="n2v-hagen-torch" data-family="Noise2Void" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for actin Noise2Void for actin Fluorescence, Microscopy Laser-scanning confocal fluorescence, bovine pulmonary artery endothelial actin Fluorescence Microscopy">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/n2v-hagen-torch/overlay.webp" data-title="Noise2Void for actin — Denoised estimate" data-input="media/zoo/n2v-hagen-torch/original.webp" data-result="media/zoo/n2v-hagen-torch/overlay.webp">
@@ -1380,7 +1390,7 @@
           <a href="media/zoo/credits.html#n2v-hagen-torch">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="n2v-mouse-nuclei-torch" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for mouse nuclei Noise2Void for mouse nuclei Fluorescence, Microscopy Mouse skull nuclei, DenoiSeg n20 benchmark with added noise Fluorescence Microscopy">
+      <article class="model-entry" id="n2v-mouse-nuclei-torch" data-family="Noise2Void" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="Noise2Void for mouse nuclei Noise2Void for mouse nuclei Fluorescence, Microscopy Mouse skull nuclei, DenoiSeg n20 benchmark with added noise Fluorescence Microscopy">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/n2v-mouse-nuclei-torch/overlay.webp" data-title="Noise2Void for mouse nuclei — Denoised estimate" data-input="media/zoo/n2v-mouse-nuclei-torch/original.webp" data-result="media/zoo/n2v-mouse-nuclei-torch/overlay.webp">
@@ -1430,7 +1440,7 @@
           <a href="media/zoo/credits.html#structn2v-convallaria-torch">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="nafnet-nuclei" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for nuclei NAFNet for nuclei Fluorescence, Denoising, nuclei Widefield and confocal fluorescence microscopy of nuclei Fluorescence Denoising nuclei">
+      <article class="model-entry" id="nafnet-nuclei" data-family="NAFNet" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for nuclei NAFNet for nuclei Fluorescence, Denoising, nuclei Widefield and confocal fluorescence microscopy of nuclei Fluorescence Denoising nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/nafnet-nuclei/overlay.webp" data-title="NAFNet for nuclei — Denoised estimate" data-input="media/zoo/nafnet-nuclei/original.webp" data-result="media/zoo/nafnet-nuclei/overlay.webp">
@@ -1455,7 +1465,7 @@
           <a href="media/zoo/credits.html#nafnet-nuclei">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="nafnet-planaria" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Planaria NAFNet for Planaria Fluorescence, Denoising, Planaria One spinning-disk fluorescence plane from CARE Schmidtea mediterranea stacks Fluorescence Denoising Planaria">
+      <article class="model-entry" id="nafnet-planaria" data-family="NAFNet" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Planaria NAFNet for Planaria Fluorescence, Denoising, Planaria One spinning-disk fluorescence plane from CARE Schmidtea mediterranea stacks Fluorescence Denoising Planaria">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/nafnet-planaria/overlay.webp" data-title="NAFNet for Planaria — Denoised estimate" data-input="media/zoo/nafnet-planaria/original.webp" data-result="media/zoo/nafnet-planaria/overlay.webp">
@@ -1480,7 +1490,7 @@
           <a href="media/zoo/credits.html#nafnet-planaria">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="nafnet-poisson-gaussian" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Poisson–Gaussian noise NAFNet for Poisson–Gaussian noise Fluorescence, Denoising, Poisson–Gaussian noise Confocal, two-photon and widefield fluorescence with Poisson-Gaussian noise Fluorescence Denoising Poisson–Gaussian noise">
+      <article class="model-entry" id="nafnet-poisson-gaussian" data-family="NAFNet" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Poisson–Gaussian noise NAFNet for Poisson–Gaussian noise Fluorescence, Denoising, Poisson–Gaussian noise Confocal, two-photon and widefield fluorescence with Poisson-Gaussian noise Fluorescence Denoising Poisson–Gaussian noise">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/nafnet-poisson-gaussian/overlay.webp" data-title="NAFNet for Poisson–Gaussian noise — Denoised estimate" data-input="media/zoo/nafnet-poisson-gaussian/original.webp" data-result="media/zoo/nafnet-poisson-gaussian/overlay.webp">
@@ -1505,7 +1515,7 @@
           <a href="media/zoo/credits.html#nafnet-poisson-gaussian">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="nafnet-tribolium" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Tribolium NAFNet for Tribolium Fluorescence, Denoising, Tribolium One multiphoton fluorescence plane from CARE Tribolium castaneum stacks Fluorescence Denoising Tribolium">
+      <article class="model-entry" id="nafnet-tribolium" data-family="NAFNet" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="NAFNet for Tribolium NAFNet for Tribolium Fluorescence, Denoising, Tribolium One multiphoton fluorescence plane from CARE Tribolium castaneum stacks Fluorescence Denoising Tribolium">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/nafnet-tribolium/overlay.webp" data-title="NAFNet for Tribolium — Denoised estimate" data-input="media/zoo/nafnet-tribolium/original.webp" data-result="media/zoo/nafnet-tribolium/overlay.webp">
@@ -1605,7 +1615,7 @@
           <a href="media/zoo/credits.html#phase-pancreatic-unet">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="scsplit-htlif24" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="scSplit microtubules and centromeres scSplit microtubules and centromeres Fluorescence, Signal separation, HeLa, microtubules and centromeres, 2D Fixed HeLa cells, 500 ms spinning disk, microtubules and centromeres imaged together Fluorescence Signal separation HeLa microtubules and centromeres 2D">
+      <article class="model-entry" id="scsplit-htlif24" data-family="scSplit" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="scSplit microtubules and centromeres scSplit microtubules and centromeres Fluorescence, Signal separation, HeLa, microtubules and centromeres, 2D Fixed HeLa cells, 500 ms spinning disk, microtubules and centromeres imaged together Fluorescence Signal separation HeLa microtubules and centromeres 2D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/scsplit-htlif24/overlay.webp" data-title="scSplit microtubules and centromeres — Predicted components" data-input="media/zoo/scsplit-htlif24/original.webp" data-result="media/zoo/scsplit-htlif24/overlay.webp">
@@ -1630,7 +1640,7 @@
           <a href="media/zoo/credits.html#scsplit-htlif24">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="scsplit-htt24" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="scSplit Golgi and SOX2 scSplit Golgi and SOX2 Fluorescence, Signal separation, Ferret, Golgi and SOX2, 2D Fixed E37 ferret brain sections, confocal GRASP65 and SOX2 imaged together Fluorescence Signal separation Ferret Golgi and SOX2 2D">
+      <article class="model-entry" id="scsplit-htt24" data-family="scSplit" data-task="Restoration" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="scSplit Golgi and SOX2 scSplit Golgi and SOX2 Fluorescence, Signal separation, Ferret, Golgi and SOX2, 2D Fixed E37 ferret brain sections, confocal GRASP65 and SOX2 imaged together Fluorescence Signal separation Ferret Golgi and SOX2 2D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/scsplit-htt24/overlay.webp" data-title="scSplit Golgi and SOX2 — Predicted components" data-input="media/zoo/scsplit-htt24/original.webp" data-result="media/zoo/scsplit-htt24/overlay.webp">
@@ -1655,7 +1665,7 @@
           <a href="media/zoo/credits.html#scsplit-htt24">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cochlea-ihc" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet inner hair cells CochleaNet inner hair cells Cochlea, Light sheet, VGlut3, 3D VGlut3 light-sheet fluorescence in cleared mouse and gerbil cochleae Cochlea Light sheet VGlut3 3D">
+      <article class="model-entry" id="cochlea-ihc" data-family="CochleaNet" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet inner hair cells CochleaNet inner hair cells Cochlea, Light sheet, VGlut3, 3D VGlut3 light-sheet fluorescence in cleared mouse and gerbil cochleae Cochlea Light sheet VGlut3 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cochlea-ihc/overlay.webp" data-title="CochleaNet inner hair cells — Inner hair cell score" data-input="media/zoo/cochlea-ihc/original.webp" data-result="media/zoo/cochlea-ihc/overlay.webp">
@@ -1680,7 +1690,7 @@
           <a href="media/zoo/credits.html#cochlea-ihc">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cochlea-sgn" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet spiral ganglion neurons CochleaNet spiral ganglion neurons Cochlea, Light sheet, parvalbumin, 3D Parvalbumin light-sheet fluorescence of neuronal somata in cleared mouse cochleae Cochlea Light sheet parvalbumin 3D">
+      <article class="model-entry" id="cochlea-sgn" data-family="CochleaNet" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet spiral ganglion neurons CochleaNet spiral ganglion neurons Cochlea, Light sheet, parvalbumin, 3D Parvalbumin light-sheet fluorescence of neuronal somata in cleared mouse cochleae Cochlea Light sheet parvalbumin 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cochlea-sgn/overlay.webp" data-title="CochleaNet spiral ganglion neurons — Spiral ganglion soma score" data-input="media/zoo/cochlea-sgn/original.webp" data-result="media/zoo/cochlea-sgn/overlay.webp">
@@ -1705,7 +1715,7 @@
           <a href="media/zoo/credits.html#cochlea-sgn">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cochlea-ihc-lowres" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet inner hair cells CochleaNet inner hair cells — lower resolution Cochlea, Light sheet, Myosin VIIa, calretinin or VGlut3, 3D Myosin VIIa, calretinin or VGlut3 light-sheet fluorescence in cleared cochleae Cochlea Light sheet Myosin VIIa, calretinin or VGlut3 3D">
+      <article class="model-entry" id="cochlea-ihc-lowres" data-family="CochleaNet" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet inner hair cells CochleaNet inner hair cells — lower resolution Cochlea, Light sheet, Myosin VIIa, calretinin or VGlut3, 3D Myosin VIIa, calretinin or VGlut3 light-sheet fluorescence in cleared cochleae Cochlea Light sheet Myosin VIIa, calretinin or VGlut3 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cochlea-ihc-lowres/overlay.webp" data-title="CochleaNet inner hair cells — lower resolution — Inner hair cell score" data-input="media/zoo/cochlea-ihc-lowres/original.webp" data-result="media/zoo/cochlea-ihc-lowres/overlay.webp">
@@ -1730,7 +1740,7 @@
           <a href="media/zoo/credits.html#cochlea-ihc-lowres">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cochlea-sgn-lowres" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet spiral ganglion neurons CochleaNet spiral ganglion neurons — lower resolution Cochlea, Light sheet, parvalbumin, 3D Parvalbumin light-sheet fluorescence in cleared mouse and marmoset cochleae Cochlea Light sheet parvalbumin 3D">
+      <article class="model-entry" id="cochlea-sgn-lowres" data-family="CochleaNet" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet spiral ganglion neurons CochleaNet spiral ganglion neurons — lower resolution Cochlea, Light sheet, parvalbumin, 3D Parvalbumin light-sheet fluorescence in cleared mouse and marmoset cochleae Cochlea Light sheet parvalbumin 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cochlea-sgn-lowres/overlay.webp" data-title="CochleaNet spiral ganglion neurons — lower resolution — Spiral ganglion soma score" data-input="media/zoo/cochlea-sgn-lowres/original.webp" data-result="media/zoo/cochlea-sgn-lowres/overlay.webp">
@@ -1755,7 +1765,7 @@
           <a href="media/zoo/credits.html#cochlea-sgn-lowres">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cochlea-ribbon" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet ribbon response CochleaNet ribbon response Cochlea, Light sheet, CtBP2, 3D CtBP2 light-sheet fluorescence in cleared mouse cochleae Cochlea Light sheet CtBP2 3D">
+      <article class="model-entry" id="cochlea-ribbon" data-family="CochleaNet" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CochleaNet ribbon response CochleaNet ribbon response Cochlea, Light sheet, CtBP2, 3D CtBP2 light-sheet fluorescence in cleared mouse cochleae Cochlea Light sheet CtBP2 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cochlea-ribbon/overlay.webp" data-title="CochleaNet ribbon response — Signed ribbon heatmap" data-input="media/zoo/cochlea-ribbon/original.webp" data-result="media/zoo/cochlea-ribbon/overlay.webp">
@@ -1880,7 +1890,7 @@
           <a href="media/zoo/credits.html#em-platynereis-nuclei-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="mgx-boundaries-2d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 2D MorphoGraphX plant boundaries 2D MorphoGraphX, Cell walls, Plants, 2D Plant cell walls in brightfield, DIC, epidermal imprints, confocal sections or SEM MorphoGraphX Cell walls Plants 2D">
+      <article class="model-entry" id="mgx-boundaries-2d" data-family="MorphoGraphX" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 2D MorphoGraphX plant boundaries 2D MorphoGraphX, Cell walls, Plants, 2D Plant cell walls in brightfield, DIC, epidermal imprints, confocal sections or SEM MorphoGraphX Cell walls Plants 2D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/mgx-boundaries-2d/overlay.webp" data-title="MorphoGraphX plant boundaries 2D — Boundary score" data-input="media/zoo/mgx-boundaries-2d/original.webp" data-result="media/zoo/mgx-boundaries-2d/overlay.webp">
@@ -1905,7 +1915,7 @@
           <a href="media/zoo/credits.html#mgx-boundaries-2d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="mgx-boundaries-fine-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D Fine MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.25 µm per voxel MorphoGraphX Cell walls Plants 3D">
+      <article class="model-entry" id="mgx-boundaries-fine-3d" data-family="MorphoGraphX" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D Fine MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.25 µm per voxel MorphoGraphX Cell walls Plants 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/mgx-boundaries-fine-3d/overlay.webp" data-title="MorphoGraphX plant boundaries 3D Fine — Boundary score" data-input="media/zoo/mgx-boundaries-fine-3d/original.webp" data-result="media/zoo/mgx-boundaries-fine-3d/overlay.webp">
@@ -1930,7 +1940,7 @@
           <a href="media/zoo/credits.html#mgx-boundaries-fine-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="mgx-boundaries-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.5 µm per voxel MorphoGraphX Cell walls Plants 3D">
+      <article class="model-entry" id="mgx-boundaries-3d" data-family="MorphoGraphX" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.5 µm per voxel MorphoGraphX Cell walls Plants 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/mgx-boundaries-3d/overlay.webp" data-title="MorphoGraphX plant boundaries 3D — Boundary score" data-input="media/zoo/mgx-boundaries-3d/original.webp" data-result="media/zoo/mgx-boundaries-3d/overlay.webp">
@@ -1955,7 +1965,7 @@
           <a href="media/zoo/credits.html#mgx-boundaries-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="mgx-boundaries-light-3d" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D Light MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.5 µm per voxel MorphoGraphX Cell walls Plants 3D">
+      <article class="model-entry" id="mgx-boundaries-light-3d" data-family="MorphoGraphX" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="MorphoGraphX plant boundaries 3D MorphoGraphX plant boundaries 3D Light MorphoGraphX, Cell walls, Plants, 3D Confocal plant cell walls at approximately 0.5 µm per voxel MorphoGraphX Cell walls Plants 3D">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/mgx-boundaries-light-3d/overlay.webp" data-title="MorphoGraphX plant boundaries 3D Light — Boundary score" data-input="media/zoo/mgx-boundaries-light-3d/original.webp" data-result="media/zoo/mgx-boundaries-light-3d/overlay.webp">
@@ -2080,7 +2090,7 @@
           <a href="media/zoo/credits.html#trailmap-axon-210409">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cocomasld-psr-collagen" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CoCoMASLD collagen CoCoMASLD collagen Liver, Picrosirius red, Histology, PSR Picrosirius red liver sections scanned in brightfield at 40× Liver Picrosirius red Histology PSR">
+      <article class="model-entry" id="cocomasld-psr-collagen" data-family="CoCoMASLD" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CoCoMASLD collagen CoCoMASLD collagen Liver, Picrosirius red, Histology, PSR Picrosirius red liver sections scanned in brightfield at 40× Liver Picrosirius red Histology PSR">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cocomasld-psr-collagen/overlay.webp" data-title="CoCoMASLD collagen — Collagen score" data-input="media/zoo/cocomasld-psr-collagen/original.webp" data-result="media/zoo/cocomasld-psr-collagen/overlay.webp">
@@ -2105,7 +2115,7 @@
           <a href="media/zoo/credits.html#cocomasld-psr-collagen">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="cocomasld-psr-tissue" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CoCoMASLD tissue CoCoMASLD tissue Liver, Picrosirius red, Histology, PSR Picrosirius red liver sections scanned in brightfield at 40× Liver Picrosirius red Histology PSR">
+      <article class="model-entry" id="cocomasld-psr-tissue" data-family="CoCoMASLD" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="CoCoMASLD tissue CoCoMASLD tissue Liver, Picrosirius red, Histology, PSR Picrosirius red liver sections scanned in brightfield at 40× Liver Picrosirius red Histology PSR">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/cocomasld-psr-tissue/overlay.webp" data-title="CoCoMASLD tissue — Tissue score" data-input="media/zoo/cocomasld-psr-tissue/original.webp" data-result="media/zoo/cocomasld-psr-tissue/overlay.webp">
@@ -2155,7 +2165,7 @@
           <a href="media/zoo/credits.html#subcell-3d">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-8f-mixed" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 8F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-8f-mixed" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 8F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-8f-mixed/overlay.webp" data-title="DeepD3 8F (mixed) — Dendrite and spine scores" data-input="media/zoo/deepd3-8f-mixed/original.webp" data-result="media/zoo/deepd3-8f-mixed/overlay.webp">
@@ -2180,7 +2190,7 @@
           <a href="media/zoo/credits.html#deepd3-8f-mixed">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-16f-mixed" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 16F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-16f-mixed" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 16F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-16f-mixed/overlay.webp" data-title="DeepD3 16F (mixed) — Dendrite and spine scores" data-input="media/zoo/deepd3-16f-mixed/original.webp" data-result="media/zoo/deepd3-16f-mixed/overlay.webp">
@@ -2205,7 +2215,7 @@
           <a href="media/zoo/credits.html#deepd3-16f-mixed">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-32f-mixed" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 32F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-32f-mixed" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 32F (mixed) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-32f-mixed/overlay.webp" data-title="DeepD3 32F (mixed) — Dendrite and spine scores" data-input="media/zoo/deepd3-32f-mixed/original.webp" data-result="media/zoo/deepd3-32f-mixed/overlay.webp">
@@ -2230,7 +2240,7 @@
           <a href="media/zoo/credits.html#deepd3-32f-mixed">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-8f-94nm" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 8F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-8f-94nm" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 8F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-8f-94nm/overlay.webp" data-title="DeepD3 8F (94 nm) — Dendrite and spine scores" data-input="media/zoo/deepd3-8f-94nm/original.webp" data-result="media/zoo/deepd3-8f-94nm/overlay.webp">
@@ -2255,7 +2265,7 @@
           <a href="media/zoo/credits.html#deepd3-8f-94nm">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-16f-94nm" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 16F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-16f-94nm" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 16F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-16f-94nm/overlay.webp" data-title="DeepD3 16F (94 nm) — Dendrite and spine scores" data-input="media/zoo/deepd3-16f-94nm/original.webp" data-result="media/zoo/deepd3-16f-94nm/overlay.webp">
@@ -2280,7 +2290,7 @@
           <a href="media/zoo/credits.html#deepd3-16f-94nm">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="deepd3-32f-94nm" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 32F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
+      <article class="model-entry" id="deepd3-32f-94nm" data-family="DeepD3" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="DeepD3 DeepD3 32F (94 nm) Neurons, Two-photon, Confocal Dendrites and spines in two-photon or confocal neuronal fluorescence Neurons Two-photon Confocal">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/deepd3-32f-94nm/overlay.webp" data-title="DeepD3 32F (94 nm) — Dendrite and spine scores" data-input="media/zoo/deepd3-32f-94nm/original.webp" data-result="media/zoo/deepd3-32f-94nm/overlay.webp">
@@ -2330,7 +2340,7 @@
           <a href="media/zoo/credits.html#mitosegnet">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="stardist-2d-versatile-he" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="StarDist versatile H&amp;E StarDist versatile H&amp;E H&amp;E, Brightfield, Histology, Nuclei Candidate nuclei in calibrated brightfield H&amp;E tissue sections (RGB) H&amp;E Brightfield Histology Nuclei">
+      <article class="model-entry" id="stardist-2d-versatile-he" data-family="StarDist" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="StarDist versatile H&amp;E StarDist versatile H&amp;E H&amp;E, Brightfield, Histology, Nuclei Candidate nuclei in calibrated brightfield H&amp;E tissue sections (RGB) H&amp;E Brightfield Histology Nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/stardist-2d-versatile-he/overlay.webp" data-title="StarDist versatile H&amp;E — Nuclear candidates" data-input="media/zoo/stardist-2d-versatile-he/original.webp" data-result="media/zoo/stardist-2d-versatile-he/overlay.webp">
@@ -2355,7 +2365,7 @@
           <a href="media/zoo/credits.html#stardist-2d-versatile-he">Image source, methods and licenses</a>
         </details>
       </article>
-      <article class="model-entry" id="instanseg-brightfield-nuclei" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="InstanSeg brightfield nuclei InstanSeg brightfield nuclei H&amp;E, Brightfield, Histology, Nuclei Candidate nuclei in calibrated brightfield H&amp;E tissue sections (RGB) H&amp;E Brightfield Histology Nuclei">
+      <article class="model-entry" id="instanseg-brightfield-nuclei" data-family="InstanSeg" data-task="Segmentation" data-setup="local" data-route="absent" data-route-beta3="absent" data-search="InstanSeg brightfield nuclei InstanSeg brightfield nuclei H&amp;E, Brightfield, Histology, Nuclei Candidate nuclei in calibrated brightfield H&amp;E tissue sections (RGB) H&amp;E Brightfield Histology Nuclei">
         <div class="model-summary">
           <figure>
             <a class="open-image" href="media/zoo/instanseg-brightfield-nuclei/overlay.webp" data-title="InstanSeg brightfield nuclei — Nuclear candidates" data-input="media/zoo/instanseg-brightfield-nuclei/original.webp" data-result="media/zoo/instanseg-brightfield-nuclei/overlay.webp">
@@ -2479,6 +2489,7 @@
   <dialog id="image-dialog" aria-labelledby="dialog-title">
     <div class="dialog-bar">
       <p id="dialog-title">Model example</p>
+      <select id="dialog-variant" aria-label="Model variant" hidden></select>
       <button type="button" class="switch-pair" aria-controls="dialog-stage" hidden>Show input</button>
       <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
       <a class="original-image">Original image</a>

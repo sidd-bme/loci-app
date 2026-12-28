@@ -11,10 +11,11 @@
 
 ## Explore the workbench
 
-- [Interactive examples](index.html) include linked cell measurements, 16-bit intensity values, segmentation revisions and model comparisons.
+- [Workbench tour](index.html) includes a focusable confocal stack, linked measurements, spatial gene expression, 3D microscopy and plate data.
+- [Agent session](index.html#automation) follows a scripted local MCP comparison and a researcher inspecting the results. [Tool calls and timing](media/motion/agent.json).
 - [Inside the workbench](workbench.html): Annotated real desktop captures, walkthrough recordings, eight desktop themes, and workspace details.
-- [Model Zoo](models.html): 91 choices in development, including 88 in-app, one study-only and two import workflows. Select a public release to see its profiles (17 in Store 1.0.124.0, Windows beta 5 or Mac preview, 15 in Mac beta 3). [Image and model licenses](media/zoo/credits.html).
-- [Sample explorer](examples.html): Interactive 9-section optical stack explorer, Visium CytAssist mouse brain spatial expression maps, cross-field BBBC039 table, and desktop films.
+- [Model Zoo](models.html): 91 choices across 45 model families in development, including 88 in-app, one study-only and two import workflows. Select a public release to see its profiles (17 in Store 1.0.124.0, Windows beta 5 or Mac preview, 15 in Mac beta 3). [Image and model licenses](media/zoo/credits.html).
+- [Sample explorer](examples.html): Interactive 3D shoot tip, Cell Painting matches, 9-section optical stack explorer, Visium CytAssist mouse brain spatial expression maps, cross-field BBBC039 table, and desktop films.
 - [User guide](guide.html): Searchable instructions from installation through measurement, revision review, export, and MCP assistant setup.
 - [Using Loci alongside other tools](compare.html): Interoperability guide and transfer checklist for Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.
 

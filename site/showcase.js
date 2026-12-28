@@ -67,7 +67,7 @@
     const onReflow = () => measure(true);
     let ro = null;
     if (typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(onReflow);
+      ro = new ResizeObserver(() => requestAnimationFrame(onReflow));
       ro.observe(container);
     } else {
       window.addEventListener('resize', onReflow);
@@ -194,6 +194,7 @@
     reduced: reducedMotionQuery,
     prefersReducedMotion,
     crossfadeFrame,
+    seekRecording,
     attachGlider,
     previews: previewManager,
   };
@@ -293,6 +294,48 @@
     sync();
   }
 
+  // Simple static servers sometimes return the whole recording without
+  // supporting byte ranges. Only buffer a local copy on the first manual seek.
+  const buffers = new WeakMap();
+  function seekRecording(video, time) {
+    const buffer = buffers.get(video);
+    if (buffer?.loading) {
+      buffer.time = time;
+    } else if (buffer?.url === video.currentSrc ||
+               (video.seekable.length && video.seekable.end(0) >= time)) {
+      video.currentTime = time;
+    } else {
+      const job = {loading: true, time, src: video.currentSrc, playing: !video.paused};
+      buffers.set(video, job);
+      fetch(job.src, {cache: 'force-cache'}).then(response => {
+        if (!response.ok) throw new Error('Recording unavailable');
+        return response.blob();
+      }).then(blob => {
+        if (video.currentSrc !== job.src) {
+          buffers.delete(video);
+          return;
+        }
+        job.url = URL.createObjectURL(blob);
+        video.addEventListener('loadedmetadata', () => {
+          job.loading = false;
+          if (video.currentSrc === job.url) video.currentTime = job.time;
+          if (job.playing && video.closest('[data-playing]') && previewManager.motionAllowed()) {
+            video.play().catch(() => {});
+          }
+          // Later seeks still read the blob. Release it only when this
+          // recording is replaced. Unloading the document also releases it.
+          video.addEventListener('emptied', () => {
+            URL.revokeObjectURL(job.url);
+            buffers.delete(video);
+          }, {once: true});
+        }, {once: true});
+        video.src = job.url;
+        video.load();
+      }).catch(() => buffers.delete(video));
+    }
+  }
+
+
   function initVolumeOrbit() {
     const orbit = document.querySelector('.volume-orbit');
     const video = orbit?.querySelector('video');
@@ -300,6 +343,63 @@
 
     let visible = false;
     let revision = 0;
+
+    // The clip contains 108 recorded views followed by the return pass.
+    // A drag selects a captured camera position, never an interpolated slice.
+    const range = orbit.querySelector('input');
+    const surface = orbit.querySelector('.optical-frame');
+    const finalFrame = Number(range.max);
+    let resume, drag, moved = false;
+    function position() {
+      const progress = video.currentTime / video.duration;
+      return Math.round(finalFrame * (1 - Math.abs(2 * progress - 1)));
+    }
+    function turn(frame) {
+      if (!allowed()) return;
+      clearTimeout(resume);
+      video.pause();
+      range.value = frame;
+      if (!Number.isFinite(video.duration)) return;
+      const target = video.duration * Number(range.value) / (2 * finalFrame);
+      seekRecording(video, target);
+    }
+    function release() {
+      clearTimeout(resume);
+      resume = setTimeout(syncPlayback, 1400);
+    }
+    video.addEventListener('timeupdate', () => {
+      if (!video.paused && Number.isFinite(video.duration)) range.value = position();
+    });
+    range.addEventListener('input', () => turn(Number(range.value)));
+    range.addEventListener('change', release);
+    range.addEventListener('pointerup', release);
+    range.addEventListener('pointercancel', release);
+    surface.addEventListener('dragstart', event => event.preventDefault());
+    surface.addEventListener('pointerdown', event => {
+      moved = false;
+      if (event.button || !event.isPrimary || !allowed() || video.hidden) return;
+      drag = {id: event.pointerId, x: event.clientX, frame: position()};
+      surface.setPointerCapture(event.pointerId);
+    });
+    surface.addEventListener('pointermove', event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      if (!moved && Math.abs(dx) < 6) return;
+      moved = true;
+      turn(drag.frame + Math.round(dx * finalFrame / (surface.clientWidth * 0.66)));
+    });
+    surface.addEventListener('lostpointercapture', () => {
+      if (moved) release();
+      drag = null;
+    });
+    surface.addEventListener('click', event => {
+      if (moved && event.detail) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      moved = false;
+    });
+
 
     function allowed() {
       return visible && !document.hidden && previewManager.motionAllowed() && !document.querySelector('dialog[open]') && !video.error;
@@ -311,6 +411,7 @@
         video.pause();
         if (!previewManager.motionAllowed() || video.error) {
           video.hidden = true;
+          range.parentElement.hidden = true;
         }
         return;
       }
@@ -320,8 +421,10 @@
     }
 
     video.addEventListener('playing', () => {
-      if (allowed()) video.hidden = false;
-      else {
+      if (allowed()) {
+        video.hidden = false;
+        range.parentElement.hidden = false;
+      } else {
         video.pause();
         video.hidden = true;
       }
@@ -420,6 +523,7 @@
     const img = stage?.querySelector('img');
     const zoomBtn = dialog.querySelector('button.zoom-image');
     const pairBtn = dialog.querySelector('button.switch-pair');
+    const variant = dialog.querySelector('#dialog-variant');
     const originalLink = dialog.querySelector('a.original-image');
     const closeBtn = dialog.querySelector('button.close-image');
     if (!stage || !img || !zoomBtn || !closeBtn) return;
@@ -482,6 +586,14 @@
         pairBtn.disabled = false;
         pairBtn.textContent = href === anchor.dataset.input ? 'Show result' : 'Show input';
       }
+      if (variant) {
+        const picker = anchor.closest('.model-family')?.querySelector('.model-picker select');
+        variant.hidden = !picker || picker.length < 2;
+        if (!variant.hidden) {
+          variant.replaceChildren(...Array.from(picker.options, option => new Option(option.text, option.value)));
+          variant.value = picker.value;
+        }
+      }
       const title = anchor.dataset.title || thumbImg?.alt || 'Workbench view';
       const alt = thumbImg?.alt || title;
       if (titleEl) titleEl.textContent = title;
@@ -519,6 +631,15 @@
       if (!opener || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       openImage(opener);
+    });
+
+    variant?.addEventListener('change', () => {
+      const family = triggerEl.closest('.model-family');
+      const picker = family.querySelector('.model-picker select');
+      picker.value = variant.value;
+      picker.dispatchEvent(new Event('change'));
+      openImage(family.querySelector('.model-entry:not([hidden]) .open-image'));
+      variant.focus({preventScroll: true});
     });
 
     pairBtn?.addEventListener('click', async () => {
@@ -642,6 +763,15 @@
         centers[index].setAttribute('cx', cell.cx);
         centers[index].setAttribute('cy', cell.cy);
       });
+      if (loaded && !prefersReducedMotion()) {
+        // Identify the two measured endpoints without sliding a mark across
+        // unmeasured positions on the specimen.
+        for (const [index, center] of centers.entries()) {
+          for (const animation of center.getAnimations()) animation.cancel();
+          center.animate([{r: '6px'}, {r: '11px', offset: 0.27}, {r: '6px'}],
+            {duration: 350, delay: index * 100, easing: 'ease-out'});
+        }
+      }
       if (countEl) {
         countEl.textContent =
           activeFilter === 'all' ? `${cells.length} predictions` : `${available.length} of ${cells.length} in gate`;
@@ -909,6 +1039,31 @@
     };
 
     range.addEventListener('input', () => setPos(range.value));
+
+    // Once, on entry, reveal the predictions over their own source. Hand
+    // the divider to a pointer or keyboard immediately on interaction.
+    if (previewManager.motionAllowed() && typeof IntersectionObserver === 'function') {
+      let touched = false;
+      const stop = () => { touched = true; };
+      for (const event of ['pointerdown', 'focus', 'input']) range.addEventListener(event, stop, {once: true});
+      tabs.forEach(tab => tab.addEventListener('click', stop, {once: true}));
+      const reveal = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.35) return;
+        reveal.disconnect();
+        if (touched || !beforeImg.naturalWidth || !afterImg.naturalWidth) return;
+        const start = performance.now();
+        const rest = Number(range.value);
+        function draw(now) {
+          if (touched) return;
+          const t = previewManager.motionAllowed() ? Math.min(1, Math.max(0, (now - start) / 880)) : 1;
+          range.value = String(rest + 34 * Math.sin(Math.PI * t) ** 2);
+          setPos(range.value);
+          if (t < 1) requestAnimationFrame(draw);
+        }
+        requestAnimationFrame(draw);
+      }, { threshold: 0.35 });
+      reveal.observe(stage);
+    }
 
     let selection = 0;
     tabs.forEach(tab => {
@@ -1518,7 +1673,13 @@
       options.forEach((btn, idx) => btn.classList.toggle('is-active', idx === index));
       if (index >= 0 && options[index]) {
         trigger.setAttribute('aria-activedescendant', options[index].id);
-        options[index].scrollIntoView({ block: 'nearest' });
+        // Scroll within the list. Moving the page on pointer entry can
+        // put a different option under the cursor between down and up.
+        const option = options[index];
+        if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop;
+        else if (option.offsetTop + option.offsetHeight > menu.scrollTop + menu.clientHeight) {
+          menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight;
+        }
       } else {
         trigger.removeAttribute('aria-activedescendant');
       }
@@ -1530,6 +1691,11 @@
       });
       wrapper.dataset.open = 'true';
       trigger.setAttribute('aria-expanded', 'true');
+      const triggerBox = trigger.getBoundingClientRect();
+      const top = document.getElementById('site-header')?.offsetHeight || 0;
+      const bottom = triggerBox.bottom + 4 + menu.offsetHeight;
+      const dy = Math.min(triggerBox.top - top - 8, Math.max(0, bottom - innerHeight + 8));
+      if (dy) window.scrollBy({top: dy, behavior: 'instant'});
       setActive(Math.max(0, options.findIndex(b => b.dataset.value === select.value)));
     }
 
@@ -1538,7 +1704,7 @@
       wrapper.dataset.open = 'false';
       trigger.setAttribute('aria-expanded', 'false');
       setActive(-1);
-      if (restoreFocus) trigger.focus();
+      if (restoreFocus) trigger.focus({preventScroll: true});
     }
 
     function choose(value) {

@@ -1,0 +1,231 @@
+{
+  "clip_duration_ms": 18300,
+  "note": "Packaged MCP client and Loci on macOS. Times relative to edited clip. Elapsed time per call is actual wall time. Result ID and revision omitted. After the calls an operator independently repeats Find similar cells and locates the neighbour.",
+  "calls": [
+    {
+      "tool": "analysis_context",
+      "start_ms": 2446,
+      "end_ms": 2782,
+      "elapsed_ms": 588,
+      "ok": true,
+      "arguments_shown": {}
+    },
+    {
+      "tool": "find_models",
+      "start_ms": 3251,
+      "end_ms": 3267,
+      "elapsed_ms": 28,
+      "ok": true,
+      "arguments_shown": {
+        "granted_only": true
+      }
+    },
+    {
+      "tool": "action_guide",
+      "start_ms": 3735,
+      "end_ms": 3743,
+      "elapsed_ms": 13,
+      "ok": true,
+      "arguments_shown": {
+        "operation": "cell_painting_profile"
+      }
+    },
+    {
+      "tool": "validate_action",
+      "start_ms": 4211,
+      "end_ms": 4281,
+      "elapsed_ms": 123,
+      "ok": true,
+      "arguments_shown": {
+        "operation": "cell_painting_profile",
+        "request": {
+          "reference_label": 31,
+          "channel_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "tool": "inspect_action",
+      "start_ms": 4750,
+      "end_ms": 11609,
+      "elapsed_ms": 12034,
+      "ok": true,
+      "arguments_shown": {
+        "operation": "cell_painting_profile",
+        "request": {
+          "reference_label": 31,
+          "channel_indices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    }
+  ],
+  "manual": [
+    {
+      "step": "operator",
+      "at_ms": 12700
+    },
+    {
+      "step": "find",
+      "at_ms": 13267
+    },
+    {
+      "step": "table",
+      "at_ms": 13833
+    },
+    {
+      "step": "reference",
+      "at_ms": 14533
+    },
+    {
+      "step": "locate",
+      "at_ms": 15600
+    },
+    {
+      "step": "match",
+      "at_ms": 16100
+    }
+  ],
+  "channels": [
+    "DNA",
+    "RNA",
+    "ER",
+    "AGP",
+    "Mito"
+  ],
+  "response": {
+    "total": 44,
+    "model_id": "deepprofiler-cell-painting-v1",
+    "model_sha256": "87b756f579336d606fd3d387b04bd2d422f9d410e5635a5d6b2cda7615833e73",
+    "feature_count": 672,
+    "metric": "cosine on raw profiles within this field, including neighbours and edge padding",
+    "channel_indices": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "reference": {
+      "center_yx": [
+        391.41471571906357,
+        547.6655518394649
+      ],
+      "label": 31,
+      "padded_pixels": 0
+    },
+    "rows": [
+      {
+        "center_yx": [
+          264.52986512524086,
+          602.9104046242775
+        ],
+        "cosine": 0.9488500495954085,
+        "crop_overlap": true,
+        "label": 25,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          737.8798856053385,
+          774.1906577693042
+        ],
+        "cosine": 0.9471532777434111,
+        "crop_overlap": false,
+        "label": 34,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          387.8742949234488,
+          731.2360999194199
+        ],
+        "cosine": 0.947124602879033,
+        "crop_overlap": false,
+        "label": 30,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          413.2264631043257,
+          915.5470737913486
+        ],
+        "cosine": 0.9442473045353225,
+        "crop_overlap": false,
+        "label": 32,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          386.38058252427186,
+          666.5728155339806
+        ],
+        "cosine": 0.9437876644308739,
+        "crop_overlap": true,
+        "label": 29,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          77.77791116446579,
+          573.0972388955582
+        ],
+        "cosine": 0.9430723751514729,
+        "crop_overlap": false,
+        "label": 8,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          820.3595284872299,
+          1055.1925343811395
+        ],
+        "cosine": 0.9416704112705653,
+        "crop_overlap": false,
+        "label": 36,
+        "padded_pixels": 4992
+      },
+      {
+        "center_yx": [
+          260.647339158062,
+          963.6830818109611
+        ],
+        "cosine": 0.9351338313111107,
+        "crop_overlap": false,
+        "label": 23,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          1015.4320457796853,
+          831.2532188841202
+        ],
+        "cosine": 0.9318496748802201,
+        "crop_overlap": false,
+        "label": 41,
+        "padded_pixels": 0
+      },
+      {
+        "center_yx": [
+          495.94268077601413,
+          819.9876543209876
+        ],
+        "cosine": 0.9316076972632189,
+        "crop_overlap": false,
+        "label": 33,
+        "padded_pixels": 0
+      }
+    ]
+  }
+}

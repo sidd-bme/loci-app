@@ -15,6 +15,265 @@
       .trim();
   }
 
+  // Horizontal sample gallery with range counter, progress bar, edge fades, keyboard stepping and mouse drag.
+  function sampleRail(rail) {
+    if (!rail) return;
+    const viewport = rail.closest('.sample-viewport');
+    const controls = document.querySelector('.strip-controls');
+    const [previous, next] = controls.querySelectorAll('button');
+    const rangeLabel = document.getElementById('sample-range');
+    const progressTrack = document.getElementById('sample-progress');
+    const progressThumb = progressTrack?.querySelector('.sample-progress-thumb');
+    const items = [...rail.children];
+    let rafId = 0;
+
+    function getSnapPoints() {
+      const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
+      if (max <= 1 || !items.length) return [0];
+      const origin = items[0].offsetLeft;
+      const raw = items.map(el => Math.min(max, Math.max(0, el.offsetLeft - origin)));
+      raw.push(max);
+      const unique = [];
+      for (const pos of raw.sort((a, b) => a - b)) {
+        if (!unique.length || pos - unique[unique.length - 1] > 2) unique.push(pos);
+      }
+      return unique;
+    }
+
+    function updateRange() {
+      if (!rangeLabel || !items.length) return;
+      const railBox = rail.getBoundingClientRect();
+      const visible = [];
+      items.forEach((item, index) => {
+        const box = item.getBoundingClientRect();
+        const overlap = Math.min(box.right, railBox.right) - Math.max(box.left, railBox.left);
+        if (box.width > 0 && overlap / box.width >= 0.55) visible.push(index);
+      });
+      if (!visible.length) {
+        let best = 0;
+        let bestDist = Infinity;
+        const origin = items[0].offsetLeft;
+        items.forEach((item, index) => {
+          const dist = Math.abs((item.offsetLeft - origin) - rail.scrollLeft);
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = index;
+          }
+        });
+        visible.push(best);
+      }
+      const first = visible[0] + 1;
+      const last = visible[visible.length - 1] + 1;
+      rangeLabel.textContent = first === last
+        ? `${first} of ${items.length}`
+        : `${first}–${last} of ${items.length}`;
+    }
+
+    function sync() {
+      rafId = 0;
+      const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
+      const hasOverflow = max > 1;
+      controls.hidden = !hasOverflow;
+      if (progressTrack) progressTrack.hidden = !hasOverflow;
+
+      const canPrev = rail.scrollLeft > 2;
+      const canNext = rail.scrollLeft < max - 2;
+      previous.disabled = !canPrev;
+      next.disabled = !canNext;
+      if (viewport) {
+        viewport.dataset.canPrev = String(canPrev);
+        viewport.dataset.canNext = String(canNext);
+      }
+
+      if (progressTrack && progressThumb && hasOverflow) {
+        const fraction = rail.scrollWidth > 0 ? Math.min(1, rail.clientWidth / rail.scrollWidth) : 1;
+        const progress = max > 0 ? Math.max(0, Math.min(1, rail.scrollLeft / max)) : 0;
+        const trackW = progressTrack.clientWidth;
+        const thumbW = Math.max(24, trackW * fraction);
+        const offset = progress * Math.max(0, trackW - thumbW);
+        progressThumb.style.width = `${thumbW.toFixed(1)}px`;
+        progressThumb.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+      }
+
+      updateRange();
+    }
+
+    function scheduleSync() {
+      if (!rafId) rafId = requestAnimationFrame(sync);
+    }
+
+    function stepBy(delta) {
+      const snaps = getSnapPoints();
+      let nearest = 0;
+      let bestDist = Infinity;
+      snaps.forEach((pos, idx) => {
+        const dist = Math.abs(pos - rail.scrollLeft);
+        if (dist < bestDist) {
+          bestDist = dist;
+          nearest = idx;
+        }
+      });
+      const targetIdx = Math.max(0, Math.min(snaps.length - 1, nearest + delta));
+      rail.scrollTo({ left: snaps[targetIdx], behavior: window.lociMotion.prefersReducedMotion() ? 'instant' : 'smooth' });
+    }
+
+    for (const button of [previous, next]) {
+      button.addEventListener('click', () => stepBy(Number(button.dataset.scroll)));
+    }
+
+    rail.addEventListener('keydown', event => {
+      if (event.target !== rail) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepBy(1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepBy(-1);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        rail.scrollTo({ left: 0, behavior: window.lociMotion.prefersReducedMotion() ? 'instant' : 'smooth' });
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        rail.scrollTo({ left: rail.scrollWidth, behavior: window.lociMotion.prefersReducedMotion() ? 'instant' : 'smooth' });
+      }
+    });
+
+    // Pointer mouse drag (touch and trackpad remain native).
+    let drag = null;
+    let suppressClick = false;
+
+    function finishDrag(snapToNearest) {
+      if (!drag) return;
+      const wasDragging = drag.active;
+      const pointerId = drag.pointerId;
+      drag = null;
+      if (wasDragging) {
+        if (rail.hasPointerCapture(pointerId)) rail.releasePointerCapture(pointerId);
+        rail.classList.remove('is-dragging');
+        suppressClick = true;
+        window.setTimeout(() => { suppressClick = false; }, 0);
+        if (snapToNearest) {
+          const snaps = getSnapPoints();
+          let target = snaps[0];
+          let best = Infinity;
+          for (const pos of snaps) {
+            const dist = Math.abs(pos - rail.scrollLeft);
+            if (dist < best) {
+              best = dist;
+              target = pos;
+            }
+          }
+          rail.scrollTo({ left: target, behavior: window.lociMotion.prefersReducedMotion() ? 'instant' : 'smooth' });
+        }
+      }
+    }
+
+    rail.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.pointerType !== 'mouse' || event.button !== 0) return;
+      drag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScroll: rail.scrollLeft,
+        active: false,
+      };
+    });
+
+    rail.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!drag.active) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
+        drag.active = true;
+        rail.setPointerCapture(event.pointerId);
+        rail.classList.add('is-dragging');
+      }
+      event.preventDefault();
+      rail.scrollLeft = drag.startScroll - dx;
+    });
+
+    rail.addEventListener('pointerup', event => {
+      if (drag && event.pointerId === drag.pointerId) finishDrag(true);
+    });
+    rail.addEventListener('pointercancel', () => finishDrag(false));
+    rail.addEventListener('lostpointercapture', () => finishDrag(true));
+    window.addEventListener('blur', () => finishDrag(false));
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && drag?.active) finishDrag(false);
+    });
+
+    rail.addEventListener('click', event => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    rail.addEventListener('dragstart', event => {
+      if (drag) event.preventDefault();
+    });
+
+    rail.addEventListener('scroll', scheduleSync, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(scheduleSync).observe(rail);
+    } else {
+      window.addEventListener('resize', scheduleSync);
+    }
+    sync();
+  }
+
+  // Cell Painting is a replay of saved views. A row selects a real desktop
+  // capture; only replace the image, score and description as a unit.
+  function cellPainting(study) {
+    const entries = [...study.querySelectorAll('[data-cell]')];
+    const frame = study.querySelector('.agent-frame');
+    const img = frame.querySelector('img');
+    const note = study.querySelector('.cell-note');
+    const descriptions = {
+      31: 'Cell 31 is the reference. Loci compared the image around its nucleus with the other 43 regions.',
+      25: note.textContent,
+      34: 'Cell 34 is the closest match with a crop that shares no pixels with the reference.',
+      30: 'Cell 30 ranks third. Its crop also has no overlap with the reference.',
+    };
+    let ticket = 0;
+
+    async function choose(entry) {
+      const key = entry.dataset.cell;
+      const current = ++ticket;
+      const source = entry.querySelector('img');
+      source.loading = 'eager';
+      try { await source.decode(); } catch {
+        if (ticket === current) note.textContent = 'Could not load this view. Select the cell to try again.';
+        return;
+      }
+      if (ticket !== current) return;
+      const old = img.currentSrc;
+      img.src = frame.href = entry.getAttribute('href');
+      frame.dataset.title = 'Cell ' + key + ' in Loci';
+      img.alt = 'Cell ' + key + ' centred in the Cell Painting field beside the list of matches.';
+      note.textContent = descriptions[key];
+      for (const link of entries) link.setAttribute('aria-pressed', String(entry === link));
+      if (old && old !== img.src) window.lociMotion.crossfadeFrame(frame, old);
+    }
+    entries.forEach((entry, index) => {
+      entry.setAttribute('role', 'button');
+      entry.setAttribute('aria-pressed', String(entry.href === frame.href));
+      entry.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        choose(entry);
+      });
+      entry.addEventListener('keydown', event => {
+        const keys = { ArrowDown: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: entries.length - 1, ' ': index };
+        if (!Object.hasOwn(keys, event.key)) return;
+        event.preventDefault();
+        const next = entries[(keys[event.key] + entries.length) % entries.length];
+        next.focus();
+        choose(next);
+      });
+    });
+  }
+
   /* 1. Release-Aware Model Zoo (models.html) */
   function initDirectory() {
     const controls = document.querySelector('[data-catalog-tools]');
@@ -34,6 +293,8 @@
           element.querySelector('h2')?.textContent || '',
           element.querySelector('.model-summary')?.textContent || '',
           element.querySelector('img')?.alt || '',
+          element.dataset.family || '',
+          element.dataset.family === 'µSAM' ? 'usam' : '',
           element.dataset.search,
           element.id,
         ].join(' ')
@@ -130,28 +391,137 @@
       return element.dataset.route;
     }
 
+    // Each variant keeps its own stable link, comparison pair, release
+    // coverage and terms in the source HTML. Group only the matching rows.
+    const directory = document.getElementById('model-directory');
+    const groups = new Map();
+    for (const row of entries) {
+      const {element} = row;
+      const name = element.dataset.family || element.id;
+      if (!groups.has(name)) {
+        const tile = document.createElement('div');
+        tile.className = 'model-family';
+        element.before(tile);
+        groups.set(name, {tile, rows: []});
+      }
+      const group = groups.get(name);
+      group.tile.append(element);
+      group.rows.push(row);
+      row.label = element.querySelector('h2').textContent;
+    }
+
+    function show(group, row) {
+      for (const item of group.rows) item.element.hidden = item !== row;
+      if (!row) return;
+      if (group.select) group.select.value = row.element.id;
+      group.active = row;
+    }
+
+    for (const [name, group] of groups) {
+      if (group.rows.length === 1) continue;
+      const label = document.createElement('label');
+      label.className = 'model-picker';
+      const caption = document.createElement('span');
+      caption.setAttribute('aria-hidden', 'true');
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', 'Choose a variant of ' + name);
+      label.append(caption, select);
+      group.tile.prepend(label);
+      Object.assign(group, {label, caption, select});
+
+      select.addEventListener('change', () => {
+        const row = group.rows.find(item => item.element.id === select.value && item.matches);
+        if (!row || row === group.active) return;
+        const previous = group.active.element;
+        const wasOpen = previous.querySelector('details').open;
+        const incoming = row.element;
+        incoming.querySelector('details').open = wasOpen;
+        group.preferred = row;
+        show(group, row);
+        if (!window.lociMotion.reduced.matches) {
+          incoming.animate([{opacity: 0.45}, {opacity: 1}], {duration: 220, easing: 'ease-out'});
+        }
+        try { history.replaceState(history.state, '', '#' + incoming.id); } catch { /* file URL */ }
+      });
+    }
+
+    const layouts = [...document.querySelectorAll('.library-views button')];
+    function layout(mode) {
+      directory.dataset.layout = mode === 'list' ? 'list' : 'grid';
+      for (const button of layouts) {
+        button.setAttribute('aria-pressed', String(button.dataset.layout === directory.dataset.layout));
+      }
+    }
+    try { layout(localStorage.getItem('loci-zoo-layout')); } catch { layout('grid'); }
+    for (const button of layouts) {
+      button.addEventListener('click', () => {
+        if (directory.dataset.layout === button.dataset.layout) return;
+        const visible = [...groups.values()].filter(({tile}) => !tile.hidden).slice(0, 6);
+        layout(button.dataset.layout);
+        if (window.lociMotion.previews.motionAllowed()) {
+          visible.forEach(({tile}, i) => {
+            tile.animate([{opacity: 0.35, transform: 'translateY(9px)'}, {opacity: 1, transform: 'none'}],
+              {duration: 250, delay: i * 32, easing: 'cubic-bezier(.22,.8,.35,1)', fill: 'backwards'});
+          });
+        }
+        try { localStorage.setItem('loci-zoo-layout', directory.dataset.layout); } catch { /* optional */ }
+      });
+    }
+
     function filter() {
       const rel = release.value;
       const terms = normalize(search.value).split(' ').filter(Boolean);
       let visible = 0;
       let total = 0;
-      for (const {element, badge, text} of entries) {
-        const setup = routeForRelease(element, rel);
-        if (setup !== 'absent') {
-          total++;
-          badge.textContent = {local: 'Runs locally', study: 'Study only', external: 'Import results'}[setup];
+      let families = 0;
+      for (const group of groups.values()) {
+        const matches = [];
+        for (const row of group.rows) {
+          const {element, badge, text} = row;
+          const setup = routeForRelease(element, rel);
+          if (setup !== 'absent') {
+            total++;
+            badge.textContent = {local: 'Runs locally', study: 'Study only', external: 'Import results'}[setup];
+          }
+          row.matches = setup !== 'absent'
+            && (!task.value || element.dataset.task === task.value)
+            && (!route.value || setup === route.value)
+            && terms.every(term => text.includes(term));
+          if (row.matches) matches.push(row);
         }
-        const matches = setup !== 'absent'
-          && (!task.value || element.dataset.task === task.value)
-          && (!route.value || setup === route.value)
-          && terms.every(term => text.includes(term));
-        element.hidden = !matches;
-        if (matches) visible++;
+        const size = matches.length;
+        group.tile.hidden = !size;
+        if (group.select) {
+          group.label.hidden = size < 2;
+          group.caption.textContent = size + ' variants';
+          group.select.replaceChildren(...matches.map(row => new Option(row.label, row.element.id)));
+        }
+        show(group, group.preferred?.matches ? group.preferred : matches[0]);
+        visible += size;
+        if (size) families++;
       }
-      const noun = rel === 'development' ? 'model choices' : 'profiles';
-      count.textContent = (visible === total ? total : visible + ' of ' + total) + ' ' + noun;
+      const noun = rel === 'development' ? (visible === 1 ? 'choice' : 'choices') : (visible === 1 ? 'profile' : 'profiles');
+      count.textContent = (visible === total ? total : visible + ' of ' + total) + ' ' + noun +
+        (families && families !== visible ? ' in ' + families + (families === 1 ? ' family' : ' families') : '');
       empty.hidden = visible > 0;
     }
+
+    function linkedChoice() {
+      const row = entries.find(item => item.element.id === location.hash.slice(1));
+      if (!row) return;
+      const group = groups.get(row.element.dataset.family || row.element.id);
+      if (!row.matches) {
+        search.value = task.value = route.value = '';
+        release.value = 'development';
+        for (const select of [task, route, release]) select._lociSyncDropdown?.();
+        filter();
+      }
+      group.preferred = row;
+      show(group, row);
+      row.element.scrollIntoView({block: 'start', behavior: 'instant'});
+    }
+    window.addEventListener('hashchange', linkedChoice);
+
 
     controls.addEventListener('input', filter);
     controls.addEventListener('change', filter);
@@ -164,6 +534,7 @@
     });
     controls.hidden = false;
     filter();
+    linkedChoice();
 
     // Keep a path back to the filters on a long list, including deep links.
     const back = document.querySelector('.return-to-filters');
@@ -273,6 +644,7 @@
       stageLink.removeAttribute('data-playing');
       stageVideo.removeAttribute('src');
       stageVideo.dataset.src = videoSrc;
+      stageLink.dataset.recording = btn.dataset.recording || '';
       stageImg.src = poster;
       stageImg.alt = alt;
       stageLink.href = poster;
@@ -310,6 +682,7 @@
         stageLink.removeAttribute('data-playing');
         stageVideo.removeAttribute('src');
         stageVideo.dataset.src = '';
+        delete stageLink.dataset.recording;
         stageImg.src = EXPLORE_SRC;
         stageImg.alt = EXPLORE_ALT;
         stageLink.href = EXPLORE_SRC;
@@ -829,6 +1202,9 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    sampleRail(document.getElementById('sample-rail'));
+    const study = document.querySelector('.agent-example');
+    if (study) cellPainting(study);
     initDirectory();
     initWorkbenchHero();
     initThemePreview();

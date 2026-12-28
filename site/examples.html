@@ -13,10 +13,10 @@
   <meta property="og:title" content="Sample explorer | Loci">
   <meta property="og:description" content="Interactive optical stack explorer, spatial transcriptomics sections, and desktop recordings from Loci.">
   <meta property="og:url" content="https://sidd-bme.github.io/loci-app/examples.html">
-  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/stack.webp">
-  <meta property="og:image:width" content="1366">
-  <meta property="og:image:height" content="900">
-  <meta property="og:image:alt" content="A fluorescence image of a mouse kidney section and the channel controls in Loci.">
+  <meta property="og:image" content="https://sidd-bme.github.io/loci-app/media/motion/wing.webp">
+  <meta property="og:image:width" content="2048">
+  <meta property="og:image:height" content="1350">
+  <meta property="og:image:alt" content="Two confocal channels in a Drosophila wing imaginal disc, open in Loci.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="media/loci-mark.png" type="image/png">
   <link rel="preload" href="fonts/ibm-plex-sans-latin-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -34,6 +34,7 @@
   </script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="reader.css">
+  <link rel="stylesheet" href="examples.css">
   <noscript><style>.theme-toggle, .js-only { display: none !important; }</style></noscript>
   <script src="showcase.js" defer></script>
   <script src="library.js" defer></script>
@@ -235,6 +236,32 @@
       </div>
     </section>
 
+    <section class="section depth" id="engineering" aria-labelledby="engineering-heading">
+      <div class="container">
+        <div class="depth-text">
+          <h2 id="engineering-heading" data-rise>Turn a confocal volume</h2>
+          <p>Four fluorescence channels reveal the growing tip of an Arabidopsis plant. Drag across the volume to turn it. The flat lower face is the edge of the scan.</p>
+          <a class="flow-link" href="workbench.html#volumes">Explore 3D views <span aria-hidden="true">↗</span></a>
+          <a class="flow-link open-image" href="media/embryo-volume.webp" data-recording="media/embryo-orbit.mp4" data-title="Mouse embryo in Loci, McDole et al.">See a light-sheet recording <span aria-hidden="true">↗</span></a>
+        </div>
+        <figure class="orbit-study">
+          <div class="volume-orbit">
+            <a class="optical-frame open-image" href="media/motion/shoot-volume.webp" data-recording="media/motion/shoot-volume.mp4" data-title="Arabidopsis shoot apical meristem in Loci" aria-label="Enlarge the shoot tip volume">
+              <img src="media/motion/shoot-volume.webp" width="1640" height="944" loading="lazy" decoding="async" alt="A view into the fluorescent shoot apex. The four channels appear in gold, turquoise, blue and pink.">
+              <video src="media/motion/shoot-volume.mp4" muted playsinline loop preload="none" aria-hidden="true" hidden></video>
+            </a>
+            <label class="orbit-turn" hidden>
+              Drag to turn
+              <input type="range" min="0" max="107" value="0" step="1" aria-label="Recorded camera position">
+            </label>
+          </div>
+
+          <figcaption><span>Arabidopsis, confocal microscopy. <a href="media/credits.html#shoot">Galvan-Ampudia et al.</a></span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
     <!-- 2. Spatial Transcriptomics & Cross-Field Cells (#spatial) -->
     <section id="spatial" class="section section-subtle" aria-labelledby="spatial-heading">
       <div class="container">
@@ -295,6 +322,46 @@
       </div>
     </section>
 
+    <section id="cell-painting" class="section" aria-labelledby="matches-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="matches-heading">Find similar cells</h2>
+          <p>In this Cell Painting field, a <a href="./#automation">scripted agent working with Loci</a> compared 44 cell profiles. Select a match to see how it compares with the reference.</p>
+        </div>
+        <div class="agent-example">
+          <div class="agent-results">
+            <h3>Inspect a match <span>Cosine similarity</span></h3>
+            <div class="cell-list" role="group" aria-label="Cell Painting results">
+              <a href="media/agent/cell-31.png" data-cell="31" aria-label="Cell 31, reference">
+                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-31.png" width="1366" height="900" loading="lazy" alt=""></span>
+                <span>Cell 31</span><span class="similarity">Reference</span>
+              </a>
+              <a href="media/agent/cell-25.png" data-cell="25" aria-label="Cell 25, first match, similarity 0.9489">
+                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-25.png" width="1366" height="900" loading="lazy" alt=""></span>
+                <span>Cell 25</span><span class="similarity">0.9489</span>
+              </a>
+              <a href="media/agent/cell-34.png" data-cell="34" aria-label="Cell 34, second match, similarity 0.9472">
+                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-34.png" width="1366" height="900" loading="lazy" alt=""></span>
+                <span>Cell 34</span><span class="similarity">0.9472</span>
+              </a>
+              <a href="media/agent/cell-30.png" data-cell="30" aria-label="Cell 30, third match, similarity 0.9471">
+                <span class="cell-detail" aria-hidden="true"><img src="media/agent/cell-30.png" width="1366" height="900" loading="lazy" alt=""></span>
+                <span>Cell 30</span><span class="similarity">0.9471</span>
+              </a>
+            </div>
+            <p class="cell-note" role="status">Cell 25 ranks first. Its crop overlaps cell 31’s, so compare the two other matches as well.</p>
+          </div>
+          <figure>
+            <a class="agent-frame open-image" href="media/agent/cell-25.png" data-title="Cell 25 in Loci">
+              <img src="media/agent/cell-25.png" width="1366" height="900" loading="lazy" alt="Cell 25 selected beside the ranked list in Loci. Colours mark individual nuclei.">
+            </a>
+            <figcaption><a class="open-image session-recording" data-title="Agent activity and desktop inspection" href="media/motion/agent.webp" data-recording="media/motion/agent.mp4">See the agent session <span aria-hidden="true">↗</span></a>
+              <a href="media/credits.html#jump">JUMP Cell Painting</a></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
     <section id="film" class="section" aria-labelledby="film-heading">
       <div class="container">
         <div class="section-head">
@@ -304,31 +371,113 @@
           <section class="clip" aria-labelledby="volume-film-title">
             <figure>
               <div class="film-well">
-                <a class="open-image" data-preview href="media/motion/stack.webp" data-title="Separate the channels">
-                  <img src="media/motion/stack.webp" loading="lazy" decoding="async" width="1366" height="900" alt="In this mouse kidney stack, the channels reveal different structures in the same tissue.">
-                  <video id="volume-film" data-tour-film data-preview-video data-src="media/motion/stack.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+                <a class="open-image" data-preview data-recording="media/motion/wing-full.mp4" href="media/motion/wing.webp" data-title="Move through a confocal stack">
+                  <img src="media/motion/wing.webp" loading="lazy" decoding="async" width="2048" height="1350" alt="Optical sections through a fruit fly wing disc. E-cadherin appears in turquoise and a GFP-marked clone in pink.">
+                  <video id="volume-film" data-tour-film data-preview-video data-src="media/motion/wing.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
                 </a>
               </div>
               <figcaption>
-                <h3 id="volume-film-title">Separate the channels</h3>
-                <p>In this mouse kidney stack, the channels reveal different structures in the same tissue.</p>
+                <h3 id="volume-film-title">Move through a confocal stack</h3>
+                <p>Optical sections through a fruit fly wing disc. E-cadherin appears in turquoise and a GFP-marked clone in pink.</p>
               </figcaption>
             </figure>
           </section>
           <section class="clip" aria-labelledby="measurements-film-title">
             <figure>
               <div class="film-well">
-                <a class="open-image" data-preview href="media/motion/models.webp" data-title="See where a model draws the line">
-                  <img src="media/motion/models.webp" loading="lazy" decoding="async" width="1366" height="900" alt="In the Model Zoo, compare the source images with outlines predicted for tissue and cultured cells.">
-                  <video id="measurements-film" data-tour-film data-preview-video data-src="media/motion/models.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
+                <a class="open-image" data-preview href="media/motion/browse.webp" data-title="Browse the Model Zoo">
+                  <img src="media/motion/browse.webp" loading="lazy" decoding="async" width="1366" height="900" alt="Scroll through the previews or switch to a list to compare models by task.">
+                  <video id="measurements-film" data-tour-film data-preview-video data-src="media/motion/browse.mp4" muted loop playsinline preload="none" width="1366" height="900" aria-hidden="true"></video>
                 </a>
               </div>
               <figcaption>
-                <h3 id="measurements-film-title">See where a model draws the line</h3>
-                <p>In the Model Zoo, compare the source images with outlines predicted for tissue and cultured cells.</p>
+                <h3 id="measurements-film-title">Browse the Model Zoo</h3>
+                <p>Scroll through the previews or switch to a list to compare models by task.</p>
               </figcaption>
             </figure>
           </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="section sample-strip" id="modes" aria-labelledby="modes-heading">
+      <div class="container">
+        <div class="strip-head">
+          <div class="strip-title-group">
+            <h2 id="modes-heading" data-rise style="--delay: 0ms">Explore different kinds of data</h2>
+          </div>
+          <div class="strip-controls" hidden>
+            <span class="strip-range mono tabular" id="sample-range">1–2 of 6</span>
+            <button type="button" class="step-arrow" data-scroll="-1" aria-controls="sample-rail" aria-label="Previous samples">←</button>
+            <button type="button" class="step-arrow" data-scroll="1" aria-controls="sample-rail" aria-label="Next samples">→</button>
+          </div>
+        </div>
+        <div class="sample-viewport" data-can-prev="false" data-can-next="true">
+          <div class="sample-rail" id="sample-rail" tabindex="0" role="region" aria-label="Six sample types">
+            <article class="modality-plate" id="mode-liver-histology">
+              <a class="optical-frame open-image" href="media/gallery/liver.png" data-title="Liver histology in Loci" aria-label="Enlarge the Liver histology workbench">
+                <img src="media/gallery/liver.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci showing a 512 by 512 Picrosirius red liver histology crop at native resolution">
+              </a>
+              <h3>Inspect tissue sections</h3>
+              <p>Zoom in on a stained section to inspect the tissue in detail.</p>
+              <p class="plate-spec mono">Picrosirius red, 512 × 512 RGB, 0.221 µm/px</p>
+            </article>
+
+            <article class="modality-plate" id="mode-enteric-neurons">
+              <a class="optical-frame open-image" href="media/gallery/enteric.png" data-title="Enteric neurons in Loci" aria-label="Enlarge the Enteric neurons workbench">
+                <img src="media/gallery/enteric.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci comparing three fluorescence channels in mouse gut with blue DAPI, orange nNOS and mint Hu display colours">
+              </a>
+              <h3>Compare channels</h3>
+              <p>Isolate a single channel or see how fluorescence signals overlap.</p>
+              <p class="plate-spec mono">Mouse gut, DAPI / nNOS / Hu (3 channels)</p>
+            </article>
+
+            <article class="modality-plate" id="mode-yeast-tracking">
+              <a class="optical-frame open-image" href="media/gallery/yeast.png" data-title="Live-cell yeast tracking in Loci" aria-label="Enlarge the Live-cell tracking workbench">
+                <img src="media/gallery/yeast.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci tracking budding yeast masks across 16 frames (T225 to T240) with 58 generated tracks and summary charts">
+              </a>
+              <h3>Track cells over time</h3>
+              <p>Step through a time series and follow each cell along its track.</p>
+              <p class="plate-spec mono">Cell-ACDC Position 1, T225–240, 58 tracks</p>
+            </article>
+
+            <article class="modality-plate" id="mode-zebrafish-volume">
+              <a class="optical-frame open-image" href="media/workbench/mri.png" data-title="Linked slices through a brain atlas" aria-label="Enlarge the brain atlas">
+                <img src="media/workbench/mri.png" width="1366" height="900" loading="lazy" decoding="async" alt="A crosshair locates one point across axial, sagittal and coronal slices in Loci.">
+              </a>
+              <h3>Link orthogonal views</h3>
+              <p>Find the same point in three slices of a brain atlas and its projection.</p>
+              <p class="plate-spec mono">MNI ICBM152 T1 atlas</p>
+            </article>
+
+            <article class="modality-plate" id="mode-xenium-spatial">
+              <a class="optical-frame open-image" href="media/gallery/xenium.png" data-title="Spatial transcripts boundary review in Loci" aria-label="Enlarge the Spatial transcripts workbench">
+                <img src="media/gallery/xenium.png" width="1366" height="900" loading="lazy" decoding="async" alt="Loci displaying a 208 by 208 Xenium mouse brain crop with ATP1A1/CD45/E-Cadherin fluorescence and a simulated cell boundary adjustment">
+              </a>
+              <h3>Map transcripts to cells</h3>
+              <p>See how moving a boundary changes the transcripts assigned to a cell.</p>
+              <p class="plate-spec mono">Xenium Prime mouse brain, simulated edit</p>
+            </article>
+
+            <article class="modality-plate" id="mode-plate-kinetics">
+              <a class="optical-frame open-image" data-preview href="media/motion/plate.webp" data-title="Plate kinetics in Loci" aria-label="Enlarge the Plate kinetics workbench">
+                <img src="media/motion/plate.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A Gen5 instrument export in Loci showing 13 absorbance readings for wells H3 and G3 on a 96-well plate.">
+                <video data-preview-video data-src="media/motion/plate.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
+              </a>
+              <h3>Compare plate readings</h3>
+              <p>Compare two wells over 30 minutes in this example instrument export.</p>
+              <p class="plate-spec mono">Gen5 96-well plate, 420 nm absorbance</p>
+            </article>
+          </div>
+        </div>
+        <div class="sample-progress" id="sample-progress" aria-hidden="true" hidden>
+          <span class="sample-progress-thumb"></span>
+        </div>
+
+        <div class="sample-links">
+          <span id="mode-organoid-lineage" class="visually-hidden"></span>
+          <a class="flow-link" href="examples.html#specimen">Open the sample explorer <span aria-hidden="true">→</span></a>
+          <a class="flow-link" href="compare.html">Compare imaging tools <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </section>
