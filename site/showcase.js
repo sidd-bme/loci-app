@@ -545,6 +545,71 @@
       }
     }
 
+    // Compare only matched full frames. A cropped catalog thumbnail is
+    // never one of the two layers. Cancel a pending pair on variant changes.
+    const compare = dialog.querySelector('.compare-pair');
+    const split = stage.querySelector('.pair-split');
+    const slider = split?.querySelector('input');
+    let pairRequest = 0;
+    function leaveComparison() {
+      if (!compare) return;
+      pairRequest++;
+      compare.removeAttribute('aria-busy');
+      compare.setAttribute('aria-pressed', 'false');
+      compare.textContent = 'Compare';
+      if (!split.hidden) {
+        split.hidden = true;
+        split.querySelectorAll('img').forEach(image => image.remove());
+        titleEl.textContent = split.dataset.previousTitle;
+      }
+    }
+    function divide() {
+      split.style.setProperty('--split', slider.value + '%');
+      slider.setAttribute('aria-valuetext', slider.value + '% input, ' + (100 - slider.value) + '% result');
+      split.querySelector('.pair-input').hidden = slider.valueAsNumber < 25;
+      split.querySelector('.pair-result').hidden = slider.valueAsNumber > 75;
+    }
+    async function compareImages(focus) {
+      const {input, result} = triggerEl.dataset;
+      if (!input || !result || pairBtn.disabled) return;
+      const request = ++pairRequest;
+      compare.setAttribute('aria-busy', 'true');
+      const frames = [input, result].map(url => {
+        const image = new Image();
+        image.alt = '';
+        image.src = url;
+        return image;
+      });
+      try {
+        await Promise.all(frames.map(image => image.decode()));
+        if (request !== pairRequest || !dialog.open || closing) return;
+        const [left, right] = frames;
+        if (left.naturalWidth !== right.naturalWidth || left.naturalHeight !== right.naturalHeight) {
+          throw new Error('Comparison image dimensions differ');
+        }
+        setActual(false);
+        split.dataset.previousTitle = titleEl.textContent;
+        titleEl.textContent = triggerEl.closest('.model-entry').querySelector('h2').textContent;
+        split.style.setProperty('--aspect', left.naturalWidth / left.naturalHeight);
+        split.prepend(right, left);
+        divide();
+        split.hidden = false;
+        compare.setAttribute('aria-pressed', 'true');
+        compare.textContent = 'Compare';
+        if (focus) slider.focus({preventScroll: true});
+      } catch {
+        if (request === pairRequest) compare.textContent = 'Retry comparison';
+      } finally {
+        if (request === pairRequest) compare.removeAttribute('aria-busy');
+      }
+    }
+    slider?.addEventListener('input', divide);
+    compare?.addEventListener('click', () => {
+      if (!split.hidden || compare.hasAttribute('aria-busy')) return leaveComparison();
+      slider.value = 50;
+      compareImages(true);
+    });
+
     function finishClose() {
       clearTimeout(closeTimer);
       closeTimer = 0;
@@ -572,7 +637,8 @@
       if (closing && event.target === dialog && event.propertyName === 'opacity') finishClose();
     });
 
-    function openImage(anchor) {
+    function openImage(anchor, keepSplit = false) {
+      leaveComparison();
       clearTimeout(closeTimer);
       closing = false;
       dialog.classList.remove('is-closing');
@@ -583,6 +649,10 @@
       const thumbSrc = anchor.classList.contains('show-input') ? href : thumbImg?.currentSrc || thumbImg?.src || '';
       if (pairBtn) {
         pairBtn.hidden = !anchor.dataset.input;
+        if (compare) {
+          compare.hidden = pairBtn.hidden;
+          compare.disabled = false;
+        }
         pairBtn.disabled = false;
         pairBtn.textContent = href === anchor.dataset.input ? 'Show result' : 'Show input';
       }
@@ -624,6 +694,7 @@
       previewManager.expand(anchor, stage);
       previewManager.sync();
       closeBtn.focus();
+      if (keepSplit && compare && !compare.hidden) compareImages(false);
     }
 
     document.addEventListener('click', event => {
@@ -638,17 +709,19 @@
       const picker = family.querySelector('.model-picker select');
       picker.value = variant.value;
       picker.dispatchEvent(new Event('change'));
-      openImage(family.querySelector('.model-entry:not([hidden]) .open-image'));
+      openImage(family.querySelector('.model-entry:not([hidden]) .open-image'), !split.hidden);
       variant.focus({preventScroll: true});
     });
 
     pairBtn?.addEventListener('click', async () => {
+      leaveComparison();
       const pair = triggerEl.dataset;
       const useInput = img.src !== new URL(pair.input, document.baseURI).href;
       const ticket = ++loadTicket;
       const other = new Image();
       other.src = useInput ? pair.input : pair.result;
       pairBtn.disabled = true;
+      if (compare) compare.disabled = true;
       try {
         await other.decode();
         if (ticket !== loadTicket || !dialog.open) return;
@@ -661,11 +734,15 @@
       } catch {
         if (ticket === loadTicket) pairBtn.textContent = 'Retry comparison';
       } finally {
-        if (ticket === loadTicket) pairBtn.disabled = false;
+        if (ticket === loadTicket) {
+          pairBtn.disabled = false;
+          if (compare) compare.disabled = false;
+        }
       }
     });
 
     zoomBtn.addEventListener('click', () => {
+      leaveComparison();
       const next = zoomBtn.getAttribute('aria-pressed') !== 'true';
       setActual(next);
     });
@@ -684,6 +761,7 @@
       closing = false;
       dialog.classList.remove('is-closing');
       setActual(false);
+      leaveComparison();
       triggerEl = null;
     });
     stage.addEventListener('keydown', event => {
@@ -737,6 +815,51 @@
       if (centroidEl) centroidEl.textContent = `X ${cell.cx.toFixed(1)}, Y ${cell.cy.toFixed(1)} px`;
     }
 
+    const follow = root.querySelector('.follow-nearest');
+    const trail = root.querySelector('.cell-path');
+    const note = root.querySelector('#follow-note');
+    let trailIds = [];
+    function showPath(selected, neighbor) {
+      if (!follow) return;
+      if (trailIds.at(-1) !== selected.id) trailIds = [selected.id];
+      const outside = !inFilter(neighbor);
+      const visited = trailIds.includes(neighbor.id);
+      follow.disabled = outside || visited;
+      note.textContent = outside ? 'The nearest cell is outside the filter.'
+        : visited && neighbor.nearestId === selected.id
+          ? 'Cells ' + neighbor.id + ' and ' + selected.id + ' are mutual nearest neighbours.'
+          : '';
+      trail.replaceChildren(...trailIds.map((id, i) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.neighbor = id;
+        button.textContent = id;
+        if (i === trailIds.length - 1) {
+          button.disabled = true;
+          button.setAttribute('aria-current', 'step');
+          button.setAttribute('aria-label', 'Cell ' + id);
+        } else {
+          button.setAttribute('aria-label', 'Return to cell ' + id);
+          button.addEventListener('click', () => {
+            trailIds.length = i + 1;
+            selectedId = id;
+            syncVisualState();
+            follow.focus({preventScroll: true});
+          });
+        }
+        return button;
+      }));
+    }
+    follow?.addEventListener('click', () => {
+      if (root.dataset.traceState !== 'ready') return;
+      const next = byId.get(selectedId).nearestId;
+      if (!inFilter(byId.get(next)) || trailIds.includes(next)) return;
+      trailIds.push(next);
+      selectedId = next;
+      syncVisualState();
+      if (follow.disabled) trail.lastElementChild.previousElementSibling.focus({preventScroll: true});
+    });
+
     function syncVisualState() {
       const available = cells.filter(inFilter);
       if (!inFilter(byId.get(selectedId))) selectedId = available[0].id;
@@ -777,6 +900,7 @@
           activeFilter === 'all' ? `${cells.length} predictions` : `${available.length} of ${cells.length} in gate`;
       }
       updateReceipt(selected);
+      showPath(selected, neighbor);
     }
 
     function bindMark(mark, cell, view) {
@@ -940,6 +1064,7 @@
 
     filterBtns.forEach(btn => {
       btn.addEventListener('click', () => {
+        trailIds = [];
         activeFilter = btn.dataset.filter || 'all';
         filterBtns.forEach(other => {
           const active = other === btn;
@@ -998,6 +1123,7 @@
     const tabs = Array.from(document.querySelectorAll('.wipe-tab'));
     if (!stage || !range || !beforeImg || !afterImg) return;
 
+    const marker = attachGlider(tabs[0]?.parentElement, '.wipe-tab', tab => tab.getAttribute('aria-pressed') === 'true');
     const MODELS = {
       dense: {
         before: 'media/cell-field/raw.webp',
@@ -1093,6 +1219,7 @@
           const active = other === tab;
           other.setAttribute('aria-pressed', String(active));
         });
+        marker.update();
         beforeImg.src = entry.before;
         beforeImg.alt = entry.altBefore;
         afterImg.src = entry.after;

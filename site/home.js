@@ -29,6 +29,21 @@
     const range = strip.querySelector('input');
     const value = strip.querySelector('b');
     const video = hero.querySelector('#imaging video');
+    const rail = strip.querySelector('.optical-ticks');
+    // One major or minor mark for each of the 39 recorded sections.
+    const ticks = Array.from({length: 39}, () => rail.appendChild(document.createElement('i')));
+    function indicate(section) {
+      const current = section - 9;
+      for (let i = 0; i < ticks.length; i++) {
+        const d = Math.abs(i - current);
+        const grade = d < 4 ? String(d) : '';
+        if (ticks[i].dataset.distance !== grade) ticks[i].dataset.distance = grade;
+      }
+      value.textContent = String(section).padStart(2, '0');
+      range.setAttribute('aria-valuetext', 'Section ' + Number(section) + ' of 62');
+    }
+    indicate(9);
+
     const starts = [0, 16, 20, 24, ...Array.from({length: 33}, (_, i) => 28 + i * 2), 96, 100];
     const reflection = 216; // The reverse run returns to Z46 at frame 117 and Z9 at 201.
     let pending, resume, held = false;
@@ -41,7 +56,7 @@
       const z = String(index + 9);
       if (range.value !== z) {
         range.value = z;
-        value.textContent = z.padStart(2, '0');
+        indicate(z);
       }
     }
     function update(_, metadata) {
@@ -65,7 +80,7 @@
       if (!Number.isFinite(video.duration)) return;
       held = true;
       video.pause();
-      value.textContent = range.value.padStart(2, '0');
+      indicate(range.value);
       const frame = starts[Number(range.value) - 9];
       window.lociMotion.seekRecording(video, (frame + 0.5) / 30);
       clearTimeout(resume);
@@ -92,9 +107,27 @@
     const header = document.getElementById('site-header');
     const watch = focusStack(hero);
     let covering = false;
-    new IntersectionObserver(([entry]) => {
-      header.classList.toggle('over-field', entry.isIntersecting);
-    }, {rootMargin: '-64px 0px 0px'}).observe(hero);
+    // Match the surface directly under the sticky navigation. Watching
+    // a narrow strip avoids reading layout during wheel and touch events.
+    const downloads = document.getElementById('download');
+    const dark = new Set();
+    let edge;
+    function watchHeader() {
+      edge?.disconnect();
+      const height = header.offsetHeight;
+      edge = new IntersectionObserver(entries => {
+        for (const {target, isIntersecting} of entries) {
+          if (isIntersecting) dark.add(target);
+          else dark.delete(target);
+        }
+        header.classList.toggle('over-field', dark.size > 0);
+        header.classList.toggle('over-download', dark.has(downloads));
+      }, {rootMargin: '-' + (height - 1) + 'px 0px -' + Math.max(0, innerHeight - height - 1) + 'px 0px'});
+      edge.observe(hero);
+      edge.observe(downloads);
+    }
+    watchHeader();
+    window.addEventListener('resize', watchHeader);
     function prepare(enable) {
       covering = enable && innerHeight >= 555 && (innerWidth > 800 || innerHeight > innerWidth);
       hero.toggleAttribute('data-cover', covering);
@@ -117,14 +150,14 @@
       hero.style.setProperty('--dy', dy + 'px');
       hero.style.setProperty('--grow', zoom - 1);
     }
-    function paint(y) {
+    function paint(y, blend) {
       if (!covering) return;
       // Layout can end on a fractional pixel while scrollY is integral.
-      const cropped = y < -1;
-      const progress = cropped ? Math.min(1, -y / Math.max(1, scrollY - y)) : 0;
+      const progress = blend ?? (y < -1 ? Math.min(1, -y / Math.max(1, scrollY - y)) : 0);
+      const cropped = progress > 0;
       const changed = cropped !== hero.hasAttribute('data-cropped');
       hero.style.setProperty('--intro', (progress * progress * (3 - 2 * progress)).toFixed(5));
-      hero.style.setProperty('--shift', (cropped ? y : 0) + 'px');
+      hero.style.setProperty('--shift', Math.min(0, y) + 'px');
       hero.toggleAttribute('data-inside', progress <= 0.5);
       hero.toggleAttribute('data-cropped', cropped);
       if (changed) watch(cropped);
@@ -142,43 +175,54 @@
     const last = tabs.length - 1;
     const index = group.querySelector('.tour-index');
     const scale = group.querySelector('.tour-scale');
+    const arrows = group.querySelectorAll('[data-stop]');
+    for (const arrow of arrows) {
+      arrow.addEventListener('click', () => select(Number(scale.value) + Number(arrow.dataset.stop)));
+    }
     let stride = 0, pin = 0, position = 0;
-    let lastMove = 0, direction = 0, taken = false, intent = 0;
+    let lastMove = -Infinity, lastStep = -Infinity, direction = 0, peak = 0, previousDelta = 0;
     let quietUntil = 0, frame = 0;
     function offset() {
       return pin - track.getBoundingClientRect().top;
     }
-    // Keep the zoom and scroll on the same clock. A new gesture, a
-    // navigation command or an accessibility change can interrupt it.
-    let moving = 0;
-    function cancelMove() {
+    // Put the document on its destination immediately. Only the lens
+    // animates. A second input can never strand it between two sections.
+    let moving = 0, settleTimer;
+    function finishMove() {
+      if (!moving) return;
       cancelAnimationFrame(moving);
       moving = 0;
+      opening.paint(offset());
     }
-    function approachStop(destination) {
-      cancelMove();
+    function approachStop(back) {
       const start = performance.now();
-      const from = scrollY;
+      const y = offset();
+      const from = y < -1 ? Math.min(1, -y / Math.max(1, scrollY - y)) : 0;
+      const to = back ? 1 : 0;
+      window.scrollTo({ top: back ? 0 : Math.ceil(scrollY - y), behavior: 'instant' });
+      const end = offset();
       function advance(now) {
-        if (!stride || motionOff() || document.querySelector('dialog[open]')) return cancelMove();
-        const t = Math.max(0, Math.min((now - start) / 590, 1));
-        const fraction = t * t * (3 - 2 * t);
-        const to = destination === null ? 0 : Math.ceil(scrollY - offset() + destination * stride);
-        window.scrollTo({top: from + (to - from) * fraction, behavior: 'instant'});
-        opening.paint(offset());
-        moving = t < 1 ? requestAnimationFrame(advance) : 0;
+        const t = Math.max(0, Math.min(1, (now - start) / 390));
+        if (t >= 1 || !stride || motionOff() || document.querySelector('dialog[open]')) {
+          moving = 0;
+          opening.paint(offset());
+          return;
+        }
+        opening.paint(end, from + (to - from) * (1 - (1 - t) ** 1.65));
+        moving = requestAnimationFrame(advance);
       }
-      moving = requestAnimationFrame(advance);
+      advance(start);
     }
     for (const type of ['pointerdown', 'keydown', 'hashchange', 'pagehide']) {
-      window.addEventListener(type, cancelMove, { passive: true });
+      window.addEventListener(type, finishMove, { passive: true });
     }
     function place(i, approach = false) {
       if (!stride) return;
+      clearTimeout(settleTimer);
+      finishMove();
       position = Math.min(last, Math.max(0, i));
-      quietUntil = performance.now() + 320;
-      if (approach) return approachStop(position);
-      cancelMove();
+      quietUntil = performance.now() + 265;
+      if (approach && hero.hasAttribute('data-cover') && offset() < -1) return approachStop(false);
       window.scrollBy({top: Math.ceil(position * stride - offset()), behavior: 'instant'});
       opening.paint(offset());
     }
@@ -195,7 +239,7 @@
       track.style.setProperty('--travel', stride * last + 'px');
       track.style.setProperty('--pin', pin + 'px');
       opening.align(pin);
-      opening.paint(offset());
+      if (!moving) opening.paint(offset());
       if (previous && y >= -1 && y <= last * previous + 1 && previous !== stride) {
         place(position);
       }
@@ -205,6 +249,16 @@
       if (!stride || moving || document.querySelector('dialog[open]')) return;
       const y = offset();
       opening.paint(y);
+      // A scrollbar drag or browser-initiated scroll can bypass wheel
+      // and touch handling. Finish a partial reveal after it comes to rest.
+      clearTimeout(settleTimer);
+      if (hero.hasAttribute('data-cover') && y < -1 && scrollY > 1) {
+        settleTimer = setTimeout(() => {
+          if (!moving && stride && offset() < -1 && scrollY > 1 && !document.querySelector('dialog[open]')) {
+            approachStop(scrollY < -offset());
+          }
+        }, 110);
+      }
       const step = Math.min(last, Math.max(0, Math.round(y / stride)));
       if (y < -1 && !position && tabs[0].getAttribute('aria-selected') !== 'true') {
         select(0, 'scroll');
@@ -214,59 +268,47 @@
       select(step, 'scroll');
     }
 
-    // A trackpad flick sends a stream of decreasing wheel deltas. Spend it
-    // on exactly one stop, including the landing at either end. Pass through
-    // a fresh outward gesture, zoom, horizontal motion and native controls.
+    // Respond to the first tick. Trackpad inertia tapers off after a
+    // flick, whereas another stroke accelerates again or changes direction.
     function wheel(event) {
       if (!stride || event.defaultPrevented || !event.cancelable || event.ctrlKey ||
           event.metaKey || event.altKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
           document.querySelector('dialog[open], .mobile-menu[open]')) return;
       const now = performance.now();
       const sign = Math.sign(event.deltaY);
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
+      const delta = Math.abs(event.deltaY) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
       const y = offset();
       const end = last * stride;
-      if (now - lastMove > 175 || sign !== direction) {
-        taken = false;
-        intent = 0;
-      }
-      direction = sign;
+      const cover = hero.hasAttribute('data-cover');
+      if (y > end + 1 && (sign > 0 || y - delta > end)) return;
+      if (!cover && y < -1 && (sign < 0 || y + delta < 0)) return;
+      const gap = now - lastMove;
+      const renewed = now - lastStep > 95 && (event.deltaMode !== 0 ||
+        (previousDelta < peak * 0.55 && delta >= Math.max(3, previousDelta * 1.65)) ||
+        (delta >= 40 && delta === previousDelta && gap > 30));
+      const fresh = sign !== direction || gap > 88 || renewed;
       lastMove = now;
-      if (taken && y > -innerHeight && y < end + innerHeight) {
+      previousDelta = delta;
+      peak = fresh ? delta : Math.max(peak, delta);
+      direction = sign;
+      if (!fresh) {
         event.preventDefault();
-        quietUntil = now + 260;
         return;
       }
-      if (hero.hasAttribute('data-cover') && y < 1 && (y < -1 || (sign < 0 && !position))) {
-        if (sign < 0 && scrollY < 1) return;
-        event.preventDefault();
-        intent += Math.abs(delta);
-        if (intent < 14) return;
-        taken = true;
-        if (sign < 0) {
-          approachStop(null);
-        } else {
-          place(0, true);
-          select(0, 'scroll');
-        }
+      if ((sign > 0 && y >= end - 1) || (sign < 0 && (scrollY < 1 || (!cover && y <= 1)))) {
+        direction = 0;
         return;
       }
-      if ((y < -1 && y + delta < 0) || (y > end + 1 && y + delta > end)) return;
-      if (y < -1 || y > end + 1) {
-        const edge = y < 0 ? 0 : last;
-        event.preventDefault();
-        taken = true;
-        place(edge, Math.abs(y - edge * stride) < innerHeight);
-        select(edge, 'scroll');
-        return;
-      }
-      if (!taken && (sign < 0 && position === 0 || sign > 0 && position === last)) return;
       event.preventDefault();
-      quietUntil = now + 260;
-      intent += Math.abs(delta);
-      if (intent < 14) return;
-      taken = true;
-      place(position + sign);
+      lastStep = now;
+      clearTimeout(settleTimer);
+      finishMove();
+      if (cover && sign < 0 && y <= 1) {
+        approachStop(true);
+        return;
+      }
+      const next = y < -1 ? 0 : y > end + 1 ? last : position + sign;
+      place(next, y < -1);
       select(position, 'scroll');
     }
     // A vertical finger stroke belongs to the tour only while the first
@@ -286,13 +328,17 @@
       const dx = finger.clientX - event.touches[0].clientX;
       const dy = finger.clientY - event.touches[0].clientY;
       if (!finger.handled && (Math.abs(dx) > Math.abs(dy) ||
-          (dy < 0 && finger.y <= 1) || (dy > 0 && finger.y >= stride * last - 1))) {
+          (dy < 0 && finger.y <= 1 && (!hero.hasAttribute('data-cover') || scrollY < 1)) || (dy > 0 && finger.y >= stride * last - 1))) {
         finger = null;
         return;
       }
       event.preventDefault();
-      if (finger.handled || Math.abs(dy) < 28) return;
+      if (finger.handled || Math.abs(dy) < 16) return;
       finger.handled = true;
+      if (dy < 0 && finger.y <= 1) {
+        approachStop(true);
+        return;
+      }
       place(finger.y < -1 ? 0 : position + Math.sign(dy), finger.y < -1);
       select(position, 'scroll');
     }, {passive: false});
@@ -319,8 +365,12 @@
       select(Math.round(last * (event.clientX - box.left) / box.width));
     });
     return {
-      hoverable: () => performance.now() > quietUntil,
+      hoverable: () => performance.now() > quietUntil && (!stride || (offset() >= -1 && offset() <= last * stride + 1)),
       go(i, cause) {
+        if (cause === 'hover') {
+          if (i !== position && stride) place(i);
+          return;
+        }
         if (cause === 'start') {
           place(0, true);
           return;
@@ -336,6 +386,8 @@
       update(i) {
         index.textContent = String(i + 1).padStart(2, '0');
         scale.value = i;
+        arrows[0].disabled = i === 0;
+        arrows[1].disabled = i === last;
         scale.setAttribute('aria-valuetext', tabs[i].textContent.trim());
         group.style.setProperty('--position', i / last);
       },
@@ -392,7 +444,8 @@
         }
         if (tour) window.lociMotion.previews.sync();
       }
-      if (!image || cause === 'link' || (image.complete && image.naturalWidth)) return swap();
+      if (tour && image) image.loading = 'eager';
+      if (tour || !image || cause === 'link' || (image.complete && image.naturalWidth)) return swap();
       image.loading = 'eager';
       image.decode().then(swap, () => {
         if (ticket === request) swap();
@@ -434,7 +487,7 @@
         clearTimeout(hover);
         hover = 0;
       });
-      // Decode only the chosen photograph. One file supplies both the chip and the screen.
+      // The index chip uses the same image as its screen.
       const updateThumb = () => tab.style.setProperty('--thumb', 'url("' + img.currentSrc + '")');
       if (img.complete && img.naturalWidth) updateThumb();
       img.addEventListener('load', updateThumb);
@@ -452,6 +505,25 @@
     followLocation();
     group.classList.add('is-ready');
     if (tour) {
+      // Decode the stills while the first recording is in view. Playback
+      // stays on one recording and the full-size film remains on demand.
+      const warm = () => {
+        if (motionOff() || navigator.connection?.saveData || document.hidden) return;
+        for (const panel of panels) {
+          const photo = panel.querySelector('.tour-screen img');
+          if (photo.loading !== 'lazy') continue;
+          photo.fetchPriority = 'low';
+          photo.loading = 'eager';
+          photo.decode().catch(() => {});
+        }
+      };
+      const landing = heroOnScreen => {
+        if (!heroOnScreen.some(event => event.isIntersecting)) return;
+        warm();
+        observer.disconnect();
+      };
+      const observer = new IntersectionObserver(landing);
+      observer.observe(group.closest('.hero'));
       document.querySelector('.start-tour').addEventListener('click', event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -555,7 +627,10 @@
     const steps = [...section.querySelectorAll('[data-at]')];
     const handoff = section.querySelector('.session-phase:last-child li');
     const manualStart = steps.indexOf(handoff);
+    const phases = [...section.querySelectorAll('.session-phase')];
     const pulse = section.querySelector('.signal');
+    const tracks = [...section.querySelectorAll('#request-lines path')];
+    tracks.forEach((path, i) => { path.id = 'call-path-' + i; });
     const actor = section.querySelector('.session-header strong');
     const timeline = section.querySelector('.session-chapters');
     const chapters = [...timeline.querySelectorAll('button')];
@@ -588,6 +663,9 @@
       current = active;
       const manual = active >= manualStart;
       section.toggleAttribute('data-manual', manual);
+      phases[0].setAttribute('aria-hidden', String(manual));
+      phases[1].setAttribute('aria-hidden', String(!manual));
+      if (!manual && active >= 0) pulse.setAttribute('href', '#' + tracks[active].id);
       actor.textContent = manual ? 'Researcher' : 'Agent';
       steps.forEach((step, i) => {
         step.classList.toggle('is-current', active === i);
@@ -628,6 +706,134 @@
     if (!video.paused) start();
   }
   agentSession(document.querySelector('.agent-session'));
+
+
+  // This exported PNG contains three registered 1024 px panels at the
+  // same Y origin. Use only the displayed figure, never inferred channels.
+  function inspectFigure(link) {
+    const picture = link.querySelector('img');
+    const starts = [24, 1072, 2120];
+    const top = 274, size = 1024, zoom = 2.5;
+    const lenses = starts.map(() => {
+      const lens = document.createElement('span');
+      lens.className = 'channel-lens';
+      lens.setAttribute('aria-hidden', 'true');
+      link.append(lens);
+      return lens;
+    });
+    const clamp = (v, margin) => Math.max(margin, Math.min(size - margin, v));
+    let x = 495, y = 508;
+    function display() {
+      if (picture.naturalWidth !== 3168 || picture.naturalHeight !== 1718) return;
+      const unit = picture.getBoundingClientRect().width / picture.naturalWidth;
+      const diameter = Math.min(152, Math.max(58, size * unit * 0.56), size * unit);
+      const radius = diameter / (2 * unit);
+      if (!unit) return;
+      const px = clamp(x, radius / zoom), py = clamp(y, radius / zoom);
+      for (const [i, lens] of lenses.entries()) {
+        lens.style.backgroundImage = 'url("' + picture.currentSrc + '")';
+        lens.style.width = lens.style.height = diameter + 'px';
+        lens.style.backgroundSize = picture.naturalWidth * unit * zoom + 'px auto';
+        const fromX = diameter / 2 - (starts[i] + px) * unit * zoom;
+        const fromY = diameter / 2 - (top + py) * unit * zoom;
+        lens.style.backgroundPosition = fromX + 'px ' + fromY + 'px';
+        const left = picture.offsetLeft + (starts[i] + clamp(x, radius) - radius) * unit;
+        const up = picture.offsetTop + (top + clamp(y, radius) - radius) * unit;
+        lens.style.translate = left + 'px ' + up + 'px';
+      }
+      link.setAttribute('data-inspect', '');
+    }
+    const hide = () => link.removeAttribute('data-inspect');
+    let origin, dragged = false;
+    function inspect(event) {
+      const rect = picture.getBoundingClientRect();
+      const px = (event.clientX - rect.left) * 3168 / rect.width;
+      const py = (event.clientY - rect.top) * 1718 / rect.height;
+      const index = Math.max(0, Math.min(2, Math.floor((px - 12) / 1048)));
+      x = clamp(px - starts[index], 0);
+      y = clamp(py - top, 0);
+      if (py < top || py > top + size || px < starts[0] || px > starts[2] + size) hide();
+      else display();
+    }
+    link.addEventListener('pointerdown', event => {
+      if (!event.isPrimary) return;
+      dragged = false;
+      origin = event.clientX;
+    });
+    link.addEventListener('dragstart', event => event.preventDefault());
+    link.addEventListener('pointermove', event => {
+      if (!event.isPrimary) return;
+      if (origin != null && Math.abs(event.clientX - origin) > 6) dragged = true;
+      if (event.pointerType !== 'touch' || dragged) inspect(event);
+    });
+    link.addEventListener('pointerup', () => { origin = null; });
+    link.addEventListener('pointerleave', event => {
+      if (!dragged || event.pointerType !== 'touch') hide();
+    });
+    link.addEventListener('pointercancel', () => { origin = null; hide(); });
+    link.addEventListener('click', event => {
+      if (dragged && event.detail) {
+        event.preventDefault();
+        event.stopPropagation();
+      } else hide();
+      dragged = false;
+    });
+    link.addEventListener('focus', () => { if (link.matches(':focus-visible')) display(); });
+    link.addEventListener('blur', hide);
+    link.addEventListener('keydown', event => {
+      if (event.key === 'Escape') return hide();
+      const delta = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] }[event.key];
+      if (!delta || event.metaKey || event.altKey || event.ctrlKey) return;
+      event.preventDefault();
+      x = clamp(x + delta[0] * 32, 0);
+      y = clamp(y + delta[1] * 32, 0);
+      display();
+    });
+    new ResizeObserver(hide).observe(picture);
+  }
+  inspectFigure(document.querySelector('.study-print'));
+
+  // Keep native summary semantics, including keyboard activation and
+  // deep links. Reverse from the current height on a second click.
+  function fold(details) {
+    const summary = details.querySelector(':scope > summary');
+    let animation;
+    summary.addEventListener('click', event => {
+      if (motionOff() || !details.animate || event.defaultPrevented) return;
+      event.preventDefault();
+      const expand = !details.open || details.hasAttribute('data-folding');
+      const from = details.getBoundingClientRect().height;
+      animation?.cancel();
+      details.toggleAttribute('data-folding', !expand);
+      details.open = expand;
+      const full = details.getBoundingClientRect().height;
+      const inset = parseFloat(getComputedStyle(details).borderTopWidth) || 0;
+      const collapsed = summary.getBoundingClientRect().height + inset;
+      const to = expand ? full : collapsed;
+      details.style.overflow = 'clip';
+      animation = details.animate([{height: from + 'px'}, {height: to + 'px'}], {
+        duration: expand ? 320 : 225,
+        easing: 'cubic-bezier(.2,.75,.2,1)'
+      });
+      animation.onfinish = () => {
+        details.open = expand;
+        details.removeAttribute('data-folding');
+        details.style.removeProperty('overflow');
+        animation = null;
+      };
+    });
+  }
+  document.querySelectorAll('.download-row').forEach(fold);
+
+  // Reserve smooth scrolling for explicit in-page navigation. Initial
+  // links and focus changes should land directly on the requested item.
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link || event.defaultPrevented || motionOff()) return;
+    const root = document.documentElement;
+    root.style.scrollBehavior = 'smooth';
+    requestAnimationFrame(() => root.style.removeProperty('scroll-behavior'));
+  });
 
 
   const access = document.getElementById('assistant');

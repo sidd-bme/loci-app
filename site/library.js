@@ -331,13 +331,13 @@
           layer.src = link.dataset.input;
           result = new Image();
           result.src = link.dataset.result;
-          link.append(layer);
         }
         await Promise.all([layer.decode(), result.decode()]);
         if (result.naturalWidth !== layer.naturalWidth || result.naturalHeight !== layer.naturalHeight) {
           throw new Error('Preview dimensions differ');
         }
         if (img.src !== result.src) img.src = result.src;
+        if (!layer.parentNode) link.append(layer);
         return layer;
       }
       function end() {
@@ -363,25 +363,38 @@
       });
       link.addEventListener('pointerleave', end);
       link.addEventListener('pointerdown', end);
-      button.addEventListener('click', async () => {
-        end();
-        if (!selected) {
-          button.setAttribute('aria-busy', 'true');
-          try { await pair(); } catch {
-            button.textContent = 'Retry input';
-            return;
-          } finally {
-            button.removeAttribute('aria-busy');
-          }
-        }
-        selected = !selected;
+      function selectInput(useInput, caption) {
+        selected = useInput;
         link.classList.toggle('show-input', selected);
-        button.setAttribute('aria-pressed', String(selected));
-        button.textContent = selected ? 'Show result' : 'Show input';
-        button.setAttribute('aria-label', button.textContent + ' for ' + label);
-        img.alt = selected ? 'Original image. ' + resultAlt.slice(resultAlt.indexOf('. ') + 2) : resultAlt;
-        link.dataset.title = selected ? label + ' — Input' : resultTitle;
         link.href = selected ? link.dataset.input : link.dataset.result;
+        link.dataset.title = selected ? label + ' — Input' : resultTitle;
+        img.alt = selected ? 'Original image. ' + resultAlt.slice(resultAlt.indexOf('. ') + 2) : resultAlt;
+        button.setAttribute('aria-pressed', String(selected));
+        button.textContent = caption;
+        button.setAttribute('aria-label', caption + ' for ' + label);
+      }
+      button.addEventListener('click', async () => {
+        if (button.hasAttribute('aria-busy')) return;
+        end();
+        if (selected) {
+          selectInput(false, 'Show input');
+          return;
+        }
+        // A second tap can open the viewer before both requests finish.
+        // Point it at the input now, but mount the comparison only after
+        // the two images have decoded and their dimensions match.
+        button.setAttribute('aria-busy', 'true');
+        selectInput(true, 'Loading…');
+        try {
+          await pair();
+          selectInput(true, 'Show result');
+        } catch {
+          layer?.remove();
+          layer = result = null;
+          selectInput(false, 'Retry input');
+        } finally {
+          button.removeAttribute('aria-busy');
+        }
       });
     }
 
@@ -446,11 +459,15 @@
     }
 
     const layouts = [...document.querySelectorAll('.library-views button')];
+    const layoutMarker = window.lociMotion.attachGlider(
+      document.querySelector('.library-views'), 'button', button => button.getAttribute('aria-pressed') === 'true'
+    );
     function layout(mode) {
       directory.dataset.layout = mode === 'list' ? 'list' : 'grid';
       for (const button of layouts) {
         button.setAttribute('aria-pressed', String(button.dataset.layout === directory.dataset.layout));
       }
+      layoutMarker.update();
     }
     try { layout(localStorage.getItem('loci-zoo-layout')); } catch { layout('grid'); }
     for (const button of layouts) {

@@ -52,6 +52,11 @@
   <script src="home.js" defer></script>
 </head>
 <body class="home">
+  <svg class="icon-source" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <path id="loci-direction" d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </defs>
+  </svg>
   <a class="skip-link" href="#main">Skip to main content</a>
 
   <header class="site-header over-field" id="site-header">
@@ -72,6 +77,7 @@
 
       <div class="header-actions">
         <a class="nav-download" href="#download">Download</a>
+        <a class="to-cover" href="#top">Back to top <svg class="direction" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false">
           <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">
             <defs><mask id="eclipse-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
@@ -106,10 +112,9 @@
         <div class="home-intro">
           <div class="cover-copy">
             <h1 id="hero-heading">The life science <span>workbench</span></h1>
-            <p>Explore images, measure cells and map gene activity in Loci. Free and open source for Mac and Windows.</p>
+            <p>Explore images, measure cells and map gene activity. Free and open source for Mac and Windows.</p>
             <div class="cover-actions">
               <a class="start-tour" href="#imaging">Explore Loci <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" width="20" height="20"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a>
-              <a href="#download">Download</a>
             </div>
           </div>
           <div class="lens">
@@ -120,7 +125,10 @@
                 <label for="wing-focus">Drag to focus</label>
                 <span class="plane-no" aria-hidden="true">Z <b>09</b> / 62</span>
               </div>
-              <input type="range" id="wing-focus" min="9" max="47" value="9" aria-label="Optical section through a fly wing disc">
+              <div class="optical-rail">
+                <div class="optical-ticks" aria-hidden="true"></div>
+                <input type="range" id="wing-focus" min="9" max="47" value="9" aria-label="Optical section through a fly wing disc">
+              </div>
             </div>
           </div>
         </div>
@@ -137,62 +145,63 @@
                 <a href="#kinetics" id="choose-kinetics"><span class="sample-chip" aria-hidden="true"></span><span>Read a plate</span></a>
               </nav>
               <div class="tour-guide js-only">
-                <span class="tour-index" aria-hidden="true">01</span>
+                <span class="tour-index visually-hidden" aria-hidden="true">01</span>
+                <button type="button" class="step-arrow" data-stop="-1" aria-label="Previous feature"><svg class="direction to-left" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
                 <label class="tour-ruler">
                   <span class="visually-hidden">Choose a feature</span>
                   <input type="range" value="0" min="0" max="5" step="1" class="tour-scale">
                 </label>
-                <span aria-hidden="true">06</span>
-                <a href="#automation">Skip tour <span aria-hidden="true">↓</span></a>
+                <button type="button" class="step-arrow" data-stop="1" aria-label="Next feature"><svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+                <a href="#automation">Skip tour <svg class="direction to-down" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
               </div>
             </div>
             <div class="tour-stage-wrap">
               <div class="tour-view hero-plate" id="imaging">
                 <a class="tour-screen open-image" data-preview data-recording="media/motion/wing-full.mp4" href="media/motion/wing.webp" data-title="Wing imaginal disc in Loci" aria-label="Enlarge the confocal stack">
-                  <img src="media/motion/wing.webp" width="2048" height="1350" fetchpriority="high" alt="Confocal sections of a Drosophila wing disc with E-cadherin in turquoise and a GFP-marked clone in pink.">
+                  <img src="media/motion/preview/wing.webp" width="2048" height="1350" fetchpriority="high" alt="Confocal sections of a Drosophila wing disc with E-cadherin in turquoise and a GFP-marked clone in pink.">
                   <video data-preview-video data-src="media/motion/wing.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="workbench.html">Move through a confocal stack and adjust each channel independently.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="workbench.html">Move through a stack and adjust each channel.<svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
               <div class="tour-view" id="measurements">
                 <a class="tour-screen open-image" data-preview href="media/motion/linked.webp" data-title="Linked measurements in Loci" aria-label="Enlarge the linked measurements">
-                  <img src="media/motion/linked.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A plot of nuclear area and mean intensity. Choosing a point marks the corresponding nucleus in the image.">
+                  <img src="media/motion/preview/linked.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A plot of nuclear area and mean intensity. Choosing a point marks the corresponding nucleus in the image.">
                   <video data-preview-video data-src="media/motion/linked.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="#workflows">Select a point on the plot to find its nucleus on the image.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="#workflows">Find the nucleus behind a point on the plot.<svg class="direction to-down" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
               <div class="tour-view" id="volumes">
                 <a class="tour-screen open-image" data-preview href="media/motion/shoot.webp" data-title="Arabidopsis shoot tip in Loci" aria-label="Enlarge the rotating plant volume">
-                  <img src="media/motion/shoot.webp" width="1900" height="1252" loading="lazy" decoding="async" alt="Four confocal channels in a rotating 3D view of an Arabidopsis shoot apical meristem.">
+                  <img src="media/motion/preview/shoot.webp" width="1900" height="1252" loading="lazy" decoding="async" alt="Four confocal channels in a rotating 3D view of an Arabidopsis shoot apical meristem.">
                   <video data-preview-video data-src="media/motion/shoot.mp4" width="1900" height="1252" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="examples.html#engineering">Rotate a multichannel stack to see how structures fit together in 3D.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#engineering">Rotate a volume to see how structures fit together.<svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
               <div class="tour-view" id="spatial">
                 <a class="tour-screen open-image" data-preview href="media/motion/visium.webp" data-title="Mouse brain in Loci" aria-label="Enlarge mouse brain view">
-                  <img src="media/motion/visium.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Loci moves between three capture spots on a mouse brain section and shows the Slc17a7 count for each.">
+                  <img src="media/motion/preview/visium.webp" width="1366" height="900" loading="lazy" decoding="async" alt="Loci moves between three capture spots on a mouse brain section and shows the Slc17a7 count for each.">
                   <video data-preview-video data-src="media/motion/visium.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="examples.html#spatial">See where a gene is expressed and read counts at individual spots.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#spatial">Read gene counts at individual spots in a tissue section.<svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
               <div class="tour-view" id="analysis">
                 <a class="tour-screen open-image" data-preview href="media/motion/browse.webp" data-title="Model Zoo in Loci" aria-label="Enlarge model zoo view">
-                  <img src="media/motion/browse.webp" width="1366" height="900" loading="lazy" decoding="async" alt="The Model Zoo in Loci scrolls through image previews, switches to list view and returns to the grid.">
+                  <img src="media/motion/preview/browse.webp" width="1366" height="900" loading="lazy" decoding="async" alt="The Model Zoo in Loci scrolls through image previews, switches to list view and returns to the grid.">
                   <video data-preview-video data-src="media/motion/browse.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="models.html">Switch between grid and list views to find a model for your images.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="models.html">Browse models by task, then compare their results.<svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
               <div class="tour-view" id="kinetics">
                 <a class="tour-screen open-image" data-preview href="media/motion/plate.webp" data-title="Plate reader in Loci" aria-label="Enlarge plate reader view">
-                  <img src="media/motion/plate.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A Gen5 instrument export in Loci showing 13 absorbance readings for wells H3 and G3 on a 96-well plate.">
+                  <img src="media/motion/preview/plate.webp" width="1366" height="900" loading="lazy" decoding="async" alt="A Gen5 instrument export in Loci showing 13 absorbance readings for wells H3 and G3 on a 96-well plate.">
                   <video data-preview-video data-src="media/motion/plate.mp4" width="1366" height="900" muted loop playsinline preload="none" aria-hidden="true"></video>
                 </a>
-                <p class="tour-caption"><a href="examples.html#mode-plate-kinetics">Follow wells across time and compare their absorbance curves.<span aria-hidden="true"> ↗</span></a></p>
+                <p class="tour-caption"><a href="examples.html#mode-plate-kinetics">Compare absorbance curves across wells.<svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
               </div>
 
             </div>
@@ -203,7 +212,7 @@
             <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
               <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg>
               Download for Mac</a>
-            <a class="windows-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get for Windows <span aria-hidden="true">↗</span></a>
+            <a class="windows-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get for Windows <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
           </div>
           <p>Open source on <a href="https://github.com/sidd-bme/loci-app">GitHub</a></p>
         </div>
@@ -221,7 +230,7 @@
           <div class="session-trace">
             <div class="session-header">
               <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M2 7q0-3 3-3h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3zM7 9l3 3-3 3m6 0h4"/></svg>
-              <strong>Agent</strong><span>Session replay</span>
+              <strong>Agent</strong><span>Scripted replay</span>
             </div>
             <div class="session-phases">
               <div class="session-phase">
@@ -270,13 +279,13 @@
           </div>
         </div>
         <div class="session-caption">
-          <span>A scripted agent uses the Model Context Protocol (MCP) to compare cells. The researcher then repeats the analysis and inspects a match.</span>
-          <a href="examples.html#cell-painting">Inspect the matches <span aria-hidden="true">↗</span></a>
+          <span>The agent compares cell profiles through the Model Context Protocol (MCP). The researcher repeats the comparison in Loci and locates a match.</span>
+          <a href="examples.html#cell-painting">Inspect the matches <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
 
         <div class="agent-foot">
           <p>Loci runs the analysis on your computer. You choose which images and tools to share.</p>
-          <a class="flow-link" href="guide.html#assistant">Connect an agent <span aria-hidden="true">↗</span></a>
+          <a class="flow-link" href="guide.html#assistant">Connect an agent <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
         <details class="agent-detail" id="assistant" open>
           <summary>How agent access works</summary>
@@ -332,22 +341,29 @@ Label  Area_um2  Mean_450nm  Mean_605nm
 
         <div id="spacing" class="proof-block">
           <div class="proof-header">
-            <h3>Find the cell behind a measurement</h3>
-            <p>Measure area, intensity and spacing for each object. Choose a dot to see the cell and its nearest neighbour.</p>
+            <h3>Measure individual cells</h3>
+            <p>Select a cell or a point on the plot to see its area and the distance to its nearest neighbour.</p>
           </div>
           <div class="trace-workbench" id="trace-workbench" data-trace-state="idle">
             <div class="trace-stage-col">
               <div class="cell-transport">
                 <span>Human stem cells <span class="trace-dataset">(BBBC034v1)</span></span>
                 <div class="cell-steps" role="group" aria-label="Step through predicted cells">
-                  <button type="button" class="step-arrow" data-cell-step="-1" aria-label="Previous cell">←</button>
-                  <button type="button" class="step-arrow" data-cell-step="1" aria-label="Next cell">→</button>
+                  <button type="button" class="step-arrow" data-cell-step="-1" aria-label="Previous cell"><svg class="direction to-left" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+                  <button type="button" class="step-arrow" data-cell-step="1" aria-label="Next cell"><svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
                   <button type="button" class="step-reset">Reset</button>
                 </div>
               </div>
               <div class="trace-image-well">
                 <img src="media/models/cellpose-sam-v2/original.webp" width="924" height="624" loading="lazy" decoding="async" alt="Human iPSC colony center field (924 by 624 pixels, section Z40) showing plasma membrane, beta-actin, and DNA.">
                 <svg class="trace-overlay" id="trace-overlay" viewBox="0 0 924 624" role="group" aria-label="Cell outlines" aria-describedby="trace-keys"></svg>
+              </div>
+              <div class="trace-follow">
+                <button type="button" class="follow-nearest" aria-describedby="follow-note">
+                  Follow nearest <svg class="direction" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg>
+                </button>
+                <div class="cell-path" role="group" aria-label="Selected cells in order"></div>
+                <span id="follow-note" role="status"></span>
               </div>
               <div class="trace-stage-bar">
                 <p id="trace-keys" class="visually-hidden">Use the arrow keys to step through cells. Home and End select the first and last.</p>
@@ -375,8 +391,8 @@ Label  Area_um2  Mean_450nm  Mean_605nm
                 </div>
                 <dl class="receipt-grid mono tabular">
                   <div><dt>Area</dt><dd id="receipt-area">309.32 µm² (26,356 px)</dd></div>
-                  <div><dt>Closest neighbor</dt><dd id="receipt-nearest">15.27 µm (Cell #12)</dd></div>
-                  <div><dt>Center</dt><dd id="receipt-centroid">X 387.6, Y 356.4 px</dd></div>
+                  <div><dt>Nearest neighbour</dt><dd id="receipt-nearest">15.27 µm (Cell #12)</dd></div>
+                  <div><dt>Centre</dt><dd id="receipt-centroid">X 387.6, Y 356.4 px</dd></div>
                   <div><dt>Section</dt><dd>Z40, native image grid</dd></div>
                 </dl>
                 <a class="trace-record" href="media/measurement/colony-cells.json">View measurement data</a>
@@ -526,7 +542,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
         <div class="model-intro">
           <h2 id="zoo-heading" data-rise style="--delay: 0ms">Run models on your images</h2>
           <p data-rise style="--delay: 60ms">Find models for segmentation, tracking and image restoration. Compare the predictions with the input, then download the weights you need.</p>
-          <a class="flow-link" href="models.html">Browse 45 model families <span aria-hidden="true">→</span></a>
+          <a class="flow-link" href="models.html">Browse 45 model families <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
         <div class="wipe-module">
           <div class="seg-bar" role="group" aria-label="Model examples">
@@ -561,25 +577,25 @@ Label  Area_um2  Mean_450nm  Mean_605nm
         <div class="study-output">
           <div class="study-copy">
             <h2 id="study-heading">From files to figures</h2>
-            <p>Keep images, masks and measurements together in a study. Reopen a result to see where it came from.</p>
-            <p>Export labelled channels, a colour merge and a calibrated scale bar in one figure. Save the measurements as a table for R or Python.</p>
-            <a class="flow-link" href="guide.html#exports">Explore export options <span aria-hidden="true">→</span></a>
+            <p>Export individual channels and a colour merge with a calibrated scale bar. Save the measurements as a table for R or Python.</p>
+            <p>Keep the images, masks and measurements together in your study.</p>
+            <a class="flow-link" href="guide.html#exports">Explore export options <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
           </div>
           <figure>
-            <a class="study-print open-image" data-rise href="media/motion/wing-figure.png" data-title="Wing imaginal disc, figure exported by Loci">
+            <a class="study-print open-image" aria-describedby="channel-help" data-rise href="media/motion/wing-figure.png" data-title="Wing imaginal disc, figure exported by Loci">
               <img loading="lazy" decoding="async" src="media/motion/wing-figure.png" width="3168" height="1718" alt="E-cadherin and GFP channels beside the colour merge of the same optical section, with a 50 µm scale bar.">
             </a>
             <figcaption>
-              <span>From the <a href="#imaging">opening stack</a>, section 10 of 62</span>
-              <a href="media/motion/wing-figure.png" download="loci-wing-figure.png">Download PNG <span aria-hidden="true">↓</span></a>
+              <span id="channel-help">Section 10 of the <a href="#imaging">opening stack</a><span class="inspect-hint js-only">. Move across the channels to magnify.</span></span>
+              <a href="media/motion/wing-figure.png" download="loci-wing-figure.png">Download PNG <svg class="direction to-down" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
             </figcaption>
           </figure>
         </div>
 
         <nav class="study-more" aria-label="More examples">
-          <a class="flow-link" href="examples.html#engineering" id="engineering">Turn a 3D volume <span aria-hidden="true">→</span></a>
-          <a class="flow-link" href="examples.html#modes" id="modes">Explore more data types <span aria-hidden="true">→</span></a>
-          <a class="flow-link" href="compare.html">How Loci fits your workflow <span aria-hidden="true">→</span></a>
+          <a class="flow-link" href="examples.html#engineering" id="engineering">Turn a 3D volume <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
+          <a class="flow-link" href="examples.html#modes" id="modes">Explore more data types <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
+          <a class="flow-link" href="compare.html">How Loci fits your workflow <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
           <span class="visually-hidden" id="mode-liver-histology"></span>
           <span class="visually-hidden" id="mode-enteric-neurons"></span>
           <span class="visually-hidden" id="mode-yeast-tracking"></span>
@@ -592,161 +608,171 @@ Label  Area_um2  Mean_450nm  Mean_605nm
     </section>
 
 
-    <section id="download" class="section section-subtle" aria-labelledby="download-heading">
-      <div class="container">
-        <div class="section-head">
-          <h2 id="download-heading" data-rise style="--delay: 0ms">Download Loci</h2>
-          <p data-rise style="--delay: 60ms">Free for Mac and Windows. <a href="updates.html">Compare releases</a>.</p>
-        </div>
-
-        <div class="hero-downloads download-actions">
-            <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
-              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg>
-              Download for Mac</a>
-            <a class="windows-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get for Windows <span aria-hidden="true">↗</span></a>
+    <section id="download" class="section" aria-labelledby="download-heading">
+      <div class="container download-layout">
+        <div class="download-lead">
+          <div class="download-brand" aria-hidden="true" data-rise>
+            <img src="media/loci-symbol.webp" alt="" height="60" width="60" loading="lazy">
           </div>
-
-        <details class="install-details" id="builds">
-          <summary>All downloads and system requirements</summary>
-        <div class="download-table-wrap" role="region" aria-labelledby="download-heading" tabindex="0">
-          <table class="download-table">
-            <thead>
-              <tr>
-                <th scope="col">Platform</th>
-                <th scope="col">Version</th>
-                <th scope="col">Notes</th>
-                <th scope="col">Download</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">
-                  macOS (Apple silicon)
-                  <span class="dl-platform-sub">macOS 14 or later</span>
-                </th>
-                <td class="mono tabular">0.2.0-beta.3<br><span class="dl-platform-sub">Build 96, 462 MB</span></td>
-                <td class="dl-notes">
-                  Recommended for Mac. Ad hoc signed and unnotarized by Apple.
-                </td>
-                <td class="dl-action-cell">
-                  <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Download ZIP</a>
-                </td>
-              </tr>
-
-              <tr>
-                <th scope="row">
-                  Windows x64
-                  <span class="dl-platform-sub">Microsoft Store</span>
-                </th>
-                <td class="mono tabular">1.0.124.0<br><span class="dl-platform-sub">Build 124</span></td>
-                <td class="dl-notes">
-                  Recommended for Windows. Signed and updated through the Microsoft Store.
-                </td>
-                <td class="dl-action-cell">
-                  <a class="btn-secondary" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Open Store</a>
-                </td>
-              </tr>
-
-              <tr>
-                <th scope="row">
-                  Windows x64 (standalone)
-                  <span class="dl-platform-sub">Direct GitHub installer</span>
-                </th>
-                <td class="mono tabular">0.2.0-beta.5<br><span class="dl-platform-sub">Build 116, 506 MB</span></td>
-                <td class="dl-notes">
-                  For PCs without the Store. Windows may warn that the installer is unsigned.
-                </td>
-                <td class="dl-action-cell">
-                  <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe">Download Setup</a>
-                </td>
-              </tr>
-
-              <tr id="mac-preview">
-                <th scope="row">
-                  macOS (preview)
-                  <span class="dl-platform-sub">Apple silicon</span>
-                </th>
-                <td class="mono tabular">0.2.0-beta.4<br><span class="dl-platform-sub">Build 99, 468 MB</span></td>
-                <td class="dl-notes">
-                  Preview with command search. Ad hoc signed and unnotarized.
-                </td>
-                <td class="dl-action-cell">
-                  <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Release notes</a>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <h2 id="download-heading" data-rise>Download Loci</h2>
+          <p data-rise>Free and open source. <a href="updates.html">Compare releases <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
+          <div class="download-actions" data-rise>
+            <a class="platform" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">
+              <svg class="os-icon" width="26" height="26" viewBox="0 0 26 26" fill="currentColor" aria-hidden="true">
+                <path d="M17.5 1.2c.1 1.6-.5 3-1.4 4.1-1 1.2-2.5 2-4 1.9-.1-1.5.6-3 1.5-4 1-1.1 2.6-1.9 3.9-2Zm4.7 16.9c-.5 1.6-1.4 3.1-2.5 4.5-.9 1.3-1.9 2.5-3.5 2.4-1.3 0-2-1-3.9-1-1.7 0-2.8 1.1-4.1 1-1.4 0-2.4-1.3-3.5-2.9C1.4 17.3.8 10.6 4.8 8c1.8-1.3 4-1.3 6.1-.3.6.2 1.1.5 1.6.5 1.1 0 2.7-1.2 4.8-1.2 1.1 0 3.3.4 4.5 2.2-1.7 1.1-2.7 2.6-2.7 4.6 0 1.9 1.1 3.5 3.1 4.3Z"/>
+              </svg>
+              <span>Download for Mac<small>Apple silicon, macOS 14+</small></span>
+              <svg class="get-file" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            </a>
+            <a class="platform" href="https://apps.microsoft.com/detail/9N9HLLK187WN">
+              <svg class="os-icon" width="26" height="26" viewBox="0 0 26 26" fill="currentColor" aria-hidden="true"><path d="M2 2h10v10H2zm12 0h10v10H14zM2 14h10v10H2zm12 0h10v10H14z"/></svg>
+              <span>Get for Windows<small>Microsoft Store, Windows x64</small></span>
+              <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg>
+            </a>
+          </div>
         </div>
 
-        </details>
-        <details class="install-details">
-          <summary>Installing Loci</summary>
-          <p><strong>Mac</strong> — Unzip the download and move Loci to Applications. The beta is ad hoc signed and has not been notarized by Apple. See the <a href="guide.html#install">installation guide</a> if macOS blocks the first launch.</p>
-          <p><strong>Windows</strong> — Install Loci Imaging from the Microsoft Store for automatic updates.</p>
-          <p><strong>Windows standalone</strong> — Run Setup from your usual Windows account. The installer is unsigned. See the <a href="guide.html#windows-notes">Windows notes</a>.</p>
-        </details>
-
-        <details class="install-details" id="formats">
-          <summary>Supported image formats</summary>
-            <p class="format-note">Support varies by version. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Check your release</a>.</p>
-            <dl class="format-list">
-              <div><dt>Microscopy</dt><dd class="mono">TIFF, OME-TIFF, BigTIFF, OME-Zarr, IMS, PNG, JPEG</dd></div>
-              <div><dt>Whole-slide</dt><dd class="mono">Aperio SVS, Hamamatsu NDPI</dd></div>
-              <div><dt>3D medical</dt><dd class="mono">NIfTI, NRRD, CT / MR DICOM</dd></div>
-              <div><dt>Vendor conversion</dt><dd>CZI, ND2 and LIF via Bio-Formats conversion (separate setup: Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR)</dd></div>
-              <div><dt>Spatial and lineage</dt><dd>Visium CytAssist (Space Ranger 2), OrganoidTracker .aut v1</dd></div>
-            </dl>
-        </details>
-
-        <details class="install-details" id="citation">
-          <summary>Cite Loci</summary>
-          <div class="citation">
-          <div class="cite-panel">
-            <div class="cite-controls">
-              <label for="cite-version" class="visually-hidden">Select Loci release for BibTeX</label>
-              <select id="cite-version">
-                <option value="mac-96">macOS 0.2.0-beta.3 (build 96, Apple silicon)</option>
-                <option value="store-124">Microsoft Store 1.0.124.0 (Windows x64)</option>
-                <option value="win-116">Standalone 0.2.0-beta.5 (build 116, Windows x64)</option>
-              </select>
-              <button type="button" id="cite-copy-btn" class="copy-btn" data-copy="">Copy BibTeX</button>
+        <div class="download-notes">
+          <details class="download-row" id="builds">
+            <summary>Versions and requirements</summary>
+            <div class="download-panel">
+              <div class="download-table-wrap" role="region" aria-labelledby="download-heading" tabindex="0">
+                <table class="download-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Platform</th>
+                      <th scope="col">Version</th>
+                      <th scope="col">Notes</th>
+                      <th scope="col">Download</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">
+                        macOS (Apple silicon)
+                        <span class="dl-platform-sub">macOS 14 or later</span>
+                      </th>
+                      <td class="mono tabular">0.2.0-beta.3<br><span class="dl-platform-sub">Build 96, 462 MB</span></td>
+                      <td class="dl-notes">
+                        Recommended for Mac. Ad hoc signed and unnotarized by Apple.
+                      </td>
+                      <td class="dl-action-cell">
+                        <a class="btn-primary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip">Download ZIP</a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">
+                        Windows x64
+                        <span class="dl-platform-sub">Microsoft Store</span>
+                      </th>
+                      <td class="mono tabular">1.0.124.0<br><span class="dl-platform-sub">Build 124</span></td>
+                      <td class="dl-notes">
+                        Recommended for Windows. Signed and updated through the Microsoft Store.
+                      </td>
+                      <td class="dl-action-cell">
+                        <a class="btn-secondary" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Open Store</a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">
+                        Windows x64 (standalone)
+                        <span class="dl-platform-sub">Direct GitHub installer</span>
+                      </th>
+                      <td class="mono tabular">0.2.0-beta.5<br><span class="dl-platform-sub">Build 116, 506 MB</span></td>
+                      <td class="dl-notes">
+                        For PCs without the Store. Windows may warn that the installer is unsigned.
+                      </td>
+                      <td class="dl-action-cell">
+                        <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe">Download Setup</a>
+                      </td>
+                    </tr>
+                    <tr id="mac-preview">
+                      <th scope="row">
+                        macOS (preview)
+                        <span class="dl-platform-sub">Apple silicon</span>
+                      </th>
+                      <td class="mono tabular">0.2.0-beta.4<br><span class="dl-platform-sub">Build 99, 468 MB</span></td>
+                      <td class="dl-notes">
+                        Preview with command search. Ad hoc signed and unnotarized.
+                      </td>
+                      <td class="dl-action-cell">
+                        <a class="btn-secondary" href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Release notes</a>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <details class="citation-text"><summary>View BibTeX</summary>
-            <pre class="cite-pre mono"><code id="cite-bibtex">@software{loci_workbench_beta3,
+          </details>
+          <details class="download-row">
+            <summary>Installation</summary>
+            <div class="download-panel">
+              <p><strong>Mac</strong> — Unzip the download and move Loci to Applications. The beta is ad hoc signed and has not been notarized by Apple. See the <a href="guide.html#install">installation guide</a> if macOS blocks the first launch.</p>
+              <p><strong>Windows</strong> — Install Loci Imaging from the Microsoft Store for automatic updates.</p>
+              <p><strong>Windows standalone</strong> — Run Setup from your usual Windows account. The installer is unsigned. See the <a href="guide.html#windows-notes">Windows notes</a>.</p>
+            </div>
+          </details>
+          <details class="download-row" id="formats">
+            <summary>Supported image formats</summary>
+            <div class="download-panel">
+              <p class="format-note">Support varies by version. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Check your release</a>.</p>
+              <dl class="format-list">
+                <div><dt>Microscopy</dt><dd class="mono">TIFF, OME-TIFF, BigTIFF, OME-Zarr, IMS, PNG, JPEG</dd></div>
+                <div><dt>Whole-slide</dt><dd class="mono">Aperio SVS, Hamamatsu NDPI</dd></div>
+                <div><dt>3D medical</dt><dd class="mono">NIfTI, NRRD, CT / MR DICOM</dd></div>
+                <div><dt>Vendor conversion</dt><dd>CZI, ND2 and LIF via Bio-Formats conversion (separate setup: Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR)</dd></div>
+                <div><dt>Spatial and lineage</dt><dd>Visium CytAssist (Space Ranger 2), OrganoidTracker .aut v1</dd></div>
+              </dl>
+            </div>
+          </details>
+          <details class="download-row" id="citation">
+            <summary>Cite Loci</summary>
+            <div class="download-panel">
+              <div class="citation">
+                <div class="cite-panel">
+                  <div class="cite-controls">
+                    <label for="cite-version" class="visually-hidden">Select Loci release for BibTeX</label>
+                    <select id="cite-version">
+                      <option value="mac-96">macOS 0.2.0-beta.3 (build 96, Apple silicon)</option>
+                      <option value="store-124">Microsoft Store 1.0.124.0 (Windows x64)</option>
+                      <option value="win-116">Standalone 0.2.0-beta.5 (build 116, Windows x64)</option>
+                    </select>
+                    <button type="button" id="cite-copy-btn" class="copy-btn" data-copy="">Copy BibTeX</button>
+                  </div>
+                  <details class="citation-text"><summary>View BibTeX</summary>
+                    <pre class="cite-pre mono"><code id="cite-bibtex">@software{loci_workbench_beta3,
   title   = {Loci: Local-first Biomedical Imaging Workbench},
   version = {0.2.0-beta.3 (build 96, macOS Apple silicon)},
   year    = {2026},
   url     = {https://sidd-bme.github.io/loci-app/},
   license = {Apache-2.0}
 }</code></pre>
-            </details>
-          </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </details>
+          <details class="download-row" id="checksums">
+            <summary>Verify a download</summary>
+            <div class="download-panel">
+              <div class="checksum-mini-list">
+                <div class="checksum-mini-item">
+                  <span class="checksum-mini-label">macOS beta 3 ZIP</span>
+                  <code class="dl-hash-code">2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32</code>
+                  <button type="button" class="copy-btn" data-copy="2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32">Copy</button>
+                  <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">SHA256SUMS.txt</a>
+                </div>
+                <div class="checksum-mini-item">
+                  <span class="checksum-mini-label">Windows beta 5 Setup</span>
+                  <code class="dl-hash-code">e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c</code>
+                  <button type="button" class="copy-btn" data-copy="e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c">Copy</button>
+                  <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt">SHA256SUMS.txt</a>
+                </div>
+              </div>
+            </div>
+          </details>
+          <a class="credit-link" id="capture-credits" href="media/credits.html">Image credits <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
-
-        </details>
-
-        <details class="checksum-disclosure" id="checksums">
-          <summary>Check a download</summary>
-          <div class="checksum-mini-list">
-            <div class="checksum-mini-item">
-              <span class="checksum-mini-label">macOS beta 3 ZIP</span>
-              <code class="dl-hash-code">2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32</code>
-              <button type="button" class="copy-btn" data-copy="2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32">Copy</button>
-              <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt">SHA256SUMS.txt</a>
-            </div>
-            <div class="checksum-mini-item">
-              <span class="checksum-mini-label">Windows beta 5 Setup</span>
-              <code class="dl-hash-code">e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c</code>
-              <button type="button" class="copy-btn" data-copy="e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c">Copy</button>
-              <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt">SHA256SUMS.txt</a>
-            </div>
-          </div>
-        </details>
-
-        <details class="capture-credits" id="capture-credits" data-smooth>
-          <summary>Image credits</summary>
-          <p>See the <a href="media/credits.html">sample sources, capture notes and licences</a>.</p>
-        </details>
       </div>
     </section>
   </main>
@@ -791,7 +817,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
             <li><a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Windows on Microsoft Store</a></li>
             <li><a href="#download">All downloads</a></li>
             <li><a href="https://github.com/sidd-bme/loci-app">Source on GitHub</a></li>
-            <li><a href="#capture-credits">Capture notes</a></li>
+            <li><a href="https://ko-fi.com/lociimaging" class="ko-fi">Support Loci <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 17S2 12.1 2 6.9A4.1 4.1 0 0 1 10 5.6 4.1 4.1 0 0 1 18 7C18 12 10 17 10 17Z"/></svg><span class="visually-hidden"> on Ko-fi</span></a></li>
             <li><a href="media/credits.html">Image credits</a></li>
             <li><a href="privacy.html">Privacy policy</a></li>
           </ul>

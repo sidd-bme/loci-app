@@ -90,7 +90,7 @@
   <main id="main" class="reader container">
     <header class="reader-head library-title">
       <h1 id="zoo-spotlight-heading">Model Zoo</h1>
-      <p>Find a model for your images. Switch between weights and sizes, then compare the result with the original.</p>
+      <p>Choose a model and switch between weights and sizes. Open a prediction to compare it with the original image.</p>
     </header>
 
     <div class="catalog-tools" id="filters" data-catalog-tools hidden>
@@ -2490,12 +2490,21 @@
     <div class="dialog-bar">
       <p id="dialog-title">Model example</p>
       <select id="dialog-variant" aria-label="Model variant" hidden></select>
+      <button type="button" class="compare-pair" aria-controls="dialog-stage" aria-pressed="false" hidden>Compare</button>
       <button type="button" class="switch-pair" aria-controls="dialog-stage" hidden>Show input</button>
       <button type="button" class="zoom-image" aria-pressed="false" aria-controls="dialog-stage">Actual pixels</button>
       <a class="original-image">Original image</a>
       <button type="button" class="close-image" autofocus>Close</button>
     </div>
-    <div id="dialog-stage" class="dialog-stage" role="region" aria-label="Enlarged image"><img alt=""></div>
+    <div id="dialog-stage" class="dialog-stage" role="region" aria-label="Enlarged image">
+      <img alt="">
+      <div class="pair-split" hidden>
+        <span class="pair-input">Input</span>
+        <span class="pair-result">Result</span>
+        <span class="pair-line" aria-hidden="true"><svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="18" cy="18" r="17" fill="#101514"/><path d="m14 14-4 4 4 4m8 0 4-4-4-4"/></svg></span>
+        <input type="range" min="0" max="100" value="50" aria-label="Reveal input from the left">
+      </div>
+    </div>
   </dialog>
 </body>
 </html>

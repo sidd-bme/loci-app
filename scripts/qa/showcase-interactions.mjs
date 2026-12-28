@@ -756,6 +756,8 @@ try {
       return video.paused && !video.seeking && video.currentTime >= 100 / 30 && video.currentTime < 117 / 30;
     });
     assert.equal(await page.locator('.plane-no b').textContent(), '47');
+    assert.equal(await page.locator('.optical-ticks i').count(), 39);
+    assert.equal(await page.locator('.optical-ticks i:last-child').getAttribute('data-distance'), '0');
     await focus.press('Home');
     await page.waitForFunction(() => {
       const video = document.querySelector('#imaging video');
@@ -783,6 +785,12 @@ try {
     assert.deepEqual(times.slice(5), trace.manual.slice(0, 5).map(row => row.at_ms));
     assert.ok(await video.evaluate((el, ms) => Math.abs(el.duration * 1000 - ms) < 40, trace.clip_duration_ms));
     await page.waitForFunction(() => document.querySelector('.session-log li[data-at="2446"].is-current, .session-log li[data-at="2446"].is-past'));
+    await page.waitForFunction(() => {
+      const step = document.querySelector('.session-log li.is-current');
+      if (!step) return false;
+      const i = [...step.parentNode.children].indexOf(step);
+      return document.querySelector('.session-bridge .signal').getAttribute('href') === '#call-path-' + i;
+    });
     await session.locator('[data-jump="12700"]').click();
     await page.waitForFunction(() => {
       const video = document.querySelector('.session-screen video');
@@ -841,6 +849,68 @@ try {
     assert.equal(new URL(page.url()).hash, '#automation');
   });
 
+  await check('a light wheel notch advances once even with a pending poster', { viewport: DESKTOP }, async page => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/motion/preview/linked.webp', async route => {
+      await held;
+      await route.continue();
+    });
+    await visit(page);
+    const tick = async dy => page.evaluate(deltaY => {
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }));
+      return document.querySelector('.tour-choices [aria-selected=true]').hash;
+    }, dy);
+    try {
+      assert.equal(await tick(3), '#imaging');
+      await page.waitForTimeout(140);
+      assert.equal(await tick(3), '#measurements');
+      assert.equal(await page.locator('.hero[data-cropped]').count(), 0);
+      assert.equal(await page.locator('#measurements img').evaluate(img => img.complete), false);
+    } finally {
+      release();
+    }
+    await page.locator('#measurements img').evaluate(img => img.decode());
+    await page.waitForTimeout(135);
+    assert.equal(await tick(3), '#volumes');
+    assert.equal(await tick(-3), '#measurements');
+    await twoFrames(page);
+    assert.equal(await page.locator('.tour-index').innerText(), '02');
+    assert.equal(await page.locator('.tour-view:visible').count(), 1);
+    await page.getByRole('button', {name: 'Previous feature'}).click();
+    assert.equal(await page.locator('.tour-view:visible').getAttribute('id'), 'imaging');
+    assert.ok(await page.locator('[data-stop="-1"]').isDisabled());
+    await page.getByRole('button', {name: 'Next feature'}).click();
+    assert.equal(await page.locator('.tour-view:visible').getAttribute('id'), 'measurements');
+  });
+
+  await check('download controls, panel reversal and support link', { viewport: PHONE }, async page => {
+    await visit(page, '#download');
+    await page.locator('.over-download .to-cover').waitFor();
+    const platforms = page.locator('.download-actions .platform');
+    assert.match(await platforms.first().getAttribute('href'), /beta\.3-darwin-arm64\.zip$/);
+    assert.equal(await platforms.last().getAttribute('href'), 'https://apps.microsoft.com/detail/9N9HLLK187WN');
+    const rows = page.locator('.download-row');
+    assert.equal(await rows.count(), 5);
+    for (const item of await rows.all()) {
+      const summary = item.locator(':scope > summary');
+      const opened = () => item.evaluate(el => el.open);
+      await summary.press('Enter');
+      assert.ok(await opened());
+      await summary.press('Enter');
+      await page.waitForFunction(el => !el.open, await item.elementHandle());
+      await summary.click();
+      await item.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      assert.ok(await opened());
+      assert.ok(await item.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await summary.click();
+      await page.waitForFunction(el => !el.open, await item.elementHandle());
+    }
+    assert.equal(await page.locator('#capture-credits').getAttribute('href'), 'media/credits.html');
+    assert.equal(await page.locator('footer .ko-fi').getAttribute('href'), 'https://ko-fi.com/lociimaging');
+  });
+
+
   await check('Model Zoo families, variants, list and direct links', { viewport: PHONE }, async page => {
     await visit(page, 'models.html#micro-sam-vit-t-lm');
     const family = page.locator('.model-family:has(#micro-sam-vit-t-lm)');
@@ -866,6 +936,74 @@ try {
     await page.locator('#model-directory[data-layout="grid"]').waitFor();
   });
 
+  await check('Model Zoo compares registered images and keeps the split across weights', { viewport: PHONE, hasTouch: true }, async page => {
+    await visit(page, 'models.html');
+    await page.locator('#cellpose-sam-v2 .open-image').tap();
+    const dialog = page.locator('dialog[open]');
+    await dialog.locator('.compare-pair').tap();
+    const slider = dialog.locator('.pair-split input');
+    await slider.waitFor();
+    await slider.press('ArrowRight');
+    assert.equal(await slider.inputValue(), '51');
+    const checkPair = async id => {
+      await dialog.locator('.pair-split img[src*="/' + id + '/original.webp"]').waitFor();
+      const layers = await dialog.locator('.pair-split img').evaluateAll(frames => frames.map(el => [
+        el.getAttribute('src'), el.naturalWidth, el.naturalHeight, el.clientWidth, el.clientHeight,
+      ]));
+      assert.deepEqual(layers.map(r => r[0]), ['overlay', 'original'].map(name => 'media/zoo/' + id + '/' + name + '.webp'));
+      assert.deepEqual(layers[0].slice(1), layers[1].slice(1));
+      const [, w, h, x, y] = layers[0];
+      assert.ok(x > 0 && y > 0 && Math.abs(x * h / w - y) <= 1);
+      assert.ok((await dialog.locator('.pair-line svg').boundingBox()).width >= 34);
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    };
+    await checkPair('cellpose-sam-v2');
+    await dialog.locator('#dialog-variant').selectOption('cellpose-sam');
+    await checkPair('cellpose-sam');
+    assert.equal(await slider.inputValue(), '51');
+    await dialog.locator('.zoom-image').tap();
+    assert.equal(await dialog.locator('.pair-split img').count(), 0);
+    assert.equal(await dialog.locator('.compare-pair').getAttribute('aria-pressed'), 'false');
+    await dialog.locator('.close-image').tap();
+    await dialog.waitFor({state: 'hidden'});
+    await page.getByLabel('Find a model').fill('plantseg-ovules-ds1x');
+    await page.locator('#plantseg-ovules-ds1x .open-image').tap();
+    await dialog.waitFor();
+    assert.ok(await dialog.locator('.compare-pair').isHidden());
+    assert.ok(await dialog.locator('.switch-pair').isHidden());
+  });
+
+  await check('Model Zoo opens the requested input before its overlay arrives', { viewport: PHONE, hasTouch: true }, async page => {
+    const id = 'deepprofiler-cell-painting-v1';
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/' + id + '/overlay.webp', async route => {
+      await held;
+      await route.continue();
+    });
+    await visit(page, 'models.html');
+    await page.getByLabel('Find a model').fill('DeepProfiler');
+    const card = page.locator('#' + id);
+    const button = card.locator('.reveal-source');
+    const viewer = page.locator('#image-dialog[open]');
+    try {
+      await button.tap();
+      await card.locator('a.open-image').tap();
+      await viewer.waitFor();
+      assert.equal(await viewer.locator('img').getAttribute('src'), 'media/zoo/' + id + '/original.webp');
+      await viewer.locator('img').evaluate(image => image.decode());
+      assert.equal(await viewer.locator('.switch-pair').textContent(), 'Show result');
+      assert.equal(await button.getAttribute('aria-busy'), 'true');
+    } finally {
+      release();
+    }
+    await card.locator('button[aria-pressed="true"]:not([aria-busy])').waitFor({state: 'attached'});
+    assert.equal(await viewer.locator('img').getAttribute('src'), await card.locator('a.open-image').getAttribute('href'));
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({state: 'hidden'});
+    await button.tap();
+    assert.match(await card.locator('a.open-image').getAttribute('href'), /overlay\.webp$/);
+  });
 
   await check('task index, Cell Painting and reduced motion', { viewport: PHONE, reducedMotion: 'reduce' }, async page => {
     await visit(page);
@@ -938,6 +1076,73 @@ try {
     assert.equal((await page.locator('#trace-count').innerText()).trim(), '19 of 38 in gate');
   });
 
+  await check('nearest cells follow the recorded chain, filter and reset', { viewport: PHONE }, async page => {
+    await visit(page, '#workflows');
+    const root = page.locator('#trace-workbench[data-trace-state="ready"]');
+    const next = root.locator('.follow-nearest');
+    const path = () => root.locator('[data-neighbor]').allTextContents();
+    await root.waitFor();
+    assert.deepEqual(await path(), ['18']);
+    for (const id of [12, 11, 13]) {
+      await next.click();
+      assert.equal(await root.locator('#receipt-cell-id').innerText(), 'Cell #' + id);
+      assert.equal(await root.locator('.cell-poly.is-selected').getAttribute('data-cell-id'), String(id));
+      assert.equal(await root.locator('.plot-dot.is-selected').getAttribute('data-cell-id'), String(id));
+    }
+    assert.ok(await next.isDisabled());
+    assert.deepEqual(await path(), ['18', '12', '11', '13']);
+    assert.match(await root.locator('#follow-note').innerText(), /11 and 13/);
+    await root.locator('[data-neighbor="12"]').click();
+    assert.deepEqual(await path(), ['18', '12']);
+    assert.ok(await next.isEnabled());
+    await root.locator('.plot-dot[data-cell-id="1"]').press('Enter');
+    await root.locator('[data-filter="gated"]').click();
+    assert.deepEqual(await path(), ['1']);
+    assert.ok(await next.isDisabled());
+    assert.match(await root.locator('#follow-note').innerText(), /outside the filter/);
+    await root.locator('.step-reset').click();
+    assert.deepEqual(await path(), ['18']);
+    assert.ok(await next.isEnabled());
+  });
+
+  await check('linked magnifiers sample registered channels of the native export', { viewport: DESKTOP }, async page => {
+    await visit(page, '#study');
+    const figure = page.locator('.study-print');
+    const image = figure.locator('img');
+    await image.evaluate(async el => {
+      el.scrollIntoView({block: 'center', behavior: 'instant'});
+      await el.decode();
+    });
+    await twoFrames(page);
+    const bounds = await image.boundingBox();
+    const scale = bounds.width / 3168;
+    await page.mouse.move(bounds.x + scale * (1072 + 480), bounds.y + scale * (274 + 464));
+    await page.locator('.study-print[data-inspect]').waitFor();
+    const sample = () => figure.locator('.channel-lens').evaluateAll(items => items.map(el => {
+      const radius = parseFloat(el.style.width) / 2;
+      const unit = parseFloat(el.style.backgroundSize) / 3168;
+      return [(radius - parseFloat(el.style.backgroundPositionX)) / unit,
+        (radius - parseFloat(el.style.backgroundPositionY)) / unit, unit];
+    }));
+    const values = await sample();
+    assert.equal(values.length, 3);
+    for (const [i, origin] of [24, 1072, 2120].entries()) {
+      near((values[i][0] - origin - 480) * scale, 0, 'same column across panels');
+      near((values[i][1] - 274 - 464) * scale, 0, 'same row across panels');
+      assert.ok(Math.abs(values[i][2] / scale - 2.5) < 0.001);
+    }
+    await figure.press('ArrowRight');
+    for (const [i, value] of (await sample()).entries()) near(value[0] - values[i][0], 32, 'keyboard inspection');
+    await figure.press('Escape');
+    assert.equal(await figure.getAttribute('data-inspect'), null);
+    await figure.click();
+    const size = await page.locator('dialog[open] img:visible').first().evaluate(async el => {
+      await el.decode();
+      return [el.naturalWidth, el.naturalHeight];
+    });
+    assert.deepEqual(size, [3168, 1718]);
+  });
+
   await check('mismatched trace field fallback', { viewport: PHONE }, async page => {
     await page.route('**/media/measurement/colony-cells.json', async route => {
       const response = await route.fetch();
@@ -947,6 +1152,7 @@ try {
     await visit(page, '#workflows');
     await page.locator('#trace-workbench[data-trace-state="fallback"]').waitFor();
     assert.ok(await page.locator('.trace-fallback').isVisible());
+    assert.ok(await page.locator('.trace-follow').isHidden());
     assert.equal(await page.locator('#trace-workbench [data-cell-id]').count(), 0);
   });
 
