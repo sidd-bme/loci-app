@@ -225,6 +225,14 @@
 }
 .little-loci { transform-origin: 50px 50px; transform: scaleY(var(--tilt)); }
 .guide-body, .guide-eye, .guide-touch { transform-origin: center; transform-box: fill-box; }
+.sentinel-glyph {
+  --sentinel-bg: #0b0e0d;
+  --sentinel-ink: #5fc2b1;
+  --sentinel-core: #f2fffc;
+  --sentinel-bracket: #98fbe0;
+}
+.sentinel-glyph .sentinel-brackets { opacity: .62; }
+.sentinel-glyph .sentinel-dots { opacity: .72; }
 .replay-host + .replay-modal { background: #080c0c; border: 0; padding: 0; margin: auto; width: 100%; height: 100%; max-width: none; max-height: none; }
 .replay-modal[open] { display: flex; align-items: safe center; justify-content: center; overscroll-behavior: contain; }
 .replay-modal::backdrop { background: #080c0c; }

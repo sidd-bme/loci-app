@@ -58,38 +58,34 @@
   <script src="nuclei.js" defer></script>
   <script src="stage.js" defer></script>
   <script src="mixer.js" defer></script>
+  <script src="glyph-guide.js" defer></script>
 </head>
 <body class="home">
   <svg class="icon-source" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
       <path id="loci-direction" d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <!-- The companion's crown uses the three lobes of the Loci mark. -->
-      <radialGradient id="lumen-shell" cx=".37" cy=".28" r=".73">
-        <stop stop-color="#e4fff0"/><stop offset=".48" stop-color="#98fbe0"/><stop offset=".82" stop-color="#53d4c4"/><stop offset="1" stop-color="#279e9d"/>
-      </radialGradient>
-      <linearGradient id="lumen-fin" x1=".16" y1=".8" x2=".7" y2=".15">
-        <stop stop-color="#ff7d99"/><stop offset="1" stop-color="#ffd7b1"/>
-      </linearGradient>
-      <g id="lumen-gill" stroke="#143633" stroke-width="2.6" stroke-linejoin="round">
-        <path fill="url(#lumen-fin)" d="M22 65C11 70 2 65 5 59Q6 56 12 56C-2 54 1 43 8 44L16 46C5 32 14 29 18 33Q24 37 28 48Z"/>
-        <path fill="none" d="M9 49Q17 51 20 56" stroke="#e97388" stroke-width="2.7" stroke-linecap="round"/>
+      <!-- B+A/C Hybrid Loci Sentinel: stepped broken-contour trefoil, dot accents, optical shutter aperture, tracking brackets. -->
+      <g id="loci-sentinel-plate">
+        <circle cx="50" cy="50" r="39" fill="var(--sentinel-bg, #0b0e0d)"/>
       </g>
-      <g id="lumen-body" stroke="#0e3634" stroke-width="2.9" stroke-linejoin="round">
-        <path d="M62 67Q89 85 87 63Q94 70 92 82T68 89L56 78Z" fill="#32b3a6"/>
-        <path d="M34 79C21 92 33 103 44 87M60 80C50 93 64 103 70 86" fill="#81e8ca"/>
-        <path d="M49 24C70 19 85 36 83 58Q82 84 61 89Q41 94 26 81C13 72 14 56 18 44Q23 26 49 24Z" fill="url(#lumen-shell)"/>
-        <path d="M31 72Q46 79 67 72C64 91 31 94 31 72" fill="#e7ffd8" stroke="none"/>
-        <path d="M39 26C26 21 25 11 30 9C34 6 40 10 44 17C41 4 49 0 53 5C57 9 53 18 53 18C58 12 68 10 68 16Q68 23 53 28" fill="#4dcab3" stroke-linecap="round"/>
-        <path d="M31 37Q34 34 39 33" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
-        <ellipse cx="26" cy="62" rx="6" ry="3.2" fill="#ff939c" stroke="none"/>
-        <ellipse cx="67" cy="62" rx="6" ry="3.2" fill="#ff939c" stroke="none"/>
-        <path d="M42 63Q46 69 51 63" stroke-linecap="round" fill="none"/>
-        <path d="M28 72Q13 70 12 80C12 88 24 87 32 81M66 74C51 74 59 91 71 82" fill="#98fbe0" stroke-linecap="round"/>
-        <path d="M75 42l1 2M73 35l.1.1" stroke-linecap="round" stroke="#d5ffec"/>
+      <g id="loci-sentinel-contour" fill="none" stroke="var(--sentinel-ink, #5fc2b1)" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter">
+        <path d="M17 64H14V38H17V31H20V26H23V23H26V20H31V17H38V14H45"/>
+        <path d="M55 14H62V17H69V20H74V23H77V26H80V31H83V38H86V64H83"/>
+        <path d="M21 73V76H25V79H30V82H36V85H43V86H57V85H64V82H70V79H75V76H79V73"/>
+        <path d="M50 14V40M41.3 55L18.8 68M58.7 55L81.2 68"/>
+        <path d="M54.2 40.9A10 10 0 0 1 60 50.9M55.7 58.2A10 10 0 0 1 44.3 58.2M40 50.9A10 10 0 0 1 45.8 40.9" opacity=".76"/>
       </g>
-      <g id="lumen-eyes">
-        <g fill="#0c2933"><ellipse cx="32" cy="53" rx="6.1" ry="7.8"/><ellipse cx="60" cy="53" rx="6.1" ry="7.8"/></g>
-        <g fill="white"><circle cx="30.5" cy="50" r="2.45"/><circle cx="58.5" cy="50" r="2.45"/><circle cx="34" cy="56" r="1.15"/><circle cx="62" cy="56" r="1.15"/></g>
+      <g id="loci-sentinel-dots" fill="var(--sentinel-ink, #5fc2b1)">
+        <g class="sentinel-lobe-1"><circle cx="35" cy="34" r="2.2"/><circle cx="29" cy="43" r="1.9"/><circle cx="36" cy="44" r="1.7"/></g>
+        <g class="sentinel-lobe-2"><circle cx="65" cy="34" r="2.2"/><circle cx="71" cy="43" r="1.9"/><circle cx="64" cy="44" r="1.7"/></g>
+        <g class="sentinel-lobe-3"><circle cx="44" cy="72" r="1.9"/><circle cx="50" cy="76" r="2.2"/><circle cx="56" cy="72" r="1.9"/></g>
+      </g>
+      <g id="loci-sentinel-brackets" fill="none" stroke="var(--sentinel-bracket, #b9fdf0)" stroke-width="2.4" stroke-linecap="square">
+        <path d="M6 17V6H17M83 6H94V17M94 83V94H83M17 94H6V83"/>
+      </g>
+      <g id="loci-sentinel-eye">
+        <circle cx="50" cy="50" r="5.6" fill="none" stroke="var(--sentinel-core, #f2fffc)" stroke-width="2.8"/>
+        <circle cx="50" cy="50" r="1.6" fill="var(--sentinel-core, #f2fffc)"/>
       </g>
     </defs>
   </svg>
@@ -331,11 +327,12 @@
                     <path d="M3 -3L10 -10" stroke="#ceffec" stroke-width="1.6" stroke-linecap="round"/>
                     <g class="guide-body">
                       <g transform="translate(3 -35) scale(.33)">
-                        <g class="little-loci">
-                          <use class="gill" href="#lumen-gill"/>
-                          <g transform="translate(100 0) scale(-1 1)"><use class="gill" href="#lumen-gill"/></g>
-                          <use href="#lumen-body"/>
-                          <use class="guide-eye" href="#lumen-eyes"/>
+                        <g class="little-loci sentinel-glyph">
+                          <use href="#loci-sentinel-plate"/>
+                          <use class="sentinel-brackets" href="#loci-sentinel-brackets"/>
+                          <use href="#loci-sentinel-contour"/>
+                          <use class="sentinel-dots" href="#loci-sentinel-dots"/>
+                          <use class="guide-eye" href="#loci-sentinel-eye"/>
                         </g>
                       </g>
                     </g>
@@ -351,7 +348,7 @@
                 <span class="replay-clock" aria-hidden="true"></span>
                 <button class="replay-reset" type="button" aria-label="Restart guided replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8A8.5 8.5 0 1 1 4 15M4.5 3v5h5"/></svg></button>
                 <button class="replay-zoom" type="button" aria-label="Magnify each step" aria-pressed="false" title="Magnify each step"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15.2 15.2 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg></button>
-                <button class="replay-guide" type="button" aria-label="Show pointer" title="Show pointer" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17Q4 7 10 4a7 7 0 0 1 10 8q-2 6-13 7Z"/><circle cx="13" cy="10.5" r="2.6"/><circle cx="3" cy="21" r="1"/></svg></button>
+                <button class="replay-guide" type="button" aria-label="Show pointer" title="Show pointer" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke-dasharray="14 3.8"/><path d="M12 3.5V9.2M9.5 13.4L4.7 16.2M14.5 13.4L19.3 16.2"/><circle cx="12" cy="12" r="2.1"/></svg></button>
               </div>
             </div>
             <div class="replay-story" aria-live="off">
@@ -432,11 +429,12 @@
                     <path d="M3 -3L10 -10" stroke="#ceffec" stroke-width="1.6" stroke-linecap="round"/>
                     <g class="guide-body">
                       <g transform="translate(3 -35) scale(.33)">
-                        <g class="little-loci">
-                          <use class="gill" href="#lumen-gill"/>
-                          <g transform="translate(100 0) scale(-1 1)"><use class="gill" href="#lumen-gill"/></g>
-                          <use href="#lumen-body"/>
-                          <use class="guide-eye" href="#lumen-eyes"/>
+                        <g class="little-loci sentinel-glyph">
+                          <use href="#loci-sentinel-plate"/>
+                          <use class="sentinel-brackets" href="#loci-sentinel-brackets"/>
+                          <use href="#loci-sentinel-contour"/>
+                          <use class="sentinel-dots" href="#loci-sentinel-dots"/>
+                          <use class="guide-eye" href="#loci-sentinel-eye"/>
                         </g>
                       </g>
                     </g>

@@ -2180,6 +2180,74 @@ try {
     assert.equal(await page.locator('.cmp-matrix tbody tr:visible').count(), totalRows);
     evidence.push({ totalRows, backendRows });
   });
+
+  await check('Homepage sentinel glyph replaces cartoon pet and follows scroll with useful hover notes', { viewport: DESKTOP }, async (page, evidence) => {
+    await visit(page, '');
+    // Cartoon #lumen-* definitions are gone; hybrid #loci-sentinel-* symbols drive replay, mixer & companion
+    assert.equal(await page.locator('#lumen-body, #lumen-gill, #lumen-eyes').count(), 0, 'cartoon pet defs removed');
+    assert.equal(await page.locator('#loci-sentinel-contour').count(), 1, 'hybrid sentinel contour symbol present');
+    assert.ok(await page.locator('.guide-pin .sentinel-glyph').count() === 1, 'replay pointer uses hybrid sentinel');
+    assert.ok(await page.locator('.mix-pet .sentinel-glyph').count() === 1, 'mixer pointer uses hybrid sentinel');
+
+    const comp = page.locator('#loci-companion');
+    const trigger = comp.locator('#companion-trigger');
+    // Stays hidden on the initial opening cover so "Scroll to explore" stands alone
+    assert.equal(await comp.getAttribute('data-visible'), 'false', 'companion stays hidden on initial hero cover');
+
+    // Scroll to #workspace: companion appears in light tone with useful workspace context
+    await page.locator('#workspace').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.getElementById('loci-companion')?.dataset.visible === 'true');
+    assert.equal(await comp.getAttribute('data-tone'), 'light');
+    await trigger.hover();
+    await page.waitForFunction(() => document.getElementById('loci-companion')?.dataset.expanded === 'true');
+    assert.match(await comp.locator('#companion-tag').innerText(), /WORKSPACE/i);
+    assert.match(await comp.locator('#companion-body').innerText(), /Black and Paper/i);
+    assert.equal(await comp.locator('#companion-links a[href="workbench.html"]').count(), 1);
+    const overflowDesktop = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflowDesktop <= PIXEL, `companion causes zero overflow at desktop (${overflowDesktop}px)`);
+
+    // Escape closes the expanded field note and restores focus to trigger
+    await page.keyboard.press('Escape');
+    assert.equal(await comp.getAttribute('data-expanded'), 'false');
+    assert.ok(await trigger.evaluate(el => el === document.activeElement));
+
+    // Scroll to #workflows: live cell telemetry updates and adapts on cell stepping
+    await page.locator('#workflows').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => /PROVENANCE/i.test(document.getElementById('companion-tag')?.textContent || ''));
+    const beforeWhisper = await comp.locator('#companion-whisper').innerText();
+    assert.match(beforeWhisper, /0\.108/);
+
+    // Scroll to #download: automatically switches to dark tone
+    await page.locator('#download').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => /DOWNLOAD/i.test(document.getElementById('companion-tag')?.textContent || ''));
+    assert.equal(await comp.getAttribute('data-tone'), 'dark');
+
+    // Opening a modal dialog hides the companion automatically
+    await page.locator('#study').scrollIntoViewIfNeeded();
+    await page.locator('#study .study-print').click();
+    await page.locator('#image-dialog[open]').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.getElementById('loci-companion')?.dataset.visible === 'false');
+    await page.keyboard.press('Escape');
+    await page.locator('#image-dialog[open]').waitFor({ state: 'detached' });
+
+    // Homepage-only scope: companion does NOT load on subpages
+    await visit(page, 'models.html');
+    assert.equal(await page.locator('#loci-companion').count(), 0, 'companion stays homepage-only');
+    await visit(page, 'compare.html');
+    assert.equal(await page.locator('#loci-companion').count(), 0, 'companion stays homepage-only on compare');
+
+    // Mobile tap-to-open & zero horizontal overflow
+    await page.setViewportSize(PHONE);
+    await visit(page, '#workflows');
+    await page.waitForFunction(() => document.getElementById('loci-companion')?.dataset.visible === 'true');
+    await trigger.click();
+    assert.equal(await comp.getAttribute('data-expanded'), 'true');
+    const overflowPhone = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflowPhone <= PIXEL, `companion causes zero overflow on phone (${overflowPhone}px)`);
+    await page.keyboard.press('Escape');
+    assert.equal(await comp.getAttribute('data-expanded'), 'false');
+    evidence.push({ beforeWhisper, overflowDesktop, overflowPhone });
+  });
 } finally {
   await browser.close();
   if (values.out) {
