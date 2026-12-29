@@ -40,21 +40,57 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="connection.css">
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="colony.css">
+  <link rel="stylesheet" href="nuclei.css">
+  <link rel="stylesheet" href="replay.css">
+  <link rel="stylesheet" href="stage.css">
   <noscript>
     <style>
-      .theme-toggle, .js-only, .wipe-module .seg-bar, .wipe-range, .wipe-handle, .copy-btn,
+      .theme-toggle, .js-only, .mix, .wipe-module .seg-bar, .wipe-range, .wipe-handle, .copy-btn,
       .cite-controls, .revision-module .seg-bar, .raw-sliders { display: none !important; }
     </style>
   </noscript>
   <script src="showcase.js" defer></script>
-  <script src="measurement-lab.js" defer></script>
   <script src="connection.js" defer></script>
   <script src="home.js" defer></script>
+  <script src="colony.js" defer></script>
+  <script src="replay.js" defer></script>
+  <script src="nuclei.js" defer></script>
+  <script src="stage.js" defer></script>
+  <script src="mixer.js" defer></script>
 </head>
 <body class="home">
   <svg class="icon-source" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
       <path id="loci-direction" d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- The companion's crown uses the three lobes of the Loci mark. -->
+      <radialGradient id="lumen-shell" cx=".37" cy=".28" r=".73">
+        <stop stop-color="#e4fff0"/><stop offset=".48" stop-color="#98fbe0"/><stop offset=".82" stop-color="#53d4c4"/><stop offset="1" stop-color="#279e9d"/>
+      </radialGradient>
+      <linearGradient id="lumen-fin" x1=".16" y1=".8" x2=".7" y2=".15">
+        <stop stop-color="#ff7d99"/><stop offset="1" stop-color="#ffd7b1"/>
+      </linearGradient>
+      <g id="lumen-gill" stroke="#143633" stroke-width="2.6" stroke-linejoin="round">
+        <path fill="url(#lumen-fin)" d="M22 65C11 70 2 65 5 59Q6 56 12 56C-2 54 1 43 8 44L16 46C5 32 14 29 18 33Q24 37 28 48Z"/>
+        <path fill="none" d="M9 49Q17 51 20 56" stroke="#e97388" stroke-width="2.7" stroke-linecap="round"/>
+      </g>
+      <g id="lumen-body" stroke="#0e3634" stroke-width="2.9" stroke-linejoin="round">
+        <path d="M62 67Q89 85 87 63Q94 70 92 82T68 89L56 78Z" fill="#32b3a6"/>
+        <path d="M34 79C21 92 33 103 44 87M60 80C50 93 64 103 70 86" fill="#81e8ca"/>
+        <path d="M49 24C70 19 85 36 83 58Q82 84 61 89Q41 94 26 81C13 72 14 56 18 44Q23 26 49 24Z" fill="url(#lumen-shell)"/>
+        <path d="M31 72Q46 79 67 72C64 91 31 94 31 72" fill="#e7ffd8" stroke="none"/>
+        <path d="M39 26C26 21 25 11 30 9C34 6 40 10 44 17C41 4 49 0 53 5C57 9 53 18 53 18C58 12 68 10 68 16Q68 23 53 28" fill="#4dcab3" stroke-linecap="round"/>
+        <path d="M31 37Q34 34 39 33" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+        <ellipse cx="26" cy="62" rx="6" ry="3.2" fill="#ff939c" stroke="none"/>
+        <ellipse cx="67" cy="62" rx="6" ry="3.2" fill="#ff939c" stroke="none"/>
+        <path d="M42 63Q46 69 51 63" stroke-linecap="round" fill="none"/>
+        <path d="M28 72Q13 70 12 80C12 88 24 87 32 81M66 74C51 74 59 91 71 82" fill="#98fbe0" stroke-linecap="round"/>
+        <path d="M75 42l1 2M73 35l.1.1" stroke-linecap="round" stroke="#d5ffec"/>
+      </g>
+      <g id="lumen-eyes">
+        <g fill="#0c2933"><ellipse cx="32" cy="53" rx="6.1" ry="7.8"/><ellipse cx="60" cy="53" rx="6.1" ry="7.8"/></g>
+        <g fill="white"><circle cx="30.5" cy="50" r="2.45"/><circle cx="58.5" cy="50" r="2.45"/><circle cx="34" cy="56" r="1.15"/><circle cx="62" cy="56" r="1.15"/></g>
+      </g>
     </defs>
   </svg>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -111,18 +147,37 @@
       <div class="container">
         <div class="home-intro">
           <div class="cover-copy">
-            <h1 id="hero-heading">The life science <span>workbench</span></h1>
-            <p>Explore images, measure cells and map gene activity. Free and open source for Mac and Windows.</p>
+            <h1 id="hero-heading"><span>Life science</span> <span>in focus.</span></h1>
+            <p>Explore images, measure cells and map gene expression in Loci, a free, open‑source workbench.</p>
             <div class="cover-actions">
-              <a class="start-tour" href="#imaging">Explore Loci <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" width="20" height="20"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></a>
+              <a class="start-tour" href="#imaging">
+                <svg viewBox="0 0 20 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="36">
+                  <path d="M10 2v31M4 27l6 6 6-6" opacity=".54"/>
+                  <path class="scroll-light" d="M10 2v31"/>
+                </svg>
+                Scroll to explore
+              </a>
             </div>
           </div>
           <div class="lens">
-            <div class="lens-field" aria-hidden="true"></div>
+            <div class="lens-field" aria-hidden="true">
+              <svg class="aperture" viewBox="-280 -280 560 560" fill="none" stroke="currentColor">
+                <defs>
+                  <linearGradient id="bevel" x2=".8" y2="1">
+                    <stop stop-color="#9be2d4"/><stop offset=".29" stop-color="#213431"/><stop offset=".6" stop-color="#192321"/><stop offset="1" stop-color="#a8b8b1"/>
+                  </linearGradient>
+                </defs>
+                <circle r="256" stroke="url(#bevel)" stroke-width=".85"/>
+                <path class="division" stroke-width="1.2"/>
+                <path class="division-major" stroke-width="1.25"/>
+                <path d="M-3 -253L0 -248 3 -253M-3 253L0 248 3 253M-253 -3L-248 0 -253 3M253 -3L248 0 253 3" fill="currentColor" stroke="none"/>
+                <g class="focal-marker"><path d="M0 -260V-277" stroke-width="2"/><circle cy="-259" r="3" fill="currentColor" stroke="#000"/></g>
+              </svg>
+            </div>
             <div class="focus-strip" hidden>
               <div class="focus-label">
-                <span>Fly wing disc</span>
-                <label for="wing-focus">Drag to focus</label>
+                <span class="fly-label">Fly wing disc</span>
+                <label for="wing-focus"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8h14m-4-4 4 4-4 4m-6 0L1 8l4-4" stroke="currentColor" fill="none" stroke-width="1.2"/></svg>Drag to focus</label>
                 <span class="plane-no" aria-hidden="true">Z <b>09</b> / 62</span>
               </div>
               <div class="optical-rail">
@@ -214,7 +269,40 @@
               Download for Mac</a>
             <a class="windows-link" href="https://apps.microsoft.com/detail/9N9HLLK187WN">Get for Windows <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
           </div>
-          <p>Open source on <a href="https://github.com/sidd-bme/loci-app">GitHub</a></p>
+          <p>Free and open source on <a href="https://github.com/sidd-bme/loci-app">GitHub</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section desk" id="workspace" aria-labelledby="desk-title">
+      <div class="container">
+        <div class="desk-intro">
+          <h2 id="desk-title" data-rise>Make room for<br>your images.</h2>
+          <p>Move the display controls to a second screen. Give a results table the whole window. Switch back to the image without losing your place. <a class="flow-link" href="guide.html#workspace">Arrange your workspace <svg class="direction" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><use href="#loci-direction"/></svg></a></p>
+        </div>
+        <div class="desk-photo">
+          <div class="desk-field" aria-hidden="true">
+            <img src="media/themes/black.png" width="1366" height="900" loading="lazy" decoding="async" alt="">
+          </div>
+          <a class="open-image desk-window" href="media/themes/black.png" data-title="Loci in Black" aria-label="Enlarge Loci in Black">
+            <img src="media/themes/black.png" width="1366" height="900" loading="lazy" decoding="async" alt="A three-channel mouse kidney stack in Loci with the Display inspector open.">
+            <span class="desk-inspector" aria-hidden="true"><img src="media/themes/black.png" width="1366" height="900" loading="lazy" decoding="async" alt=""></span>
+          </a>
+          <div class="desk-tools js-only" role="group" aria-label="Preview the workspace">
+            <button type="button" class="desk-separate" aria-pressed="false">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="13" height="16" rx="2"/><rect x="16" y="4" width="6" height="16" rx="1.5"/></svg>
+              <span>Detach panel</span>
+            </button>
+            <div class="desk-themes">
+              <button type="button" aria-pressed="true" data-skin="Black">Black</button>
+              <button type="button" aria-pressed="false" data-skin="Paper">Paper</button>
+            </div>
+          </div>
+          <p class="desk-error" role="status" hidden>Couldn’t load this theme. Try again.</p>
+        </div>
+        <div class="desk-foot">
+          <p>Mouse kidney, three channels</p>
+          <a class="flow-link" href="workbench.html#themes">All eight themes <svg class="direction" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
       </div>
     </section>
@@ -223,9 +311,254 @@
     <section class="section agent-study" id="automation" aria-labelledby="automation-heading">
       <div class="container">
         <div class="agent-copy">
-          <h2 id="automation-heading" data-rise>Bring your agent into Loci</h2>
-          <p>Ask your AI agent to find similar cells or run a model. Follow each step in Loci and check the results on your image.</p>
+          <h2 id="automation-heading" data-rise>Work with an AI agent.</h2>
+          <p>Ask your agent to make a figure, outline cells and plot their measurements. Follow the work in Loci and take over at any step. <a class="show-request" href="#recorded-steps">Example request <svg class="direction to-down" width="17" height="17" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a></p>
         </div>
+        <div class="replay-host">
+          <div class="replay" role="group" aria-label="Guided workbench replay">
+            <div class="replay-frame">
+              <a class="replay-screen" href="media/motion/session.png" aria-label="Expand the guided replay">
+                <img alt="Loci combines three fluorescence channels, exports a figure and runs Cellpose-SAM. A researcher selects the highest point on a plot to locate its mask." src="media/motion/session.png" loading="lazy" width="1366" height="900">
+                <video muted playsinline preload="none" data-src="media/motion/session.mp4" width="1366" height="900" aria-hidden="true"></video>
+                <span class="guide-pin" aria-hidden="true" hidden>
+                  <svg viewBox="-6 -36 42 42" fill="none" aria-hidden="true">
+                    <circle class="guide-touch" r="5.1" stroke="#b9fdf0" stroke-width="1.3" opacity="0"/>
+                    <circle class="guide-ring" r="4.1" stroke="#0a1715" stroke-width="2.8"/>
+                    <circle r="4.1" stroke="#e2fff9" stroke-width="1.5"/>
+                    <path d="M3 -3L10 -10" stroke="#0a1715" stroke-width="3.3" stroke-linecap="round"/>
+                    <path d="M3 -3L10 -10" stroke="#ceffec" stroke-width="1.6" stroke-linecap="round"/>
+                    <g class="guide-body">
+                      <g transform="translate(3 -35) scale(.33)">
+                        <g class="little-loci">
+                          <use class="gill" href="#lumen-gill"/>
+                          <g transform="translate(100 0) scale(-1 1)"><use class="gill" href="#lumen-gill"/></g>
+                          <use href="#lumen-body"/>
+                          <use class="guide-eye" href="#lumen-eyes"/>
+                        </g>
+                      </g>
+                    </g>
+                  </svg>
+                </span>
+                <span class="replay-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></span>
+              </a>
+              <div class="replay-controls" hidden>
+                <button class="replay-state" type="button" aria-label="Play guided replay">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-shape" fill="currentColor" stroke="none" d="M6 4q0-1.5 1.6-.6L21 11q1.5 1 0 2L7.6 20.6Q6 21.5 6 20Z"/><path class="pause-shape" d="M8 5v14M16 5v14" stroke-width="3.5"/></svg>
+                </button>
+                <label class="replay-scrub"><input type="range" min="0" max="45600" value="0" step="1" aria-label="Seek in guided replay"></label>
+                <span class="replay-clock" aria-hidden="true"></span>
+                <button class="replay-reset" type="button" aria-label="Restart guided replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8A8.5 8.5 0 1 1 4 15M4.5 3v5h5"/></svg></button>
+                <button class="replay-zoom" type="button" aria-label="Magnify each step" aria-pressed="false" title="Magnify each step"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15.2 15.2 6 6M7 10h6"/><path class="zoom-plus" d="M10 7v6"/></svg></button>
+                <button class="replay-guide" type="button" aria-label="Show pointer" title="Show pointer" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17Q4 7 10 4a7 7 0 0 1 10 8q-2 6-13 7Z"/><circle cx="13" cy="10.5" r="2.6"/><circle cx="3" cy="21" r="1"/></svg></button>
+              </div>
+            </div>
+            <div class="replay-story" aria-live="off">
+              <p class="replay-byline"><strong>Researcher</strong><span>Scripted replay</span></p>
+              <div class="replay-lines">
+                <div class="replay-copy replay-line">
+                  <h3>Open the image</h3>
+                  <p>The researcher opens a stem cell colony in Loci and connects the agent.</p>
+                  <span class="replay-tool"></span>
+                </div>
+              </div>
+              <div class="replay-nav" hidden>
+                <button class="step-arrow" type="button" data-cue="-1" aria-label="Previous step"><svg class="direction to-left" viewBox="0 0 24 24" aria-hidden="true"><use href="#loci-direction"/></svg></button>
+                <span class="step-number" aria-hidden="true"></span>
+                <button class="step-arrow" type="button" data-cue="1" aria-label="Next step"><svg class="direction" viewBox="0 0 24 24" aria-hidden="true"><use href="#loci-direction"/></svg></button>
+              </div>
+            </div>
+            <nav class="replay-chapters" aria-label="Recording chapters" hidden><button type="button" data-chapter="0">Study</button><button type="button" data-chapter="2">Colour</button><button type="button" data-chapter="6">Figure</button><button type="button" data-chapter="8">Model</button><button type="button" data-chapter="12">Measure</button><button type="button" data-chapter="14">Plot</button></nav>
+            <span class="visually-hidden replay-announcement" role="status"></span>
+            <p class="replay-error" role="status" hidden>Recording unavailable. The transcript below includes each step.</p>
+          </div>
+        </div>
+        <dialog class="replay-modal" aria-label="Expanded workbench replay">
+          <button type="button" class="replay-close" aria-label="Close expanded replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+        </dialog>
+        <article id="cross-channel" class="mix" aria-labelledby="mix-title">
+          <div class="mix-intro">
+            <h3 id="mix-title">Mix the channels.</h3>
+            <p>Try the agent’s colours or mix your own. Loci measures the original signal either way.</p>
+          </div>
+          <div class="mix-bench">
+            <button type="button" class="mix-field" aria-label="Expand the channel mix" disabled>
+              <img src="media/motion/colony-screen.png" width="890" height="739" alt="Merged fluorescence of membrane, β-actin and DNA in a human stem cell colony." loading="lazy" decoding="async">
+              <canvas width="924" height="624" hidden></canvas>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg>
+            </button>
+            <div class="mix-panel" id="choose-contrast">
+              <div class="mix-head">
+                <strong>Channel colours</strong>
+                <button type="button" class="mix-restore" disabled>Reset</button>
+              </div>
+              <div class="mix-tracks">
+                <div class="mix-row" style="--tone: #ff623d">
+                  <label class="mix-swatch"><input type="color" value="#ff623d" aria-label="Membrane colour" disabled></label>
+                  <span>Membrane</span>
+                  <label class="mix-code">#<input type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Membrane hex colour" value="FF623D" disabled></label>
+                  <label class="mix-fader"><input type="range" min="0" max="100" value="100" aria-label="Membrane opacity" disabled></label>
+                  <span class="mix-percent" aria-hidden="true">100%</span>
+                </div>
+                <div class="mix-row" style="--tone: #24edb3">
+                  <label class="mix-swatch"><input type="color" value="#24edb3" aria-label="β-actin colour" disabled></label>
+                  <span>β-actin</span>
+                  <label class="mix-code">#<input type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="β-actin hex colour" value="24EDB3" disabled></label>
+                  <label class="mix-fader"><input type="range" min="0" max="100" value="100" aria-label="β-actin opacity" disabled></label>
+                  <span class="mix-percent" aria-hidden="true">100%</span>
+                </div>
+                <div class="mix-row" style="--tone: #5281ff">
+                  <label class="mix-swatch"><input type="color" value="#5281ff" aria-label="DNA colour" disabled></label>
+                  <span>DNA</span>
+                  <label class="mix-code">#<input type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="DNA hex colour" value="5281FF" disabled></label>
+                  <label class="mix-fader"><input type="range" min="0" max="100" value="100" aria-label="DNA opacity" disabled></label>
+                  <span class="mix-percent" aria-hidden="true">100%</span>
+                </div>
+              </div>
+              <div class="mix-foot">
+                <button type="button" class="mix-run" disabled>
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.5 8a8.5 8.5 0 1 1-.7 6M4.5 3v5h5"/></svg>
+                  <span>Watch the agent</span>
+                </button>
+                <a href="media/credits.html#colony-figure">Image details</a>
+              </div>
+              <span class="mix-pet" aria-hidden="true" hidden>
+                  <svg viewBox="-6 -36 42 42" fill="none" aria-hidden="true">
+                    <circle class="guide-touch" r="5.1" stroke="#b9fdf0" stroke-width="1.3" opacity="0"/>
+                    <circle class="mix-tip" r="4.1" stroke="#0a1715" stroke-width="2.8"/>
+                    <circle r="4.1" stroke="#e2fff9" stroke-width="1.5"/>
+                    <path d="M3 -3L10 -10" stroke="#0a1715" stroke-width="3.3" stroke-linecap="round"/>
+                    <path d="M3 -3L10 -10" stroke="#ceffec" stroke-width="1.6" stroke-linecap="round"/>
+                    <g class="guide-body">
+                      <g transform="translate(3 -35) scale(.33)">
+                        <g class="little-loci">
+                          <use class="gill" href="#lumen-gill"/>
+                          <g transform="translate(100 0) scale(-1 1)"><use class="gill" href="#lumen-gill"/></g>
+                          <use href="#lumen-body"/>
+                          <use class="guide-eye" href="#lumen-eyes"/>
+                        </g>
+                      </g>
+                    </g>
+                  </svg>
+              </span>
+            </div>
+            <p class="mix-fallback" hidden><a href="media/motion/colony.svg">Open the three channels and their merge</a></p>
+          </div>
+          <dialog class="mix-dialog" aria-label="Channel mix">
+            <canvas width="924" height="624" role="img" aria-label="Combined fluorescence channels with the selected display colours"></canvas>
+            <button type="button" aria-label="Close expanded mix"><svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+          </dialog>
+        </article>
+        <article class="colony-study" id="agent-results" aria-labelledby="colony-title">
+          <div class="colony-intro">
+            <h3 id="colony-title">Trace a measurement</h3>
+            <p>Each point is one of 39 predicted masks.</p>
+            <p id="signal-help" hidden>Select a point to find it in all four panels.</p>
+          </div>
+          <figure class="colony-sheet">
+            <a class="open-image colony-full" href="media/motion/colony.png" data-title="Human stem cell colony, 89 mm figure">
+              <img src="media/motion/colony-screen.png" alt="Four registered views of the same colony. Plasma membrane, EGFP β-actin, Hoechst DNA and a merge with a 10 µm scale bar." width="890" height="739" loading="lazy" decoding="async">
+              <svg class="colony-locations" viewBox="0 0 890 739" aria-hidden="true" hidden>
+                <g class="colony-paths"><g transform="translate(0.00000 42.33333) scale(0.4707792208)"><path class="halo"/><path/></g><g transform="translate(455.00000 42.33333) scale(0.4707792208)"><path class="halo"/><path/></g><g transform="translate(0.00000 398.43290) scale(0.4707792208)"><path class="halo"/><path/></g><g transform="translate(455.00000 398.43290) scale(0.4707792208)"><path class="halo"/><path/></g></g>
+                <g class="colony-centres"><circle class="halo" cx="0.00000" cy="42.33333" r="16"/><circle cx="0.00000" cy="42.33333" r="16"/><circle class="halo" cx="455.00000" cy="42.33333" r="16"/><circle cx="455.00000" cy="42.33333" r="16"/><circle class="halo" cx="0.00000" cy="398.43290" r="16"/><circle cx="0.00000" cy="398.43290" r="16"/><circle class="halo" cx="455.00000" cy="398.43290" r="16"/><circle cx="455.00000" cy="398.43290" r="16"/></g>
+              </svg>
+            </a>
+            <figcaption>
+              <a href="media/motion/colony.svg" download="Loci-colony-89mm.svg">Editable SVG <svg class="direction to-down" viewBox="0 0 24 24" aria-hidden="true"><use href="#loci-direction"/></svg></a>
+              <a href="media/credits.html#colony-figure">Image and methods <svg class="direction to-out" viewBox="0 0 24 24" aria-hidden="true"><use href="#loci-direction"/></svg></a>
+            </figcaption>
+          </figure>
+          <div class="colony-findings">
+            <div class="colony-chart" data-start="11">
+              <svg viewBox="0 0 440 245" role="img" aria-label="Mean raw EGFP β-actin signal by mask area for 39 predictions in one field.">
+                <text class="unit" x="0" y="14">Mean β-actin signal (a.u.)</text>
+                <path d="M49 187.00H416"/><text x="39" y="192.00" text-anchor="end">500</text>
+                <path d="M49 150.00H416"/><text x="39" y="155.00" text-anchor="end">600</text>
+                <path d="M49 113.00H416"/><text x="39" y="118.00" text-anchor="end">700</text>
+                <path d="M49 76.00H416"/><text x="39" y="81.00" text-anchor="end">800</text>
+                <path d="M49 39.00H416"/><text x="39" y="44.00" text-anchor="end">900</text>
+                <text x="49.00" y="209" text-anchor="middle">0</text>
+                <text x="140.75" y="209" text-anchor="middle">100</text>
+                <text x="232.50" y="209" text-anchor="middle">200</text>
+                <text x="324.25" y="209" text-anchor="middle">300</text>
+                <text x="416.00" y="209" text-anchor="middle">400</text>
+                <text class="unit" x="232.5" y="236" text-anchor="middle">Mask area (µm²)</text>
+                <circle cx="76.103" cy="121.503" r="5.3" data-edge="1" data-pixels="2517" data-x="777.6370679380215" data-y="608.8742550655543" data-label="39" data-area="29.54" data-mean="677.02"/>
+                <circle cx="84.771" cy="135.692" r="5.3" data-edge="1" data-pixels="3322" data-x="86.4521372667068" data-y="603.7868753762793" data-label="38" data-area="38.99" data-mean="638.67"/>
+                <circle cx="99.932" cy="115.589" r="5.3" data-edge="1" data-pixels="4730" data-x="900.2224101479916" data-y="222.11733615221988" data-label="16" data-area="55.51" data-mean="693.00"/>
+                <circle cx="120.380" cy="67.707" r="5.3" data-edge="1" data-pixels="6629" data-x="637.4917031226429" data-y="603.7048574445618" data-label="37" data-area="77.80" data-mean="822.41"/>
+                <circle cx="123.191" cy="110.083" r="5.3" data-edge="1" data-pixels="6890" data-x="467.67402031930334" data-y="25.70464441219158" data-label="5" data-area="80.86" data-mean="707.88"/>
+                <circle cx="125.226" cy="132.903" r="5.3" data-edge="1" data-pixels="7079" data-x="32.15503602203701" data-y="562.1738239864387" data-label="33" data-area="83.08" data-mean="646.21"/>
+                <circle cx="126.496" cy="118.012" r="5.3" data-edge="1" data-pixels="7197" data-x="492.5487703209671" data-y="598.0052105043768" data-label="36" data-area="84.46" data-mean="686.45"/>
+                <circle cx="133.313" cy="108.872" r="5.3" data-edge="1" data-pixels="7830" data-x="25.831289910600255" data-y="266.12171136653893" data-label="17" data-area="91.89" data-mean="711.16"/>
+                <circle cx="133.926" cy="131.035" r="5.3" data-edge="1" data-pixels="7887" data-x="178.74242424242425" data-y="588.6170280207937" data-label="35" data-area="92.56" data-mean="651.26"/>
+                <circle cx="143.057" cy="173.616" r="5.3" data-edge="1" data-pixels="8735" data-x="880.2705781339439" data-y="578.7809387521465" data-label="32" data-area="102.51" data-mean="536.17"/>
+                <circle cx="150.498" cy="137.233" r="5.3" data-edge="1" data-pixels="9426" data-x="33.99649904519414" data-y="401.79174623382136" data-label="24" data-area="110.62" data-mean="634.51"/>
+                <circle cx="155.139" cy="51.610" r="5.3" data-edge="0" data-pixels="9857" data-x="612.7514963984985" data-y="55.78497514456731" data-label="7" data-area="115.68" data-mean="865.92"/>
+                <circle cx="157.196" cy="120.611" r="5.3" data-edge="1" data-pixels="10048" data-x="119.55433917197452" data-y="36.16441082802548" data-label="2" data-area="117.92" data-mean="679.43"/>
+                <circle cx="160.728" cy="99.228" r="5.3" data-edge="1" data-pixels="10376" data-x="250.31033153430994" data-y="44.86757902852737" data-label="3" data-area="121.77" data-mean="737.22"/>
+                <circle cx="174.887" cy="146.522" r="5.3" data-edge="1" data-pixels="11691" data-x="317.26990847660596" data-y="582.6312120434523" data-label="34" data-area="137.21" data-mean="609.40"/>
+                <circle cx="177.719" cy="112.095" r="5.3" data-edge="1" data-pixels="11954" data-x="34.55261837041994" data-y="93.89108248285093" data-label="1" data-area="140.29" data-mean="702.45"/>
+                <circle cx="188.056" cy="141.992" r="5.3" data-edge="0" data-pixels="12914" data-x="84.66470497134893" data-y="485.17500387176705" data-label="26" data-area="151.56" data-mean="621.64"/>
+                <circle cx="204.068" cy="132.977" r="5.3" data-edge="0" data-pixels="14401" data-x="255.3020970765919" data-y="498.3972293590723" data-label="30" data-area="169.01" data-mean="646.01"/>
+                <circle cx="208.946" cy="85.006" r="5.3" data-edge="0" data-pixels="14854" data-x="411.4697724518648" data-y="213.99602800592433" data-label="13" data-area="174.33" data-mean="775.66"/>
+                <circle cx="211.154" cy="144.263" r="5.3" data-edge="0" data-pixels="15059" data-x="159.0451225180955" data-y="448.55279235008965" data-label="25" data-area="176.73" data-mean="615.51"/>
+                <circle cx="219.294" cy="132.425" r="5.3" data-edge="0" data-pixels="15815" data-x="507.51561808409735" data-y="510.4987986089156" data-label="27" data-area="185.61" data-mean="647.50"/>
+                <circle cx="223.537" cy="115.538" r="5.3" data-edge="0" data-pixels="16209" data-x="393.00188167067677" data-y="503.23983589363934" data-label="29" data-area="190.23" data-mean="693.14"/>
+                <circle cx="228.178" cy="112.160" r="5.3" data-edge="0" data-pixels="16640" data-x="486.740625" data-y="101.94381009615384" data-label="8" data-area="195.29" data-mean="702.27"/>
+                <circle cx="229.211" cy="116.497" r="5.3" data-edge="0" data-pixels="16736" data-x="536.5622012428298" data-y="383.32803537284894" data-label="23" data-area="196.42" data-mean="690.55"/>
+                <circle cx="230.062" cy="95.045" r="5.3" data-edge="0" data-pixels="16815" data-x="232.61008028545942" data-y="360.44320547130536" data-label="21" data-area="197.34" data-mean="748.53"/>
+                <circle cx="233.152" cy="113.426" r="5.3" data-edge="1" data-pixels="17102" data-x="347.14740965968895" data-y="89.78581452461701" data-label="4" data-area="200.71" data-mean="698.85"/>
+                <circle cx="235.941" cy="132.015" r="5.3" data-edge="1" data-pixels="17361" data-x="807.3895800933126" data-y="39.81156039398652" data-label="6" data-area="203.75" data-mean="648.61"/>
+                <circle cx="237.212" cy="105.384" r="5.3" data-edge="0" data-pixels="17479" data-x="697.420704845815" data-y="517.0690256879684" data-label="28" data-area="205.14" data-mean="720.58"/>
+                <circle cx="252.438" cy="120.692" r="5.3" data-edge="0" data-pixels="18893" data-x="135.2968559784047" data-y="278.52069549568625" data-label="18" data-area="221.73" data-mean="679.21"/>
+                <circle cx="269.978" cy="111.788" r="5.3" data-edge="1" data-pixels="20522" data-x="795.4335834713966" data-y="117.90956047168892" data-label="10" data-area="240.85" data-mean="703.28"/>
+                <circle cx="271.992" cy="106.639" r="5.3" data-edge="0" data-pixels="20709" data-x="131.3350475638611" data-y="149.9557438794727" data-label="9" data-area="243.04" data-mean="717.19"/>
+                <circle cx="275.642" cy="128.569" r="5.3" data-edge="1" data-pixels="21048" data-x="826.3932915241353" data-y="507.96945077917144" data-label="31" data-area="247.02" data-mean="657.92"/>
+                <circle cx="285.161" cy="119.634" r="5.3" data-edge="0" data-pixels="21932" data-x="782.6378351267555" data-y="219.12848805398505" data-label="15" data-area="257.40" data-mean="682.07"/>
+                <circle cx="296.877" cy="120.216" r="5.3" data-edge="0" data-pixels="23020" data-x="643.889661164205" data-y="254.90721112076454" data-label="14" data-area="270.17" data-mean="680.50"/>
+                <circle cx="297.641" cy="121.254" r="5.3" data-edge="0" data-pixels="23091" data-x="269.83809709410593" data-y="208.46197652765147" data-label="11" data-area="271.00" data-mean="677.69"/>
+                <circle cx="305.039" cy="94.779" r="5.3" data-edge="0" data-pixels="23778" data-x="650.0248969635797" data-y="436.01572882496424" data-label="22" data-area="279.06" data-mean="749.25"/>
+                <circle cx="307.020" cy="108.508" r="5.3" data-edge="0" data-pixels="23962" data-x="543.4648192972206" data-y="210.5762874551373" data-label="12" data-area="281.22" data-mean="712.14"/>
+                <circle cx="335.404" cy="127.867" r="5.3" data-edge="0" data-pixels="26598" data-x="386.7628393112264" data-y="356.97872020452667" data-label="19" data-area="312.16" data-mean="659.82"/>
+                <circle cx="366.696" cy="116.317" r="5.3" data-edge="1" data-pixels="29504" data-x="838.3315143709327" data-y="352.08947939262475" data-label="20" data-area="346.26" data-mean="691.03"/>
+              </svg>
+              <div class="colony-key"><span>Inside frame</span><span>Touches edge</span></div>
+              <div class="colony-readout" hidden>
+                <button type="button" class="step-arrow" data-point="-1" aria-label="Previous measurement"><svg class="direction to-left" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+                <output aria-label="Mask, area and mean signal" aria-live="off"></output>
+                <button type="button" class="step-arrow" data-point="1" aria-label="Next measurement"><svg class="direction" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+              </div>
+            </div>
+            <p class="plate-note">Twenty masks touch the edge and may be incomplete. Including them lowers the median area in this field from 197.34 to 176.73 µm². <a href="media/motion/colony-measurements.json">View measurements</a></p>
+          </div>
+        </article>
+        <details id="recorded-steps" class="agent-detail replay-notes">
+          <summary>Request and recorded steps</summary>
+          <p>This example uses an edited recording of Loci. A local script made the MCP calls and supplied the display settings. Automated desktop actions show the researcher’s part, including approval. Both CPU runs are shortened. A separate script laid out the figure.</p>
+          <blockquote>Open the full-resolution image of the stem cell colony. Adjust the display so I can see the membrane, β-actin and DNA together. Prepare a single-column figure for Nature, 89 mm wide, with separate channels, a merge, editable labels and a 10 µm scale bar. Export the panels at 600 dpi. Then find a model in the Zoo to outline the cells from the membrane signal. Show me the preview before saving. Plot the mean raw β-actin signal against area for every mask and show me where the highest point came from.</blockquote>
+          <a class="flow-link" href="media/motion/session.mp4">Open the recording <svg class="direction to-out" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
+          <ol class="replay-transcript">
+            <li data-ms="0" data-focus="0.07394 0.11111"><button type="button" class="replay-jump" disabled aria-label="Seek to Open the image">0:00</button><div><span class="transcript-author">Researcher</span> <strong>Open the image</strong><p>The researcher opens a stem cell colony in Loci and connects the agent.</p><code>Loci desktop</code><span>924 × 624 pixels per channel, 16-bit</span></div></li>
+            <li data-ms="1700" data-focus="0.90117 0.98556"><button type="button" class="replay-jump" disabled aria-label="Seek to Check the channels">0:01</button><div><span class="transcript-author">Agent via MCP</span> <strong>Check the channels</strong><p>Only the membrane is visible. The agent reads the settings for all three channels.</p><code>analysis_context</code><span>The whole field is available. Only the membrane channel is visible.</span></div></li>
+            <li data-ms="3500" data-focus="0.79868 0.32889" data-channel="membrane"><button type="button" class="replay-jump" disabled aria-label="Seek to Trace the edges">0:03</button><div><span class="transcript-author">Agent via MCP</span> <strong>Trace the edges</strong><p>The agent colours the membrane coral to bring out the cell boundaries.</p><code>set_source_display</code><span>CellMask Deep Red  845–3,350, gamma 1.20</span></div></li>
+            <li data-ms="5967" data-focus="0.79868 0.38111" data-channel="actin"><button type="button" class="replay-jump" disabled aria-label="Seek to Add β-actin">0:05</button><div><span class="transcript-author">Agent via MCP</span> <strong>Add β-actin</strong><p>Teal shows the actin signal inside the membrane.</p><code>set_source_display</code><span>EGFP β-actin  551–1,160, gamma 1.25</span></div></li>
+            <li data-ms="8433" data-focus="0.79868 0.43556" data-channel="dna"><button type="button" class="replay-jump" disabled aria-label="Seek to Locate the nuclei">0:08</button><div><span class="transcript-author">Agent via MCP</span> <strong>Locate the nuclei</strong><p>Blue brings out the DNA. The original intensities stay the same.</p><code>set_source_display</code><span>Hoechst DNA  405–560, gamma 1.13</span></div></li>
+            <li data-ms="10900" data-focus="0.50366 0.50889"><button type="button" class="replay-jump" disabled aria-label="Seek to Check the merge">0:10</button><div><span class="transcript-author">Agent via MCP</span> <strong>Check the merge</strong><p>The agent checks the combined view at the original image size.</p><code>source_image</code><span>3 display channels, 1 plane</span></div></li>
+            <li data-ms="13100" data-focus="0.87408 0.87111"><button type="button" class="replay-jump" disabled aria-label="Seek to Choose the panels">0:13</button><div><span class="transcript-author">Researcher</span> <strong>Choose the panels</strong><p>The researcher opens the export settings for the three channels and the merge.</p><code>Loci desktop</code><span>Three greyscale panels and one colour merge</span></div></li>
+            <li data-ms="15900" data-focus="0.8125915080527086 0.4444444444444444"><button type="button" class="replay-jump" disabled aria-label="Seek to Export at 600 dpi">0:15</button><div><span class="transcript-author">Researcher</span> <strong>Export at 600 dpi</strong><p>Loci exports the panels. A separate script arranges them at Nature’s column width.</p><code>Loci desktop</code><span>600 dpi PNG, then an 89 mm SVG</span></div></li>
+            <li data-ms="17867" data-focus="0.7101 0.55333"><button type="button" class="replay-jump" disabled aria-label="Seek to Find a model">0:17</button><div><span class="transcript-author">Agent via MCP</span> <strong>Find a model</strong><p>The agent finds Cellpose-SAM in the Model Zoo and checks that it’s installed.</p><code>find_models</code><span>Cellpose-SAM v2 available on this Mac</span></div></li>
+            <li data-ms="21800" data-focus="0.77233 0.45778"><button type="button" class="replay-jump" disabled aria-label="Seek to Run a preview">0:21</button><div><span class="transcript-author">Agent via MCP</span> <strong>Run a preview</strong><p>The agent asks Loci to find cell outlines in the membrane channel.</p><code>submit_action</code><span>cellpose_preview on the whole field. CPU wait shortened.</span></div></li>
+            <li data-ms="23867" data-focus="0.54758 0.32222"><button type="button" class="replay-jump" disabled aria-label="Seek to Inspect the outlines">0:23</button><div><span class="transcript-author">Loci</span> <strong>Inspect the outlines</strong><p>Each colour marks a separate prediction. Loci found 39 in this field.</p><code>Loci desktop</code><span>39 predicted masks</span></div></li>
+            <li data-ms="26767" data-focus="0.24744 0.69222"><button type="button" class="replay-jump" disabled aria-label="Seek to Approve once">0:26</button><div><span class="transcript-author">Researcher</span> <strong>Approve once</strong><p>The researcher inspects the preview and gives the agent permission to save it.</p><code>Loci desktop</code><span>One-time approval in Loci</span></div></li>
+            <li data-ms="28567" data-focus="0.07906 0.26889"><button type="button" class="replay-jump" disabled aria-label="Seek to Measure each mask">0:28</button><div><span class="transcript-author">Agent via MCP</span> <strong>Measure each mask</strong><p>Loci saves the masks and measures the original β-actin signal inside each one.</p><code>submit_action</code><span>cellpose_adopt saved 39 masks. CPU wait shortened.</span></div></li>
+            <li data-ms="31467" data-focus="0.77086 0.40889"><button type="button" class="replay-jump" disabled aria-label="Seek to Compare area and signal">0:31</button><div><span class="transcript-author">Agent via MCP</span> <strong>Compare area and signal</strong><p>The agent requests all 39 measurements, an area histogram and a scatter plot.</p><code>inspect_action</code><span>population_query returned 39 points. Median area 176.73 µm².</span></div></li>
+            <li data-ms="34967" data-focus="0.59444 0.59222"><button type="button" class="replay-jump" disabled aria-label="Seek to Open the plot">0:34</button><div><span class="transcript-author">Researcher</span> <strong>Open the plot</strong><p>The researcher opens the saved result. Each point is one predicted mask.</p><code>Loci desktop</code><span>Mask area and mean β-actin signal</span></div></li>
+            <li data-ms="37900" data-focus="0.36164 0.26444"><button type="button" class="replay-jump" disabled aria-label="Seek to Find the highest mean">0:37</button><div><span class="transcript-author">Researcher</span> <strong>Find the highest mean</strong><p>The researcher selects the point with the highest mean β-actin signal.</p><code>Loci desktop</code><span>Mask 7, 115.68 µm², mean 865.92 a.u.</span></div></li>
+            <li data-ms="40800" data-focus="0.43338 0.26667"><button type="button" class="replay-jump" disabled aria-label="Seek to Back to the image">0:40</button><div><span class="transcript-author">Loci</span> <strong>Back to the image</strong><p>Loci locates the mask. Twenty masks touch the frame and may show only part of a cell.</p><code>Loci desktop</code><span>Mask 7 of 39 in one field</span></div></li>
+          </ol>
+        </details>
+        <details class="agent-detail" id="agent-matches">
+          <summary>Explore a cell search over MCP</summary>
         <div class="agent-session" aria-label="Agent session replay" role="group">
           <div class="session-trace">
             <div class="session-header">
@@ -283,6 +616,7 @@
           <a href="examples.html#cell-painting">Inspect the matches <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
 
+        </details>
         <div class="agent-foot">
           <p>Loci runs the analysis on your computer. You choose which images and tools to share.</p>
           <a class="flow-link" href="guide.html#assistant">Connect an agent <svg class="direction to-out" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
@@ -328,21 +662,75 @@ Label  Area_um2  Mean_450nm  Mean_605nm
       </div>
     </section>
 
-    <section class="section sample-lab" id="workflows" aria-labelledby="workflows-heading">
-      <div class="container" data-tabs="workflows">
-        <div class="section-intro" id="why-loci">
-          <h2 id="workflows-heading" data-rise style="--delay: 0ms"><span id="why-heading">From plot to pixel</span></h2>
+    <section class="section nuclei" id="nuclei" aria-labelledby="nuclei-title">
+      <div class="container nucleus-lab" data-layer="focus">
+        <div class="nucleus-intro">
+          <p class="nucleus-kicker">Loci Nuclei <span>In development</span></p>
+          <h2 id="nuclei-title">Measure nuclei.</h2>
+          <p>Pick a nucleus to see how each model’s outline changes the measurement.</p>
         </div>
-        <nav class="chapter-choices" data-choices aria-label="Measurement examples">
-          <a id="choose-spacing" href="#spacing">Cell spacing</a>
-          <a id="choose-contrast" href="#cross-channel">Contrast</a>
-          <a id="choose-review" href="#review">Mask edits</a>
-        </nav>
+        <div class="nucleus-field">
+          <div class="nucleus-actions" inert>
+            <div class="field-choices" role="group" aria-label="Microscopy field">
+              <button type="button" data-field="01" aria-pressed="true">Field 01</button>
+              <button type="button" data-field="24" aria-pressed="false">Field 24</button>
+            </div>
+            <div class="layer-choices" role="group" aria-label="Show outlines on the field">
+              <button type="button" data-view="image" aria-pressed="false">Image</button>
+              <button type="button" data-view="focus" aria-pressed="true">Focus</button>
+              <button type="button" data-view="compact" aria-pressed="false">Compact</button>
+            </div>
+          </div>
+          <div class="nucleus-stage">
+            <img src="media/nuclei/01-input.png" width="696" height="520" loading="lazy" decoding="async" alt="Field 01 of Hoechst-stained U2OS nuclei in fluorescence microscopy.">
+            <canvas width="696" height="520" aria-hidden="true"></canvas>
+            <div class="sample-frame" aria-hidden="true" hidden></div>
+            <div class="probe" role="slider" aria-label="Select a predicted nucleus" aria-describedby="probe-help" aria-valuemin="0" aria-valuemax="108" aria-valuenow="0" tabindex="0" hidden></div>
+          </div>
+          <div class="probe-bar" inert>
+            <span id="probe-total"></span>
+            <div class="probe-steps">
+              <button type="button" data-step="-1" class="step-arrow" aria-label="Previous nucleus"><svg class="direction to-left" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+              <button type="button" data-step="1" class="step-arrow" aria-label="Next nucleus"><svg class="direction to-right" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+            </div>
+            <span class="visually-hidden" id="probe-help">Use the arrow keys to move through predictions. Both details show the same patch of the image.</span>
+          </div>
+          <p class="probe-error" role="status" hidden></p>
+          <noscript>Field 01. Enable JavaScript to compare the saved outlines.</noscript>
+        </div>
+        <div class="probe-result" inert>
+          <table aria-label="Predictions at the selected pixel">
+            <thead>
+              <tr>
+                <th scope="col"><span>Image</span><canvas width="92" height="92" aria-hidden="true"></canvas></th>
+                <th scope="col"><span>Focus</span><canvas width="92" height="92" aria-hidden="true"></canvas></th>
+                <th scope="col"><span>Compact</span><canvas width="92" height="92" aria-hidden="true"></canvas></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Area <span>px²</span></th><td></td><td></td></tr>
+              <tr><th scope="row">Mean signal</th><td></td><td></td></tr>
+            </tbody>
+          </table>
+          <div class="visually-hidden" aria-live="polite" aria-atomic="true" id="probe-description"></div>
+          <button type="button" class="probe-compare">Compare a cluster <svg class="direction to-right" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></button>
+        </div>
+        <div class="nucleus-notes">
+          <p>Saved predictions on U2OS cells. We’re training both models to separate touching nuclei and ignore debris.</p>
+          <a href="media/credits.html#native-nuclei">Image credits and measurements <svg class="direction to-out" width="17" height="17" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
+        </div>
+      </div>
+    </section>
 
+    <section class="section sample-lab" id="workflows" aria-labelledby="workflows-heading">
+      <div class="container">
+        <div class="section-intro" id="why-loci">
+          <h2 id="workflows-heading" data-rise style="--delay: 0ms"><span id="why-heading">Find the cell behind the number.</span></h2>
+        </div>
         <div id="spacing" class="proof-block">
           <div class="proof-header">
-            <h3>Measure individual cells</h3>
-            <p>Select a cell or a point on the plot to see its area and the distance to its nearest neighbour.</p>
+            <h3 id="choose-spacing" class="visually-hidden">Measure individual cells</h3>
+            <p>Select a point to find its cell in the image. Follow the nearest neighbour to see how cell size and spacing vary across the field.</p>
           </div>
           <div class="trace-workbench" id="trace-workbench" data-trace-state="idle">
             <div class="trace-stage-col">
@@ -402,149 +790,22 @@ Label  Area_um2  Mean_450nm  Mean_605nm
           <details class="measurement-notes">
             <summary>How Loci measured this field</summary>
             <p>Cellpose-SAM v2 predicted the outlines. The image shows a human iPSC colony at section Z40. Loci measured the original mask pixels on the 924 × 624 grid, using the recorded spacing of about 0.10833 µm per pixel. The outlines here are simplified for display.</p>
-            <p>Spacing is the distance between mask centroids. Loci found each closest neighbor among all 38 predictions, including objects at the edge. A neighbor can fall outside the filter. This field has no reference masks for scoring accuracy. <a href="media/credits.html#measurement">Source and model details</a></p>
+            <p>This spacing example uses a separate segmentation from the agent replay. Spacing is the distance between mask centres. Loci found each closest neighbor among all 38 predictions, including objects at the edge. A neighbor can fall outside the filter. This field has no reference masks for scoring accuracy. <a href="media/credits.html#measurement">Source and model details</a></p>
           </details>
         </div>
 
-        <div class="proof-block" id="cross-channel" data-raw-state="idle">
-          <div class="proof-header">
-            <h3>Measure the original signal</h3>
-            <p>Adjust the display without changing the values you measure. Move the sliders and compare the original β-actin signal with the display.</p>
-          </div>
-
-          <div class="raw-lab-grid">
-            <div class="raw-panel">
-              <figure>
-                <div class="triptych-well">
-                  <img loading="lazy" width="256" height="256" src="media/measurement/membrane.webp" alt="Grayscale plasma membrane fluorescence in a native 256 by 256 human stem-cell crop">
-                </div>
-                <figcaption class="panel-caption"><span class="mono panel-tag">a</span> Membrane</figcaption>
-              </figure>
-            </div>
-
-            <div class="raw-panel">
-              <figure>
-                <div class="triptych-well labels-stack" id="measurement-labels-well">
-                  <img class="labels-base" loading="lazy" width="256" height="256" src="media/measurement/labels.webp" alt="Six Cellpose-SAM v2 cell masks shown in distinct colours over the membrane image">
-                  <img id="labels-selected-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
-                  <img id="labels-hover-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
-                </div>
-                <figcaption class="panel-caption"><span class="mono panel-tag">b</span> Predicted masks</figcaption>
-              </figure>
-            </div>
-
-            <div class="raw-panel">
-              <figure>
-                <div class="triptych-well measurement-stack" id="measurement-actin-well" tabindex="0" aria-label="Live 16-bit beta-actin fluorescence image. Move pointer or use arrow keys to inspect raw intensity values.">
-                  <img id="measurement-actin-fallback" loading="lazy" width="256" height="256" src="media/measurement/actin-raw.webp" alt="Grayscale beta-actin fluorescence on the same native 256 by 256 grid">
-                  <img id="measurement-hover-mask" width="256" height="256" src="media/measurement/object-4.png" alt="" aria-hidden="true">
-                  <img id="measurement-mask" loading="lazy" width="256" height="256" src="media/measurement/object-4.png" alt="Cell 4 overlaid on the beta-actin channel">
-                  <canvas id="raw-actin-canvas" width="256" height="256" hidden role="img" aria-label="Display view of the original 16-bit beta-actin fluorescence image with selected cell outline"></canvas>
-                  <span id="raw-probe-ring" class="raw-probe-ring" aria-hidden="true" hidden></span>
-                </div>
-                <figcaption class="panel-caption"><span class="mono panel-tag">c</span> β-actin intensity</figcaption>
-              </figure>
-            </div>
-          </div>
-
-          <div class="raw-controls-strip">
-            <div class="raw-sliders">
-              <div id="raw-window-controls" class="raw-sliders">
-                <div class="raw-slider-row">
-                  <label for="raw-win-low">Display min</label>
-                  <input id="raw-win-low" type="range" min="450" max="1470" step="2" value="500" disabled>
-                  <output id="raw-win-low-val" class="mono tabular" for="raw-win-low">500</output>
-                </div>
-                <div class="raw-slider-row">
-                  <label for="raw-win-high">Display max</label>
-                  <input id="raw-win-high" type="range" min="470" max="1494" step="2" value="1030" disabled>
-                  <output id="raw-win-high-val" class="mono tabular" for="raw-win-high">1030</output>
-                </div>
-              </div>
-
-              <div class="raw-object-row">
-                <div class="mask-pills" id="measurement-pills" role="radiogroup" aria-label="Select a segmented cell" hidden></div>
-                <button type="button" id="raw-win-reset" class="seg-btn" disabled>Reset contrast</button>
-              </div>
-            </div>
-
-            <div class="raw-readout-panel">
-              <dl class="raw-readout-grid">
-                <div class="raw-readout-cell">
-                  <dt>Cursor position</dt>
-                  <dd class="mono tabular" id="raw-probe-coord">X 73, Y 162</dd>
-                </div>
-                <div class="raw-readout-cell">
-                  <dt>On-screen brightness</dt>
-                  <dd class="mono tabular" id="raw-probe-display">8 / 255</dd>
-                </div>
-                <div class="raw-readout-cell is-invariant">
-                  <dt>Original pixel value</dt>
-                  <dd class="mono tabular" id="raw-probe-raw">517 counts</dd>
-                </div>
-                <div class="raw-readout-cell is-invariant">
-                  <dt>Cell average (raw)</dt>
-                  <dd class="mono tabular" id="raw-mask-mean">644.50 counts</dd>
-                </div>
-              </dl>
-
-              <p id="measurement-readout" class="raw-summary-line" aria-live="polite"><strong>Cell 4</strong> averages 644.50 raw intensity counts across 24,155 pixels. This cell touches the edge of the crop.</p>
-              <p class="raw-verify-note">Computed live from the exported native 256 × 256 16-bit data (<a href="media/measurement/facts.json">view source record</a>).</p>
-            </div>
-          </div>
-        </div>
-
-        <div id="review" class="proof-block">
-          <div class="revision-module" id="revision-diff" data-revision-state="idle">
-            <div class="module-subhead">
-              <h3>Correct individual outlines</h3>
-              <p>Compare measurements before and after a mask edit. Here a scripted edit removes Cell 1 at the edge of the field.</p>
-            </div>
-
-            <div class="seg-bar" role="group" aria-label="Select revision view">
-              <button type="button" class="seg-btn" data-rev-mode="parent" aria-pressed="true" disabled>Original (6 cells)</button>
-              <button type="button" class="seg-btn" data-rev-mode="child" aria-pressed="false" disabled>After edit (5 cells)</button>
-              <button type="button" class="seg-btn" data-rev-mode="diff" aria-pressed="false" disabled>Removed Cell 1 (2,000 px)</button>
-            </div>
-
-            <div class="rev-stage-grid">
-              <div class="rev-canvas-well">
-                <img id="rev-fallback-img" src="media/measurement/labels.webp" width="256" height="256" loading="lazy" alt="Original six predicted cell masks overlaid on membrane fluorescence">
-                <canvas id="rev-canvas" width="256" height="256" hidden role="img" aria-label="Comparison between original 6-cell mask and edited 5-cell version"></canvas>
-                <svg id="rev-svg" viewBox="0 0 256 256" aria-hidden="true"></svg>
-              </div>
-
-              <div>
-                <table class="rev-table tabular">
-                  <thead>
-                    <tr><th scope="col">Cell 2 measurement</th><th scope="col">Value</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr><th scope="row">Cells in view</th><td class="mono" id="rev-stat-count">6 cells</td></tr>
-                    <tr><th scope="row">β-actin average</th><td class="mono" id="rev-stat-mean">736.60 counts</td></tr>
-                    <tr class="is-changed"><th scope="row">Closest neighbor</th><td class="mono" id="rev-stat-nn">Cell 1</td></tr>
-                    <tr class="is-changed"><th scope="row">Neighbor distance</th><td class="mono" id="rev-stat-dist">8.90 µm</td></tr>
-                    <tr><th scope="row">Change recorded</th><td class="mono" id="rev-stat-delta">Original model output</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <p id="rev-status-line" class="rev-status-line" aria-live="polite">Original segmentation (6 cells). Cell 2 is closest to partial Cell 1 at the edge (8.90 µm away).</p>
-            <p class="raw-verify-note">Both revisions remain saved side by side (<a href="media/measurement/revision-study.json">view exported revision data</a>).</p>
-          </div>
-        </div>
       </div>
     </section>
 
     <section class="section model-study" id="models-overview" aria-labelledby="zoo-heading">
       <div class="container">
         <div class="model-intro">
-          <h2 id="zoo-heading" data-rise style="--delay: 0ms">Run models on your images</h2>
-          <p data-rise style="--delay: 60ms">Find models for segmentation, tracking and image restoration. Compare the predictions with the input, then download the weights you need.</p>
+          <h2 id="zoo-heading" data-rise style="--delay: 0ms">Choose a model for the job.</h2>
+          <p data-rise style="--delay: 60ms">Preview results before you download a model. Add the tools you need for segmentation, tracking or image restoration, then run them locally.</p>
           <a class="flow-link" href="models.html">Browse 45 model families <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
-        <div class="wipe-module">
+        <div class="wipe-module" id="review">
+          <span id="choose-review"></span><span id="revision-diff"></span>
           <div class="seg-bar" role="group" aria-label="Model examples">
             <button type="button" class="seg-btn wipe-tab" aria-pressed="true" data-wipe-id="dense">Dense cells</button>
             <button type="button" class="seg-btn wipe-tab" aria-pressed="false" data-wipe-id="cellpose">iPSC colony</button>
@@ -568,6 +829,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
           </div>
 
           <p class="wipe-caption" id="wipe-caption" aria-live="polite">Cellpose-SAM predicted 710 objects in this 1,024 × 704 pixel field.</p>
+          <a class="flow-link try-nuclei" href="#nuclei">Compare two models on the same nuclei <svg class="direction" width="19" height="19" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
         </div>
       </div>
     </section>
@@ -576,9 +838,9 @@ Label  Area_um2  Mean_450nm  Mean_605nm
       <div class="container">
         <div class="study-output">
           <div class="study-copy">
-            <h2 id="study-heading">From files to figures</h2>
-            <p>Export individual channels and a colour merge with a calibrated scale bar. Save the measurements as a table for R or Python.</p>
-            <p>Keep the images, masks and measurements together in your study.</p>
+            <h2 id="study-heading">Take the results with you.</h2>
+            <p>Export single channels and a colour merge with a scale bar. Take your measurements into R, Python or a spreadsheet.</p>
+            <p>Your images, masks and measurements stay together in the Loci study.</p>
             <a class="flow-link" href="guide.html#exports">Explore export options <svg class="direction to-right" width="20" height="20" aria-hidden="true" viewBox="0 0 24 24"><use href="#loci-direction"/></svg></a>
           </div>
           <figure>

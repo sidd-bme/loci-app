@@ -22,8 +22,6 @@
 ## Verifiable machine-readable records
 
 - [38-cell colony outlines & SHA-256 hashes](media/measurement/colony-cells.json)
-- [16-bit raw β-actin & parent/child revision study](media/measurement/revision-study.json)
-- [Cross-channel measurement facts](media/measurement/facts.json)
 - [Image & dataset credits](media/credits.html)
 - [Privacy policy](privacy.html)
 

@@ -34,7 +34,7 @@ const browser = await (values.browser === 'webkit'
 const WAIT = 7000;
 const PIXEL = 1;
 const ANCHORS = [
-  'top', 'modes', 'workflows', 'cross-channel', 'review', 'spatial',
+  'top', 'workspace', 'nuclei', 'automation', 'agent-results', 'modes', 'workflows', 'cross-channel', 'review', 'spatial',
   'models-overview', 'engineering', 'repeat', 'assistant', 'film',
   'download', 'specimen', 'compare',
 ];
@@ -297,8 +297,9 @@ async function exerciseNoScript(page) {
   const instructions = page.locator('loci-connection ol li');
   assert.equal(await instructions.count(), 6, 'six readable MCP fallback steps');
   for (const step of await instructions.all()) assert.ok(await step.isVisible());
-  assert.ok(await page.locator('#measurement-actin-fallback').isVisible(), 'static actin fallback visible without JS');
-  assert.ok(await page.locator('#rev-fallback-img').isVisible(), 'static revision fallback visible without JS');
+  assert.ok(await page.locator('.colony-study figure img').isVisible(), 'static four-panel figure visible without JS');
+  assert.ok(await page.locator('#trace-workbench img').isVisible(), 'full field visible without JS');
+  assert.equal(await page.locator('img[src*="media/measurement/"], script[src="measurement-lab.js"]').count(), 0);
   await page.locator('footer a[href="examples.html#specimen"]').click();
   assert.equal(page.url(), new URL('examples.html#specimen', base).href);
   // The URL can change before the examples document and image arrive.
@@ -312,13 +313,50 @@ async function exerciseNoScript(page) {
   assert.equal(await page.locator('#specimen-z').isDisabled(), true);
 }
 
+// The old close-up is no longer a homepage example. Keep the archived binary
+// study under test using an isolated component fixture outside the Pages bundle.
+async function mountMeasurementStudy(page) {
+  const url = new URL('measurement-fixture.html', base);
+  await page.route(url.href, route => route.fulfill({contentType:'text/html', body:`<!doctype html>
+    <meta charset="utf-8">
+    <script src="measurement-lab.js" defer></script>
+    <section id="cross-channel">
+      <div id="measurement-labels-well"><img id="labels-selected-mask"><img id="labels-hover-mask"></div>
+      <div id="measurement-actin-well">
+        <img id="measurement-actin-fallback" src="media/measurement/actin-raw.webp">
+        <img id="measurement-mask"><img id="measurement-hover-mask">
+        <canvas width="256" height="256" id="raw-actin-canvas" hidden></canvas>
+      </div>
+      <span id="raw-probe-ring"></span>
+      <div id="raw-window-controls">
+        <input type="range" min="450" max="1470" step="2" value="500" id="raw-win-low">
+        <input type="range" min="470" max="1494" step="2" value="1030" id="raw-win-high">
+        <output id="raw-win-low-val"></output><output id="raw-win-high-val"></output>
+        <button id="raw-win-reset">Reset</button>
+      </div>
+      <div id="measurement-pills" role="radiogroup"></div><div id="measurement-readout"></div>
+      <span id="raw-probe-coord"></span><span id="raw-probe-display"></span>
+      <span id="raw-probe-raw"></span><span id="raw-mask-mean"></span>
+    </section>
+    <section id="revision-diff">
+      <button data-rev-mode="parent">Original</button><button data-rev-mode="child">Edited</button>
+      <button data-rev-mode="diff">Delta</button>
+      <canvas width="256" height="256" id="rev-canvas" hidden></canvas>
+      <svg viewBox="0 0 256 256" width="256" height="256" id="rev-svg"></svg>
+      <span id="rev-stat-count"></span><span id="rev-stat-mean"></span><span id="rev-stat-nn"></span>
+      <span id="rev-stat-dist"></span><span id="rev-stat-delta"></span><span id="rev-status-line"></span>
+    </section>`}));
+  await page.goto(url.href);
+}
+
+
 async function exerciseRawContrastInvariance(page, evidence) {
   const factsRes = await page.request.get(new URL('media/measurement/facts.json', base).href);
   assert.ok(factsRes.ok());
   const { observations } = await factsRes.json();
   assert.deepEqual(observations.map(row => row.label), [1, 2, 3, 4, 5, 6]);
 
-  await visit(page, '#cross-channel');
+  await mountMeasurementStudy(page);
   await page.locator('#cross-channel[data-raw-state="ready"]').waitFor();
   const canvas = page.locator('#raw-actin-canvas');
   await canvas.waitFor({ state: 'visible' });
@@ -371,7 +409,7 @@ async function exerciseRawContrastInvariance(page, evidence) {
 }
 
 async function exerciseRevisionDiff(page, evidence) {
-  await visit(page, '#review');
+  await mountMeasurementStudy(page);
   await page.locator('#revision-diff[data-revision-state="ready"]').waitFor();
   const canvas = page.locator('#rev-canvas');
   await canvas.waitFor({ state: 'visible' });
@@ -778,9 +816,523 @@ try {
     assert.equal(await page.locator('.tour-screen video[src]').count(), 1);
   });
 
+  await check('scrub the opening specimen, then click to expand', { viewport: DESKTOP }, async page => {
+    await visit(page);
+    const focus = page.locator('#wing-focus');
+    await focus.waitFor();
+    await focus.press('Home');
+    const box = await page.locator('.lens-field').boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const travel = await page.locator('.focus-strip').evaluate(el => Math.max(140, el.clientWidth * .82));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + travel / 2, y + 2, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await focus.inputValue(), '28');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#imaging video');
+      return v.paused && !v.seeking && Math.abs(v.currentTime * 30 - 58.5) < 1;
+    });
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await page.mouse.move(x, y);
+    assert.equal(await focus.inputValue(), '28');
+    await page.mouse.click(x, y);
+    await page.locator('#image-dialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#image-dialog[open]').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.cover-actions a').count(), 1);
+    assert.equal((await page.locator('.start-tour').innerText()).trim(), 'Scroll to explore');
+    await page.locator('.try-nuclei').click();
+    await page.locator('.probe').waitFor();
+    assert.equal(new URL(page.url()).hash, '#nuclei');
+  });
+
+  await check('native Loci nuclei compare the same pixel across models', { viewport: PHONE, hasTouch: true }, async (page,evidence) => {
+    await visit(page, '#nuclei');
+    const field = page.locator('.nucleus-lab');
+    const selector = field.getByRole('slider');
+    const read = () => field.locator('tbody td').allTextContents();
+    await selector.waitFor();
+    assert.match(await field.innerText(), /In development/);
+    assert.deepEqual(await read(), ['1,199','1,198','902.47','904.68']);
+    const id = () => selector.getAttribute('aria-valuenow');
+    assert.equal(await id(),'71');
+    await field.locator('[data-view="compact"]').tap();
+    assert.equal(await id(),'72');
+    assert.deepEqual(await read(), ['1,199','1,198','902.47','904.68']);
+    await field.locator('[data-view="image"]').tap();
+    assert.deepEqual(await read(), ['1,199','1,198','902.47','904.68']);
+    assert.ok(await field.locator('.nucleus-stage canvas').evaluate(canvas =>
+      !canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some(x=>x)));
+    const box = await selector.boundingBox();
+    await page.touchscreen.tap(box.x+box.width*.57,box.y+box.height*.315);
+    assert.deepEqual(await read(),['1,185','1,193','904.63','901.61']);
+    await field.locator('[data-view="focus"]').tap();
+    await field.locator('.probe-compare').tap();
+    await field.locator('[data-field="24"][aria-pressed=true]').waitFor();
+    assert.deepEqual(await read(),['1,055','208','478.40','425.88']);
+    assert.equal(await id(),'101');
+    assert.match(await field.locator('#probe-total').innerText(), /143 predicted/);
+    await field.locator('[data-view="compact"]').tap();
+    assert.equal(await id(),'103');
+    assert.match(await field.locator('#probe-total').innerText(), /140 predicted/);
+    await selector.press('End');
+    assert.equal(await id(),'140');
+    await selector.press('ArrowRight');
+    assert.equal(await id(),'1');
+    await selector.press('ArrowLeft');
+    assert.equal(await id(),'140');
+    await selector.press('Home');
+    assert.equal(await id(),'1');
+    await field.getByRole('button', {name:'Next nucleus'}).tap();
+    assert.equal(await id(),'2');
+    for (const model of ['focus','compact']) {
+      await field.locator('[data-view="'+model+'"]').tap();
+      await selector.press('Home');
+      for(const [j,code] of ['24','01'].entries()) {
+        await field.locator('[data-field="'+code+'"]').tap();
+        await field.locator('[data-field="'+code+'"][aria-pressed=true]').waitFor();
+        const total = model === 'focus' ? [143,108][j] : [140,106][j];
+        const result = await selector.evaluate((probe, n) => {
+          const entries = [];
+          for(let i=0; i<n; i++) {
+            probe.dispatchEvent(new KeyboardEvent('keydown',{key:i?'ArrowRight':'Home'}));
+            entries.push([Number(probe.getAttribute('aria-valuenow')),...Array.from(
+              document.querySelectorAll('.probe-result tbody td'), td=>td.textContent)]);
+          }
+          return entries;
+        }, total);
+        const records = await page.request.get(new URL('media/nuclei/'+code+'-'+model+'.json', base).href);
+        const {objects} = await records.json();
+        assert.equal(objects.length,total);
+        const k = model === 'focus' ? 1 : 2;
+        assert.deepEqual(result.map(row=>[row[0],row[k],row[k+2]]),
+          objects.map(o=>[o.id,o.area.toLocaleString('en-US'),(o.sum/o.area).toFixed(2)]));
+        evidence.push({code,model,verified:total});
+      }
+    }
+  });
+
+  await check('nuclei keep missing predictions distinct and keep the last verified field on failure',
+    {viewport: DESKTOP, reducedMotion:'reduce'}, async page => {
+      await visit(page,'#nuclei');
+      const field = page.locator('.nucleus-lab');
+      const probe = field.locator('.probe');
+      await probe.waitFor();
+      await field.locator('[data-field="24"]').click();
+      await field.locator('[data-field="24"][aria-pressed=true]').waitFor();
+      const box = await probe.boundingBox();
+      // A one-pixel boundary in this cluster separates the two masks. Use
+      // integer CSS coordinates so WebKit and Chrome hit pixel (250, 424).
+      const x = Math.ceil(box.x + 250 / 696 * box.width);
+      const y = Math.ceil(box.y + 424 / 520 * box.height);
+      assert.equal(Math.floor((x - box.x) * 696 / box.width), 250);
+      assert.equal(Math.floor((y - box.y) * 520 / box.height), 424);
+      await page.mouse.click(x, y);
+      assert.deepEqual(await field.locator('tbody td').allTextContents(), ['1,055','—','478.40','—']);
+      await field.locator('[data-view="compact"]').click();
+      assert.equal(await probe.getAttribute('aria-valuetext'), 'No prediction here');
+      assert.match(await field.locator('#probe-total').innerText(), /No outline here/);
+      const other = await page.request.get(new URL('media/nuclei/01-compact.json', base).href);
+      await page.route('**/nuclei/24-compact.json', route => route.fulfill({response:other}));
+      await page.reload({waitUntil:'domcontentloaded'});
+      await probe.waitFor();
+      await field.locator('[data-field="24"]').click();
+      await field.locator('.probe-error:visible').waitFor();
+      assert.equal(await field.locator('[data-field="01"]').getAttribute('aria-pressed'),'true');
+      assert.deepEqual(await field.locator('tbody td').allTextContents(),['1,199','1,198','902.47','904.68']);
+      assert.ok(await field.locator('.nucleus-stage img').evaluate(img=>img.src.endsWith('/01-input.png')));
+    });
+
+  await check('guided replay matches narration, pointer, pause and frame across fullscreen', {viewport: DESKTOP}, async(page,evidence)=>{
+    await visit(page,'#automation');
+    const viewer = page.locator('.replay');
+    const video = viewer.locator('video');
+    await page.waitForFunction(()=>document.querySelector('.replay video').currentTime>0);
+    await viewer.locator('.replay-state').click();
+    assert.ok(await video.evaluate(v=>v.paused));
+    const times = await page.locator('.replay-transcript li').evaluateAll(items =>
+      items.map(el=>({ms:Number(el.dataset.ms),channel:el.dataset.channel,title:el.querySelector('strong').textContent,
+        point:el.dataset.focus?.split(' ').map(Number),actor:el.querySelector('.transcript-author').textContent})));
+    assert.ok(times.length>=6);
+    assert.deepEqual(times.filter(cue => cue.channel).map(cue => cue.channel), ['membrane','actin','dna']);
+    const seek = async index => {
+      const cue=times[index];
+      await viewer.locator('.replay-scrub input').evaluate((range,ms)=>{
+        range.value=ms;
+        range.dispatchEvent(new Event('input'));
+      },cue.ms);
+      await page.waitForFunction(ms=>{
+        const v=document.querySelector('.replay video');
+        return v.paused && !v.seeking && Math.abs(v.currentTime*1000-ms)<45;
+      },cue.ms);
+      assert.equal(await viewer.locator('.replay-line h3').textContent(),cue.title);
+      assert.equal(await viewer.locator('.replay-byline strong').textContent(),cue.actor);
+      if(cue.point?.length!==2) return;
+      const box=await video.boundingBox();
+      const pin=await viewer.locator('.guide-ring').boundingBox();
+      assert.ok(pin.width>4 && pin.height>4);
+      near(pin.x+pin.width/2,box.x+box.width*cue.point[0],'guide X');
+      near(pin.y+pin.height/2,box.y+box.height*cue.point[1],'guide Y');
+      if (cue.channel) {
+        // Check the actual recorded colour chip. A correct clock and caption
+        // alone do not guarantee the new channel has appeared in the frame.
+        const rgb = await video.evaluate((v, [x, y]) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 5;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(v, Math.round(x*v.videoWidth)-2, Math.round(y*v.videoHeight)-2, 5, 5, 0, 0, 5, 5);
+          const data = ctx.getImageData(0, 0, 5, 5).data;
+          const sum = [0,0,0];
+          for (let i=0; i<data.length; i+=4) for(let c=0; c<3; c++) sum[c] += data[i+c];
+          return sum.map(value => Math.round(value/25));
+        }, cue.point);
+        const component = {membrane:0, actin:1, dna:2}[cue.channel];
+        assert.ok(rgb[component] >= 85 && rgb[component] > Math.max(...rgb.filter((_,i) => i!==component)),
+          cue.channel + ' control at ' + cue.ms + ' ms, RGB ' + rgb);
+        evidence.push({channel:cue.channel, ms:cue.ms, rgb});
+      }
+    };
+    for(let i=0; i<times.length; i++) await seek(i);
+    const last=times.at(-1);
+    await viewer.locator('.replay-screen').click();
+    await page.locator('.replay-modal[open] .replay').waitFor();
+    await twoFrames(page);
+    assert.ok(await video.evaluate((v,t)=>v.paused && Math.abs(v.currentTime*1000-t)<45,last.ms));
+    await page.keyboard.press('Escape');
+    await page.locator('.replay-host .replay').waitFor();
+    assert.ok(await viewer.locator('.replay-screen').evaluate(el=>document.activeElement===el));
+    await viewer.locator('.replay-guide').click();
+    assert.ok(await viewer.locator('.guide-pin').isHidden());
+    await viewer.locator('.replay-reset').click();
+    await page.waitForFunction(()=>{const v=document.querySelector('.replay video');return !v.paused && v.currentTime<1.5});
+    evidence.push({cues:times.length});
+  });
+
+  await check('guided replay stays manual with reduced motion, including on touch', {viewport:PHONE,hasTouch:true,reducedMotion:'reduce'}, async page=>{
+    await visit(page,'#automation');
+    const viewer=page.locator('.replay');
+    const video=viewer.locator('video');
+    assert.ok(await video.evaluate(v=>v.paused && !v.getAttribute('src')));
+    await viewer.locator('.replay-chapters button').last().tap();
+    await page.waitForFunction(()=>{const v=document.querySelector('.replay video');return v.paused && v.currentTime>0 && !v.seeking});
+    assert.equal(await viewer.locator('.replay-chapters button').last().getAttribute('aria-current'),'step');
+    assert.ok(await viewer.evaluate(el=>el.getAnimations({subtree:true}).length===0));
+    await viewer.locator('.replay-scrub input').press('ArrowLeft');
+    assert.equal(await video.evaluate(el=>el.paused),true);
+    await viewer.locator('.replay-state').tap();
+    await page.waitForFunction(()=>!document.querySelector('.replay video').paused);
+    await viewer.locator('.replay-state').tap();
+    assert.ok(await video.evaluate(el=>el.paused));
+  });
+
+  await check('example request opens the transcript and returns to the chosen step',
+    { viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, async page => {
+      await visit(page, '#automation');
+      const request = page.locator('.show-request');
+      const notes = page.locator('#recorded-steps');
+      const clip = page.locator('.replay video');
+      await request.tap();
+      await notes.locator('blockquote').waitFor();
+      assert.ok(await notes.evaluate(d => d.open));
+      assert.equal(await clip.getAttribute('src'), null);
+      await notes.locator('summary').click();
+      assert.ok(await notes.evaluate(d => !d.open));
+      await request.focus();
+      await request.press('Enter');
+      await notes.locator('blockquote').waitFor();
+      const item = notes.locator('li[data-channel="actin"]');
+      const title = await item.locator('strong').textContent();
+      await item.locator('button').press('Enter');
+      await page.waitForFunction(() => {
+        const v = document.querySelector('.replay video');
+        return v.paused && !v.seeking && v.readyState >= 2;
+      });
+      assert.equal(await page.locator('.replay-line h3').textContent(), title);
+      assert.ok(await page.locator('.replay-state').evaluate(el => document.activeElement === el));
+    });
+
+  await check('magnified steps keep the guide on target without shifting the controls',
+    { viewport: NARROW, reducedMotion: 'reduce', hasTouch: true }, async (page, evidence) => {
+      await visit(page, '#automation');
+      const viewer = page.locator('.replay');
+      const notes = page.locator('.replay-notes');
+      const video = viewer.locator('video');
+      await viewer.locator('.replay-zoom').tap();
+      const events = await notes.locator('li').evaluateAll(items => items.map(item => ({
+        point: item.dataset.focus ? item.dataset.focus.split(' ').map(Number) : null,
+        ms: Number(item.dataset.ms),
+      })));
+      const cue = events.findIndex(item => item.point && item.point[0] > .65);
+      assert.ok(cue >= 0);
+      await notes.locator('summary').tap();
+      await notes.locator('.replay-jump').nth(cue).tap();
+      await page.waitForFunction(ms => {
+        const v = document.querySelector('.replay video');
+        return v.paused && v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime * 1000 - ms) < 45;
+      }, events[cue].ms);
+      const verify = async (point) => {
+        await twoFrames(page);
+        const screen = await viewer.locator('.replay-screen').boundingBox();
+        const frame = await video.boundingBox();
+        const pin = await viewer.locator('.guide-ring').boundingBox();
+        assert.ok(frame.width > screen.width * 1.5);
+        near(pin.x + pin.width / 2, frame.x + frame.width * point[0], 'magnified X');
+        near(pin.y + pin.height / 2, frame.y + frame.height * point[1], 'magnified Y');
+        assert.ok(pin.x + pin.width / 2 >= screen.x && pin.x + pin.width / 2 <= screen.x + screen.width);
+        assert.ok(pin.y + pin.height / 2 >= screen.y && pin.y + pin.height / 2 <= screen.y + screen.height);
+        assert.equal(await viewer.evaluate(el => el.getAnimations({subtree:true}).length), 0);
+      };
+      await verify(events[cue].point);
+      await viewer.locator('.replay-screen').tap();
+      await page.locator('.replay-modal[open] .replay').waitFor();
+      await verify(events[cue].point);
+      await page.locator('.replay-close').tap();
+      await page.locator('.replay-host .replay').waitFor();
+      await verify(events[cue].point);
+      const extents = await viewer.evaluate((el, times) => {
+        const range = el.querySelector('.replay-scrub input');
+        return times.map(ms => {
+          range.value = ms;
+          range.dispatchEvent(new Event('input'));
+          return [el.clientHeight, el.querySelector('.replay-nav').offsetTop, el.scrollWidth - el.clientWidth];
+        });
+      }, events.map(item => item.ms));
+      for (const [height, top, overflow] of extents) {
+        near(height, extents[0][0], 'narration height');
+        near(top, extents[0][1], 'step navigation');
+        assert.ok(overflow <= 1);
+      }
+      evidence.push({ cue, measure: extents[0], steps: events.length });
+    });
+
+  await check('a mismatched movie retains the transcript and hides the pointer',
+    { viewport: DESKTOP }, async page => {
+      await visit(page, '#automation');
+      const screen = page.locator('.replay-screen');
+      await page.waitForFunction(() => document.querySelector('.replay video').currentTime > 0);
+      await screen.locator('video').evaluate(v => { v.src = 'media/motion/wing.mp4'; v.load(); });
+      await page.locator('.replay-error:visible').waitFor();
+      assert.ok(await screen.locator('.guide-pin').isHidden());
+      assert.ok(await screen.locator('video').evaluate(v => v.paused && getComputedStyle(v).opacity === '0'));
+      await page.locator('.replay-notes summary').click();
+      assert.ok(await page.locator('.replay-transcript li strong').first().isVisible());
+      assert.ok(await page.locator('.replay-jump').first().isDisabled());
+    });
+
+  await check('the four-panel print opens at full size and contains four native images',
+    { viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, async page => {
+      await visit(page, '#agent-results');
+      const sheet = page.locator('.colony-sheet');
+      await sheet.locator('img').evaluate(image => image.decode());
+      const url = await sheet.locator('[download]').getAttribute('href');
+      const file = await page.request.get(new URL(url, base).href);
+      assert.ok(file.ok());
+      const svg = await file.text();
+      const meta = await page.evaluate(async markup => {
+        const artwork = new DOMParser().parseFromString(markup, 'image/svg+xml');
+        const panels = [...artwork.querySelectorAll('image')];
+        const images = await Promise.all(panels.map(async element => {
+          const img = new Image();
+          img.src = element.getAttribute('xlink:href');
+          await img.decode();
+          return [img.naturalWidth, img.naturalHeight];
+        }));
+        const line = artwork.getElementById('calibration').querySelector('path');
+        const length = Number(line.getAttribute('d').split('h')[1]);
+        const pitch = .1083333;
+        return {
+          width: artwork.documentElement.getAttribute('width'), images,
+          captions: artwork.querySelectorAll('text').length,
+          bar: length * images[0][0] / Number(panels[0].getAttribute('width')) * pitch,
+        };
+      }, svg);
+      assert.equal(meta.width, '89mm');
+      assert.deepEqual(meta.images, Array(4).fill([924,624]));
+      assert.equal(meta.captions, 9);
+      assert.ok(Math.abs(meta.bar - 10) < .0001);
+      await sheet.locator('a.open-image').tap();
+      await page.waitForFunction(() => {
+        const image = document.querySelector('#image-dialog[open] img');
+        return image?.naturalWidth === 2103 && image.naturalHeight === 1744;
+      });
+      await page.keyboard.press('Escape');
+      await page.locator('#image-dialog[open]').waitFor({state: 'detached'});
+    });
+
+  await check('measured points land at the same centre in all four figure panels',
+    {viewport: PHONE, hasTouch: true, reducedMotion: 'reduce'}, async (page, evidence) => {
+      await visit(page, '#agent-results');
+      const study = page.locator('#agent-results');
+      const chart = study.locator('.colony-chart svg[role="slider"]');
+      await chart.waitFor();
+      await study.locator('.colony-sheet img').evaluate(img => img.decode());
+      await study.locator('.colony-locations[data-outlines]').waitFor();
+      const axes = await chart.locator('text.unit').evaluateAll(nodes =>
+        nodes.map(t => [t.textContent, Number(t.getAttribute('y'))]));
+      assert.deepEqual(axes, [['Mean β-actin signal (a.u.)',14],['Mask area (µm²)',236]]);
+      const download = await study.locator('a[href*="colony-measurements.json"]').getAttribute('href');
+      const response = await page.request.get(new URL(download, base).href);
+      assert.ok(response.ok());
+      const source = await response.json();
+      const rows = [...source.rows].sort((a,b) => a.area - b.area || a.mean - b.mean || a.label - b.label);
+      assert.equal(rows.length, 39);
+      const highest = rows.reduce((a,b) => a.mean > b.mean ? a : b);
+      assert.equal(highest.label, 7);
+      assert.equal(await chart.locator('circle[data-active]').getAttribute('data-label'), String(highest.label));
+      const ending = await page.locator('.replay-transcript li').nth(-2).textContent();
+      assert.ok(ending.includes('Mask ' + highest.label) && ending.includes(highest.mean.toFixed(2)) &&
+        ending.includes(highest.area.toFixed(2)));
+      assert.equal(await study.locator('circle[data-x]').count(), rows.length);
+      const results = await chart.evaluate((svg, n) => {
+        const lab = svg.closest('article');
+        const frame = lab.querySelector('.colony-sheet img').getBoundingClientRect();
+        const rings = [...lab.querySelectorAll('.colony-locations circle:not(.halo)')];
+        const values = [];
+        for (let i=0; i<n; ++i) {
+          svg.dispatchEvent(new KeyboardEvent('keydown', { key: i ? 'ArrowRight' : 'Home' }));
+          const pt = svg.querySelector('circle[data-active]');
+          values.push({
+            cx: pt.cx.baseVal.value, cy: pt.cy.baseVal.value,
+            value: svg.getAttribute('aria-valuenow'),
+            label: pt.dataset.label,
+            measurement: lab.querySelector('output').textContent,
+            edge: pt.dataset.edge === '1',
+            paths: [...lab.querySelectorAll('.colony-paths path:not(.halo)')].map(p => p.getAttribute('d')),
+            positions: rings.map(el => {
+              const box = el.getBoundingClientRect();
+              return [(box.left + box.width/2 - frame.left) * 890 / frame.width,
+                (box.top + box.height/2 - frame.top) * 739 / frame.height];
+            }),
+          });
+        }
+        return values;
+      }, rows.length);
+      const regions = await page.request.get(new URL('media/motion/colony-outlines.json',base).href);
+      const {width,height,regions:shapes} = await regions.json();
+      assert.deepEqual([width,height,shapes.length],[924,624,rows.length]);
+      assert.equal(rows.filter(r=>r.edge).length,20);
+      assert.equal(rows[19].area.toFixed(2),'176.73');
+      assert.equal(rows.filter(r=>!r.edge)[9].area.toFixed(2),'197.34');
+      for (const [i,row] of rows.entries()) {
+        assert.equal(results[i].edge,row.edge);
+        const shape = shapes[row.label-1];
+        assert.equal(shape.label,row.label);
+        assert.equal(shape.pixels,row.pixels);
+        assert.ok(Math.abs(row.pixels * source.pixel_pitch_um ** 2 - row.area) < .00001);
+        assert.ok(Math.abs(row.sum / row.pixels - row.mean) < .00001);
+        assert.deepEqual(results[i].paths, Array(4).fill(shape.path));
+        const {cx, cy, value, label, measurement, positions} = results[i];
+        // The scatter uses linear axes in viewBox units.
+        const expectedX = 49 + (row.area - 0) * 367 / (400 - 0);
+        const expectedY = 187 - (row.mean - 500) * 148 / (900 - 500);
+        assert.ok(Math.abs(cx - expectedX) < .001 && Math.abs(cy - expectedY) < .001);
+        assert.equal(value, String(i+1));
+        assert.equal(label, String(row.label));
+        assert.ok(measurement.includes(row.area.toFixed(2) + ' µm²'));
+        assert.ok(measurement.includes(row.mean.toFixed(2)));
+        assert.equal(positions.length, 4);
+        for (const [j,[x,y]] of positions.entries()) {
+          // The SVG is 89 mm, displayed as 890 px. Its two 43.5 mm columns
+          // have a 2 mm gutter. The panel headers are each 12 pt tall.
+          const pitch = 435 / 924;
+          const left = j%2 ? 455 : 0;
+          const top = 12 * 254 / 72 + (j>=2 ? 624 * pitch + 12 * 254 / 72 + 20 : 0);
+          near(x, left + row.x * pitch, 'registered X');
+          near(y, top + row.y * pitch, 'registered Y');
+        }
+      }
+      await chart.scrollIntoViewIfNeeded();
+      const first = await chart.locator('circle[data-label]').first().boundingBox();
+      await page.touchscreen.tap(first.x+first.width/2,first.y+first.height/2);
+      assert.equal(await chart.getAttribute('aria-valuenow'),'1');
+      await study.locator('[data-point="1"]').tap();
+      assert.equal(await chart.getAttribute('aria-valuenow'),'2');
+      await chart.press('End');
+      assert.equal(await chart.getAttribute('aria-valuenow'),String(rows.length));
+      await chart.press('ArrowLeft');
+      assert.equal(await chart.getAttribute('aria-valuenow'),String(rows.length-1));
+      evidence.push({ points: rows.length, centres: 4 * rows.length });
+    });
+
+  await check('hovering a printed panel finds its mask on the plot',
+    {viewport: DESKTOP, reducedMotion: 'reduce'}, async page => {
+      await visit(page, '#agent-results');
+      const study = page.locator('#agent-results');
+      await study.locator('.colony-locations[data-outlines]').waitFor();
+      await study.locator('.colony-sheet img').evaluate(img => img.decode());
+      const current = study.locator('circle[data-active]');
+      for (const [i, [label,x,y]] of [[12,543,210],[13,411,213],[19,386,356],[25,159,448]].entries()) {
+        const p = await study.locator('.colony-paths g').nth(i).evaluate((g,[px,py]) => {
+          const pos = new DOMPoint(px,py).matrixTransform(g.getScreenCTM());
+          return [pos.x,pos.y];
+        },[x,y]);
+        await page.mouse.move(...p);
+        assert.equal(await current.getAttribute('data-label'),String(label));
+      }
+    });
+
+  await check('the plot retains its centroids if the contour file is missing',
+    {viewport: DESKTOP, reducedMotion: 'reduce'}, async page => {
+      const study = page.locator('#agent-results');
+      const chart = study.locator('.colony-chart svg[role="slider"]');
+      const current = study.locator('circle[data-active]');
+      const unexpected = [];
+      page.on('console', message => {
+        if (message.type() === 'error' && !(message.location().url.endsWith('/colony-outlines.json') &&
+            /404/.test(message.text()))) unexpected.push(message.text());
+      });
+      await page.route('**/colony-outlines.json', route => route.fulfill({status:404}));
+      const denied = page.waitForResponse('**/colony-outlines.json');
+      await visit(page, '#agent-results');
+      await chart.scrollIntoViewIfNeeded();
+      assert.equal((await denied).status(),404);
+      await chart.press('Home');
+      const first = await current.getAttribute('data-label');
+      await chart.press('ArrowRight');
+      assert.notEqual(await current.getAttribute('data-label'),first);
+      assert.equal(await study.locator('.colony-centres circle:not(.halo):visible').count(),4);
+      assert.equal(await study.locator('.colony-locations').getAttribute('data-outlines'),null);
+      assert.deepEqual(unexpected,[]);
+    }, {expectedResourceFailures: true});
+
+  await check('scrolling into an opening disclosure keeps the video in view in landscape',
+    {viewport: {width:844,height:390}, hasTouch:true, isMobile:true}, async (page,evidence) => {
+      await visit(page,'#automation');
+      const details = page.locator('#agent-matches');
+      await details.locator('summary').evaluate(el => el.scrollIntoView({block:'center'}));
+      // Stop on the first frame. The next section is still visible at this point
+      // and the browser could choose it as the scroll anchor during expansion.
+      await details.evaluate(el => {
+        el.querySelector('summary').click();
+        const opening = el.getAnimations()[0];
+        opening.pause();
+        opening.currentTime = 0;
+      });
+      await twoFrames(page);
+      const screen = details.locator('.session-screen');
+      await screen.scrollIntoViewIfNeeded();
+      await twoFrames(page);
+      const before = await screen.boundingBox();
+      assert.ok(before.y < 390 && before.y + before.height > 0);
+      await details.evaluate(async el => {
+        const opening = el.getAnimations()[0];
+        opening.play();
+        await opening.finished;
+      });
+      await twoFrames(page);
+      const after = await screen.boundingBox();
+      near(after.y, before.y, 'video position during expansion');
+      await page.waitForFunction(() => document.querySelector('.session-screen video').currentTime > .15);
+      evidence.push({before,after});
+    });
+
   await check('agent trace follows recorded calls and operator handoff', { viewport: DESKTOP }, async page => {
     await visit(page, '#automation');
     const session = page.locator('.agent-session');
+    await page.locator("#agent-matches > summary").click();
+    await session.scrollIntoViewIfNeeded();
     const video = session.locator('video');
     await page.waitForFunction(() => document.querySelector('.agent-session video').currentTime > 0);
     assert.equal(await video.getAttribute('data-src'), 'media/motion/agent.mp4');
@@ -1047,6 +1599,8 @@ try {
     await page.locator('.tour-guide a').click();
     assert.equal(new URL(page.url()).hash, '#automation');
     assert.equal(await page.locator('.session-screen video[src]').count(), 0);
+    await page.locator('#agent-matches > summary').click();
+    assert.equal(await page.locator('.session-screen video[src]').count(), 0);
     await page.locator('a[href="examples.html#cell-painting"]').click();
     const frame = page.locator('.agent-frame');
     for (const id of [31, 34, 30, 25]) {
@@ -1074,8 +1628,110 @@ try {
     await exerciseNoScript(page);
   });
 
-  await check('live 16-bit contrast invariance proof', { viewport: DESKTOP }, exerciseRawContrastInvariance);
-  await check('parent vs child 2000px revision diff', { viewport: DESKTOP }, exerciseRevisionDiff);
+  await check('detachable display inspector, theme and full size photo', {viewport:DESKTOP}, async page => {
+    await visit(page, '#workspace');
+    const photo = page.locator('.desk-window');
+    const toggle = page.locator('.desk-separate');
+    const panel = page.locator('.desk-inspector');
+    const x = (await panel.boundingBox()).x;
+    await toggle.press('Enter');
+    await page.waitForFunction(left => document.querySelector('.desk-inspector').getBoundingClientRect().x > left + 8, x);
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    await page.locator('[data-skin="Paper"]').click();
+    await page.locator('[data-skin="Paper"][aria-pressed=true]').waitFor();
+    assert.ok(await photo.evaluate(el => Array.from(el.querySelectorAll('img')).every(img => img.src === el.href && img.src.endsWith('paper.png'))));
+    await photo.click();
+    await page.locator('#image-dialog[open] img[src$="paper.png"]').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#image-dialog[open]').waitFor({state:'detached'});
+    await toggle.press('Space');
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+    await page.locator('[data-skin="Black"]').click();
+    await page.locator('.desk-window[href$="black.png"]').waitFor();
+  });
+
+  await check('channel agent enters colour, drags the knob and yields to touch', {viewport:PHONE,hasTouch:true}, async page => {
+    await visit(page,'#cross-channel');
+    const mixer = page.locator('.mix');
+    const rows = mixer.locator('.mix-row');
+    const slider = rows.first().locator('input[type=range]');
+    await page.waitForFunction(() => {
+      const input = document.querySelector('[data-act="type"] .mix-code input');
+      return input && input.value.length > 0 && input.value.length < 6;
+    });
+    await page.waitForFunction(() => {
+      const range = document.querySelector('[data-act="slide"] input[type=range]');
+      return range && range.valueAsNumber > 69 && range.valueAsNumber < 99;
+    });
+    const sample = await slider.evaluate(input => {
+      const box = input.getBoundingClientRect(), pin = document.querySelector('.mix-tip').getBoundingClientRect();
+      const r = parseFloat(getComputedStyle(input).getPropertyValue('--knob'))/2;
+      return [pin.x + pin.width/2 - box.x - r - (box.width - 2*r) * input.valueAsNumber/100,
+        pin.y + pin.height/2 - box.y - box.height/2, document.querySelector('.mix-code input').value];
+    });
+    near(sample[0],0,'moving knob X');
+    near(sample[1],0,'moving knob Y');
+    assert.equal(sample[2],'FF623D');
+    await slider.tap();
+    assert.ok(await mixer.locator('.mix-pet svg').isHidden());
+    assert.equal(await mixer.getAttribute('data-directing'),null);
+    await mixer.locator('.mix-restore').tap();
+    assert.deepEqual(await rows.locator('[type=range]').evaluateAll(nodes=>nodes.map(el=>el.value)),['100','100','100']);
+    await mixer.locator('.mix-run').tap();
+    await mixer.locator('.mix-pet svg').waitFor();
+  });
+
+  await check('channel mix restores original pixels and honours reduced motion', {viewport:DESKTOP,reducedMotion:'reduce'}, async page => {
+    const retired = [];
+    page.on('request', request => {
+      if (/measurement\/(labels\.webp|membrane\.webp|actin-raw|object-)|measurement-lab\.js/.test(request.url())) retired.push(request.url());
+    });
+    await visit(page,'#cross-channel');
+    const mixer = page.locator('.mix[data-loaded]');
+    await mixer.waitFor();
+    assert.ok(await mixer.locator('.mix-pet svg').isHidden());
+    assert.ok(await mixer.locator('.mix-run').isHidden());
+    const snapshot = async selector => page.locator(selector).evaluate(c => {
+      const ctx = c.getContext('2d');
+      const data = ctx.getImageData(0,0,c.width,c.height).data;
+      let h = 0;
+      for (const value of data) h = Math.imul(h,31) + value | 0;
+      return h;
+    });
+    const field = '.mix-field canvas';
+    const original = await snapshot(field);
+    const hex = mixer.locator('input[type=text]').nth(1);
+    await hex.fill('#FF0099');
+    assert.equal(await mixer.locator('input[type=color]').nth(1).inputValue(), '#ff0099');
+    const pink = await snapshot(field);
+    assert.notEqual(pink,original);
+    await mixer.locator('input[type=range]').nth(1).press('Home');
+    const hidden = await snapshot(field);
+    assert.notEqual(hidden,pink);
+    await mixer.locator('.mix-field').press('Enter');
+    await page.locator('.mix-dialog[open]').waitFor();
+    assert.equal(await snapshot('.mix-dialog canvas'),hidden);
+    await page.keyboard.press('Escape');
+    await mixer.locator('.mix-restore').press('Space');
+    assert.equal(await snapshot(field),original);
+    assert.deepEqual(retired,[]);
+  });
+
+  await check('channel mixer rejects a missing registered panel', {viewport:PHONE}, async page => {
+    await page.route('**/media/motion/colony.svg', route => route.fulfill({
+      contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }));
+    await visit(page,'#cross-channel');
+    await page.locator('.mix-fallback a').waitFor();
+    assert.ok(await page.locator('.mix-panel').isHidden());
+    await page.locator('.mix-field img').evaluate(img => img.decode());
+    assert.ok(await page.locator('.mix-field img').isVisible());
+    assert.ok(await page.locator('.mix-field').isDisabled());
+  });
+
+
+  await check('archived 16-bit contrast invariance', { viewport: DESKTOP }, exerciseRawContrastInvariance);
+  await check('archived parent vs child 2000px revision diff', { viewport: DESKTOP }, exerciseRevisionDiff);
   await check('model wipe comparison', { viewport: DESKTOP }, exerciseComparison);
   await check('manual MCP permission schematic', { viewport: PHONE }, async page => {
     await visit(page, '#assistant');

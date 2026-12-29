@@ -1,0 +1,122 @@
+.colony-study [hidden] { display: none; }
+.colony-locations {
+  position: absolute;
+  left: 0; top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: white;
+  stroke-width: 2.1;
+  filter: drop-shadow(0px 0px 1px #000);
+}
+.colony-locations circle { vector-effect: non-scaling-stroke; }
+.colony-locations .halo { stroke-width: 4.6; stroke: #091111cd; }
+.colony-chart { font-variant-numeric: tabular-nums; }
+.colony-chart svg[role] {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 0;
+  overflow: visible;
+  color: var(--ink-muted);
+  font: 400 14px/1 var(--font-sans);
+  fill: currentColor;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.colony-chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.colony-chart path { stroke: var(--line-strong); stroke-width: 1; fill: none; }
+.colony-chart text.unit { fill: var(--ink); font-size: 15px; }
+.colony-chart circle {
+  fill: var(--accent);
+  stroke: var(--bg-subtle);
+  stroke-width: 1.1;
+  cursor: pointer;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: .78;
+  transition: opacity .14s, transform .14s;
+}
+.colony-chart circle[data-active] {
+  transform: scale(1.46);
+}
+.colony-readout {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .25rem;
+  margin-top: .35rem;
+  padding-block: .6rem;
+  border-block: 1px solid var(--line-strong);
+}
+.colony-readout output { text-align: center; color: var(--ink); font-size: clamp(.89rem,1.2vw,1.04rem); font-weight: 500; }
+.colony-findings .plate-note { margin-top: 1.15rem; color: var(--ink-muted); font-size: .89rem; line-height: 1.48; }
+@media (max-width: 52rem) {
+  .colony-study { gap: .8rem; }
+  .colony-chart { max-width: min(100%,30rem); margin-inline: auto; }
+}
+@media (max-width: 30rem) {
+  .colony-readout { margin-top: .46rem; }
+  .colony-chart svg[role] { font-size: 16px; }
+  .colony-chart text.unit { font-size: 17px; }
+}
+@media (max-width: 24rem) {
+  .colony-readout output { font-size: .8rem; }
+}
+.colony-locations path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  fill-rule: evenodd;
+}
+.colony-locations path.halo { stroke-width: 3.4; }
+.colony-locations[data-outlines] circle { r: 3px; fill: #fff; stroke-width: 1; }
+.colony-locations[data-outlines] circle.halo { stroke-width: 3.4; }
+.colony-chart path.colony-axis { stroke: var(--accent); stroke-dasharray: 3 3; opacity: .6; }
+.colony-chart circle[data-edge="1"] {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: var(--bg-subtle);
+}
+.colony-chart circle[data-active] {
+  stroke: var(--ink);
+  stroke-width: 1.85;
+  fill: var(--accent);
+  opacity: 1;
+}
+.colony-chart circle[data-active][data-edge="1"] { fill: var(--bg-subtle); }
+.colony-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  margin-block: .65rem .9rem;
+  font-size: .86rem;
+  color: var(--ink-secondary);
+}
+.colony-key span::before, .colony-readout output::before {
+  content: '';
+  display: inline-block;
+  width: .68em;
+  height: .68em;
+  vertical-align: .03em;
+  border-radius: 50%;
+  margin-right: .46em;
+  border: 1.6px solid var(--accent);
+  background: var(--accent);
+}
+.colony-key span:last-child::before, .colony-readout output[data-edge="1"]::before { background: transparent; }
+.colony-study #signal-help { margin-top: .16rem; }
+@media (max-width: 30rem) {
+  .colony-locations path { stroke-width: 1.1; }
+  .colony-locations path.halo { stroke-width: 2.4; }
+  .colony-key { font-size: .8rem; margin-block: .4rem .7rem; }
+}
+@media (prefers-reduced-motion: reduce) { .colony-chart circle { transition: none; } }
+@media (forced-colors: active) {
+  .colony-locations { forced-color-adjust: none; }
+  .colony-chart circle { opacity: 1; }
+  .colony-chart svg[role], .colony-readout, .colony-key { --ink: CanvasText; --bg-subtle: Canvas; --accent: LinkText; }
+  .colony-chart circle[data-active] { stroke: Highlight; }
+}

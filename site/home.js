@@ -32,6 +32,23 @@
     const rail = strip.querySelector('.optical-ticks');
     // One major or minor mark for each of the 39 recorded sections.
     const ticks = Array.from({length: 39}, () => rail.appendChild(document.createElement('i')));
+    ticks.forEach((tick, i) => {
+      const t = (i - 19) / 19;
+      tick.style.setProperty('--lift', (6 - 19 * t * t).toFixed(2) + 'px');
+      tick.style.setProperty('--slope', (-12 * t).toFixed(2) + 'deg');
+    });
+    // One engraved division per plane, with a longer mark every fifth.
+    const dial = hero.querySelector('.aperture');
+    const graduations = ['', ''];
+    const angle = i => (i - 19) * 360 / 42;
+    for (let i = 0; i < ticks.length; i++) {
+      const major = i % 5 === 0 || i === ticks.length - 1;
+      const radians = angle(i) * Math.PI / 180;
+      const at = r => [r * Math.sin(radians), -r * Math.cos(radians)].map(n => n.toFixed(2)).join(' ');
+      graduations[+major] += 'M' + at(261) + 'L' + at(major ? 272 : 266);
+    }
+    dial.querySelector('.division').setAttribute('d', graduations[0]);
+    dial.querySelector('.division-major').setAttribute('d', graduations[1]);
     function indicate(section) {
       const current = section - 9;
       for (let i = 0; i < ticks.length; i++) {
@@ -39,6 +56,7 @@
         const grade = d < 4 ? String(d) : '';
         if (ticks[i].dataset.distance !== grade) ticks[i].dataset.distance = grade;
       }
+      dial.style.setProperty('--focus', angle(current) + 'deg');
       value.textContent = String(section).padStart(2, '0');
       range.setAttribute('aria-valuetext', 'Section ' + Number(section) + ' of 62');
     }
@@ -76,6 +94,14 @@
         video.play().catch(() => {});
       }
     }
+    // Home and End also hold a plane if it is already the current one.
+    // Native range inputs skip the input event for an unchanged value.
+    range.addEventListener('keydown', e => {
+      if (e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      range.value = e.key === 'Home' ? range.min : range.max;
+      range.dispatchEvent(new Event('input'));
+    });
     range.addEventListener('input', () => {
       if (!Number.isFinite(video.duration)) return;
       held = true;
@@ -86,6 +112,41 @@
       clearTimeout(resume);
       resume = setTimeout(release, 1950);
     });
+    // A horizontal drag on the specimen turns the same focus control.
+    // Leave taps to the full-window view and vertical strokes to navigation.
+    const screen = video.closest('.tour-screen');
+    let gesture, suppress = false;
+    screen.addEventListener('dragstart', e => { if (gesture) e.preventDefault(); });
+    screen.addEventListener('pointerdown', e => {
+      if (!e.isPrimary) { gesture = null; return; }
+      suppress = false;
+      if (!hero.hasAttribute('data-cropped') || strip.hidden || e.button !== 0) return;
+      screen.setPointerCapture(e.pointerId);
+      gesture = {x:e.clientX, y:e.clientY, id:e.pointerId, start:Number(range.value),
+        distance:Math.max(140, strip.clientWidth * .82)};
+    });
+    screen.addEventListener('pointermove', e => {
+      if (!gesture || gesture.id !== e.pointerId || !hero.hasAttribute('data-cropped')) return;
+      const dx = e.clientX - gesture.x;
+      if (!suppress) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) < 1.25 * Math.abs(e.clientY - gesture.y)) return;
+        suppress = true;
+      }
+      const z = Math.min(47, Math.max(9, gesture.start + Math.round(dx * 38 / gesture.distance)));
+      if (z !== Number(range.value)) {
+        range.value = z;
+        range.dispatchEvent(new Event('input'));
+      }
+    });
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+      screen.addEventListener(type, e => { if (gesture?.id === e.pointerId) gesture = null; });
+    }
+    screen.addEventListener('click', e => {
+      if (!suppress || !e.detail) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppress = false;
+    }, true);
     video.addEventListener('playing', () => {
       strip.hidden = false;
       start();
@@ -122,9 +183,11 @@
         }
         header.classList.toggle('over-field', dark.size > 0);
         header.classList.toggle('over-download', dark.has(downloads));
+        header.classList.toggle('over-nuclei', dark.has(document.getElementById('nuclei')));
       }, {rootMargin: '-' + (height - 1) + 'px 0px -' + Math.max(0, innerHeight - height - 1) + 'px 0px'});
       edge.observe(hero);
       edge.observe(downloads);
+      edge.observe(document.getElementById('nuclei'));
     }
     watchHeader();
     window.addEventListener('resize', watchHeader);
@@ -145,7 +208,11 @@
       const dx = field.left + field.width / 2 - (frame.left + frame.width * 0.457);
       const fieldY = field.top - intro.getBoundingClientRect().top + parseFloat(getComputedStyle(intro).top);
       const dy = fieldY + field.height / 2 - (y + frame.width * 900 / 1366 * 0.49);
-      const zoom = Math.min(field.width, field.height) / (0.506 * frame.width);
+      const diameter = Math.min(field.width, field.height);
+      lens.style.setProperty('--diameter', diameter + 'px');
+      // Inscribe the optical field in the dial, keeping the app at native
+      // proportions when the 506-thousandths-wide crop retracts.
+      const zoom = diameter * (512 / 560) / (.506 * frame.width);
       hero.style.setProperty('--dx', dx + 'px');
       hero.style.setProperty('--dy', dy + 'px');
       hero.style.setProperty('--grow', zoom - 1);
@@ -286,7 +353,9 @@
       const renewed = now - lastStep > 95 && (event.deltaMode !== 0 ||
         (previousDelta < peak * 0.55 && delta >= Math.max(3, previousDelta * 1.65)) ||
         (delta >= 40 && delta === previousDelta && gap > 30));
-      const fresh = sign !== direction || gap > 88 || renewed;
+      // Continuous fixed-rate wheels can otherwise keep the same stop forever.
+      const steady = now - lastStep > 390 && delta >= 3 && delta === previousDelta;
+      const fresh = sign !== direction || gap > 88 || renewed || steady;
       lastMove = now;
       previousDelta = delta;
       peak = fresh ? delta : Math.max(peak, delta);
@@ -303,8 +372,14 @@
       lastStep = now;
       clearTimeout(settleTimer);
       finishMove();
-      if (cover && sign < 0 && y <= 1) {
+      if (cover && sign < 0 && position === 0 && y <= 1) {
         approachStop(true);
+        return;
+      }
+      if (y >= -1 && y <= end + 1 && sign > 0 && position === last) {
+        // A mouse preview can reach the last feature without moving the page.
+        window.scrollBy({top: end - y + delta, behavior: 'instant'});
+        direction = 0;
         return;
       }
       const next = y < -1 ? 0 : y > end + 1 ? last : position + sign;
@@ -368,14 +443,15 @@
       hoverable: () => performance.now() > quietUntil && (!stride || (offset() >= -1 && offset() <= last * stride + 1)),
       go(i, cause) {
         if (cause === 'hover') {
-          if (i !== position && stride) place(i);
+          // A pointer preview must never move the document.
+          position = i;
           return;
         }
         if (cause === 'start') {
           place(0, true);
           return;
         }
-        if (cause === 'link' && (!location.hash || location.hash === '#top')) return;
+        if (cause === 'link' && !tabs.some(tab => tab.hash === location.hash)) return;
         if (cause === 'manual' || cause === 'link') {
           if (stride) place(i);
           else if (cause === 'link' || group.getBoundingClientRect().top < 54) {
@@ -538,7 +614,7 @@
     group.addEventListener('pointerdown', event => {
       swiped = false;
       start = event.pointerType === 'touch' && event.isPrimary &&
-        event.target.closest('.tour-screen') ? event : null;
+        !group.closest('[data-cropped]') && event.target.closest('.tour-screen') ? event : null;
     });
     group.addEventListener('pointercancel', () => { start = null; });
     group.addEventListener('pointerup', event => {
@@ -559,6 +635,32 @@
   }
 
 
+  // Follow decoded frames rather than the display refresh rate. A paused
+  // recording or a decoder waiting for data needs no animation loop.
+  function frameClock(video, callback) {
+    let ticket;
+    const stop = () => {
+      if (ticket == null) return;
+      if (video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(ticket);
+      else cancelAnimationFrame(ticket);
+      ticket = null;
+    };
+    function tick(_, info) {
+      ticket = null;
+      if (video.paused || motionOff() || document.hidden) return;
+      callback(info?.mediaTime ?? video.currentTime);
+      ticket = video.requestVideoFrameCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+    }
+    function start() {
+      stop();
+      tick();
+    }
+    video.addEventListener('playing', start);
+    video.addEventListener('pause', stop);
+    document.addEventListener('visibilitychange', start);
+    if (!video.paused) start();
+  }
+
   // Show the whole window first. Bring the control and its effect
   // into the same crop, then pull back. The full-window player stays uncropped.
   function frameDetails() {
@@ -571,31 +673,19 @@
       automation: [0.85, 0.42, 1.7, 1.32],
     };
     for (const [id, [x, y, narrow, wide]] of Object.entries(shots)) {
-      const video = document.getElementById(id)?.querySelector('video');
+      const video = document.getElementById(id)?.querySelector('[data-preview-video]');
       if (!video) continue;
       video.style.transformOrigin = (100 * x) + '% ' + (100 * y) + '%';
-      let frame = 0;
       const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
-      function update() {
-        frame = 0;
-        if (motionOff() || video.paused || !Number.isFinite(video.duration)) {
-          video.style.removeProperty('transform');
-          return;
-        }
-        const t = video.currentTime;
+      frameClock(video, time => {
+        if (!Number.isFinite(video.duration)) return;
         const scale = phone.matches ? narrow : wide;
         const end = id === 'automation' ? 12.6 : video.duration - 0.35;
-        const amount = ease((t - 0.75) / 1.05) * ease((end - t) / 0.95);
-        video.style.transform = 'scale(' + (1 + amount * (scale - 1)).toFixed(4) + ')';
-        frame = requestAnimationFrame(update);
-      }
-      function reset() {
-        cancelAnimationFrame(frame);
-        update();
-      }
-      video.addEventListener('playing', reset);
-      video.addEventListener('pause', reset);
-      phone.addEventListener('change', reset);
+        const amount = ease((time - 0.75) / 1.05) * ease((end - time) / 0.95);
+        const transform = 'scale(' + (1 + amount * (scale - 1)).toFixed(4) + ')';
+        if (video.style.transform !== transform) video.style.transform = transform;
+      });
+      video.addEventListener('pause', () => video.style.removeProperty('transform'));
     }
   }
   frameDetails();
@@ -656,7 +746,6 @@
       const b = Number(chapters[next + 1]?.dataset.jump ?? video.duration * 1000);
       chapters[next].style.setProperty('--elapsed', ((t - a) / (b - a)).toFixed(4));
     }
-    let frame = 0;
     let current = -1;
     function mark(active) {
       if (active === current) return;
@@ -672,9 +761,8 @@
         step.classList.toggle('is-past', i < active);
       });
     }
-    function sync() {
-      if (video.paused || motionOff()) return;
-      const t = video.currentTime * 1000;
+    frameClock(video, time => {
+      const t = time * 1000;
       trackTime(t);
       let active = -1;
       while (active + 1 < steps.length && t >= Number(steps[active + 1].dataset.at)) active++;
@@ -687,23 +775,16 @@
         pulse.style.strokeDashoffset = (returning ? progress : -progress).toFixed(3);
         pulse.style.opacity = Math.sin(Math.PI * progress).toFixed(3);
       } else pulse.style.opacity = 0;
-      frame = requestAnimationFrame(sync);
-    }
-    function start() {
-      cancelAnimationFrame(frame);
-      timeline.hidden = false;
-      sync();
-    }
-    video.addEventListener('playing', start);
+    });
+    video.addEventListener('playing', () => { timeline.hidden = false; });
     video.addEventListener('pause', () => {
-      cancelAnimationFrame(frame);
       pulse.style.opacity = 0;
       if (motionOff()) {
         mark(-1);
         timeline.hidden = true;
       }
     });
-    if (!video.paused) start();
+    if (!video.paused) timeline.hidden = false;
   }
   agentSession(document.querySelector('.agent-session'));
 
@@ -804,10 +885,14 @@
       const expand = !details.open || details.hasAttribute('data-folding');
       const from = details.getBoundingClientRect().height;
       animation?.cancel();
+      details.setAttribute('data-resizing', '');
       details.toggleAttribute('data-folding', !expand);
-      details.open = expand;
+      // Keep the contents on screen as the disclosure closes.
+      details.open = true;
       const full = details.getBoundingClientRect().height;
-      const inset = parseFloat(getComputedStyle(details).borderTopWidth) || 0;
+      const box = getComputedStyle(details);
+      const inset = ['borderTopWidth', 'borderBottomWidth', 'paddingTop', 'paddingBottom']
+        .reduce((total, key) => total + parseFloat(box[key]), 0);
       const collapsed = summary.getBoundingClientRect().height + inset;
       const to = expand ? full : collapsed;
       details.style.overflow = 'clip';
@@ -819,11 +904,12 @@
         details.open = expand;
         details.removeAttribute('data-folding');
         details.style.removeProperty('overflow');
+        details.removeAttribute('data-resizing');
         animation = null;
       };
     });
   }
-  document.querySelectorAll('.download-row').forEach(fold);
+  document.querySelectorAll('.download-row, .agent-detail, .measurement-notes').forEach(fold);
 
   // A long smooth scroll through the pinned tour can be interrupted by
   // a resize as media loads. Use native jumps across sections and animate
@@ -843,6 +929,12 @@
   access.open = location.hash === '#assistant';
   function openNotes() {
     const node = document.getElementById(location.hash.slice(1));
+    // Old bookmarks to individual controls in the retired crop open
+    // the corresponding full-field demonstration.
+    if (!node && /^#(raw-|measurement-|labels-|rev-)/.test(location.hash)) {
+      location.replace(/^#(rev-|labels-)/.test(location.hash) ? '#review' : '#cross-channel');
+      return;
+    }
     // Preserve incoming bookmarks after the sample gallery moved.
     if (node?.closest('.study-more')) {
       location.replace('examples.html' + location.hash);
