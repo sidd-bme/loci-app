@@ -361,10 +361,10 @@ kbd {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.25rem 0.65rem;
+  gap: 0.2rem 0.45rem;
   min-height: 44px;
   color: var(--ink-muted);
-  font-size: 0.83rem;
+  font-size: 0.81rem;
 }
 .js .model-route .execution[data-route="local"] { display: none; }
 .terms { color: var(--warn); font-weight: 500; }
@@ -416,7 +416,7 @@ kbd {
   grid-template-rows: 1fr auto;
   flex: 1 1 auto;
   height: 100%;
-  align-items: end;
+  align-items: stretch;
 }
 .js .model-grid:not([data-layout="list"]) .model-summary {
   grid-column: 1 / -1;
@@ -430,12 +430,14 @@ kbd {
   grid-column: 1;
   border-top: 1px solid var(--line-strong);
   margin: 0;
-  padding-right: 0.5rem;
+  padding-right: 0.35rem;
   min-height: 46px;
 }
 .js .model-grid:not([data-layout="list"]) .model-entry details {
   grid-row: 2;
   grid-column: 2;
+  display: flex;
+  align-items: center;
   border-top: 1px solid var(--line-strong);
 }
 .js .model-grid:not([data-layout="list"]) .model-entry summary {
@@ -1959,42 +1961,16 @@ kbd {
 .library-views button:active svg { transform: scale(0.85); }
 .library-views svg { width: 1.05rem; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 .model-family { position: relative; min-width: 0; }
+.model-family.has-open-dd { z-index: 50; }
+.catalog-tools { position: relative; z-index: 30; }
 .model-picker {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.42em;
-  min-height: 36px;
-  padding: 0.2rem 0;
-  background: transparent;
-  color: var(--ink-secondary);
-  border: 0;
-  font-weight: 500;
-  font-size: 0.84rem;
-  line-height: 1;
-  white-space: nowrap;
-  transition: color 140ms var(--ease-snap);
+  min-width: 0;
 }
-.model-picker::after {
-  content: "";
-  border: solid currentColor;
-  border-width: 0 1.4px 1.4px 0;
-  width: 0.42em;
-  height: 0.42em;
-  transform: translateY(-0.12em) rotate(45deg);
-}
-.model-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
-.model-picker:hover { color: var(--accent); }
-.model-picker select {
-  cursor: pointer;
-  opacity: 0;
-  position: absolute;
-  inset: -4px 0;
-  height: calc(100% + 8px);
-  width: 100%;
-  font: 1rem var(--font-sans);
-}
-#dialog-variant {
+.model-picker[hidden] { display: none; }
+#dialog-variant:not(.loci-dd-native) {
   appearance: auto;
   max-width: min(100%, 22rem);
   min-height: 36px;
@@ -2280,7 +2256,7 @@ kbd {
   font-weight: 600;
   color: var(--ink-muted);
 }
-.inspector-variant-select {
+.inspector-variant-select:not(.loci-dd-native) {
   width: 100%;
   min-height: 40px;
   padding: 0.45rem 0.75rem;
@@ -2290,6 +2266,10 @@ kbd {
   color: var(--ink);
   font: inherit;
   font-size: 0.89rem;
+}
+.inspector-variant-dd .loci-dd-menu {
+  width: 100%;
+  max-width: 100%;
 }
 
 .inspector-specs {
@@ -2466,10 +2446,12 @@ kbd {
   .cell-note { min-height: 4.6em; margin: 0; max-width: 60ch; }
 }
 @media (max-width: 40rem) and (orientation: portrait) {
-  #dialog-variant { min-width: 0; min-height: 40px; }
+  #dialog-variant,
+  .dialog-variant-dd .loci-dd-trigger { min-width: 0; min-height: 40px; }
 }
 @media (orientation: landscape) and (max-height: 32rem) {
-  #dialog-variant { max-width: 30vw; }
+  #dialog-variant,
+  .dialog-variant-dd { max-width: 30vw; }
 }
 
 /* One shared rectangle for the two registered images, even if the window
@@ -2534,8 +2516,10 @@ kbd {
   .dialog-bar:has(.compare-pair) { padding: 0.7rem; gap: 0.45rem; }
   .dialog-bar:has(.compare-pair) #dialog-title { order: -2; width: calc(100% - 4.5rem); line-height: 1.25; }
   .dialog-bar:has(.compare-pair) .close-image { order: -1; }
-  .dialog-bar:has(.compare-pair) button { min-height: 40px; font-size: 0.8rem; padding-inline: 0.6rem; }
-  .dialog-bar:has(.compare-pair) #dialog-variant { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .dialog-bar:has(.compare-pair) > button { min-height: 40px; font-size: 0.8rem; padding-inline: 0.6rem; }
+  .dialog-bar:has(.compare-pair) #dialog-variant,
+  .dialog-bar:has(.compare-pair) .dialog-variant-dd { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .dialog-bar:has(.compare-pair) .dialog-variant-dd .loci-dd-trigger { min-height: 40px; font-size: 0.82rem; }
   .dialog-bar:has(.compare-pair) :is(.compare-pair, .switch-pair, .zoom-image) { flex: auto; }
   .dialog-bar:has(.compare-pair:not([hidden])) .original-image { display: none; }
 }

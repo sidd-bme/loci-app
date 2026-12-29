@@ -610,7 +610,12 @@
       compareImages(true);
     });
 
+    if (variant) {
+      enhanceSelect(variant, { surface: 'well', className: 'dialog-variant-dd' });
+    }
+
     function finishClose() {
+      variant?._lociCloseDropdown?.();
       clearTimeout(closeTimer);
       closeTimer = 0;
       closing = false;
@@ -662,7 +667,11 @@
         if (!variant.hidden) {
           variant.replaceChildren(...Array.from(picker.options, option => new Option(option.text, option.value)));
           variant.value = picker.value;
+        } else {
+          variant.replaceChildren();
         }
+        variant._lociCloseDropdown?.();
+        variant._lociRefreshDropdown?.();
       }
       const title = anchor.dataset.title || thumbImg?.alt || 'Workbench view';
       const alt = thumbImg?.alt || title;
@@ -710,7 +719,8 @@
       picker.value = variant.value;
       picker.dispatchEvent(new Event('change'));
       openImage(family.querySelector('.model-entry:not([hidden]) .open-image'), !split.hidden);
-      variant.focus({preventScroll: true});
+      if (variant._lociFocusTrigger) variant._lociFocusTrigger();
+      else variant.focus({preventScroll: true});
     });
 
     pairBtn?.addEventListener('click', async () => {
@@ -750,6 +760,11 @@
     closeBtn.addEventListener('click', requestClose);
     dialog.addEventListener('cancel', event => {
       event.preventDefault();
+      const openDd = dialog.querySelector('.loci-dd[data-open="true"]');
+      if (openDd) {
+        openDd._lociClose?.(true);
+        return;
+      }
       requestClose();
     });
     dialog.addEventListener('click', event => {
@@ -1683,6 +1698,7 @@
       pre.textContent = text;
       copyBtn.dataset.copy = text;
     }
+    enhanceSelect(select, { className: 'cite-version-dd' });
     select.addEventListener('change', sync);
     sync();
   }
@@ -1713,22 +1729,58 @@
   }
 
   /* 9. Custom Accessible Select Enhancement (shared with library.js) */
+  let selectUid = 0;
+
+  function getDropdownClipBounds(el) {
+    let node = el.parentElement;
+    while (node && node !== document.body && node !== document.documentElement) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|hidden|clip)/.test(`${style.overflowY} ${style.overflowX}`)) {
+        const r = node.getBoundingClientRect();
+        return {
+          top: Math.max(0, r.top),
+          bottom: Math.min(window.innerHeight, r.bottom),
+          left: Math.max(0, r.left),
+          right: Math.min(window.innerWidth, r.right),
+        };
+      }
+      node = node.parentElement;
+    }
+    const headerH = document.getElementById('site-header')?.offsetHeight || 0;
+    return {
+      top: headerH,
+      bottom: window.innerHeight,
+      left: 0,
+      right: window.innerWidth,
+    };
+  }
+
   function enhanceSelect(select, config = {}) {
-    if (!select || select.dataset.ddEnhanced === 'true') {
-      select?._lociRefreshDropdown?.();
+    if (!select) return;
+    if (select.dataset.ddEnhanced === 'true') {
+      select._lociRefreshDropdown?.();
       return;
     }
     select.dataset.ddEnhanced = 'true';
+
+    const classes = ['loci-dd'];
+    if (config.block) classes.push('is-block');
+    if (config.variant === 'inline') classes.push('is-inline');
+    if (config.surface === 'well') classes.push('is-well');
+    if (config.className) classes.push(config.className);
+
     const wrapper = document.createElement('div');
-    wrapper.className = 'loci-dd' + (config.block ? ' is-block' : '');
+    wrapper.className = classes.join(' ');
     wrapper.dataset.open = 'false';
+    wrapper.dataset.side = 'bottom';
+    wrapper.hidden = select.hidden;
     select.parentNode.insertBefore(wrapper, select);
     wrapper.appendChild(select);
     select.classList.add('loci-dd-native');
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
 
-    const menuId = (select.id || 'loci-select') + '-menu';
+    const menuId = (select.id || `loci-select-${++selectUid}`) + '-menu';
     const label = select.id ? document.querySelector(`label[for="${select.id}"]`) : null;
     if (label && !label.id) label.id = select.id + '-label';
 
@@ -1739,7 +1791,9 @@
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-expanded', 'false');
     trigger.setAttribute('aria-controls', menuId);
+    const selectAriaLabel = select.getAttribute('aria-label');
     if (label?.id) trigger.setAttribute('aria-labelledby', label.id);
+    else if (selectAriaLabel) trigger.setAttribute('aria-label', selectAriaLabel);
 
     const valueWrap = document.createElement('span');
     valueWrap.className = 'loci-dd-value';
@@ -1755,19 +1809,62 @@
     menu.className = 'loci-dd-menu';
     menu.setAttribute('role', 'listbox');
     if (label?.id) menu.setAttribute('aria-labelledby', label.id);
+    else if (selectAriaLabel) menu.setAttribute('aria-label', selectAriaLabel);
+
+    const highlight = document.createElement('span');
+    highlight.className = 'loci-dd-highlight';
+    highlight.setAttribute('aria-hidden', 'true');
+
     wrapper.append(trigger, menu);
 
     let options = [];
     let activeIndex = -1;
+    let typeBuffer = '';
+    let typeTimer = 0;
+    let highlightReady = false;
 
-    function syncTrigger() {
+    function syncVisibility() {
+      wrapper.hidden = select.hidden;
+    }
+
+    function syncTrigger(animateChange = false) {
+      syncVisibility();
       const selected = select.options[select.selectedIndex] || select.options[0];
-      valueWrap.textContent = selected ? selected.textContent : '';
+      const nextText = typeof config.getLabel === 'function'
+        ? config.getLabel(select, selected)
+        : (selected ? selected.textContent : '');
+      const textChanged = valueWrap.textContent !== '' && valueWrap.textContent !== nextText;
+      valueWrap.textContent = nextText;
+      if (animateChange && textChanged && !prefersReducedMotion()) {
+        valueWrap.animate(
+          [{ opacity: 0.45, transform: 'translateY(2px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 170, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+        );
+      }
       options.forEach(item => item.setAttribute('aria-selected', String(item.dataset.value === select.value)));
     }
 
+    function moveHighlight(index, instant = false) {
+      const option = index >= 0 ? options[index] : null;
+      if (!option || forcedColorsQuery.matches) {
+        highlight.classList.remove('is-visible');
+        return;
+      }
+      const snap = instant || !highlightReady || prefersReducedMotion();
+      highlight.classList.toggle('is-instant', snap);
+      highlight.style.height = `${option.offsetHeight}px`;
+      highlight.style.transform = `translate3d(0, ${option.offsetTop}px, 0)`;
+      highlight.classList.add('is-visible');
+      if (snap) {
+        void highlight.offsetWidth;
+        highlight.classList.remove('is-instant');
+        highlightReady = true;
+      }
+    }
+
     function buildMenu() {
-      menu.replaceChildren();
+      syncVisibility();
+      menu.replaceChildren(highlight);
       options = Array.from(select.options).map((opt, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1792,63 +1889,103 @@
         menu.appendChild(btn);
         return btn;
       });
-      syncTrigger();
+      syncTrigger(false);
     }
 
-    function setActive(index) {
+    function setActive(index, instant = false) {
       activeIndex = index;
       options.forEach((btn, idx) => btn.classList.toggle('is-active', idx === index));
       if (index >= 0 && options[index]) {
-        trigger.setAttribute('aria-activedescendant', options[index].id);
-        // Scroll within the list. Moving the page on pointer entry can
-        // put a different option under the cursor between down and up.
         const option = options[index];
+        trigger.setAttribute('aria-activedescendant', option.id);
         if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop;
         else if (option.offsetTop + option.offsetHeight > menu.scrollTop + menu.clientHeight) {
           menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight;
         }
+        moveHighlight(index, instant);
       } else {
         trigger.removeAttribute('aria-activedescendant');
+        moveHighlight(-1, true);
       }
     }
 
+    function positionMenu() {
+      const bounds = getDropdownClipBounds(wrapper);
+      const triggerRect = trigger.getBoundingClientRect();
+      menu.style.maxHeight = '';
+      menu.style.setProperty('--dd-x', '0px');
+
+      const naturalH = Math.min(menu.scrollHeight + 2, 288);
+      const spaceBelow = bounds.bottom - triggerRect.bottom - 12;
+      const spaceAbove = triggerRect.top - bounds.top - 12;
+      const side = spaceBelow < naturalH && spaceAbove > spaceBelow ? 'top' : 'bottom';
+      const availH = side === 'top' ? spaceAbove : spaceBelow;
+      menu.style.maxHeight = `${Math.max(120, Math.min(288, Math.floor(availH)))}px`;
+
+      const pad = 8;
+      const maxAvailW = Math.max(160, bounds.right - bounds.left - pad * 2);
+      const menuW = Math.min(menu.offsetWidth, maxAvailW);
+      let shiftX = 0;
+      const rightEdge = triggerRect.left + menuW;
+      if (rightEdge > bounds.right - pad) {
+        shiftX = -(rightEdge - (bounds.right - pad));
+      }
+      if (triggerRect.left + shiftX < bounds.left + pad) {
+        shiftX = (bounds.left + pad) - triggerRect.left;
+      }
+      menu.style.setProperty('--dd-x', `${Math.round(shiftX)}px`);
+      const originX = Math.max(14, Math.min(menuW - 14, Math.round(-shiftX + triggerRect.width / 2)));
+      menu.style.transformOrigin = `${originX}px ${side === 'top' ? '100%' : '0%'}`;
+      wrapper.dataset.side = side;
+    }
+
+    function setHostElevated(elevated) {
+      wrapper.closest('.model-family')?.classList.toggle('has-open-dd', elevated);
+      wrapper.closest('.download-row')?.classList.toggle('has-open-dd', elevated);
+    }
+
     function open() {
+      if (!options.length || wrapper.hidden) return;
       document.querySelectorAll('.loci-dd[data-open="true"]').forEach(el => {
-        if (el !== wrapper) el._lociClose?.();
+        if (el !== wrapper) el._lociClose?.(false);
       });
+      highlightReady = false;
+      positionMenu();
+      void menu.offsetWidth;
       wrapper.dataset.open = 'true';
+      setHostElevated(true);
       trigger.setAttribute('aria-expanded', 'true');
-      const triggerBox = trigger.getBoundingClientRect();
-      const top = document.getElementById('site-header')?.offsetHeight || 0;
-      const bottom = triggerBox.bottom + 4 + menu.offsetHeight;
-      const dy = Math.min(triggerBox.top - top - 8, Math.max(0, bottom - innerHeight + 8));
-      if (dy) window.scrollBy({top: dy, behavior: 'instant'});
-      setActive(Math.max(0, options.findIndex(b => b.dataset.value === select.value)));
+      const selectedIdx = Math.max(0, options.findIndex(b => b.dataset.value === select.value));
+      setActive(selectedIdx, true);
     }
 
     function close(restoreFocus = false) {
       if (wrapper.dataset.open !== 'true') return;
       wrapper.dataset.open = 'false';
+      setHostElevated(false);
       trigger.setAttribute('aria-expanded', 'false');
-      setActive(-1);
+      highlightReady = false;
+      setActive(-1, true);
       if (restoreFocus) trigger.focus({preventScroll: true});
     }
 
     function choose(value) {
       const changed = select.value !== value;
       select.value = value;
-      syncTrigger();
+      syncTrigger(changed);
       close(true);
       if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    wrapper._lociClose = () => close(false);
+    wrapper._lociClose = (restoreFocus = false) => close(restoreFocus);
     select._lociRefreshDropdown = () => buildMenu();
-    select._lociSyncDropdown = () => syncTrigger();
+    select._lociSyncDropdown = () => syncTrigger(false);
+    select._lociCloseDropdown = (restoreFocus = false) => close(restoreFocus);
+    select._lociFocusTrigger = () => trigger.focus({preventScroll: true});
 
     trigger.addEventListener('click', e => {
       e.stopPropagation();
-      if (wrapper.dataset.open === 'true') close();
+      if (wrapper.dataset.open === 'true') close(false);
       else open();
     });
     trigger.addEventListener('keydown', event => {
@@ -1861,18 +1998,46 @@
         event.preventDefault();
         if (!isOpen) open();
         else setActive((activeIndex - 1 + options.length) % options.length);
+      } else if (event.key === 'Home' && isOpen) {
+        event.preventDefault();
+        setActive(0);
+      } else if (event.key === 'End' && isOpen) {
+        event.preventDefault();
+        setActive(options.length - 1);
       } else if ((event.key === 'Enter' || event.key === ' ') && isOpen) {
         event.preventDefault();
         if (activeIndex >= 0 && options[activeIndex]) choose(options[activeIndex].dataset.value);
         else close(true);
       } else if (event.key === 'Escape' && isOpen) {
         event.preventDefault();
+        event.stopPropagation();
         close(true);
+      } else if (event.key === 'Tab' && isOpen) {
+        close(false);
+      } else if (
+        event.key.length === 1 &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        /\S/.test(event.key)
+      ) {
+        typeBuffer += event.key.toLowerCase();
+        clearTimeout(typeTimer);
+        typeTimer = window.setTimeout(() => { typeBuffer = ''; }, 500);
+        const matchIdx = options.findIndex(btn => btn.textContent.trim().toLowerCase().startsWith(typeBuffer));
+        if (matchIdx >= 0) {
+          event.preventDefault();
+          if (!isOpen) open();
+          setActive(matchIdx);
+        }
       }
     });
-    select.addEventListener('change', syncTrigger);
+    select.addEventListener('change', () => syncTrigger(false));
     document.addEventListener('click', e => {
-      if (!wrapper.contains(e.target)) close(false);
+      if (wrapper.dataset.open === 'true' && !wrapper.contains(e.target)) close(false);
+    });
+    window.addEventListener('resize', () => {
+      if (wrapper.dataset.open === 'true') close(false);
     });
     buildMenu();
   }

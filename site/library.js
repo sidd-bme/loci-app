@@ -427,24 +427,29 @@
       for (const item of group.rows) item.element.hidden = item !== row;
       if (!row) return;
       if (group.select) {
+        const hadFocus = group.label.contains(document.activeElement);
         group.select.value = row.element.id;
         const slot = row.element.querySelector('.model-route');
         if (slot && group.label.parentNode !== slot) slot.prepend(group.label);
+        group.select._lociSyncDropdown?.();
+        if (hadFocus) group.select._lociFocusTrigger?.();
       }
       group.active = row;
     }
 
     for (const [name, group] of groups) {
       if (group.rows.length === 1) continue;
-      const label = document.createElement('label');
+      const label = document.createElement('div');
       label.className = 'model-picker';
-      const caption = document.createElement('span');
-      caption.setAttribute('aria-hidden', 'true');
       const select = document.createElement('select');
       select.setAttribute('aria-label', 'Choose a variant of ' + name);
-      label.append(caption, select);
+      label.append(select);
       group.tile.prepend(label);
-      Object.assign(group, {label, caption, select});
+      window.lociEnhanceSelect?.(select, {
+        variant: 'inline',
+        getLabel: sel => `${sel.options.length} ${sel.options.length === 1 ? 'variant' : 'variants'}`,
+      });
+      Object.assign(group, {label, select});
 
       select.addEventListener('change', () => {
         const row = group.rows.find(item => item.element.id === select.value && item.matches);
@@ -515,8 +520,9 @@
         group.tile.hidden = !size;
         if (group.select) {
           group.label.hidden = size < 2;
-          group.caption.textContent = size + ' variants';
           group.select.replaceChildren(...matches.map(row => new Option(row.label, row.element.id)));
+          group.select._lociCloseDropdown?.();
+          group.select._lociRefreshDropdown?.();
         }
         show(group, group.preferred?.matches ? group.preferred : matches[0]);
         visible += size;
@@ -595,6 +601,7 @@
       const summaryEl = document.getElementById('inspector-summary');
       const variantsWrap = document.getElementById('inspector-variants');
       const variantSelect = document.getElementById('inspector-variant-select');
+      window.lociEnhanceSelect?.(variantSelect, { block: true, className: 'inspector-variant-dd' });
       const specsList = document.getElementById('inspector-specs');
       const creditsLink = document.getElementById('inspector-credits-link');
       const copyBtn = document.getElementById('inspector-copy-link');
@@ -675,8 +682,11 @@
           variantsWrap.hidden = false;
           variantSelect.replaceChildren(...familyMatches.map(item => new Option(item.label, item.element.id)));
           variantSelect.value = el.id;
+          variantSelect._lociCloseDropdown?.();
+          variantSelect._lociRefreshDropdown?.();
         } else {
           variantsWrap.hidden = true;
+          variantSelect._lociCloseDropdown?.();
         }
 
         const dl = el.querySelector('details dl');
@@ -713,6 +723,7 @@
       }
 
       function finishInspectorClose({ restoreFocus = true } = {}) {
+        variantSelect._lociCloseDropdown?.();
         clearTimeout(closeTimer);
         closeTimer = 0;
         closing = false;
@@ -784,6 +795,7 @@
         show(group, nextRow);
         triggerSummary = nextRow.element.querySelector('summary');
         populate(nextRow);
+        variantSelect._lociFocusTrigger?.();
         try { history.replaceState(history.state, '', '#' + nextRow.element.id); } catch { /* file URL */ }
       });
 
@@ -832,6 +844,11 @@
       closeBtn.addEventListener('click', () => closeInspector());
       inspector.addEventListener('cancel', event => {
         event.preventDefault();
+        const openDd = inspector.querySelector('.loci-dd[data-open="true"]');
+        if (openDd) {
+          openDd._lociClose?.(true);
+          return;
+        }
         closeInspector();
       });
       inspector.addEventListener('click', event => {
@@ -850,7 +867,7 @@
       let sheetDrag = null;
       const mobileSheetQuery = matchMedia('(max-width: 40rem)');
       function startSheetDrag(event) {
-        if (!mobileSheetQuery.matches || !event.isPrimary || event.target.closest('button, a, select')) return;
+        if (!mobileSheetQuery.matches || !event.isPrimary || event.target.closest('button, a, select, .loci-dd')) return;
         sheetDrag = { id: event.pointerId, startY: event.clientY, startT: performance.now(), dy: 0 };
         inspector.classList.add('is-dragging');
         event.currentTarget.setPointerCapture?.(event.pointerId);

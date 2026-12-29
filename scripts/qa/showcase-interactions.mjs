@@ -575,17 +575,22 @@ async function exerciseDownloadsAndCitation(page) {
 
   await page.locator('#citation > summary').click();
   const citeSelect = page.locator('#cite-version');
+  const citeTrigger = page.locator('.cite-version-dd .loci-dd-trigger');
   const citeCode = page.locator('#cite-bibtex');
   assert.ok(await citeCode.isHidden(), 'the citation is quiet until requested');
+  assert.equal(await citeSelect.getAttribute('data-dd-enhanced'), 'true', 'citation selector uses custom dropdown');
   await page.locator('.citation-text summary').click();
   assert.ok(await citeCode.isVisible());
   assert.equal(await citeSelect.inputValue(), 'mac-96');
   assert.match(await citeCode.innerText(), /0\.2\.0-beta\.3/);
-  await citeSelect.selectOption('store-124');
+  await citeTrigger.click();
+  await page.locator('#cite-version-menu [role="option"][data-value="store-124"]').click();
   assert.match(await citeCode.innerText(), /1\.0\.124\.0/);
-  await citeSelect.selectOption('win-116');
+  await citeTrigger.click();
+  await page.locator('#cite-version-menu [role="option"][data-value="win-116"]').click();
   assert.match(await citeCode.innerText(), /0\.2\.0-beta\.5/);
-  await citeSelect.selectOption('mac-96');
+  await citeTrigger.click();
+  await page.locator('#cite-version-menu [role="option"][data-value="mac-96"]').click();
   assert.match(await citeCode.innerText(), /0\.2\.0-beta\.3/);
 }
 
@@ -1516,13 +1521,17 @@ try {
     await visit(page, 'models.html#micro-sam-vit-t-lm');
     const family = page.locator('.model-family:has(#micro-sam-vit-t-lm)');
     const picker = family.locator('select');
+    const pickerTrigger = family.locator('.model-picker .loci-dd-trigger');
+    assert.equal(await picker.getAttribute('data-dd-enhanced'), 'true');
     assert.equal(await picker.inputValue(), 'micro-sam-vit-t-lm');
     assert.equal(await picker.locator('option').count(), 6);
-    await picker.selectOption('micro-sam-vit-l-em-organelles');
+    await pickerTrigger.click();
+    await family.locator('.model-picker [role="option"][data-value="micro-sam-vit-l-em-organelles"]').click();
     const chosen = family.locator('.model-entry:visible');
     assert.equal(await chosen.getAttribute('id'), 'micro-sam-vit-l-em-organelles');
     await chosen.locator('a.open-image').click();
-    await page.locator('#dialog-variant').selectOption('micro-sam-vit-b-lm');
+    await page.locator('.dialog-variant-dd .loci-dd-trigger').click();
+    await page.locator('#dialog-variant-menu [role="option"][data-value="micro-sam-vit-b-lm"]').click();
     await page.locator('dialog[open] img[src*="/micro-sam-vit-b-lm/"]').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#image-dialog').waitFor({ state: 'hidden' });
@@ -1559,7 +1568,8 @@ try {
       assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     };
     await checkPair('cellpose-sam-v2');
-    await dialog.locator('#dialog-variant').selectOption('cellpose-sam');
+    await dialog.locator('.dialog-variant-dd .loci-dd-trigger').tap();
+    await dialog.locator('#dialog-variant-menu [role="option"][data-value="cellpose-sam"]').tap();
     await checkPair('cellpose-sam');
     assert.equal(await slider.inputValue(), '51');
     await dialog.locator('.zoom-image').tap();
@@ -2063,11 +2073,39 @@ try {
       evidence.push({ viewport: vp.width, alignedCards: metrics.length, cols });
     }
 
-    // Open Model details on a card in row 1 and verify row 2 stays locked in place
+    // Verify every <select> on models.html uses the custom animated dropdown
     await page.setViewportSize(DESKTOP);
     await visit(page, 'models.html');
+    const unenhanced = await page.locator('select:not([data-dd-enhanced="true"])').count();
+    assert.equal(unenhanced, 0, 'every select on models.html is custom enhanced');
+
+    // Open rightmost card custom variant menu (Spotiflow, 6 variants) and verify zero tile shift & zero overflow
+    const spotiflowTile = page.locator('.model-family:has(#spotiflow-fluo-live)');
+    const row1Card1 = page.locator('.model-family:visible').nth(0);
     const row2Card = page.locator('.model-family:visible').nth(3);
+    const beforeRow1 = await row1Card1.boundingBox();
     const beforeRow2 = await row2Card.boundingBox();
+    const spotTrigger = spotiflowTile.locator('.model-picker .loci-dd-trigger');
+    await spotTrigger.click();
+    const spotMenu = spotiflowTile.locator('.model-picker .loci-dd-menu');
+    await spotMenu.waitFor({ state: 'visible' });
+    await page.waitForTimeout(220);
+    const openOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(openOverflow <= PIXEL, `rightmost variant menu causes no horizontal overflow (${openOverflow}px)`);
+    const duringRow1 = await row1Card1.boundingBox();
+    const duringRow2 = await row2Card.boundingBox();
+    near(duringRow1.y, beforeRow1.y, 'row 1 stays fixed when variant menu opens');
+    near(duringRow2.y, beforeRow2.y, 'row 2 stays fixed when variant menu opens');
+    await spotMenu.locator('[role="option"][data-value="spotiflow-general"]').hover();
+    assert.ok(await spotMenu.locator('.loci-dd-highlight.is-visible').count() === 1, 'gliding highlight activates on hover');
+    await spotMenu.locator('[role="option"][data-value="spotiflow-general"]').click();
+    assert.equal(await spotiflowTile.locator('.model-entry:visible').getAttribute('id'), 'spotiflow-general');
+    await twoFrames(page);
+    const afterSelectRow2 = await row2Card.boundingBox();
+    near(afterSelectRow2.y, beforeRow2.y, 'row 2 stays fixed after selecting another variant');
+    assert.equal(await page.evaluate(() => window.scrollY), 0, 'selecting a card variant does not jump scroll position');
+
+    // Open Model details on a card in row 1 and verify row 2 stays locked in place
     const trigger = page.locator('#cellpose-sam-v2 summary');
     await trigger.click();
     const inspector = page.locator('#model-inspector[open]');
@@ -2085,8 +2123,15 @@ try {
     await inspector.locator('[data-inspector-layer="result"]').click();
     assert.equal(await inspector.locator('#inspector-media.showing-input').count(), 0);
 
-    // Switch variant inside inspector via consistent select control and verify card + hash sync
-    await inspector.locator('#inspector-variant-select').selectOption('cellpose-sam');
+    // Custom variant dropdown inside inspector: Escape closes dropdown first, then selection syncs card + hash
+    const inspDdTrigger = inspector.locator('.inspector-variant-dd .loci-dd-trigger');
+    await inspDdTrigger.click();
+    await inspector.locator('#inspector-variant-select-menu').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    assert.equal(await inspector.locator('.inspector-variant-dd').getAttribute('data-open'), 'false', 'Escape closes custom variant menu');
+    assert.ok(await inspector.isVisible(), 'Escape inside open dropdown keeps Model Inspector open');
+    await inspDdTrigger.click();
+    await inspector.locator('#inspector-variant-select-menu [role="option"][data-value="cellpose-sam"]').click();
     assert.equal(await page.locator('#inspector-title').innerText(), 'Cellpose-SAM original');
     assert.equal(new URL(page.url()).hash, '#cellpose-sam');
 
