@@ -180,7 +180,7 @@
         <article class="cmp-arch-row">
           <h3>Bounded memory and atomic saves.</h3>
           <div class="cmp-arch-copy">
-            <p>Loci inspects chunk and pyramid metadata before allocating pixels, targeting an 8 GB Apple-silicon laptop alongside larger workstations. Modern Imaris <code>.ims</code> files open natively via HDF5 so GPL Bio-Formats stays out of the Apache-2.0 core (Bio-Formats remains an optional pixel-verified converter for CZI, ND2 and LIF). Studies stage and verify before atomic rename, and optional SSH/Slurm/PBS jobs recover after restart.</p>
+            <p>Loci inspects chunk and pyramid metadata before allocating pixels, targeting an 8 GB Apple-silicon laptop alongside larger workstations. Modern Imaris <code>.ims</code> files open natively via HDF5 so GPL Bio-Formats stays out of the Apache-2.0 core. Store 1.0.177.0 also lets you browse supported scalar 8-/16-bit Leica LIF v2 planar and directly covered Zeiss CZI series without free mosaic assembly. ND2, other supported CZI and LIF variants, and earlier builds use the optional pixel-verified Bio-Formats converter. Studies stage and verify before atomic rename, and optional SSH/Slurm/PBS jobs recover after restart.</p>
             <p class="cmp-code-ref"><span>In the code</span> <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/PERFORMANCE.md">Measured engine timings</a> · <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/REMOTE_WORKFLOW.md">Remote HPC workflow</a></p>
             <p class="cmp-elsewhere"><strong>Elsewhere:</strong> Heavy volumetric suites often assume dedicated workstation RAM or convert inputs into proprietary project formats; interrupted directory writes can leave partial exports unless verified externally.</p>
           </div>
@@ -282,7 +282,7 @@
             </tr>
             <tr data-cat="workflow">
               <th scope="row">Plugin &amp; format ecosystem</th>
-              <td class="is-loci">Curated native core + optional Bio-Formats converter (CZI, ND2, LIF); smaller extension catalog.</td>
+              <td class="is-loci">Curated native core (including supported Leica LIF and Zeiss CZI series in Store 1.0.177.0) plus optional Bio-Formats converter for ND2 and other variants. Smaller extension catalog.</td>
               <td><strong>Widest reach:</strong> 150+ built-in Bio-Formats readers, TrackMate and decades of plugins.</td>
               <td>Mature pathology extensions and active histopathology community.</td>
               <td>Large Python plugin hub with direct live access to NumPy, Dask and SciPy.</td>
@@ -310,7 +310,7 @@
           </tbody>
         </table>
       </div>
-      <p class="cmp-footnote"><strong>Scope note:</strong> Loci is research software, not for clinical diagnosis. Desktop installers currently ship for Apple silicon macOS (ad-hoc signed beta) and Windows x64 (signed Microsoft Store package and unsigned standalone Setup); Linux currently supports the engine and prepared remote workers. CZI/ND2/LIF conversion requires separate Java JDK 11+ and a pinned Bio-Formats 8.5.0 JAR. See the <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Capability Matrix</a> for exact release coverage.</p>
+      <p class="cmp-footnote"><strong>Scope note:</strong> Loci is research software, not for clinical diagnosis. Desktop installers currently ship for Apple silicon macOS (ad-hoc signed beta) and Windows x64 (signed Microsoft Store package and unsigned standalone Setup). Linux currently supports the engine and prepared remote workers. Store 1.0.177.0 browses supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly. ND2, other supported CZI and LIF variants, and earlier builds use optional Bio-Formats conversion (separate Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR). See the <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/CAPABILITY_MATRIX.md">Capability Matrix</a> for exact release coverage.</p>
     </section>
 
     <section class="cmp-section cmp-h2h" id="head-to-head" aria-labelledby="cmp-h2h-heading">

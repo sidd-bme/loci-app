@@ -122,7 +122,7 @@
         return `${model} · local`;
       },
       title: 'Audited local model catalog',
-      body: () => 'Drag the divider or press ← / → to compare raw input against predictions. Coverage: 15 profiles in Mac beta 3, 17 in Windows/preview, 45 families in development.',
+      body: () => 'Drag the divider or press ← / → to compare raw input against predictions. Coverage: 15 profiles in Mac beta 3, 17 in Windows standalone beta 5 and Mac preview, and 91 choices across 45 groups in Store 1.0.177.0 and development. Weights download separately and runtimes vary.',
       links: [
         { label: 'Browse Model Zoo', href: 'models.html', dir: 'out' },
       ],
@@ -161,7 +161,7 @@
       tone: 'dark',
       brief: () => 'Apache-2.0 · Free',
       title: 'Verified local installers',
-      body: () => 'macOS 0.2.0-beta.3 (Apple silicon) and Windows Microsoft Store 1.0.124.0 (x64). Expand Cite Loci for release-specific BibTeX or Verify a download for SHA-256 checksums.',
+      body: () => 'macOS 0.2.0-beta.3 (Apple silicon) and Windows Microsoft Store 1.0.177.0 (x64). Expand Cite Loci for release-specific BibTeX or Verify a download for SHA-256 checksums.',
       links: [
         { label: 'Cite Loci', href: '#citation', dir: 'down' },
         { label: 'Back to top', href: '#top', dir: 'up' },

@@ -562,7 +562,7 @@ async function exerciseDownloadsAndCitation(page) {
   }
   await page.locator('#builds > summary').click();
   const storeRowText = (await page.locator('.download-table tbody tr').nth(1).innerText()).toLowerCase();
-  assert.ok(storeRowText.includes('1.0.124.0') && storeRowText.includes('store'), 'Store row lists 1.0.124.0');
+  assert.ok(storeRowText.includes('1.0.177.0') && storeRowText.includes('store'), 'Store row lists 1.0.177.0');
   assert.equal(storeRowText.includes('unsigned'), false, 'Store row carries no unsigned warning');
 
   // Checksums stay collapsed by default at the bottom and expand on demand
@@ -583,6 +583,9 @@ async function exerciseDownloadsAndCitation(page) {
   assert.ok(await citeCode.isVisible());
   assert.equal(await citeSelect.inputValue(), 'mac-96');
   assert.match(await citeCode.innerText(), /0\.2\.0-beta\.3/);
+  await citeTrigger.click();
+  await page.locator('#cite-version-menu [role="option"][data-value="store-177"]').click();
+  assert.match(await citeCode.innerText(), /1\.0\.177\.0/);
   await citeTrigger.click();
   await page.locator('#cite-version-menu [role="option"][data-value="store-124"]').click();
   assert.match(await citeCode.innerText(), /1\.0\.124\.0/);
@@ -1769,7 +1772,7 @@ try {
     await visit(page, '#assistant');
     await exerciseManualDiagram(page);
   });
-  await check('downloads Store 1.0.124.0 and BibTeX citation', { viewport: DESKTOP }, exerciseDownloadsAndCitation);
+  await check('downloads Store 1.0.177.0 and BibTeX citation', { viewport: DESKTOP }, exerciseDownloadsAndCitation);
 
   await check('trace plot and calibrated provenance', { viewport: DESKTOP }, async page => {
     await visit(page, '#workflows');
@@ -1952,6 +1955,9 @@ try {
     assert.deepEqual((await choices()).sort(),
       ['spotiflow-smfish-3d', 'spotiflow-synth-3d']);
     await page.getByLabel('Find a model').fill('');
+    // Models release selector pairs Store 1.0.177.0 with latest development (91 choices) while preserving standalone (17) and Mac beta 3 (15)
+    assert.match(await page.locator('#model-release option[value="development"]').textContent(), /1\.0\.177\.0/);
+    assert.match(await page.locator('#model-release option[value="current"]').textContent(), /Standalone beta 5.*17/);
     await page.getByRole('combobox', { name: 'Release' }).click();
     await page.locator('#model-release-menu [role="option"][data-value="current"]').click();
     assert.deepEqual((await choices()).sort(), await page.locator('.model-entry:not([data-route="absent"])').evaluateAll(entries =>
@@ -2016,7 +2022,7 @@ try {
     await page.locator('[data-cmp-filter="all"]').click();
     assert.equal(await page.locator('.cmp-versus:visible').count(), 5);
 
-    // Releases page
+    // Releases page: 1.0.177.0 + retained 1.0.124.0 + Bio-Formats boundary for ND2
     await visit(page, 'updates.html');
     assert.equal(await page.locator('.release-map tbody tr').count(), 4);
     const table = page.locator('.release-map-wrap');
@@ -2024,7 +2030,12 @@ try {
     const releases = page.locator('.release-map tbody tr');
     assert.match(await releases.first().innerText(), /macOS.*Apple silicon/);
     assert.match(await releases.nth(1).innerText(), /Windows.*Microsoft Store/);
-    assert.ok((await page.locator('main').innerText()).includes('1.0.124.0'));
+    const updatesText = await page.locator('main').innerText();
+    assert.ok(updatesText.includes('1.0.177.0'));
+    assert.ok(updatesText.includes('29 December 2026'));
+    assert.ok(!updatesText.includes('Pending release'), 'Store 1.0.177.0 release date is populated');
+    assert.ok(updatesText.includes('1.0.124.0'));
+    assert.doesNotMatch(updatesText, /native[^.\n]*ND2/i, 'never claim native ND2 support');
   });
 
   await check('Model Zoo rows align horizontally and Inspector opens without pushing grid', { viewport: DESKTOP }, async (page, evidence) => {

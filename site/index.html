@@ -936,7 +936,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
                         Windows x64
                         <span class="dl-platform-sub">Microsoft Store</span>
                       </th>
-                      <td class="mono tabular">1.0.124.0<br><span class="dl-platform-sub">Build 124</span></td>
+                      <td class="mono tabular">1.0.177.0<br><span class="dl-platform-sub">Build 177</span></td>
                       <td class="dl-notes">
                         Recommended for Windows. Signed and updated through the Microsoft Store.
                       </td>
@@ -979,7 +979,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
             <summary>Installation</summary>
             <div class="download-panel">
               <p><strong>Mac</strong> — Unzip the download and move Loci to Applications. The beta is ad hoc signed and has not been notarized by Apple. See the <a href="guide.html#install">installation guide</a> if macOS blocks the first launch.</p>
-              <p><strong>Windows</strong> — Install Loci Imaging from the Microsoft Store for automatic updates.</p>
+              <p><strong>Windows</strong> — Install Loci Imaging from the Microsoft Store. Microsoft Store handles updates for Store installations, and you can check for updates in the Store.</p>
               <p><strong>Windows standalone</strong> — Run Setup from your usual Windows account. The installer is unsigned. See the <a href="guide.html#windows-notes">Windows notes</a>.</p>
             </div>
           </details>
@@ -991,7 +991,7 @@ Label  Area_um2  Mean_450nm  Mean_605nm
                 <div><dt>Microscopy</dt><dd class="mono">TIFF, OME-TIFF, BigTIFF, OME-Zarr, IMS, PNG, JPEG</dd></div>
                 <div><dt>Whole-slide</dt><dd class="mono">Aperio SVS, Hamamatsu NDPI</dd></div>
                 <div><dt>3D medical</dt><dd class="mono">NIfTI, NRRD, CT / MR DICOM</dd></div>
-                <div><dt>Vendor conversion</dt><dd>CZI, ND2 and LIF via Bio-Formats conversion (separate setup: Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR)</dd></div>
+                <div><dt>Vendor formats</dt><dd>Store 1.0.177.0 browses supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly. ND2, other supported CZI and LIF variants, and earlier builds use optional Bio-Formats conversion (separate Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR).</dd></div>
                 <div><dt>Spatial and lineage</dt><dd>Visium CytAssist (Space Ranger 2), OrganoidTracker .aut v1</dd></div>
               </dl>
             </div>
@@ -1005,8 +1005,9 @@ Label  Area_um2  Mean_450nm  Mean_605nm
                     <label for="cite-version" class="visually-hidden">Select Loci release for BibTeX</label>
                     <select id="cite-version">
                       <option value="mac-96">macOS 0.2.0-beta.3 (build 96, Apple silicon)</option>
-                      <option value="store-124">Microsoft Store 1.0.124.0 (Windows x64)</option>
+                      <option value="store-177">Microsoft Store 1.0.177.0 (Windows x64)</option>
                       <option value="win-116">Standalone 0.2.0-beta.5 (build 116, Windows x64)</option>
+                      <option value="store-124">Microsoft Store 1.0.124.0 (Windows x64, previous)</option>
                     </select>
                     <button type="button" id="cite-copy-btn" class="copy-btn" data-copy="">Copy BibTeX</button>
                   </div>

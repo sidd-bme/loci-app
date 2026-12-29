@@ -1670,6 +1670,13 @@
     if (!select || !pre || !copyBtn) return;
 
     const RECORDS = {
+      'store-177': `@software{loci_imaging_store_177,
+  title   = {Loci Imaging: Local-first Biomedical Imaging Workbench},
+  version = {1.0.177.0 (Microsoft Store, Windows x64)},
+  year    = {2026},
+  url     = {https://sidd-bme.github.io/loci-app/},
+  license = {Apache-2.0}
+}`,
       'store-124': `@software{loci_imaging_store_124,
   title   = {Loci Imaging: Local-first Biomedical Imaging Workbench},
   version = {1.0.124.0 (Microsoft Store, Windows x64)},

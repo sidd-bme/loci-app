@@ -5,7 +5,7 @@
 ## Download
 
 - [Mac beta 3 (Apple silicon, macOS 14 or later)](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) (build 96, 462 MB ZIP)
-- [Windows x64 — Microsoft Store (Recommended, 1.0.124.0)](https://apps.microsoft.com/detail/9N9HLLK187WN): Store-signed with automatic updates, 17 Model Zoo profiles (15 local after setup), checkpoint comparisons, background model setup, contextual shortcuts, and detached Display.
+- [Windows x64 — Microsoft Store (Recommended, 1.0.177.0)](https://apps.microsoft.com/detail/9N9HLLK187WN): Store-signed app. Microsoft Store handles updates for Store installations, and you can check for updates in the Store. Lists 91 Model Zoo choices across 45 groups (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup), with weights downloaded separately and varying platform runtimes. Supports direct field browsing in supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, while ND2 and other variants use optional Bio-Formats + Java. Also includes emission spectra comparisons and two-reference spectral maps on supported Leica scans, cytometry sample comparison with common gates and histogram scales, motion analysis, spatial measurements, and calibrated figure export.
 - [All downloads & SHA-256 checksums](index.html#download): Mac beta 3 (Apple silicon, macOS 14+, build 96, 462 MB ZIP), Windows x64 standalone beta 5 (build 116, 506 MB unsigned Setup), and optional Mac Preview (build 99).
 - [Installation & verification steps](guide.html#install) and [Release history](updates.html).
 
@@ -14,7 +14,7 @@
 - [Workbench tour](index.html) includes a focusable confocal stack, linked measurements, spatial gene expression, 3D microscopy and plate data.
 - [Agent session](index.html#automation) follows a scripted local MCP comparison and a researcher inspecting the results. [Tool calls and timing](media/motion/agent.json).
 - [Inside the workbench](workbench.html): Annotated real desktop captures, walkthrough recordings, eight desktop themes, and workspace details.
-- [Model Zoo](models.html): 91 choices across 45 model families in development, including 88 in-app, one study-only and two import workflows. Select a public release to see its profiles (17 in Store 1.0.124.0, Windows beta 5 or Mac preview, 15 in Mac beta 3). [Image and model licenses](media/zoo/credits.html).
+- [Model Zoo](models.html): 91 choices across 45 presentation groups (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup), matching Store 1.0.177.0 and latest development. Weights are not bundled, and platform runtime support varies. Select a release to filter older profiles (17 in Windows standalone beta 5 or Mac preview, 15 in Mac beta 3). [Image and model licenses](media/zoo/credits.html).
 - [Sample explorer](examples.html): Interactive 3D shoot tip, Cell Painting matches, 9-section optical stack explorer, Visium CytAssist mouse brain spatial expression maps, cross-field BBBC039 table, and desktop films.
 - [User guide](guide.html): Searchable instructions from installation through measurement, revision review, export, and MCP assistant setup.
 - [Compare Loci with other tools](compare.html): Architecture, backend engineering, capability matrix, and head-to-head comparison with Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.

@@ -221,10 +221,10 @@
         <section class="manual-chapter" aria-labelledby="start">
           <h2 id="start">Start a study</h2>
 
-          <article class="guide-topic" id="install" data-terms="Microsoft Store 1.0.124.0 Windows x64 Mac Apple silicon macOS download checksum SHA256 ZIP signing Gatekeeper beta installer Setup PowerShell Get-FileHash">
+          <article class="guide-topic" id="install" data-terms="Microsoft Store 1.0.177.0 1.0.124.0 Windows x64 Mac Apple silicon macOS download checksum SHA256 ZIP signing Gatekeeper beta installer Setup PowerShell Get-FileHash">
             <h3>Install Loci on Mac or Windows</h3>
             <p><strong>Mac with Apple silicon</strong> — On macOS 14 or later, <a href="./#download">download the beta 3 ZIP</a> (build 96, 462 MB). Unzip it and move Loci to Applications. The app is ad hoc signed and Apple has not notarized it. If macOS blocks the first launch, verify the <a href="./#checksums">download checksum</a> before choosing <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
-            <p><strong>Windows x64</strong> — Install <a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Loci Imaging from the Microsoft Store</a> for a signed app and automatic updates.</p>
+            <p><strong>Windows x64</strong> — Install <a href="https://apps.microsoft.com/detail/9N9HLLK187WN">Loci Imaging from the Microsoft Store</a> for a signed app. Microsoft Store handles updates for Store installations, and you can check for updates in the Store.</p>
             <p><strong>Windows without the Store</strong> — Download the <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe">standalone installer</a> (beta 5, build 116, 506 MB). Run the following command in PowerShell and compare the result with <a href="https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/SHA256SUMS.txt">SHA256SUMS.txt</a> before running Setup.</p>
             <pre><code>Get-FileHash -Algorithm SHA256 .\Loci-0.2.0-beta.5-win32-x64-Setup.exe</code></pre>
             <div class="guide-callout">
@@ -233,9 +233,9 @@
             <p><strong>Optional Mac Preview (build 99):</strong> Adds all 17 Model Zoo profiles (15 local) and Command+K search on Apple silicon (macOS 14+). Try it on a copy of your study; beta 3 remains recommended for daily work. <a href="https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4">Download and verify Mac Preview</a>.</p>
           </article>
 
-          <article class="guide-topic" id="windows-source" data-terms="Microsoft Store 1.0.124.0 Windows x64 build 116 CPU memory disk CUDA NVIDIA Cellpose PUMA model setup checkpoint compare detached display">
+          <article class="guide-topic" id="windows-source" data-terms="Microsoft Store 1.0.177.0 1.0.124.0 Windows x64 build 116 CPU memory disk CUDA NVIDIA Cellpose PUMA model setup checkpoint compare detached display">
             <h3>Model setup on Windows</h3>
-            <p>Open <strong>File → Model Zoo</strong> to browse 17 models. You can run 15 locally after setup. In Store version 1.0.124.0, you can compare model outputs side by side and continue working during setup.</p>
+            <p>Open <strong>File → Model Zoo</strong> to browse available models, compare outputs side by side, and continue working during setup. Store version 1.0.177.0 lists 91 selectable choices across 45 groups (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup), compared with 17 profiles (15 local) in standalone beta 5 (build 116) and Store 1.0.124.0. Weights are not bundled and platform runtime support varies by model.</p>
             <p>Check CPU, memory and disk usage in the status bar. In Cellpose and PUMA, the memory limit controls how large a tile the model can process. Increasing it does not reserve memory.</p>
             <p>For Cellpose, start with a small region on CPU. To run on a compatible NVIDIA GPU, select <strong>CUDA</strong> for direct segmentation and review the separate runtime download (allow 12 GiB of free disk space plus the checkpoint). Always check the compute device recorded in the saved result. <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#nvidia-setup-on-windows-x64">NVIDIA setup and verification</a>.</p>
           </article>
@@ -246,7 +246,7 @@
               <li><strong>Keyboard shortcuts:</strong> Use <kbd>Ctrl</kbd>+<kbd>K</kbd> for command search, <kbd>Ctrl</kbd>+<kbd>,</kbd> for Settings, and <kbd>F1</kbd> for the offline user manual.</li>
               <li><strong>Local NTFS study folders:</strong> Save <code>.loci-study</code> directories and exports on a local NTFS drive. Avoid saving across Windows directory junctions or unstable network shares; Loci rejects unsafe symlink and junction destinations to protect study integrity.</li>
               <li><strong>Model setup:</strong> The Windows package includes PyTorch <code>2.13.0+cpu</code> for Cellpose; model checkpoints download separately on explicit request. See the <a href="https://github.com/sidd-bme/loci-app/blob/main/docs/MODEL_LIBRARY.md#workflow-and-platform-coverage">model guide</a> for profiles that require an optional environment.</li>
-              <li><strong>Updating &amp; backups:</strong> The Microsoft Store handles updates automatically. For manual standalone upgrades, close Loci, back up your <code>.loci-study</code> folders, and test a copy first.</li>
+              <li><strong>Updating &amp; backups:</strong> Microsoft Store handles updates for Store installations, and you can check for updates in the Store. For manual standalone upgrades, close Loci, back up your <code>.loci-study</code> folders, and test a copy first.</li>
               <li><strong>Uninstalling:</strong> Remove the app via <strong>Settings → Apps → Installed apps → Loci</strong>. Your studies, original images, and downloaded model files remain untouched unless you remove them separately.</li>
             </ul>
           </article>
@@ -274,7 +274,7 @@
           <article class="guide-topic" id="open-images" data-terms="import TIFF OME-TIFF OME-Zarr SVS NDPI IMS DICOM NIfTI MRI Bio-Formats CZI LIF ND2">
             <h3>Open an image, folder, or store</h3>
             <p>Use <strong>Open images</strong> for individual TIFF, OME-TIFF, whole-slide, or research volume files. Choose <strong>Open folder</strong> for a batch of ordinary images. Directory-based chunked stores such as OME-Zarr use the dedicated store-opening route so chunks load as one calibrated acquisition.</p>
-            <p>For vendor formats such as CZI, ND2, or LIF, use the Bio-Formats conversion route under <strong>View → Import &amp; conversion</strong>, then verify channel, Z, and time axes in <strong>Image info</strong>. For DICOM, use the medical series route to group slices cleanly.</p>
+            <p>In Store version 1.0.177.0, you can browse supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI series without free mosaic assembly. For ND2, other supported CZI or LIF variants, or earlier builds, use the optional Bio-Formats conversion route under <strong>View → Import &amp; conversion</strong> (separate Java JDK 11+ and pinned Bio-Formats 8.5.0 JAR), then verify channel, Z, and time axes in <strong>Image info</strong>. For DICOM, use the medical series route to group slices cleanly.</p>
           </article>
 
           <article class="guide-topic" id="save-study" data-terms="relink offline missing file recover recovery backup portable archive path">
