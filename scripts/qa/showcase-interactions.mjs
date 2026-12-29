@@ -1004,7 +1004,7 @@ try {
     await page.locator('.replay-host .replay').waitFor();
     assert.ok(await viewer.locator('.replay-screen').evaluate(el=>document.activeElement===el));
     await viewer.locator('.replay-guide').click();
-    assert.ok(await viewer.locator('.guide-pin').isHidden());
+    assert.ok(await viewer.locator('.guide-ring').isHidden());
     await viewer.locator('.replay-reset').click();
     await page.waitForFunction(()=>{const v=document.querySelector('.replay video');return !v.paused && v.currentTime<1.5});
     evidence.push({cues:times.length});
@@ -1051,6 +1051,28 @@ try {
       });
       assert.equal(await page.locator('.replay-line h3').textContent(), title);
       assert.ok(await page.locator('.replay-state').evaluate(el => document.activeElement === el));
+    });
+
+  await check('first transcript jump works when the server ignores byte ranges',
+    { viewport: PHONE, hasTouch: true, reducedMotion: 'reduce' }, async page => {
+      const url = new URL('media/motion/session.mp4', base).href;
+      const recording = await page.request.get(url);
+      assert.equal(recording.status(), 200);
+      const body = await recording.body();
+      // Respond with the complete MP4, even for a browser's Range request.
+      await page.route(url, route => route.fulfill({ status: 200, contentType: 'video/mp4', body }));
+      await visit(page, '#automation');
+      await page.locator('.show-request').tap();
+      const cue = page.locator('.replay-transcript li[data-channel="dna"]');
+      const ms = Number(await cue.getAttribute('data-ms'));
+      const title = await cue.locator('strong').textContent();
+      await cue.locator('.replay-jump').tap();
+      await page.waitForFunction(ms => {
+        const v = document.querySelector('.replay video');
+        return v.readyState >= 2 && v.paused && !v.seeking && Math.abs(v.currentTime * 1000 - ms) < 45;
+      }, ms);
+      assert.equal(await page.locator('.replay-line h3').textContent(), title);
+      assert.ok(await page.locator('.replay .guide-ring').isVisible());
     });
 
   await check('magnified steps keep the guide on target without shifting the controls',
@@ -1114,7 +1136,7 @@ try {
       await page.waitForFunction(() => document.querySelector('.replay video').currentTime > 0);
       await screen.locator('video').evaluate(v => { v.src = 'media/motion/wing.mp4'; v.load(); });
       await page.locator('.replay-error:visible').waitFor();
-      assert.ok(await screen.locator('.guide-pin').isHidden());
+      assert.ok(await screen.locator('.guide-ring').isHidden());
       assert.ok(await screen.locator('video').evaluate(v => v.paused && getComputedStyle(v).opacity === '0'));
       await page.locator('.replay-notes summary').click();
       assert.ok(await page.locator('.replay-transcript li strong').first().isVisible());

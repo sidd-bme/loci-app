@@ -238,8 +238,22 @@
     clip.pause();
     seek(steps[(index + steps.length) % steps.length].time);
   }
+  // A replaced source can stall before the browser reports its dimensions.
+  // Never display the previous pointer over a different recording. A local
+  // blob can come from seekRecording and still needs the metadata checks.
+  const recording = new URL(clip.dataset.src, document.baseURI).href;
+  clip.addEventListener('emptied', () => {
+    valid = false;
+    player.removeAttribute('data-frame');
+    pin.hidden = true;
+  });
+  clip.addEventListener('loadstart', () => {
+    const src = clip.currentSrc || clip.src;
+    if (src !== recording && !src.startsWith('blob:')) fail();
+  });
   clip.addEventListener('error', fail);
   clip.addEventListener('loadedmetadata', () => {
+    if (failed) return;
     if (!Number.isFinite(clip.duration) || Math.abs(clip.duration * 1000 - duration) > 100 ||
         clip.videoWidth !== clip.width || clip.videoHeight !== clip.height) {
       fail();
@@ -247,7 +261,9 @@
     }
     valid = true;
     if (pendingSeek !== null) {
-      clip.currentTime = pendingSeek / 1000;
+      // A full-file response can expose metadata before it supports seeking.
+      // Use the same buffered fallback for the first jump as for scrubbing.
+      window.lociMotion.seekRecording(clip, pendingSeek / 1000);
       pendingSeek = null;
     }
   });
