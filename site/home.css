@@ -1461,3 +1461,38 @@ html:not(.js) .tour-caption { padding-right: 0; }
   .home :is(.agent-detail, .measurement-notes, .download-row, .citation-text) > summary::after { forced-color-adjust: none; color: ButtonText; }
   .home :is(.agent-detail, .measurement-notes, .download-row, .citation-text) > summary::after { background-color: ButtonFace; }
 }
+
+/* Homepage Compare Band (#compare) — quiet editorial typography matching the rest of the page */
+.home-compare {
+  background: var(--bg);
+}
+.home-compare .container {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem var(--column-gap);
+}
+.home-compare-body {
+  display: grid;
+  gap: 1.1rem;
+  justify-items: start;
+}
+.home-compare-body p {
+  color: var(--ink-secondary);
+  font-size: clamp(1rem, 1.32vw, 1.16rem);
+  line-height: 1.6;
+  letter-spacing: -0.012em;
+  max-width: 50ch;
+}
+.home-compare-body p a {
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.22em;
+}
+.home-compare-body p a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+@media (max-width: 52rem) {
+  .home-compare .container { grid-template-columns: minmax(0, 1fr); }
+}

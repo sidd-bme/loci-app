@@ -53,7 +53,8 @@
         <a href="models.html" aria-current="page">Model Zoo</a>
         <a href="./#automation">Agents</a>
         <a href="examples.html#specimen">Examples</a>
-        <a href="guide.html">User guide</a>
+        <a href="compare.html">Compare</a>
+        <a href="guide.html">Guide</a>
         <a href="updates.html">Releases</a>
       </nav>
 
@@ -78,7 +79,8 @@
             <a href="models.html" aria-current="page">Model Zoo</a>
             <a href="./#automation">Agents</a>
             <a href="examples.html#specimen">Examples</a>
-            <a href="guide.html">User guide</a>
+            <a href="compare.html">Compare</a>
+            <a href="guide.html">Guide</a>
             <a href="updates.html">Releases</a>
             <a href="./#download">Download</a>
           </nav>
@@ -2504,6 +2506,65 @@
         <span class="pair-line" aria-hidden="true"><svg viewBox="0 0 36 36" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="18" cy="18" r="17" fill="#101514"/><path d="m14 14-4 4 4 4m8 0 4-4-4-4"/></svg></span>
         <input type="range" min="0" max="100" value="50" aria-label="Reveal input from the left">
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="model-inspector" class="model-inspector" aria-labelledby="inspector-title" aria-describedby="inspector-summary">
+    <div class="inspector-shell">
+      <div class="inspector-grab" aria-hidden="true"><span></span></div>
+      <header class="inspector-head">
+        <div class="inspector-head-title">
+          <p class="inspector-meta" id="inspector-meta"></p>
+          <h2 id="inspector-title"></h2>
+        </div>
+        <div class="inspector-head-actions">
+          <span id="inspector-position" class="inspector-pos mono tabular" aria-live="polite"></span>
+          <button type="button" class="inspector-icon-btn" id="inspector-prev" aria-label="Previous model" title="Previous model">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+          </button>
+          <button type="button" class="inspector-icon-btn" id="inspector-next" aria-label="Next model" title="Next model">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>
+          </button>
+          <button type="button" class="inspector-icon-btn inspector-close" id="inspector-close" aria-label="Close model details" title="Close (Esc)" autofocus>
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="inspector-scroll" id="inspector-scroll">
+        <div class="inspector-media-wrap">
+          <div class="inspector-media" id="inspector-media">
+            <img id="inspector-img" alt="">
+            <img id="inspector-raw-img" class="inspector-raw-img" alt="" hidden>
+          </div>
+          <div class="inspector-media-bar">
+            <div class="inspector-pair-toggle" id="inspector-pair-toggle" role="group" aria-label="Preview layer" hidden>
+              <button type="button" data-inspector-layer="result" aria-pressed="true">Result</button>
+              <button type="button" data-inspector-layer="input" aria-pressed="false">Input</button>
+            </div>
+            <span id="inspector-unpaired-note" class="inspector-unpaired-note" hidden>Input preview only</span>
+            <button type="button" class="inspector-compare-link" id="inspector-compare-btn">
+              <span id="inspector-compare-label">Compare images</span>
+            </button>
+          </div>
+        </div>
+
+        <p id="inspector-summary" class="inspector-summary"></p>
+
+        <div class="inspector-variants" id="inspector-variants" hidden>
+          <label for="inspector-variant-select" class="inspector-field-label">Variant</label>
+          <select id="inspector-variant-select" class="inspector-variant-select"></select>
+        </div>
+
+        <dl class="inspector-specs" id="inspector-specs"></dl>
+      </div>
+
+      <footer class="inspector-foot">
+        <a id="inspector-credits-link" href="media/zoo/credits.html">Image source and licenses</a>
+        <button type="button" class="inspector-copy-btn" id="inspector-copy-link">
+          <span>Copy link</span>
+        </button>
+      </footer>
     </div>
   </dialog>
 </body>

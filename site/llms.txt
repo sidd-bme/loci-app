@@ -17,7 +17,7 @@
 - [Model Zoo](models.html): 91 choices across 45 model families in development, including 88 in-app, one study-only and two import workflows. Select a public release to see its profiles (17 in Store 1.0.124.0, Windows beta 5 or Mac preview, 15 in Mac beta 3). [Image and model licenses](media/zoo/credits.html).
 - [Sample explorer](examples.html): Interactive 3D shoot tip, Cell Painting matches, 9-section optical stack explorer, Visium CytAssist mouse brain spatial expression maps, cross-field BBBC039 table, and desktop films.
 - [User guide](guide.html): Searchable instructions from installation through measurement, revision review, export, and MCP assistant setup.
-- [Using Loci alongside other tools](compare.html): Interoperability guide and transfer checklist for Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.
+- [Compare Loci with other tools](compare.html): Architecture, backend engineering, capability matrix, and head-to-head comparison with Fiji/ImageJ, QuPath, napari, CellProfiler, and Imaris.
 
 ## Verifiable machine-readable records
 

@@ -1525,7 +1525,7 @@ try {
     await page.locator('#dialog-variant').selectOption('micro-sam-vit-b-lm');
     await page.locator('dialog[open] img[src*="/micro-sam-vit-b-lm/"]').waitFor();
     await page.keyboard.press('Escape');
-    await page.locator('dialog').waitFor({ state: 'hidden' });
+    await page.locator('#image-dialog').waitFor({ state: 'hidden' });
     assert.equal(await chosen.getAttribute('id'), 'micro-sam-vit-b-lm');
     assert.equal(new URL(page.url()).hash, '#micro-sam-vit-b-lm');
     await page.locator('[data-layout="list"]').first().click();
@@ -1957,7 +1957,11 @@ try {
     await page.getByLabel('Find a model').fill('organoid');
     assert.equal(await page.locator('.model-entry:visible').count(), 1);
     await page.locator('.model-entry:visible summary').click();
-    assert.match(await page.locator('.model-entry:visible details').innerText(), /Track over time/);
+    const inspector = page.locator('#model-inspector[open]');
+    await inspector.waitFor({ state: 'visible' });
+    assert.match(await inspector.innerText(), /Track over time/);
+    await page.keyboard.press('Escape');
+    await inspector.waitFor({ state: 'hidden' });
     await page.getByLabel('Find a model').fill('zzzz');
     await page.getByRole('button', { name: 'Clear filters' }).click();
     assert.equal((await choices()).length, 15, 'Mac beta 3 has 15 total profiles');
@@ -2011,6 +2015,125 @@ try {
     assert.match(await releases.first().innerText(), /macOS.*Apple silicon/);
     assert.match(await releases.nth(1).innerText(), /Windows.*Microsoft Store/);
     assert.ok((await page.locator('main').innerText()).includes('1.0.124.0'));
+  });
+
+  await check('Model Zoo rows align horizontally and Inspector opens without pushing grid', { viewport: DESKTOP }, async (page, evidence) => {
+    for (const vp of [DESKTOP, TABLET]) {
+      await page.setViewportSize(vp);
+      await visit(page, 'models.html');
+      await twoFrames(page);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= PIXEL, `models.html overflow at ${vp.width}: ${overflow}px`);
+
+      const metrics = await page.locator('.model-family:visible').evaluateAll(tiles => tiles.map(tile => {
+        const entry = tile.querySelector('.model-entry:not([hidden])');
+        const fig = entry.querySelector('a.open-image').getBoundingClientRect();
+        const heading = entry.querySelector('h2').getBoundingClientRect();
+        const route = entry.querySelector('.model-route').getBoundingClientRect();
+        const details = entry.querySelector('details').getBoundingClientRect();
+        const summary = entry.querySelector('summary').getBoundingClientRect();
+        const card = tile.getBoundingClientRect();
+        return {
+          id: entry.id,
+          left: Math.round(card.left),
+          top: card.top,
+          bottom: card.bottom,
+          figBottom: fig.bottom,
+          h2Top: heading.top,
+          routeTop: route.top,
+          detailsTop: details.top,
+          summaryBottom: summary.bottom,
+        };
+      }));
+      const cols = vp.width >= 1024 ? 3 : 2;
+      assert.ok(metrics.length >= cols * 3);
+      for (let i = 0; i < metrics.length; i += cols) {
+        const row = metrics.slice(i, i + cols);
+        const ref = row[0];
+        for (const item of row.slice(1)) {
+          near(item.top, ref.top, `${vp.width} row ${i} card top (${item.id})`);
+          near(item.bottom, ref.bottom, `${vp.width} row ${i} card bottom (${item.id})`);
+          near(item.figBottom, ref.figBottom, `${vp.width} row ${i} image bottom (${item.id})`);
+          near(item.h2Top, ref.h2Top, `${vp.width} row ${i} title top (${item.id})`);
+          near(item.routeTop, ref.routeTop, `${vp.width} row ${i} route top (${item.id})`);
+          near(item.detailsTop, ref.detailsTop, `${vp.width} row ${i} divider top (${item.id})`);
+          near(item.summaryBottom, ref.summaryBottom, `${vp.width} row ${i} footer bottom (${item.id})`);
+        }
+      }
+      evidence.push({ viewport: vp.width, alignedCards: metrics.length, cols });
+    }
+
+    // Open Model details on a card in row 1 and verify row 2 stays locked in place
+    await page.setViewportSize(DESKTOP);
+    await visit(page, 'models.html');
+    const row2Card = page.locator('.model-family:visible').nth(3);
+    const beforeRow2 = await row2Card.boundingBox();
+    const trigger = page.locator('#cellpose-sam-v2 summary');
+    await trigger.click();
+    const inspector = page.locator('#model-inspector[open]');
+    await inspector.waitFor({ state: 'visible' });
+    await twoFrames(page);
+    const afterRow2 = await row2Card.boundingBox();
+    near(afterRow2.y, beforeRow2.y, 'row 2 stays fixed when Model Inspector opens');
+    assert.equal(await page.locator('#cellpose-sam-v2 details').evaluate(el => el.open), false, 'inline details stay closed under JS');
+    assert.equal(await page.locator('#inspector-title').innerText(), 'Cellpose-SAM v2');
+    assert.match(await page.locator('#inspector-specs').innerText(), /Segment & measure/);
+
+    // Switch input/result preview inside inspector
+    await inspector.locator('[data-inspector-layer="input"]').click();
+    assert.ok(await inspector.locator('#inspector-media.showing-input').isVisible());
+    await inspector.locator('[data-inspector-layer="result"]').click();
+    assert.equal(await inspector.locator('#inspector-media.showing-input').count(), 0);
+
+    // Switch variant inside inspector via consistent select control and verify card + hash sync
+    await inspector.locator('#inspector-variant-select').selectOption('cellpose-sam');
+    assert.equal(await page.locator('#inspector-title').innerText(), 'Cellpose-SAM original');
+    assert.equal(new URL(page.url()).hash, '#cellpose-sam');
+
+    // Step to next model and back, then Esc restores focus
+    await inspector.locator('#inspector-next').click();
+    assert.notEqual(await page.locator('#inspector-title').innerText(), 'Cellpose-SAM original');
+    await inspector.locator('#inspector-prev').click();
+    assert.equal(await page.locator('#inspector-title').innerText(), 'Cellpose-SAM original');
+    await page.keyboard.press('Escape');
+    await inspector.waitFor({ state: 'hidden' });
+    assert.ok(await page.locator('#cellpose-sam summary').evaluate(el => el === document.activeElement), 'Escape restores focus to card trigger');
+  });
+
+  await check('Compare tab is in primary navigation and architecture + matrix controls work', { viewport: DESKTOP }, async (page, evidence) => {
+    for (const slug of ['index', 'workbench', 'models', 'compare', 'examples', 'guide', 'updates', 'privacy']) {
+      await visit(page, slug === 'index' ? '' : `${slug}.html`);
+      const navLink = page.locator('.site-nav a[href="compare.html"]');
+      assert.equal(await navLink.count(), 1, `${slug} has Compare in primary nav`);
+      assert.equal(await page.locator('.mobile-menu a[href="compare.html"]').count(), 1, `${slug} has Compare in mobile menu`);
+      if (slug === 'compare') {
+        assert.equal(await navLink.getAttribute('aria-current'), 'page');
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= PIXEL, `${slug} desktop nav fits without overflow`);
+    }
+
+    await visit(page, '');
+    assert.ok(await page.locator('#compare a[href="compare.html#vs-napari"]').isVisible());
+    assert.ok(await page.locator('#compare a.flow-link[href="compare.html"]').isVisible());
+
+    await visit(page, 'compare.html');
+    // Confirm interactive buttons inherit IBM Plex Sans rather than falling back to Helvetica
+    const btnFont = await page.locator('.cmp-action-btn').first().evaluate(el => getComputedStyle(el).fontFamily);
+    assert.match(btnFont, /IBM Plex Sans/i, 'compare buttons use site font');
+    assert.equal(await page.locator('#architecture .cmp-arch-row').count(), 5);
+    assert.equal(await page.locator('#architecture .cmp-arch-strip li').count(), 4);
+
+    const totalRows = await page.locator('.cmp-matrix tbody tr').count();
+    assert.equal(totalRows, 10);
+    await page.locator('[data-matrix-cat="backend"]').click();
+    const backendRows = await page.locator('.cmp-matrix tbody tr:visible').count();
+    assert.equal(backendRows, 3);
+    await page.locator('[data-matrix-cat="ai"]').click();
+    assert.equal(await page.locator('.cmp-matrix tbody tr:visible').count(), 2);
+    await page.locator('[data-matrix-cat="all"]').click();
+    assert.equal(await page.locator('.cmp-matrix tbody tr:visible').count(), totalRows);
+    evidence.push({ totalRows, backendRows });
   });
 } finally {
   await browser.close();
