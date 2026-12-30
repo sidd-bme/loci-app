@@ -7,7 +7,7 @@
 1. Open [Loci Imaging on the Microsoft Store](https://apps.microsoft.com/detail/9N9HLLK187WN) and select **Install**.
 2. Microsoft Store handles updates for Store installations, and you can check for updates in the Store.
 3. Save `.loci-study` directories and exports on a local NTFS drive rather than across Windows directory junctions or unstable network shares.
-4. To remove the app, choose **Settings → Apps → Installed apps → Loci Imaging → Uninstall**. Your studies, original images, and downloaded model files remain untouched unless you remove them separately.
+4. Before uninstalling or moving machines, back up your `.loci-study` folders and original images. To remove the app, choose **Settings → Apps → Installed apps → Loci Imaging → Uninstall**. App-managed caches, runtimes, or files stored in Windows package locations may be removed when uninstalling.
 
 Store version `1.0.177.0` lists 91 Model Zoo choices across 45 groups (weights download separately on explicit request, and platform runtimes vary). It lets you browse fields directly in supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, while ND2 and other supported vendor variants remain available through optional Bio-Formats conversion (separate Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). For PCs without the Microsoft Store, use the [Windows x64 standalone beta 5 installer](#windows-x64-beta-5-unsigned) below.
 

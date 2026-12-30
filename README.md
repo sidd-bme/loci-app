@@ -4,8 +4,8 @@
   </a>
   <h1>Loci</h1>
   <p>
-    <strong>A local-first biomedical imaging workbench.</strong><br>
-    Explore microscopy stacks, 3D volumes, spatial biology, and plate kinetics — and trace every measured number back to the pixels it came from.
+    <strong>A desktop workbench for microscopy and scientific imaging.</strong><br>
+    Explore a 3D stack, segment cells, measure fluorescence, inspect spatial biology, and turn results into figures — all on your own computer.
   </p>
   <p>
     <a href="https://sidd-bme.github.io/loci-app/">Website</a> ·
@@ -27,39 +27,39 @@
 </p>
 
 <p align="center">
-  <sub>Four-channel 3D confocal volume of an <em>Arabidopsis thaliana</em> shoot apical meristem in Loci’s Black theme (development build 173). Original pixels stay immutable while display colours and ranges adjust freely. Credit: <a href="https://doi.org/10.5281/zenodo.3737795">Galvan-Ampudia et al. (2020)</a>, CC BY 4.0.</sub>
+  <sub>Four-channel 3D confocal volume of an <em>Arabidopsis thaliana</em> shoot apical meristem in Loci’s Black theme (build 173). <a href="https://doi.org/10.5281/zenodo.3737795">Galvan-Ampudia et al. (2020)</a>, CC BY 4.0.</sub>
 </p>
 
-Loci keeps source images strictly read-only, separates visual display settings from raw measurements, and stores masks, corrections, review history, and verified exports together in a portable local `.loci-study` folder. No cloud account or Conda environment is required to start.
+Open a fluorescence stack, segment cells on a membrane channel, measure raw signal in a second reporter channel, and click a point on the plot to inspect the cell behind it. Works offline on your own computer with no cloud account or Conda setup.
 
 > [!NOTE]
-> **Released builds vs. source and previews:** Several captures on this page come from Loci development builds 152–173 to illustrate the current workbench shell. Check [Download](#download) and the [capability matrix](docs/CAPABILITY_MATRIX.md) for exact features in Microsoft Store `1.0.177.0`, Mac beta 3 (`build 96`), Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this public `main` source tree.
+> **Released builds vs. source and previews:** Captures below include development builds 152–173. Check [Download](#download) and the [capability matrix](docs/CAPABILITY_MATRIX.md) for what ships in Microsoft Store `1.0.177.0`, Mac beta 3 (`build 96`), Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this `main` source tree.
 
 ## Download
 
 | Platform & channel | Version | Model Zoo | Signing & updates | Link |
 | --- | --- | --- | --- | --- |
-| **Windows x64** *(Recommended)* | `1.0.177.0` *(29 Dec 2026)* | 91 choices in 45 groups *(weights separate, runtimes vary)* | Store-signed; managed via Microsoft Store (check in Store) | [**Microsoft Store**](https://apps.microsoft.com/detail/9N9HLLK187WN) |
+| **Windows x64** *(Recommended)* | `1.0.177.0` *(29 Dec 2026)* | 91 choices in 45 groups *(weights separate, runtimes vary)* | Store-signed · updates via Microsoft Store | [**Microsoft Store**](https://apps.microsoft.com/detail/9N9HLLK187WN) |
 | **macOS Apple silicon** *(Recommended)* | `0.2.0-beta.3` *(build 96)* | 15 profiles *(11 local after setup)* | Ad-hoc signed, unnotarized ZIP (462 MB, macOS 14+) | [**Download ZIP**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) |
-| **Windows x64** *(Standalone)* | `0.2.0-beta.5` *(build 116)* | 17 profiles *(15 local after setup)* | Unsigned per-user Setup (506 MB) for PCs without Store | [**Download Setup**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) |
+| **Windows x64** *(Standalone)* | `0.2.0-beta.5` *(build 116)* | 17 profiles *(15 local after setup)* | Unsigned Setup (506 MB) for PCs without Store | [**Download Setup**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) |
 | **macOS Apple silicon** *(Preview)* | `0.2.0-beta.4` *(build 99)* | 17 profiles *(15 local after setup)* | Optional ad-hoc signed ZIP (468 MB); use on a study copy | [**Preview notes**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) |
-| **Linux, Intel Mac, Windows ARM** | Source engine | — | No desktop installer yet; Linux runs the engine & remote workers | [**Remote & build docs**](docs/REMOTE_WORKFLOW.md) |
+| **Linux, Intel Mac, Windows ARM** | Source engine | — | No desktop installer; Linux runs the engine & remote workers | [**Remote & build docs**](docs/REMOTE_WORKFLOW.md) |
 
 [Installation & SHA-256 verification](docs/INSTALLATION.md) · [What’s new in 1.0.177.0](https://sidd-bme.github.io/loci-app/updates.html) · [Capability matrix](docs/CAPABILITY_MATRIX.md) · [Release records](docs/RELEASE_STATUS.md)
 
-**Try it offline in two minutes.** Choose **Try a synthetic example** on the opening screen to follow the [first study walkthrough](docs/workflows/FIRST_STUDY.md) — measure known shapes, edit one mask, review a revision, and reopen the saved study without downloading any model weights.
+**Try it offline.** Choose **Try a synthetic example** on the opening screen to follow the [first study walkthrough](docs/workflows/FIRST_STUDY.md) — measure known shapes, edit a mask, and save a study without downloading models.
 
 ## Inside the workbench
 
-Adjust per-channel display contrast, compare views side by side, or detach panels onto a second monitor. Quantitative values always read from the original acquisition pixels.
+Adjust per-channel contrast, compare views side by side, or detach panels onto a second display. Display adjustments leave the underlying pixel values unchanged.
 
 | [Plot-to-pixel measurements](https://sidd-bme.github.io/loci-app/#workflows) | [Spatial gene expression](docs/USING_LOCI.md#inspect-spatial-gene-expression) |
 | --- | --- |
 | [<img src="site/media/motion/linked.webp" width="100%" alt="Loci Black theme showing 110 segmented U2OS nuclei on the left and a linked area-versus-intensity scatter plot selecting Object 30 on the right.">](https://sidd-bme.github.io/loci-app/#workflows) | [<img src="site/media/workbench/expression.png" width="100%" alt="Loci Black theme showing an AnnData PCA embedding beside a registered mouse brain Visium section and barcode table displaying normalized X and 101 raw Slc17a7 UMIs.">](docs/USING_LOCI.md#inspect-spatial-gene-expression) |
-| Select any scatter point or table row to locate its mask on the unaltered native grid. Edits create hashed child revisions rather than overwriting saved results (BBBC039v1, build 173). | Inspect registered Visium tissue sections beside AnnData embeddings with raw UMI counts and normalized expression kept distinct (10x Genomics mouse brain, build 152). |
+| Click a point or table row to locate its mask on the native grid (110 U2OS nuclei, BBBC039v1, build 173). | Inspect Visium tissue beside AnnData embeddings with raw UMIs and normalized expression kept distinct (10x Genomics mouse brain, build 152). |
 | **[3D volumes & linked planes](docs/USING_LOCI.md#inspect-scalar-volumes-and-mpr)** | **[Time-lapse tracking](docs/ASSAY_MEASUREMENTS.md)** |
 | [<img src="site/media/workbench/mri.png" width="100%" alt="Loci Black theme showing linked axial, coronal, and sagittal T1 MRI planes beside a 3D maximum intensity projection with physical millimeter LPS coordinates and memory budget.">](docs/USING_LOCI.md#inspect-scalar-volumes-and-mpr) | [<img src="site/media/gallery/yeast.png" width="100%" alt="Loci Black theme showing 58 budding yeast cell tracks across 16 time frames beside a migration table reporting path length and mean speed without interpolating gaps.">](docs/ASSAY_MEASUREMENTS.md) |
-| Follow one physical coordinate across orthogonal planes and 3D views within an explicit memory budget (ICBM152 T1 MRI, 0.5 mm isotropic, build 152). | Inspect frame-by-frame trajectories, path lengths, and speeds with gaps left explicit rather than interpolated (Cell-ACDC budding yeast, build 152). |
+| Follow one physical coordinate across orthogonal planes and a 3D MIP within a memory budget (ICBM152 T1 MRI, build 152). | Review 58 budding yeast tracks across 16 frames with path length and speed tables; gaps stay uninterpolated (Cell-ACDC, build 152). |
 
 <details>
 <summary>More views: multichannel stack, plate kinetics, whole-slide histology, and calibrated figure export</summary>
@@ -76,7 +76,7 @@ Adjust per-channel display contrast, compare views side by side, or detach panel
 
 </details>
 
-**Supported formats:** Loci opens TIFF, OME-TIFF, BigTIFF, OME-Zarr, native Imaris `.ims` (via HDF5, keeping GPL Bio-Formats outside the Apache-2.0 core), Aperio SVS, Hamamatsu NDPI, NIfTI, NRRD, CT/MR DICOM, Visium CytAssist (Space Ranger 2), and OrganoidTracker `.aut`. Microsoft Store `1.0.177.0` also lets you browse fields directly in supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, compare emission spectra on supported Leica scans, and export two-reference spectral maps. ND2, other supported CZI and LIF variants, and earlier builds use the optional Bio-Formats converter (separate Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). See [format coverage](docs/CAPABILITY_MATRIX.md) and [vendor conversion](docs/VENDOR_CONVERSION.md).
+**Supported formats:** Opens TIFF, OME-TIFF, BigTIFF, OME-Zarr, native Imaris `.ims` (via HDF5), Aperio SVS, Hamamatsu NDPI, NIfTI, NRRD, CT/MR DICOM, Visium CytAssist (Space Ranger 2), and OrganoidTracker `.aut`. Microsoft Store `1.0.177.0` also browses supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, plus emission spectra and two-reference spectral maps on supported Leica scans; ND2, other CZI/LIF variants, and earlier builds use optional Bio-Formats conversion (Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). See [format coverage](docs/CAPABILITY_MATRIX.md) and [vendor conversion](docs/VENDOR_CONVERSION.md).
 
 ## Model Zoo
 
@@ -86,22 +86,22 @@ Adjust per-channel display contrast, compare views side by side, or detach panel
   </a>
 </p>
 
-- **Disclosed before download:** Every model card lists required axes, calibration, checkpoint size, weight licence, and credited input/output previews before you fetch anything. Loci never downloads weights or executes model code silently.
-- **Coverage by release:** Microsoft Store `1.0.177.0` lists **91 selectable choices across 45 groups** (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup; weights download separately on request and platform runtimes vary). Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this public `main` source tree include **17 profiles (15 local)**; Mac beta 3 (`build 96`) includes **15 profiles (11 local)**.
-- **Run locally or import external results:** Run supported segmentation, spot detection, restoration, and tissue models locally after explicit setup, or import masks, tracks, and restored images produced in other tools.
+- **Inspect before downloading:** Model cards show expected inputs, licence terms, and credited input/output previews up front. Loci does not fetch weights or execute external model code silently.
+- **Coverage by release:** Microsoft Store `1.0.177.0` lists **91 choices across 45 groups** (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup; weights download separately on request and platform runtimes vary). Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this public `main` source tree include **17 profiles (15 local)**; Mac beta 3 (`build 96`) includes **15 profiles (11 local)**.
+- **Local runs or external imports:** Run supported segmentation, spot detection, restoration, and tissue models locally after setup, or import masks, tracks, and restored images from other tools.
 
 [Browse the interactive Model Zoo](https://sidd-bme.github.io/loci-app/models.html) · [Model setup, inputs & licences](docs/MODEL_LIBRARY.md) · [ONNX package contract](docs/MODEL_PACKAGE_FORMAT.md) · [Train & adapt in source](docs/TRAIN_AND_ADAPT.md)
 
 ## Terminal CLI and local MCP
 
-The desktop workbench, the bundled `loci` CLI, and Loci’s local stdio MCP server call the same Python engine contracts, verified for numerical parity in the [four-interface reproducibility harness](docs/REPRODUCIBILITY.md).
+The desktop workbench, bundled `loci` CLI, and local stdio MCP server share the local Python engine for supported operations, with bounded numerical parity checks in the [reproducibility harness](docs/REPRODUCIBILITY.md).
 
 <p align="center">
   <img src="site/media/cli-kidney.gif" width="760" alt="Terminal animation showing loci objects querying a saved mouse kidney study for objects between 50 and 100 square micrometers in both plain text and JSON formats.">
 </p>
 
 <p align="center">
-  <sub>Verbatim build 149 CLI excerpt on a CC0 mouse kidney stack (33 of 434 bright 4-connected regions matching 50–100 µm²; unreviewed regions do not establish cell identity).</sub>
+  <sub>Build 149 CLI excerpt on a CC0 mouse kidney stack (33 of 434 bright 4-connected regions in 50–100 µm²; unreviewed regions are not cell identities).</sub>
 </p>
 
 ```sh
@@ -109,7 +109,7 @@ The desktop workbench, the bundled `loci` CLI, and Loci’s local stdio MCP serv
 loci objects --project study.loci-study --area 50:100 --limit 3
 loci locate 41 --project study.loci-study
 
-# Inspect every engine operation available in your installed build
+# List named engine operations available in your installed build
 loci discover --json
 ```
 
@@ -137,9 +137,9 @@ When connecting an external assistant via **Analyze → Connect an assistant**, 
   </picture>
 </p>
 
-- **Isolated analysis worker:** Desktop builds bundle a frozen Python engine in its own process, so researchers never manage a Conda environment and heavy computation stays off the UI thread.
-- **Bounded memory and atomic saves:** Loci inspects chunk and pyramid metadata before allocating pixels, targeting an 8 GB laptop alongside workstations. Study writes and exports stage and verify before atomic publication, with standalone Python and R readers and SHA-256 manifests.
-- **Recoverable remote compute:** Optional [SSH, Slurm, and PBS workers](docs/REMOTE_WORKFLOW.md) disclose transfer scope up front and recover jobs across desktop restarts.
+- **Immutable sources and portable studies:** Original images stay read-only, while masks, settings, corrections, and verified exports live in a local `.loci-study` folder with standalone Python and R readers and SHA-256 manifests.
+- **Isolated Python engine:** Desktop builds bundle a frozen Python worker in its own process, avoiding Conda setup and keeping heavy compute off the UI thread.
+- **Bounded memory and remote compute:** Loci checks chunk and pyramid metadata before allocating pixels for 8 GB laptops and larger workstations, with optional recoverable [SSH, Slurm, and PBS workers](docs/REMOTE_WORKFLOW.md).
 
 **Where Loci fits:** Loci is built for researchers who want viewing, segmentation, linked plotting, provenance, and export in one local study. Specialized open-source tools remain the stronger choice for their core domains — [Fiji / ImageJ](https://imagej.net/software/fiji/) for 150+ built-in Bio-Formats readers and plugin breadth, [QuPath](https://qupath.readthedocs.io/en/stable/) for gigapixel slide-wide pathology and Groovy batching, [napari](https://napari.org/stable/) for interactive live Python/Dask prototyping, and [CellProfiler](https://cellprofiler.org/) for high-content multi-well screening at scale. Read the full source-linked comparison on **[Compare Loci with other tools](https://sidd-bme.github.io/loci-app/compare.html)**.
 
@@ -210,7 +210,7 @@ Loci is research software and is not intended for clinical diagnosis. Verify tha
 <details>
 <summary>Specimen, dataset, and capture credits</summary>
 
-Every workbench capture on this page shows real public microscopy, histology, MRI, spatial, or instrument data rendered in Loci (Apache-2.0). Full per-model licences, display notes, and dataset links live in the [specimen and model credit archive](https://sidd-bme.github.io/loci-app/media/credits.html) and [docs/media/tour/README.md](docs/media/tour/README.md).
+Workbench captures on this page show real public microscopy, histology, MRI, spatial, or instrument data rendered in Loci (Apache-2.0). Full per-model licences, display notes, and dataset links live in the [specimen and model credit archive](https://sidd-bme.github.io/loci-app/media/credits.html) and [docs/media/tour/README.md](docs/media/tour/README.md).
 
 - **Shoot apical meristem (`site/media/motion/shoot.webp`, build 173):** Galvan-Ampudia, C. S., Cerutti, G., Godin, C., &amp; Vernoux, T. (2020), *Arabidopsis thaliana* shoot apical meristem (`qDII-CLV3-DR5-LD-SAM4.czi`), [Zenodo 3737795](https://doi.org/10.5281/zenodo.3737795), CC BY 4.0.
 - **U2OS nuclei & linked plot (`site/media/motion/linked.webp`, build 173):** Caicedo et al. (2018), [BBBC039v1](https://bbbc.broadinstitute.org/BBBC039), plate 20630, well A02, CC0.
