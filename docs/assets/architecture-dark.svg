@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 292" width="900" height="292" role="img" aria-labelledby="title desc">
+  <title id="title">Loci architecture overview (dark theme)</title>
+  <desc id="desc">Desktop UI, loci CLI, and local stdio MCP share one main-process trust and study boundary, communicating over JSON-lines IPC with an isolated Python analysis engine that reads immutable source images and writes atomic study and SHA-256 export packages, with optional SSH, Slurm, or PBS remote workers.</desc>
+
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#72aea4"/>
+    </marker>
+    <marker id="arrow-muted-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8b949e"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .kicker { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; fill: #8b949e; }
+      .title { font-size: 14px; font-weight: 600; fill: #f1eee6; }
+      .sub { font-size: 12px; fill: #b4bcb7; }
+      .edge { font-size: 11px; font-weight: 600; fill: #72aea4; }
+      .edge-muted { font-size: 11px; font-weight: 500; fill: #9ba39e; }
+    </style>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect x="0.5" y="0.5" width="899" height="291" rx="12" fill="#121411" stroke="#2c322f"/>
+
+  <!-- Column headers -->
+  <text x="24" y="29" class="kicker">INTERFACES (SHARED CONTRACTS)</text>
+  <text x="276" y="29" class="kicker">TRUST &amp; STUDY BOUNDARY</text>
+  <text x="562" y="29" class="kicker">ISOLATED EXECUTION &amp; DATA</text>
+
+  <!-- Left column: 3 interfaces -->
+  <rect x="24" y="42" width="206" height="63" rx="8" fill="#1b1e1a" stroke="#2f3632"/>
+  <text x="38" y="68" class="title">Desktop workbench</text>
+  <text x="38" y="88" class="sub">Electron + React · sandboxed</text>
+
+  <rect x="24" y="115" width="206" height="63" rx="8" fill="#1b1e1a" stroke="#2f3632"/>
+  <text x="38" y="141" class="title"><tspan class="mono">loci</tspan> terminal CLI</text>
+  <text x="38" y="161" class="sub">Headless queries &amp; recipes</text>
+
+  <rect x="24" y="188" width="206" height="63" rx="8" fill="#1b1e1a" stroke="#2f3632"/>
+  <text x="38" y="214" class="title">Local stdio MCP</text>
+  <text x="38" y="234" class="sub">Scoped grants · preview hash</text>
+
+  <!-- Connectors left -> middle -->
+  <line x1="230" y1="73.5" x2="252" y2="73.5" stroke="#72aea4" stroke-width="1.4"/>
+  <line x1="230" y1="146.5" x2="272" y2="146.5" stroke="#72aea4" stroke-width="1.4" marker-end="url(#arrow-dark)"/>
+  <line x1="230" y1="219.5" x2="252" y2="219.5" stroke="#72aea4" stroke-width="1.4"/>
+  <line x1="252" y1="73.5" x2="252" y2="219.5" stroke="#72aea4" stroke-width="1.4"/>
+
+  <!-- Middle column: Trust & study boundary -->
+  <rect x="276" y="42" width="220" height="209" rx="8" fill="#162420" stroke="#3c6e63"/>
+  <text x="292" y="69" class="title">Main process &amp; policy gate</text>
+  <text x="292" y="89" class="sub">Context-isolated preload IPC</text>
+
+  <line x1="292" y1="104" x2="480" y2="104" stroke="#27443d" stroke-width="1"/>
+
+  <text x="292" y="128" class="sub">• Time-limited, revocable grants</text>
+  <text x="292" y="152" class="sub">• One-time preview approval</text>
+  <text x="292" y="176" class="sub">• Path containment &amp; study lock</text>
+  <text x="292" y="200" class="sub">• Local job tray &amp; recovery</text>
+  <text x="292" y="224" class="sub">• Opt-in weights (SHA-256)</text>
+
+  <!-- Connector middle -> right -->
+  <line x1="496" y1="88" x2="557" y2="88" stroke="#72aea4" stroke-width="1.5" marker-end="url(#arrow-dark)"/>
+  <text x="526" y="79" text-anchor="middle" class="edge mono">JSONL</text>
+
+  <!-- Right column: Isolated Python engine -->
+  <rect x="562" y="42" width="314" height="88" rx="8" fill="#1b1e1a" stroke="#72aea4" stroke-width="1.4"/>
+  <text x="578" y="69" class="title">Isolated Python engine (<tspan class="mono">engine/</tspan>)</text>
+  <text x="578" y="90" class="sub">NumPy · SciPy · OpenSlide · OME-Zarr</text>
+  <text x="578" y="111" class="sub">SimpleITK · PyTorch · ONNX (no pickle)</text>
+
+  <!-- Engine -> Sources & Outputs -->
+  <line x1="638" y1="130" x2="638" y2="152" stroke="#8b949e" stroke-width="1.3" marker-start="url(#arrow-muted-dark)"/>
+  <line x1="800" y1="130" x2="800" y2="152" stroke="#72aea4" stroke-width="1.3" marker-end="url(#arrow-dark)"/>
+
+  <!-- Immutable sources -->
+  <rect x="562" y="156" width="152" height="58" rx="8" fill="#1b1e1a" stroke="#2f3632"/>
+  <text x="576" y="180" class="title">Source images</text>
+  <text x="576" y="199" class="sub">Read-only · immutable</text>
+
+  <!-- Atomic outputs -->
+  <rect x="724" y="156" width="152" height="58" rx="8" fill="#1b1e1a" stroke="#2f3632"/>
+  <text x="738" y="180" class="title">Atomic outputs</text>
+  <text x="738" y="199" class="sub">.loci-study · SHA-256</text>
+
+  <!-- Optional remote worker bar -->
+  <rect x="562" y="224" width="314" height="34" rx="7" fill="#161916" stroke="#343b37" stroke-dasharray="4 3"/>
+  <text x="719" y="245" text-anchor="middle" class="edge-muted">Optional remote worker · explicit SSH / Slurm / PBS</text>
+
+  <!-- Footer caption bar -->
+  <text x="24" y="276" class="edge-muted">Display LUTs, gamma, and overviews never modify raw source intensities or saved numerical measurements.</text>
+</svg>

@@ -1,5 +1,16 @@
 # Install Loci
 
+## Windows x64 (Microsoft Store, 1.0.177.0)
+
+**Loci Imaging `1.0.177.0` (Store ID `9N9HLLK187WN`, released 29 December 2026)** is the recommended Store-signed package for 64-bit Windows on Intel or AMD processors.
+
+1. Open [Loci Imaging on the Microsoft Store](https://apps.microsoft.com/detail/9N9HLLK187WN) and select **Install**.
+2. Microsoft Store handles updates for Store installations, and you can check for updates in the Store.
+3. Save `.loci-study` directories and exports on a local NTFS drive rather than across Windows directory junctions or unstable network shares.
+4. To remove the app, choose **Settings → Apps → Installed apps → Loci Imaging → Uninstall**. Your studies, original images, and downloaded model files remain untouched unless you remove them separately.
+
+Store version `1.0.177.0` lists 91 Model Zoo choices across 45 groups (weights download separately on explicit request, and platform runtimes vary). It lets you browse fields directly in supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, while ND2 and other supported vendor variants remain available through optional Bio-Formats conversion (separate Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). For PCs without the Microsoft Store, use the [Windows x64 standalone beta 5 installer](#windows-x64-beta-5-unsigned) below.
+
 ## macOS (Apple silicon, beta 3)
 
 **Beta 3 (build 96) requires an Apple silicon Mac with macOS 14 or later.** The ZIP is 462,339,195 bytes (about 462 MB). The app uses an ad-hoc signature and is unnotarized.
