@@ -11,7 +11,7 @@
     "@electron/packager": "20.3.0",
     "@electron/rebuild": "4.2.0",
     "cacache@19.0.1": {
-      "tar": "8.0.5"
+      "tar": "8.2.3"
     },
     "extract-zip": "npm:@electron-internal/extract-zip@1.0.5",
     "node-gyp@11.5.0 || 12.4.0": {

@@ -5,6 +5,6 @@
   "license": "Apache-2.0",
   "main": "index.cjs",
   "dependencies": {
-    "tar-upstream": "npm:tar@8.0.5"
+    "tar-upstream": "npm:tar@8.2.3"
   }
 }
