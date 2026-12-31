@@ -1,6 +1,6 @@
 # Loci development beta
 
-**Recommended** identifies the published beta used in the installation guide. The
+Use the [installation guide](INSTALLATION.md) to choose a release. The
 [capability matrix](CAPABILITY_MATRIX.md) separates its features from changes in
 the current source. For a study in progress, record the version, build, operating
 system and model checkpoint before updating.
@@ -13,6 +13,31 @@ Apple notarization or independent publisher verification. The
 [trusted release checks](RELEASE_EVIDENCE.md#fail-closed-public-gate) remain
 separate. Only listed downloads are available. A source update does not replace
 an installer.
+
+## Mac Preview · build 177
+
+[Version v0.2.0-beta.6](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.6) · 31 December 2026 · Apple silicon, macOS 14 or later.
+
+This is the newest Mac download. It is ad hoc signed and unnotarized. Apple has not verified the publisher. Use [the installation guide](INSTALLATION.md#mac-preview-build-177) and try it on a copy of your study. The separate trusted distribution checks remain unmet.
+
+| Preview artifact | Identity |
+| --- | --- |
+| [Mac ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/Loci-0.2.0-beta.6-darwin-arm64.zip) | `Loci-0.2.0-beta.6-darwin-arm64.zip`, 492,229,249 bytes |
+| SHA-256 | `7f6a4e2af36bfdaddc337fdfb8f33759e0cf8c039272cee222fbb0e15f1be853` |
+| Build source | [`f6c52ca`](https://github.com/sidd-bme/loci-app/commit/f6c52ca3f1531054447d4fa8811aee1b109f07a1) |
+| Verification | [Checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/SHA256SUMS.txt), [packaged workflows](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/development-verification.json), [integrity and signing](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/macos-release-evidence.json) |
+| Dependencies | [Desktop inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/desktop.cdx.json), [engine inventory](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/engine.cdx.json), [licences](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/dependency-licences.zip) |
+| OpenSlide source | [Binary distribution 4.0.1.2](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/openslide_bin-4.0.1.2.tar.gz), [Python binding 1.4.6](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/openslide_python-1.4.6.tar.gz) |
+
+Select individual fields in supported Leica LIF and Zeiss CZI files, compare emission spectra on supported Leica scans, follow motion over time and export calibrated figures. The [Model Zoo](MODEL_LIBRARY.md) lists 91 choices in 45 groups. Weights are separate. Some workflows require external results or study-specific setup. Experimental Loci model weights are outside this release.
+
+On the build Mac, five packaged workflows passed after extracting the ZIP. Additional checks covered real LIF and CZI acquisitions, detached display and preprocessing with a kidney image, the Model Zoo and a custom ONNX model. These checks cover specific fixtures. They do not establish segmentation accuracy or a clean-Mac install. The minimum OS reflects the embedded native libraries.
+
+The full Python development environment still triggers the [Pillow ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). This Mac package excludes both ImageMath and its native extension. The build checks the embedded Python archive and the files on disk. The source audit remains active until a fixed Pillow release is available.
+
+## Microsoft Store · build 177
+
+[Loci Imaging 1.0.177.0](https://apps.microsoft.com/detail/9N9HLLK187WN) · 29 December 2026 · Windows x64. Microsoft handles signing and updates for this channel. [Store installation](INSTALLATION.md#windows-x64-microsoft-store-101770) and [standalone Setup](INSTALLATION.md#windows-x64-beta-5-unsigned) are separate downloads. The standalone installer stays at build 116.
 
 ## Windows x64 beta 5 · build 116
 
@@ -31,7 +56,7 @@ The hosted Windows runner verified the installed files, image display, export, r
 
 ## Mac Preview · build 99
 
-[Version v0.2.0-beta.4](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) is an optional Apple silicon Preview for macOS 14 and later. Beta 3 remains recommended. The Preview is ad-hoc signed and unnotarized. [Try it on a copy of a study](INSTALLATION.md#mac-preview-build-99).
+[Version v0.2.0-beta.4](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) is an optional Apple silicon Preview for macOS 14 and later. This earlier release remains available for reproducibility. The Preview is ad-hoc signed and unnotarized. [Try it on a copy of a study](INSTALLATION.md#mac-preview-build-99).
 
 | Preview artifact | Identity |
 | --- | --- |

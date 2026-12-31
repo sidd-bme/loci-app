@@ -227,7 +227,12 @@
     dialog.showModal();
   });
   dialog.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => image.focus({preventScroll:true}));
+  dialog.addEventListener('close', () => {
+    // A late close event must not steal focus from the next keyboard action.
+    if (!dialog.open && (document.activeElement === document.body || dialog.contains(document.activeElement))) {
+      image.focus({preventScroll:true});
+    }
+  });
   quiet.addEventListener('change', () => { run.hidden = quiet.matches; sync(); });
   document.addEventListener('visibilitychange',sync);
   new MutationObserver(sync).observe(document.body, {attributes:true, subtree:true, attributeFilter:['open']});

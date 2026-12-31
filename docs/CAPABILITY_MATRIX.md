@@ -10,17 +10,20 @@ sequence from opening an image to reopening a reviewed result.
 
 | Version | Availability |
 | --- | --- |
-| [**v0.2.0-beta.3 · build 96**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) | Apple silicon, macOS 14 or later. Recommended Mac ZIP, ad-hoc signed and unnotarized. |
+| [**Mac Preview · build 177**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.6) | Apple silicon, macOS 14 or later. Ad hoc signed and unnotarized. Try a study copy. |
+| [**v0.2.0-beta.3 · build 96**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) | Apple silicon, macOS 14 or later. Earlier Mac ZIP, ad hoc signed and unnotarized. |
 | [**Microsoft Store · build 177**](https://apps.microsoft.com/detail/9N9HLLK187WN) | Windows x64. The Store manages signing and updates. |
 | [**Windows x64 beta 5 · build 116**](https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md) | Unsigned per-user installer. Tested on Windows 11 x64 and in hosted Windows CI. |
-| [**Mac Preview · build 99**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) | Optional Apple silicon ZIP for macOS 14 or later. Ad-hoc signed and unnotarized. Use a copy of your study. |
+| [**Mac Preview · build 99**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) | Earlier Apple silicon ZIP for macOS 14 or later. Ad-hoc signed and unnotarized. Use a copy of your study. |
 | **Linux, Intel Mac and Windows ARM** | No installer in this release. Linux supports the engine and [prepared remote workers](REMOTE_WORKFLOW.md). |
 | **Development · build 177** | This source tree. Check the evidence for the exact app, platform and workflow before relying on a development build. |
 
 ## Model workflows by version
 
-The recommended Mac beta runs **11 of 15 profiles** after setup.
-Windows build 116 and the Mac Preview each run 15 of 17 profiles after setup. Development source runs **77 of 79**.
+Mac build 96 runs **11 of 15 profiles** after setup.
+Windows build 116 and Mac build 99 each run 15 of 17 profiles after setup.
+Mac Preview build 177 and Microsoft Store 1.0.177.0 offer 91 choices across 45 groups.
+The source inventory lists local workflows for **77 of 79**.
 **External result** means the model runs elsewhere and Loci opens its output.
 Each profile has its own runtime, checkpoint, licence and [platform limits](MODEL_LIBRARY.md).
 

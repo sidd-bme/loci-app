@@ -16,7 +16,7 @@
     <a href="https://sidd-bme.github.io/loci-app/updates.html">Releases</a>
   </p>
   <p>
-    <sub>Apache-2.0 · Windows Store 1.0.177.0 &amp; macOS beta 3 · Local Python engine</sub>
+    <sub>Apache-2.0 · Windows Store 1.0.177.0 &amp; Mac Preview beta 6 · Local Python engine</sub>
   </p>
 </div>
 
@@ -33,19 +33,20 @@
 Open a fluorescence stack, segment cells on a membrane channel, measure raw signal in a second reporter channel, and click a point on the plot to inspect the cell behind it. Works offline on your own computer with no cloud account or Conda setup.
 
 > [!NOTE]
-> **Released builds vs. source and previews:** Captures below include development builds 152–173. Check [Download](#download) and the [capability matrix](docs/CAPABILITY_MATRIX.md) for what ships in Microsoft Store `1.0.177.0`, Mac beta 3 (`build 96`), Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this `main` source tree.
+> Screenshots include development builds 152–173. The [capability matrix](docs/CAPABILITY_MATRIX.md) lists what each download supports. For reproducible work, record the build, model and checkpoint you used.
 
 ## Download
 
 | Platform & channel | Version | Model Zoo | Signing & updates | Link |
 | --- | --- | --- | --- | --- |
 | **Windows x64** *(Recommended)* | `1.0.177.0` *(29 Dec 2026)* | 91 choices in 45 groups *(weights separate, runtimes vary)* | Store-signed · updates via Microsoft Store | [**Microsoft Store**](https://apps.microsoft.com/detail/9N9HLLK187WN) |
-| **macOS Apple silicon** *(Recommended)* | `0.2.0-beta.3` *(build 96)* | 15 profiles *(11 local after setup)* | Ad-hoc signed, unnotarized ZIP (462 MB, macOS 14+) | [**Download ZIP**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) |
+| **macOS Apple silicon** *(Preview)* | `0.2.0-beta.6` *(build 177)* | 91 choices in 45 groups *(weights separate, runtimes vary)* | Ad hoc signed, unnotarized ZIP (492 MB, macOS 14+) | [**Download ZIP**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/Loci-0.2.0-beta.6-darwin-arm64.zip) |
 | **Windows x64** *(Standalone)* | `0.2.0-beta.5` *(build 116)* | 17 profiles *(15 local after setup)* | Unsigned Setup (506 MB) for PCs without Store | [**Download Setup**](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.5/Loci-0.2.0-beta.5-win32-x64-Setup.exe) |
-| **macOS Apple silicon** *(Preview)* | `0.2.0-beta.4` *(build 99)* | 17 profiles *(15 local after setup)* | Optional ad-hoc signed ZIP (468 MB); use on a study copy | [**Preview notes**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) |
 | **Linux, Intel Mac, Windows ARM** | Source engine | — | No desktop installer; Linux runs the engine & remote workers | [**Remote & build docs**](docs/REMOTE_WORKFLOW.md) |
 
-[Installation & SHA-256 verification](docs/INSTALLATION.md) · [What’s new in 1.0.177.0](https://sidd-bme.github.io/loci-app/updates.html) · [Capability matrix](docs/CAPABILITY_MATRIX.md) · [Release records](docs/RELEASE_STATUS.md)
+**Mac Preview** · Apple has not notarized this build. [Verify the ZIP](docs/INSTALLATION.md#mac-preview-build-177) and open a copy of your study. Earlier Mac releases remain available for [build 99](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) and [build 96](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
+
+[Installation & SHA-256 verification](docs/INSTALLATION.md) · [What’s new in build 177](https://sidd-bme.github.io/loci-app/updates.html) · [Capability matrix](docs/CAPABILITY_MATRIX.md) · [Release records](docs/RELEASE_STATUS.md)
 
 **Try it offline.** Choose **Try a synthetic example** on the opening screen to follow the [first study walkthrough](docs/workflows/FIRST_STUDY.md) — measure known shapes, edit a mask, and save a study without downloading models.
 
@@ -76,7 +77,7 @@ Adjust per-channel contrast, compare views side by side, or detach panels onto a
 
 </details>
 
-**Supported formats:** Opens TIFF, OME-TIFF, BigTIFF, OME-Zarr, native Imaris `.ims` (via HDF5), Aperio SVS, Hamamatsu NDPI, NIfTI, NRRD, CT/MR DICOM, Visium CytAssist (Space Ranger 2), and OrganoidTracker `.aut`. Microsoft Store `1.0.177.0` also browses supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, plus emission spectra and two-reference spectral maps on supported Leica scans; ND2, other CZI/LIF variants, and earlier builds use optional Bio-Formats conversion (Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). See [format coverage](docs/CAPABILITY_MATRIX.md) and [vendor conversion](docs/VENDOR_CONVERSION.md).
+**Supported formats:** Opens TIFF, OME-TIFF, BigTIFF, OME-Zarr, native Imaris `.ims` (via HDF5), Aperio SVS, Hamamatsu NDPI, NIfTI, NRRD, CT/MR DICOM, Visium CytAssist (Space Ranger 2), and OrganoidTracker `.aut`. Mac Preview build 177 and Microsoft Store `1.0.177.0` also open supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, plus emission spectra and two-reference spectral maps on supported Leica scans. ND2, other CZI/LIF variants, and earlier builds use optional Bio-Formats conversion (Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). See [format coverage](docs/CAPABILITY_MATRIX.md) and [vendor conversion](docs/VENDOR_CONVERSION.md).
 
 ## Model Zoo
 
@@ -87,7 +88,7 @@ Adjust per-channel contrast, compare views side by side, or detach panels onto a
 </p>
 
 - **Inspect before downloading:** Model cards show expected inputs, licence terms, and credited input/output previews up front. Loci does not fetch weights or execute external model code silently.
-- **Coverage by release:** Microsoft Store `1.0.177.0` lists **91 choices across 45 groups** (from 79 engine profiles, including 2 external-result routes and 1 study-specific setup; weights download separately on request and platform runtimes vary). Windows standalone beta 5 (`build 116`), Mac Preview (`build 99`), and this public `main` source tree include **17 profiles (15 local)**; Mac beta 3 (`build 96`) includes **15 profiles (11 local)**.
+- **Coverage by release.** Mac Preview build 177, Microsoft Store 1.0.177.0 and the matching source offer **91 choices across 45 groups** from 79 engine profiles. Two profiles import external results and one requires study-specific setup. Windows standalone build 116 and Mac build 99 offer 17 profiles each. Mac build 96 offers 15.
 - **Local runs or external imports:** Run supported segmentation, spot detection, restoration, and tissue models locally after setup, or import masks, tracks, and restored images from other tools.
 
 [Browse the interactive Model Zoo](https://sidd-bme.github.io/loci-app/models.html) · [Model setup, inputs & licences](docs/MODEL_LIBRARY.md) · [ONNX package contract](docs/MODEL_PACKAGE_FORMAT.md) · [Train & adapt in source](docs/TRAIN_AND_ADAPT.md)
@@ -188,11 +189,11 @@ Loci is research software and is not intended for clinical diagnosis. Verify tha
   license = {Apache-2.0}
 }
 
-@software{loci_workbench_beta3,
+@software{loci_workbench_beta6,
   title   = {Loci: Local-first Biomedical Imaging Workbench},
-  version = {0.2.0-beta.3 (build 96, macOS Apple silicon)},
+  version = {0.2.0-beta.6 (build 177, macOS Apple silicon)},
   year    = {2026},
-  url     = {https://sidd-bme.github.io/loci-app/},
+  url     = {https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.6},
   license = {Apache-2.0}
 }
 

@@ -80,6 +80,13 @@ async function visit(page, hash = '', { waitForFonts = true } = {}) {
   if (waitForFonts) await page.waitForFunction(() => document.fonts.status === 'loaded');
 }
 
+async function visitMixer(page) {
+  await visit(page, '#cross-channel');
+  // The registered layers load on intersection. Font and poster layout can
+  // move the field between initial fragment navigation and that first paint.
+  await page.locator('#cross-channel .mix-field').scrollIntoViewIfNeeded();
+}
+
 function twoFrames(page) {
   return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
@@ -557,7 +564,7 @@ async function exerciseDownloadsAndCitation(page) {
   assert.ok((await storeLinks.count()) >= 2, 'Microsoft Store link present in hero and download matrix');
   for (const selector of ['.hero-downloads a', '.download-table tbody tr a']) {
     const links = page.locator(selector);
-    assert.match(await links.nth(0).getAttribute('href'), /beta\.3-darwin-arm64\.zip$/);
+    assert.match(await links.nth(0).getAttribute('href'), /beta\.6-darwin-arm64\.zip$/);
     assert.equal(await links.nth(1).getAttribute('href'), 'https://apps.microsoft.com/detail/9N9HLLK187WN');
   }
   await page.locator('#builds > summary').click();
@@ -570,6 +577,7 @@ async function exerciseDownloadsAndCitation(page) {
   assert.equal(await checksumDetails.evaluate(el => el.open), false, 'SHA-256 checksums start collapsed');
   await checksumDetails.locator('summary').click();
   const checksumText = await checksumDetails.innerText();
+  assert.ok(checksumText.includes('7f6a4e2af36bfdaddc337fdfb8f33759e0cf8c039272cee222fbb0e15f1be853'), 'Mac beta 6 ZIP checksum');
   assert.ok(checksumText.includes('2e7159e04d42fa24dc2861ec47b5846026963ad463c909958c68c13e78da3d32'), 'Mac beta 3 SHA-256 inside disclosure');
   assert.ok(checksumText.includes('e7592c468f98eb0c02632e7ad7ecacd0e44a8488104f23ede4da3cb6c0d6770c'), 'Win beta 5 SHA-256 inside disclosure');
 
@@ -581,8 +589,8 @@ async function exerciseDownloadsAndCitation(page) {
   assert.equal(await citeSelect.getAttribute('data-dd-enhanced'), 'true', 'citation selector uses custom dropdown');
   await page.locator('.citation-text summary').click();
   assert.ok(await citeCode.isVisible());
-  assert.equal(await citeSelect.inputValue(), 'mac-96');
-  assert.match(await citeCode.innerText(), /0\.2\.0-beta\.3/);
+  assert.equal(await citeSelect.inputValue(), 'mac-177');
+  assert.match(await citeCode.innerText(), /0\.2\.0-beta\.6 \(build 177/);
   await citeTrigger.click();
   await page.locator('#cite-version-menu [role="option"][data-value="store-177"]').click();
   assert.match(await citeCode.innerText(), /1\.0\.177\.0/);
@@ -945,6 +953,9 @@ try {
       const other = await page.request.get(new URL('media/nuclei/01-compact.json', base).href);
       await page.route('**/nuclei/24-compact.json', route => route.fulfill({response:other}));
       await page.reload({waitUntil:'domcontentloaded'});
+      // Scroll restoration on reload can precede layout of the sections above.
+      // Enter the lazy field again before testing the replacement response.
+      await field.locator('.nucleus-stage').scrollIntoViewIfNeeded();
       await probe.waitFor();
       await field.locator('[data-field="24"]').click();
       await field.locator('.probe-error:visible').waitFor();
@@ -1497,7 +1508,7 @@ try {
     await visit(page, '#download');
     await page.locator('.over-download .to-cover').waitFor();
     const platforms = page.locator('.download-actions .platform');
-    assert.match(await platforms.first().getAttribute('href'), /beta\.3-darwin-arm64\.zip$/);
+    assert.match(await platforms.first().getAttribute('href'), /beta\.6-darwin-arm64\.zip$/);
     assert.equal(await platforms.last().getAttribute('href'), 'https://apps.microsoft.com/detail/9N9HLLK187WN');
     const rows = page.locator('.download-row');
     assert.equal(await rows.count(), 5);
@@ -1686,7 +1697,7 @@ try {
   });
 
   await check('channel agent enters colour, drags the knob and yields to touch', {viewport:PHONE,hasTouch:true}, async page => {
-    await visit(page,'#cross-channel');
+    await visitMixer(page);
     const mixer = page.locator('.mix');
     const rows = mixer.locator('.mix-row');
     const slider = rows.first().locator('input[type=range]');
@@ -1721,7 +1732,7 @@ try {
     page.on('request', request => {
       if (/measurement\/(labels\.webp|membrane\.webp|actin-raw|object-)|measurement-lab\.js/.test(request.url())) retired.push(request.url());
     });
-    await visit(page,'#cross-channel');
+    await visitMixer(page);
     const mixer = page.locator('.mix[data-loaded]');
     await mixer.waitFor();
     assert.ok(await mixer.locator('.mix-pet svg').isHidden());
@@ -1747,7 +1758,12 @@ try {
     await page.locator('.mix-dialog[open]').waitFor();
     assert.equal(await snapshot('.mix-dialog canvas'),hidden);
     await page.keyboard.press('Escape');
-    await mixer.locator('.mix-restore').press('Space');
+    await page.locator('.mix-dialog').waitFor({state:'hidden'});
+    const reset = mixer.locator('.mix-restore');
+    await reset.press('Space');
+    await twoFrames(page);
+    assert.ok(await reset.evaluate(button => button === document.activeElement));
+    assert.ok(await page.locator('.mix-dialog').isHidden());
     assert.equal(await snapshot(field),original);
     assert.deepEqual(retired,[]);
   });
@@ -1756,8 +1772,8 @@ try {
     await page.route('**/media/motion/colony.svg', route => route.fulfill({
       contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg"/>',
     }));
-    await visit(page,'#cross-channel');
-    await page.locator('.mix-fallback a').waitFor();
+    await visitMixer(page);
+    await page.locator('#cross-channel[data-unavailable] .mix-fallback a').waitFor();
     assert.ok(await page.locator('.mix-panel').isHidden());
     await page.locator('.mix-field img').evaluate(img => img.decode());
     assert.ok(await page.locator('.mix-field img').isVisible());
@@ -2032,6 +2048,8 @@ try {
     assert.match(await releases.nth(1).innerText(), /Windows.*Microsoft Store/);
     const updatesText = await page.locator('main').innerText();
     assert.ok(updatesText.includes('1.0.177.0'));
+    assert.ok(updatesText.includes('0.2.0-beta.6 (177)'));
+    assert.ok(updatesText.includes('31 December 2026'));
     assert.ok(updatesText.includes('29 December 2026'));
     assert.ok(!updatesText.includes('Pending release'), 'Store 1.0.177.0 release date is populated');
     assert.ok(updatesText.includes('1.0.124.0'));

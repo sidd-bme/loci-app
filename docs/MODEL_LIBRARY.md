@@ -2,7 +2,7 @@
 
 Open **Model Zoo** on the welcome screen, **File → Model Zoo…** in a study, or **Model Zoo…** in **Analyze → Segment & measure**, and search by task, specimen or modality.
 
-In the [development catalog](CAPABILITY_MATRIX.md#model-workflows-by-version), **Runs in Loci** has 77 profiles with 89 local model choices. Related checkpoints share a tile. Search or switch to **List view** to see individual profiles. The public installer has a smaller catalog.
+In the [build 177 catalog](CAPABILITY_MATRIX.md#model-workflows-by-version), **Runs in Loci** has 77 profiles with 89 local model choices. Related checkpoints share a tile. Search or switch to **List view** to see individual profiles. Mac Preview build 177 and Microsoft Store 1.0.177.0 share this catalog. Older installers, including standalone Windows build 116, have fewer profiles. Individual runtimes vary by platform.
 
 **Import results** opens existing Mesmer labels or an N2V2 SEM restoration. To run a related task in Loci, try InstanSeg for fluorescence or the PyTorch N2V2 model for SEM. These use different weights. Check the inputs and output type before switching.
 

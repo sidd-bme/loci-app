@@ -11,9 +11,31 @@
 
 Store version `1.0.177.0` lists 91 Model Zoo choices across 45 groups (weights download separately on explicit request, and platform runtimes vary). It lets you browse fields directly in supported Leica LIF (scalar 8-/16-bit LIF v2 planar) and directly covered Zeiss CZI scenes without free mosaic assembly, while ND2 and other supported vendor variants remain available through optional Bio-Formats conversion (separate Java JDK 11+ and pinned Bio-Formats `8.5.0` JAR). For PCs without the Microsoft Store, use the [Windows x64 standalone beta 5 installer](#windows-x64-beta-5-unsigned) below.
 
+## Mac Preview (build 177)
+
+**Beta 6 runs on Apple silicon with macOS 14 or later.** This is a development preview with an ad hoc signature. Apple has not notarized it or verified the publisher. Keep your earlier app and original study together, then try this version on a **copy** of the study.
+
+1. Download [the Mac ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/Loci-0.2.0-beta.6-darwin-arm64.zip) (492,229,249 bytes) and [SHA256SUMS.txt](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.6/SHA256SUMS.txt) from the [beta 6 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.6).
+2. In Terminal, run the following command in the download folder.
+
+   ```sh
+   shasum -a 256 Loci-0.2.0-beta.6-darwin-arm64.zip
+   ```
+
+   Compare the result with both the published checksum and the digest below. Discard the download if they differ.
+
+   ```text
+   7f6a4e2af36bfdaddc337fdfb8f33759e0cf8c039272cee222fbb0e15f1be853
+   ```
+
+3. Extract the ZIP into a separate folder and quit any earlier version before opening Loci. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) and your institution’s policy. A checksum confirms the file matches the release. It cannot verify a publisher.
+4. Start with **Try a synthetic example** or open a study copy. To go back, quit the preview and open the original study in your previous version.
+
+Build 177 adds direct field selection for supported Leica LIF and Zeiss CZI data, alongside emission profiles for supported Leica scans. Browse 91 Model Zoo choices in 45 groups. Model weights are separate, and availability depends on the platform, runtime and licence. See the [model guide](MODEL_LIBRARY.md) and [verification record](RELEASE_STATUS.md#mac-preview--build-177).
+
 ## macOS (Apple silicon, beta 3)
 
-**Beta 3 (build 96) requires an Apple silicon Mac with macOS 14 or later.** The ZIP is 462,339,195 bytes (about 462 MB). The app uses an ad-hoc signature and is unnotarized.
+This earlier release remains available for reproducibility. **Beta 3 (build 96) requires an Apple silicon Mac with macOS 14 or later.** The ZIP is 462,339,195 bytes (about 462 MB). The app uses an ad-hoc signature and is unnotarized.
 
 1. Download [`Loci-0.2.0-beta.3-darwin-arm64.zip`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/Loci-0.2.0-beta.3-darwin-arm64.zip) and [`SHA256SUMS.txt`](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.3/SHA256SUMS.txt) from the [beta 3 release](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3).
 2. In Terminal, open the folder containing the ZIP and run the following command.
@@ -33,7 +55,7 @@ Store version `1.0.177.0` lists 91 Model Zoo choices across 45 groups (weights d
 
 ## Mac Preview (build 99)
 
-Beta 3 is the recommended Mac download. To try the grouped tools and new model workflows, use this optional Preview on a **copy** of your study. It requires Apple silicon and macOS 14 or later. The app is ad-hoc signed and unnotarized. Apple has not verified the publisher.
+Build 99 is an earlier Preview. Open a **copy** of your study. It requires Apple silicon and macOS 14 or later. The app is ad-hoc signed and unnotarized. Apple has not verified the publisher.
 
 1. Download [the Preview ZIP](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/Loci-0.2.0-beta.4-darwin-arm64.zip) (468,417,758 bytes) and its [checksums](https://github.com/sidd-bme/loci-app/releases/download/v0.2.0-beta.4/SHA256SUMS.txt). Keep the beta 3 app in its existing folder.
 2. Run the command below from the download folder. Compare the result with both the published checksum file and the digest shown here. Discard the ZIP if they differ.
@@ -88,6 +110,6 @@ Open **File → Model Zoo…**, choose a profile and read the input and setup in
 
 **Beta 3** imports results from Mesmer, N2V2, CARE Planaria and OrganoidTracker. Generate those results in the publisher’s software first. For example, CARE Planaria can use the CSBDeep Fiji plugin.
 
-**Windows build 116** and the **Mac Preview** run CARE Planaria restoration and OrganoidTracker nuclear position detection locally after setup. Import lineage graphs separately. Mesmer and N2V2 still require external results. See the [Model Zoo guide](MODEL_LIBRARY.md) for platform support and optional runtimes.
+**Windows build 116** and **Mac build 99** run CARE Planaria restoration and OrganoidTracker nuclear position detection locally after setup. Import lineage graphs separately. Mesmer and N2V2 still require external results. See the [Model Zoo guide](MODEL_LIBRARY.md) for platform support and optional runtimes.
 
 **F1** opens the user manual inside Loci. The [CLI guide](CLI.md) covers terminal workflows. Linux, Windows ARM and Intel Mac installers are unavailable. [Release status](RELEASE_STATUS.md)

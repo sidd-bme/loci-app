@@ -1691,6 +1691,13 @@
   url     = {https://sidd-bme.github.io/loci-app/},
   license = {Apache-2.0}
 }`,
+      'mac-177': `@software{loci_workbench_beta6,
+  title   = {Loci: Local-first Biomedical Imaging Workbench},
+  version = {0.2.0-beta.6 (build 177, macOS Apple silicon)},
+  year    = {2026},
+  url     = {https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.6},
+  license = {Apache-2.0}
+}`,
       'mac-96': `@software{loci_workbench_beta3,
   title   = {Loci: Local-first Biomedical Imaging Workbench},
   version = {0.2.0-beta.3 (build 96, macOS Apple silicon)},
@@ -1701,7 +1708,7 @@
     };
 
     function sync() {
-      const text = RECORDS[select.value] || RECORDS['mac-96'];
+      const text = RECORDS[select.value] || RECORDS['mac-177'];
       pre.textContent = text;
       copyBtn.dataset.copy = text;
     }
