@@ -23,8 +23,8 @@ MAX_WHEEL_BYTES = 128 << 20
 MAX_TRAINING_WHEEL_BYTES = 896 << 20
 TRAINING_SCHEMA = "loci.compute-training-bundle/v1"
 TRAINING_PINS = {
-    "cpu": "b879ec4dd53f146118edcea7929b191d3110841d0bc7224b0a9a74a680621095",
-    "cu126": "b7f0d15cd9b4192b7cf93435b06a77373a3eeece2b5b2176d0859a880309696b",
+    "cpu": "46da16297fda7cfe4e01c9f29cc78be0e6ae3e9ff7e696fa74204c2e870539de",
+    "cu126": "7c73e91bd1d6bcf04354c65b4107e714b3810a2f5ad4f6c1cf2e5e75e591d39e",
 }
 # Two exact upstream wheels include Python startup hooks. Inspect their bytes
 # before upload and disable both in the new venv before its next invocation.
@@ -53,12 +53,12 @@ _WHEEL = re.compile(
 # Reviewed engine/uv.lock core wheel records, excluding the independently built
 # engine. Regenerate for review with scripts/build_compute_bundle.py --print-pins.
 DEPENDENCY_PINS = {
-    ("3.11", "2.28"): "b55e1fbfac76338139709974000b7b2b8b96f549fb6ec19ba4e68ce40a82f787",
-    ("3.11", "2.34"): "68ea99a5ab2e30491fd26c48ed74a7343a36ab6df708dd94d6df9926d4748b40",
-    ("3.12", "2.28"): "aed95f7ddfdda14fd22de17984d4edd44b874aec4c9e83a7ae6e21126c03e732",
-    ("3.12", "2.34"): "ddb730e96af04d025765c4e70a26848a3335199095a2d93493d00244246ba007",
-    ("3.13", "2.28"): "57f4f4c680b1c156f9b966a4604d4a2be4399a613c1b8a6356aa1ff6ebcb3788",
-    ("3.13", "2.34"): "63c692ea5129a379e2f01c7f523f42cd079fe626ce33f9b4b113d3cb4f53040e",
+    ("3.11", "2.28"): "c4d71eb0c4d0bd89c53036e08df6067edbade3437f7b52859e13d97cf5d113d9",
+    ("3.11", "2.34"): "031a6554fe2885a9a6b6852e81dc3e93b787f3be45d145ba57c5ada6a77db808",
+    ("3.12", "2.28"): "881e2b8ee3533188c7fe13923e21e05c41e718be4915eeb526f6f72daa0224ea",
+    ("3.12", "2.34"): "514be3d938bd178cd5794db4853327d9ff41b20dce1c3610791dd05fd4afe412",
+    ("3.13", "2.28"): "a43cc308f402756c8dabbea8a62610b024ae0766ccb7314a56959738d6618238",
+    ("3.13", "2.34"): "6901c057fd608ba4216575105789691d5d6c2d37286b727fda6686be25fc09bf",
 }
 
 
