@@ -133,6 +133,7 @@ uv build --offline --wheel --out-dir "$qa_root/compute-engine"
   --copy-metadata onnxruntime \
   --copy-metadata PyYAML \
   --copy-metadata mcp \
+  --exclude-module PIL.ImageMath --exclude-module PIL._imagingmath \
   --exclude-module matplotlib \
   --exclude-module pandas \
   --exclude-module tkinter \

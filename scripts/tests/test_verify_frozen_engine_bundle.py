@@ -119,7 +119,7 @@ def core_bundle(tmp_path, monkeypatch):
     monkeypatch.setattr(
         verify_frozen_engine_bundle, "_frozen_modules", lambda _: modules
     )
-    verify_frozen_engine_bundle._verify_core_contents(executable, {})
+    verify_frozen_engine_bundle._verify_profile_contents(executable, {}, profile="core")
     return executable, modules
 
 
@@ -145,26 +145,64 @@ def test_core_rejects_extracted_runtime_files(core_bundle, entry):
     with pytest.raises(
         verify_frozen_engine_bundle.BundleVerificationError, match="optional runtime"
     ):
-        verify_frozen_engine_bundle._verify_core_contents(executable, {})
+        verify_frozen_engine_bundle._verify_profile_contents(
+            executable, {}, profile="core"
+        )
 
 
 def test_core_rejects_aliased_metadata_and_embedded_modules(core_bundle):
     executable, modules = core_bundle
-    check = verify_frozen_engine_bundle._verify_core_contents
+    check = verify_frozen_engine_bundle._verify_profile_contents
     error = verify_frozen_engine_bundle.BundleVerificationError
     with pytest.raises(error, match="optional distribution metadata"):
-        check(executable, {"segment-anything": ("1.0", Path("renamed.dist-info"))})
+        check(
+            executable,
+            {"segment-anything": ("1.0", Path("renamed.dist-info"))},
+            profile="core",
+        )
     modules.append("torch.nn.functional")
     with pytest.raises(error, match="optional runtime"):
-        check(executable, {})
+        check(executable, {}, profile="core")
     modules.clear()
     with pytest.raises(error, match="Incomplete"):
-        check(executable, {})
+        check(executable, {}, profile="core")
     modules.append("loci_engine.worker")
     with zipfile.ZipFile(executable.parent / "_internal/base_library.zip", "a") as lib:
         lib.writestr("cellpose/models.pyc", b"fixture")
     with pytest.raises(error, match="optional runtime"):
-        check(executable, {})
+        check(executable, {}, profile="core")
+
+
+@pytest.mark.parametrize("profile", ["core", "full"])
+@pytest.mark.parametrize("module", ["PIL.ImageMath", "PIL._imagingmath"])
+def test_rejects_embedded_imagemath(core_bundle, profile, module):
+    executable, modules = core_bundle
+    modules.append(module)
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="ImageMath"
+    ):
+        verify_frozen_engine_bundle._verify_profile_contents(
+            executable, {}, profile=profile
+        )
+
+
+@pytest.mark.parametrize("profile", ["core", "full"])
+@pytest.mark.parametrize(
+    "name", ["_imagingmath.cpython-312-darwin.so", "_imagingmath.cp312-win_amd64.pyd"]
+)
+def test_rejects_extracted_imagemath(core_bundle, profile, name):
+    executable, modules = core_bundle
+    directory = executable.parent / "_internal/PIL"
+    directory.mkdir()
+    (directory / "_imaging.cpython-312-darwin.so").write_bytes(b"fixture")
+    modules.append("PIL.ImageOps")
+    check = verify_frozen_engine_bundle._verify_profile_contents
+    check(executable, {}, profile=profile)
+    (directory / name).write_bytes(b"fixture")
+    with pytest.raises(
+        verify_frozen_engine_bundle.BundleVerificationError, match="ImageMath"
+    ):
+        check(executable, {}, profile=profile)
 
 
 @pytest.mark.parametrize(

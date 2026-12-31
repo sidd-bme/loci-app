@@ -197,31 +197,42 @@ def _frozen_modules(executable: Path) -> list[str]:
         ) from exc
 
 
-def _verify_core_contents(
-    executable: Path, metadata: dict[str, tuple[str, Path]]
+def _verify_profile_contents(
+    executable: Path, metadata: dict[str, tuple[str, Path]], *, profile: str
 ) -> None:
     forbidden = CORE_EXCLUDED_DISTRIBUTIONS.intersection(metadata)
-    if forbidden:
+    if profile == "core" and forbidden:
         raise BundleVerificationError(
             f"Frozen core contains optional distribution metadata: {sorted(forbidden)}"
         )
+
+    def check_entry(name: str) -> None:
+        # Loci does not use Pillow ImageMath. Check both the Python module
+        # in the PYZ and the native extension (CVE-2026-137940).
+        if re.search(
+            r"(?:^|[./\\])(?:imagemath|_imagingmath)(?:[./\\]|$)", name, re.IGNORECASE
+        ):
+            raise BundleVerificationError(f"Frozen worker contains ImageMath: {name}")
+        if profile == "core":
+            _check_core_entry(name)
+
     for item in executable.parent.rglob("*"):
-        _check_core_entry(item.name)
+        check_entry(item.name)
         if item.is_symlink():
-            _check_core_entry(str(item.readlink()))
+            check_entry(str(item.readlink()))
     stdlib = executable.parent / "_internal" / "base_library.zip"
     _require_regular_nonempty(stdlib, "Frozen Python library is missing")
     try:
         with zipfile.ZipFile(stdlib) as library:
             for name in library.namelist():
-                _check_core_entry(name)
+                check_entry(name)
     except zipfile.BadZipFile as exc:
         raise BundleVerificationError("Invalid frozen Python library") from exc
     modules = _frozen_modules(executable)
     if "loci_engine.worker" not in modules:
         raise BundleVerificationError("Incomplete frozen Python module inventory")
     for name in modules:
-        _check_core_entry(name)
+        check_entry(name)
 
 
 def _verify_pe_x64(executable: Path) -> None:
@@ -731,9 +742,8 @@ def verify_bundle(
     metadata = _distribution_metadata(internal)
     verified_versions: dict[str, str] = {}
     notices = dict(REQUIRED_DISTRIBUTION_NOTICES)
-    if profile == "core":
-        _verify_core_contents(executable, metadata)
-    else:
+    _verify_profile_contents(executable, metadata, profile=profile)
+    if profile == "full":
         _verify_sam_source(internal)
         notices.update(FULL_DISTRIBUTION_NOTICES)
         if platform_name in {"darwin", "win32"}:

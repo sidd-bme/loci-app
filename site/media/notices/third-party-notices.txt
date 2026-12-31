@@ -39,7 +39,7 @@ artifact identity, upstream source and qualification scope.
 | OpenSlide Python 1.4.6 | LGPL-2.1-only with BSD, MIT, and public-domain example assets; see its exact distribution licence files |
 | OpenSlide binary bundle 4.0.1.2 | LGPL-2.1 and the per-library terms shipped in its `licenses` directory; see the distribution boundary below |
 | Zarr 3.1.6 | MIT |
-| numcodecs 0.16.5 and its bundled codecs | MIT plus the codec licence files shipped by the distribution |
+| numcodecs 0.16.6 and its bundled codecs | MIT plus the codec licence files shipped by the distribution |
 | Model Context Protocol Python SDK 2.2.0 | MIT |
 | ONNX 1.22.0 | Apache-2.0 and its distribution `NOTICE` |
 | ONNX Runtime 1.29.0 | MIT plus `ThirdPartyNotices.txt` |
