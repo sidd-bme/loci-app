@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import type { ViewerChannel } from "./ImageViewport";
 
@@ -43,10 +43,10 @@ function hasValidPhysicalGeometry(source: ResearchSource): boolean {
 }
 
 export function SourceExportPanel({ api, source, selection, channels, channelNames, projection, onError,
-  defaultDpi = 300 }: {
+  resultRegion = false, viewReady = true, defaultDpi = 300 }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection;
   channels: ViewerChannel[]; channelNames?: string[]; projection: "plane" | "max" | "mean";
-  onError: (message: string) => void; defaultDpi?: number;
+  onError: (message: string) => void; defaultDpi?: number; resultRegion?: boolean; viewReady?: boolean;
 }) {
   const [format, setFormat] = useState<"png" | "tiff">("png");
   const [scope, setScope] = useState<"overview" | "whole" | "region">("overview");
@@ -68,6 +68,11 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
     setLayout("merge"); setInvertGrayscale(false);
     setChannelLabels({});
   }, [source.id, source.sha256]);
+  const regionUnavailable = scope === "region" && selection.level !== 0;
+  useLayoutEffect(() => {
+    generation.current++; setReceipt(""); setBusy(false);
+  }, [selection.x, selection.y, selection.width, selection.height, selection.t, selection.z, selection.c, selection.z_stop,
+    selection.level, resultRegion, projection, scope, format, channels]);
   const calibration = source.metadata.physical_calibration;
   const hasPhysicalScale = source.metadata.sample_semantics !== "RGBA" &&
     (source.metadata.geometry ? hasValidPhysicalGeometry(source) : Boolean(
@@ -82,7 +87,6 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
   const isSplitLayout = layout !== "merge";
   const needsChannelLabels = channelLegend || isSplitLayout;
   const splitBlocked = isSplitLayout && !canSplitChannels;
-  const showSplitReason = (hasScalarChannels || isSplitLayout) && !canSplitChannels;
   const resolvedChannelLabel = (channel: number) =>
     channelLabels[channel] ?? defaultChannelLabel(source, channel, channelNames);
   const tooLarge = format === "png" && scope === "region" &&
@@ -90,10 +94,11 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
   const splitPngTooLarge = format === "png" && scope === "region" && isSplitLayout &&
     (visibleChannels.length + 1) * selection.width * selection.height > 32 * 1024 * 1024;
   const exportView = async () => {
-    if (!api.exportSourceView || busy || tooLarge || splitPngTooLarge || !dpiValid || splitBlocked) return;
+    if (!api.exportSourceView || !viewReady || busy || regionUnavailable || tooLarge || splitPngTooLarge || !dpiValid || splitBlocked) return;
     const token = generation.current; setBusy(true); setReceipt("");
     try {
-      const { z_stop, ...plane } = selection;
+      const { x, y, width, height, level, c, z, t, z_stop } = selection;
+      const plane = { x, y, width, height, level, c, z, t };
       const dimensions = source.metadata.dimensions ?? { x: source.metadata.shape?.at(-1) ?? 1,
         y: source.metadata.shape?.at(-2) ?? 1 };
       const fullPlane = { ...plane, x: 0, y: 0, width: dimensions.x, height: dimensions.y, level: 0 };
@@ -115,7 +120,7 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
           figure: figurePayload } :
         { source_id: source.id,
           selection: projection === "plane" ? (scope === "whole" ? fullPlane : plane) :
-            { ...(scope === "whole" ? fullPlane : selection), z_stop },
+            { ...(scope === "whole" ? fullPlane : plane), z_stop },
           channels, ...(projection === "plane" ? {} : { projection }),
           figure: figurePayload };
       const result = await api.exportSourceView({
@@ -126,6 +131,7 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
     finally { if (token === generation.current) setBusy(false); }
   };
   return <details className="source-export research-panel"><summary>Export rendered image</summary>
+    {resultRegion && <p>Source at Z {selection.z + 1}, T {selection.t + 1}. Result overlay excluded.</p>}
     <label>Format<select aria-label="Rendered export format" value={format} onChange={(event) => {
       const next = event.target.value as "png" | "tiff"; setFormat(next);
       setScope(next === "png" ? "overview" : "whole"); setReceipt("");
@@ -133,10 +139,13 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
     <label>Extent<select aria-label="Rendered export extent" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}>
       {format === "png" ? <option value="overview">Whole image (up to 1024 px)</option> :
         <option value="whole">Whole selected plane at full resolution</option>}
-      <option value="region">Analysis region at source resolution</option>
+      <option value="region" disabled={selection.level !== 0}>{resultRegion ? "Result" : "Analysis"} region at source resolution</option>
     </select></label>
-    {(hasScalarChannels || isSplitLayout) && <label>Layout<select aria-label="Rendered export layout" value={layout}
-      aria-describedby={showSplitReason ? splitReasonId : undefined}
+    {scope === "region" && !regionUnavailable && <small className="source-export-bounds">
+      {selection.width.toLocaleString()} × {selection.height.toLocaleString()} px at X {selection.x.toLocaleString()}, Y {selection.y.toLocaleString()}
+    </small>}
+    {(canSplitChannels || isSplitLayout) && <label>Layout<select aria-label="Rendered export layout" value={layout}
+      aria-describedby={splitBlocked ? splitReasonId : undefined}
       onChange={(event) => {
         const next = event.target.value as typeof layout;
         setLayout(next);
@@ -147,7 +156,7 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
       <option value="channels-and-merge-row" disabled={!canSplitChannels}>Grayscale channels + merge (row)</option>
       <option value="channels-and-merge-column" disabled={!canSplitChannels}>Grayscale channels + merge (column)</option>
     </select></label>}
-    {showSplitReason && <p id={splitReasonId} className="research-derived-notice">
+    {splitBlocked && <p id={splitReasonId} className="research-derived-notice">
       Show at least two channels to include grayscale panels.
     </p>}
     {isSplitLayout && <label><span><input aria-label="Invert grayscale channel panels" type="checkbox"
@@ -192,10 +201,12 @@ export function SourceExportPanel({ api, source, selection, channels, channelNam
     {isSplitLayout
       ? <p>Panels use the current display settings. For raw values, use Export scientific data.</p>
       : <p>{format === "png" ? "8-bit display RGB with rendering provenance." :
-          "16-bit display RGB with rendering provenance."} Uses display settings; excludes raw values and annotations.</p>}
+          "16-bit display RGB with rendering provenance."} Excludes raw values and annotations.</p>}
+    {regionUnavailable && <p>This region is on a reduced-resolution level. Choose the whole image or a full-resolution region.</p>}
     {tooLarge && <p className="research-derived-notice">Draw a region no larger than 2048 × 2048 pixels for a source-resolution PNG.</p>}
     {splitPngTooLarge && <p className="research-derived-notice">This PNG exceeds the image size limit. Choose a smaller region or export TIFF.</p>}
-    <button type="button" disabled={busy || tooLarge || splitPngTooLarge || !channels.length || !api.exportSourceView ||
+    <button type="button" title={!viewReady ? "Waiting for the selected plane" : undefined}
+      disabled={!viewReady || busy || regionUnavailable || tooLarge || splitPngTooLarge || !channels.length || !api.exportSourceView ||
       !dpiValid || splitBlocked || (channelLegend && !canLegend) ||
       (needsChannelLabels && visibleChannels.some((entry) =>
         !resolvedChannelLabel(entry.channel).trim()))}

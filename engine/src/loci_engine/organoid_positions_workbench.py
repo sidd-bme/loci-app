@@ -210,13 +210,15 @@ def preview(w, request, job_id, publication_guard=None):
         if publication_guard:
             publication_guard()
         job = w.project.job(job_id)
+        if job.get("owner") is not None:
+            from .agent_zoo_native import require_owned_native_job
+
+            require_owned_native_job(job, publication_guard, OPERATION, request)
         if job["state"] != "running" or job["cancel_requested"]:
             raise InterruptedError("Position detection cancelled")
-        if (
-            job["operation"] != OPERATION
-            or job.get("owner") is not None
-            or canonical_json(job["request"].get("task_request")) != canonical_json(request)
-        ):
+        if job["operation"] != OPERATION or canonical_json(
+            job["request"].get("task_request")
+        ) != canonical_json(request):
             raise ValueError("Choose the running preview for this exact source region")
 
     check(True)

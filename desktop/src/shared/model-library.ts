@@ -1,6 +1,6 @@
 import { ORGANOID_POSITIONS_ARCHIVE, ORGANOID_POSITIONS_CHECKPOINT_SHA256, ORGANOID_POSITIONS_MODEL_ID } from "./organoid-positions";
 import { nativeZooModels } from "./native-zoo";
-import { MICROSAM_WEIGHTS, type MicrosamId } from "./microsam";
+import { MICROSAM_FAMILY_TITLE, MICROSAM_WEIGHTS, type MicrosamId } from "./microsam";
 import { CARE_PLANARIA_DEMO } from "./care-planaria";
 import { mindGrabArchive } from "./mindgrab";
 import {
@@ -13,12 +13,15 @@ import {
 } from "./model-registry";
 import { NUCLEI_MODEL_INSTALL } from "./nuclei-model-install";
 import { DYNACELL_NUCLEUS } from "./dynacell";
+import type { SpecialistId } from "./specialists";
+import { specialistEntries, specialistLinks, type SpecialistLinkId } from "./specialist-catalog";
 
 // The platform comes from isolated preload for the catalog. Installation independently
 // selects the archive in the main process. The offline guide describes both runtimes.
 const MINDGRAB_ARCHIVE = mindGrabArchive(typeof window === "undefined" ? undefined : window.loci?.platform);
 
 export type ModelLibraryId =
+  | SpecialistId
   | "livecell-phase-contrast"
   | "mouse-embryo-live-3d"
   | "spotiflow-fluo-live"
@@ -37,19 +40,22 @@ export type ModelLibraryId =
   | "bioimageio-nuclei-boundary-onnx"
   | "puma-tissue-cpu";
 
-export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam" | MicrosamId | import("./stardist2d").StarDist2DId | import("./spotiflow").SpotiflowId;
+export type ModelLibrarySelectionId = ModelLibraryId | "cellpose-sam" | MicrosamId | import("./stardist2d").StarDist2DId | import("./spotiflow").SpotiflowId | import("./spotiflow3d").Spotiflow3DId;
 
 export type ModelLibraryTaskCategory =
   | "detect"
   | "segment"
   | "virtual-stain"
   | "restore"
+  | "score"
   | "track";
 
 export type ModelLibraryTaskFilter = "all" | ModelLibraryTaskCategory;
 
 export type ModelLibraryLinkId =
+  | SpecialistLinkId
   | "livecell-release"
+  | "incucyte-example"
   | "evican-data"
   | "evican-paper"
   | "embryo-record-doi"
@@ -61,6 +67,8 @@ export type ModelLibraryLinkId =
   | "spotiflow-paper"
   | "spotiflow-data"
   | "spotiflow-code"
+  | "spotmax-yeast"
+  | "spotmax-paper"
   | "instanseg-release"
   | "instanseg-paper"
   | "instanseg-example"
@@ -112,6 +120,11 @@ export type ModelLibraryLinkId =
   | "cellpose-2021-paper"
   | "micro-sam-tiny-card"
   | "micro-sam-large-card"
+  | "micro-sam-em-tiny-card"
+  | "micro-sam-em-base-card"
+  | "micro-sam-em-large-card"
+  | "micro-sam-em-example"
+  | "micro-sam-em-training"
   | "micro-sam-v202-registry"
   | "micro-sam-bioimageio-card"
   | "micro-sam-upstream-registry"
@@ -162,6 +175,8 @@ export type ModelLibraryVerificationKind =
   | "unvalidated-candidate-files-verified";
 
 export type ModelLibraryWorkbenchRouteKind =
+  | "specialist"
+  | "compare-tracks"
   | "livecell-segment"
   | "embryo-boundary"
   | "care-planaria-restore"
@@ -273,6 +288,7 @@ export interface ModelLibraryEntry {
     readonly inspectorLocation: string;
   };
   readonly importRoute?: ModelLibraryEntry["workbenchRoute"];
+  readonly localAlternative?: ModelLibraryId;
   readonly catalogInstall?: ModelLibraryCatalogInstall;
   readonly artifact: ModelLibraryArtifactIdentity;
   readonly rights: ModelLibraryRightsSummary;
@@ -347,11 +363,14 @@ export const MODEL_LIBRARY_TASK_LABELS: Readonly<Record<ModelLibraryTaskCategory
     "virtual-stain": "Virtual stain",
     restore: "Restore",
     track: "Track",
+    score: "Profile cells",
   });
 
 export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, string>> =
   deepFreeze({
+    ...specialistLinks,
     "livecell-release": "https://zenodo.org/records/6647688",
+    "incucyte-example": "https://doi.org/10.5281/zenodo.25233833",
     "evican-data": "https://doi.org/10.17617/3.AJBV1S",
     "evican-paper": "https://doi.org/10.1093/bioinformatics/btaa225",
     "embryo-record-doi": "https://doi.org/10.5281/zenodo.7774490",
@@ -362,6 +381,8 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "spotiflow-release": "https://github.com/weigertlab/spotiflow-models/releases/tag/0.6.0",
     "spotiflow-paper": "https://doi.org/10.1038/s41592-025-02662-x",
     "spotiflow-data": "https://doi.org/10.5281/zenodo.14914082",
+    "spotmax-yeast": "https://doi.org/10.6019/S-BIAD3750",
+    "spotmax-paper": "https://doi.org/10.1126/sciadv.adw3811",
     "spotiflow-code": "https://github.com/weigertlab/spotiflow/tree/0.6.5",
     "instanseg-release": "https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1",
     "instanseg-paper": "https://doi.org/10.1101/2024.09.04.611150",
@@ -415,6 +436,11 @@ export const MODEL_LIBRARY_OFFICIAL_LINKS: Readonly<Record<ModelLibraryLinkId, s
     "cellpose-2021-paper": "https://doi.org/10.1038/s41592-020-01018-x",
     "micro-sam-tiny-card": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
     "micro-sam-large-card": "https://bioimage.io/#/artifacts/idealistic-rat/v3",
+    "micro-sam-em-tiny-card": "https://bioimage.io/#/artifacts/greedy-whale/v3",
+    "micro-sam-em-base-card": "https://bioimage.io/#/artifacts/noisy-ox/v3",
+    "micro-sam-em-large-card": "https://bioimage.io/#/artifacts/humorous-crab/v3",
+    "micro-sam-em-example": "https://doi.org/10.5281/zenodo.10043461",
+    "micro-sam-em-training": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/doc/datasets/em_organelles_v2.md",
     "micro-sam-v202-registry": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
     "micro-sam-bioimageio-card": "https://bioimage.io/#/artifacts/diplomatic-bug/v3",
     "micro-sam-upstream-registry":
@@ -602,7 +628,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
   {
     id: "micro-sam-vit-b-lm",
     title: "μSAM Light Microscopy Generalist",
-    subtitle: "Box-prompted masks for light microscopy",
+    subtitle: "Box-prompted masks on a single plane",
     taskCategory: "segment",
     filterGroup: "local",
     executionMode: "optional-local-profile",
@@ -613,16 +639,21 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     verificationDetail: "The native workflow checks the exact released checkpoint. Each saved mask records the prompt and source plane.",
     outputSummary: "One binary mask on the native image grid, with its prompt and source binding.",
     target: "One object selected by a box",
-    modalitySummary: "One native scalar light microscopy plane",
+    modalitySummary: "One scalar light or electron microscopy plane",
     taskLabel: "2D box prompt",
-    modalityTags: ["2D light microscopy", "Box prompt"],
+    modalityTags: ["2D light microscopy", "2D electron microscopy", "Box prompt"],
     summary: "Draw a box around an object and save the predicted mask on the original source plane.",
-    cardSummary: "Outline one object using a box drawn on a light microscopy image.",
+    cardSummary: "Outline one object in light microscopy or a mitochondrion or nucleus in electron microscopy.",
     publisherBadge: "BioImage.IO, diplomatic-bug",
-    searchTerms: ["usam", "micro-sam", "microsam", "vit_b_lm", "vit_t_lm", "vit_l_lm", "diplomatic-bug", "faithful-chicken", "idealistic-rat", "box prompt", "2d", "tiff handoff", "bioimage.io"],
+    searchTerms: [
+      MICROSAM_FAMILY_TITLE, "usam", "micro-sam", "microsam", "box prompt", "2d", "tiff handoff", "bioimage.io",
+      "vit_b_lm", "vit_t_lm", "vit_l_lm", "diplomatic-bug", "faithful-chicken", "idealistic-rat", "DAPI",
+      "vit_t_em_organelles", "vit_b_em_organelles", "vit_l_em_organelles", "greedy-whale", "noisy-ox", "humorous-crab",
+      "mitochondria", "mitochondrion", "nuclei", "FIB-SEM", "TEM", "U2-OS",
+    ],
     taskSummary: "Preview the boundary on the source image. Change checkpoint size while keeping your box. Each saved mask is a separate result.",
     inputContract: "One complete level-0 native scalar uint8, uint16 or float32 plane, from 2 to 4,096 pixels per side and at most 4,194,304 pixels. A prompt is an ordered XYXY box in zero-based pixel-centre coordinates.",
-    lociPathway: "In Analyze, choose Tiny, Base or Large. Install just that checkpoint, draw a box and preview the mask. Save it to review or edit.",
+    lociPathway: "Choose the microscopy type and model size. Install that checkpoint, draw a box and preview the mask. Save it to review or edit.",
     workbenchRoute: {
       kind: "microsam-segment",
       actionLabel: "Segment with a box",
@@ -1062,7 +1093,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       digestBasisLabel: "Loci verifies the publisher's exact TorchScript checkpoint.", runtimeRequirement: "Loci CPU PyTorch with BioImage.CPP watershed"},
     rights: {codeLicense: "See the BioImage.IO model record and decoder notices.", weightsLicense: "CC BY 4.0 (Constantin Pape)",
       trainingDataLineage: "LIVECell phase-contrast collection (Edlund et al.). The training images have separate noncommercial terms.",
-      redistribution: "Loci downloads the checkpoint on request. The illustrated independent field is from EVICAN under CC BY 4.0.",
+      redistribution: "Loci downloads the checkpoint on request. Paul and Wang provided the illustrated Incucyte field under CC BY 4.0.",
       commercialUse: "Review the checkpoint and underlying data terms for the intended use."},
     limitations: ["On one held-out A172 field, 43 of 97 annotated cells in the central crop matched a prediction at IoU ≥ 0.5. In a higher-magnification EVICAN crop, no predicted instance matched any of eight annotated cells at that threshold.",
       "Object measurements are clipped to the analysis region. Predictions need review on each new acquisition."],
@@ -1249,7 +1280,8 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     taskLabel: "2D instance segmentation",
     modalityTags: ["multiplex immunofluorescence", "nuclear marker", "membrane marker"],
     summary: "Mesmer uses two aligned markers to estimate cell or nuclear boundaries in tissue sections. Choose a single compartment for each return.",
-    cardSummary: "Outline whole cells or nuclei in multiplex tissue sections.",
+    cardSummary: "Open existing Mesmer labels for a multiplex tissue section. Mesmer requires separate DeepCell access.",
+    localAlternative: "instanseg-fluorescence",
     publisherBadge: "DeepCell model 9",
     searchTerms: ["Mesmer", "TissueNet", "PanopticNet", "DAPI", "membrane", "cytoplasm"],
     taskSummary: "Predict cell interiors and centers, then use watershed to assign instance IDs.",
@@ -1622,7 +1654,8 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     target: "Cellular ultrastructure", modalitySummary: "2D scanning electron microscopy", taskLabel: "Blind-spot denoising",
     modalityTags: ["Electron microscopy", "2D", "Denoising"],
     summary: "Predicts the intensity of a noisy pixel from its surroundings. N2V2 changes the U-Net and pixel replacement rule to reduce checkerboard artifacts.",
-    cardSummary: "Inspect the effect of blind-spot denoising on fine structure in a scanning electron micrograph.",
+    cardSummary: "Open a denoised SEM image from the older Keras model. The version in Loci uses a different checkpoint.",
+    localAlternative: "n2v2-sem-torch",
     publisherBadge: "Human Technopole, N2V2", searchTerms: ["N2V", "Noise2Void", "SEM", "electron microscopy", "self-supervised", "restoration", "ultrastructure"],
     taskSummary: "Estimates a continuous single-channel intensity image on the input grid. The reference package uses the median replacement strategy and BlurPool.",
     inputContract: "One scalar SEM image. The published BioImage.IO test tensors use float32 BYXC with shape 1 × 256 × 256 × 1. Save the external estimate as a scalar TIFF with the intended source geometry.",
@@ -1665,7 +1698,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
     summary: "Spotiflow finds spot peaks and refines their positions with a learned displacement field. The fluo_live model was trained on fluorescent telomere and TERRA datasets.",
     cardSummary: "Locate fluorescent puncta and inspect each detection on the acquired image.",
     publisherBadge: "Weigert Lab, Spotiflow",
-    searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live", "live cells", "general", "HybISS", "synthetic", "synth_complex", "in situ sequencing"],
+    searchTerms: ["Spotiflow", "telomere", "TERRA", "puncta", "spots", "subpixel", "HeLa", "fluo_live", "live cells", "general", "HybISS", "synthetic", "synth_complex", "in situ sequencing", "3D stack", "smFISH", "smfish_3d", "synth_3d", "yeast", "MDN1", "SUT509"],
     taskSummary: "Inspect spot centres, detection probabilities and interpolated intensities. Save the detections to revisit individual pixels or count spots inside a reviewed mask.",
     inputContract: "Choose a full native fluorescence plane with 64 to 1,024 pixels along each axis and a uint8, uint16 or float32 channel. Coordinates are zero-based Y and X in source pixels.",
     lociPathway: "Open Detected points, set up the CPU model and preview the active channel. Save the preview to keep the complete point table. Existing Spotiflow CSV files can also be opened here.",
@@ -1704,6 +1737,7 @@ export const MODEL_LIBRARY_ENTRIES: readonly Readonly<ModelLibraryEntry>[] = dee
       linkDescriptor("spotiflow-code", "Spotiflow 0.6.5", "repository", "github.com"),
     ],
   },
+  ...specialistEntries(),
 ]);
 
 export function isModelLibraryId(value: unknown): value is ModelLibraryId {

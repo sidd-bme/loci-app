@@ -121,6 +121,9 @@ class _DicomHeader:
     slope: float
     intercept: float
     photometric: str
+    pixel_representation: int
+    bits_allocated: int | None = None
+    bits_stored: int | None = None
 
 
 @dataclass(frozen=True)
@@ -524,6 +527,19 @@ def _read_dicom_header(path: Path) -> _DicomHeader:
         photometric = _metadata(reader, "0028|0004")
         if photometric not in {"MONOCHROME1", "MONOCHROME2"}:
             raise MedicalImageError("Only MONOCHROME1 or MONOCHROME2 DICOM pixels are supported")
+        if _metadata(reader, "0028|3000", required=False) is not None:
+            raise MedicalImageError("Nonlinear DICOM Modality LUT sequences are unsupported")
+        raw_pixel_rep = _metadata(reader, "0028|0103", required=False)
+        if raw_pixel_rep is None:
+            pixel_rep = 0
+        elif raw_pixel_rep in {"0", "1"}:
+            pixel_rep = int(raw_pixel_rep)
+        else:
+            raise MedicalImageError("Unsupported DICOM Pixel Representation")
+        raw_bits_alloc = _metadata(reader, "0028|0100", required=False)
+        raw_bits_stored = _metadata(reader, "0028|0101", required=False)
+        bits_allocated = int(raw_bits_alloc) if raw_bits_alloc is not None else None
+        bits_stored = int(raw_bits_stored) if raw_bits_stored is not None else None
         position = _dicom_numbers(_metadata(reader, "0020|0032"), 3, "Image Position Patient")
         orientation = _dicom_numbers(_metadata(reader, "0020|0037"), 6, "Image Orientation Patient")
         spacing = _dicom_numbers(_metadata(reader, "0028|0030"), 2, "Pixel Spacing")
@@ -550,6 +566,9 @@ def _read_dicom_header(path: Path) -> _DicomHeader:
             slope=slope,
             intercept=intercept,
             photometric=photometric or "",
+            pixel_representation=pixel_rep,
+            bits_allocated=bits_allocated,
+            bits_stored=bits_stored,
         )
     except MedicalImageError:
         raise
@@ -587,6 +606,13 @@ def _dicom_plan(source: Sequence[str | os.PathLike[str]]) -> _DicomPlan:
         raise MedicalImageError(
             "The selected DICOM files contain mixed photometric interpretations"
         )
+    if any(header.pixel_representation != first.pixel_representation for header in headers):
+        raise MedicalImageError("The selected DICOM files contain mixed pixel representations")
+    if any(
+        header.bits_allocated != first.bits_allocated or header.bits_stored != first.bits_stored
+        for header in headers
+    ):
+        raise MedicalImageError("The selected DICOM files contain mixed bit depth declarations")
     if len({header.sop_instance_uid for header in headers}) != len(headers):
         raise MedicalImageError("The selected DICOM series contains duplicate SOP instances")
     frame_uids = {header.frame_uid for header in headers}
@@ -651,16 +677,22 @@ def _dicom_plan(source: Sequence[str | os.PathLike[str]]) -> _DicomPlan:
         frame="LPS",
     )
     shape = (len(sorted_headers), first.size_xy[1], first.size_xy[0])
-    series = {
+    rescale_applied = not math.isclose(first.slope, 1.0) or not math.isclose(first.intercept, 0.0)
+    series: dict[str, Any] = {
         "modality": first.modality,
         "slice_count": len(sorted_headers),
         "photometric_interpretation": first.photometric,
         "rescale_slope": first.slope,
         "rescale_intercept": first.intercept,
-        "rescale_applied": not math.isclose(first.slope, 1.0)
-        or not math.isclose(first.intercept, 0.0),
+        "rescale_applied": rescale_applied,
         "output_dtype": "float64",
     }
+    if first.photometric == "MONOCHROME1":
+        series["decoder_polarity_inversion"] = True
+        series["pixel_representation"] = "signed" if first.pixel_representation == 1 else "unsigned"
+        series["value_semantics"] = (
+            "gdcm-monochrome1-inverted-rescaled" if rescale_applied else "gdcm-monochrome1-inverted"
+        )
     return _DicomPlan(tuple(header.path for header in sorted_headers), shape, geometry, series)
 
 
@@ -743,6 +775,61 @@ def _single_source(source):
         yield _safe_file(path)
 
 
+MedicalFileIdentities = tuple[tuple[str, int, int, int, int, int], ...]
+
+
+def medical_file_identities(
+    source: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
+) -> MedicalFileIdentities:
+    """Return stat identity tuples for every file belonging to a medical source.
+
+    Covers single NIfTI/NRRD files, detached ``.nhdr`` payload sidecars (via
+    re-reading the header plan), and every slice file in a DICOM series.
+    Never relies on root directory timestamps alone.
+    """
+    if isinstance(source, (str, os.PathLike)):
+        candidate = Path(source).expanduser()
+        if candidate.is_symlink():
+            raise MedicalImageError("Symlink medical sources are not allowed for stat verification")
+        resolved = _safe_file(candidate)
+        _, files, _ = _file_plan(resolved)
+    else:
+        if not isinstance(source, Sequence) or not source:
+            raise MedicalImageError("DICOM series stat verification requires explicit slice files")
+        resolved_list: list[Path] = []
+        for item in source:
+            if not isinstance(item, (str, os.PathLike)):
+                raise MedicalImageError("Each DICOM slice path must be a path")
+            candidate = Path(item).expanduser()
+            if candidate.is_symlink():
+                raise MedicalImageError("Symlink DICOM slice files are not allowed")
+            resolved_list.append(_safe_file(candidate))
+        files = tuple(resolved_list)
+    identities: list[tuple[str, int, int, int, int, int]] = []
+    for path in files:
+        if path.is_symlink():
+            raise MedicalImageError("Symlink medical payload files are not allowed")
+        try:
+            st = path.stat()
+        except OSError:
+            raise MedicalImageError(
+                "The selected medical source changed or became unreadable"
+            ) from None
+        if not os.path.isfile(path):
+            raise MedicalImageError("The selected medical source is not a regular file")
+        identities.append(
+            (
+                str(path),
+                st.st_dev,
+                st.st_ino,
+                st.st_size,
+                st.st_mtime_ns,
+                getattr(st, "st_ctime_ns", 0),
+            )
+        )
+    return tuple(identities)
+
+
 def inspect_medical(
     source: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
 ) -> MedicalInspection:
@@ -808,8 +895,25 @@ def read_medical(
     region: tuple[slice, ...] | None = None,
     expected_identity: str | MedicalInspection | None = None,
     max_decoded_bytes: int = DEFAULT_MAX_DECODED_BYTES,
+    verify_mode: str = "strict",
+    expected_file_identities: MedicalFileIdentities | None = None,
 ) -> MedicalVolume:
     """Read a finite scalar array, enforcing identity and memory bounds before pixel decode."""
+    if verify_mode not in {"strict", "stat"}:
+        raise MedicalImageError("Medical verification mode must be strict or stat")
+    if verify_mode == "stat":
+        if not isinstance(expected_identity, MedicalInspection) or expected_file_identities is None:
+            raise MedicalImageError(
+                "Identity-checked medical navigation requires an inspected identity and file stats"
+            )
+        return _read_medical(
+            source,
+            region,
+            expected_identity,
+            max_decoded_bytes,
+            verify_mode="stat",
+            expected_file_identities=expected_file_identities,
+        )
     if isinstance(source, (str, os.PathLike)):
         # Inspect and decode the very same snapshot, including the final hash.
         with _single_source(source) as path:
@@ -817,26 +921,51 @@ def read_medical(
     return _read_medical(source, region, expected_identity, max_decoded_bytes)
 
 
-def _read_medical(source, region, expected_identity, max_decoded_bytes) -> MedicalVolume:
+def _read_medical(
+    source,
+    region,
+    expected_identity,
+    max_decoded_bytes,
+    *,
+    verify_mode: str = "strict",
+    expected_file_identities: MedicalFileIdentities | None = None,
+) -> MedicalVolume:
     library = _require_sitk()
-    inspection = _inspect_file(source)[0] if isinstance(source, Path) else inspect_medical(source)
-    expected = (
-        expected_identity.source_identity
-        if isinstance(expected_identity, MedicalInspection)
-        else expected_identity
-    )
-    if expected is not None and expected != inspection.source_identity:
-        raise MedicalImageError(
-            "The medical source identity no longer matches the inspected source"
+    if verify_mode == "stat":
+        assert isinstance(expected_identity, MedicalInspection)
+        assert expected_file_identities is not None
+        if medical_file_identities(source) != expected_file_identities:
+            raise MedicalImageError(
+                "The medical source identity no longer matches the inspected source"
+            )
+        inspection = expected_identity
+        single_path = _safe_file(source) if isinstance(source, (str, os.PathLike)) else None
+    else:
+        inspection = (
+            _inspect_file(source)[0] if isinstance(source, Path) else inspect_medical(source)
         )
+        expected = (
+            expected_identity.source_identity
+            if isinstance(expected_identity, MedicalInspection)
+            else expected_identity
+        )
+        if expected is not None and expected != inspection.source_identity:
+            raise MedicalImageError(
+                "The medical source identity no longer matches the inspected source"
+            )
+        single_path = source if isinstance(source, Path) else None
     starts, sizes, normalized = _normalize_region(region, inspection.shape)
 
     if inspection.format == "dicom-series":
-        plan = _dicom_plan(source)  # type: ignore[arg-type]
+        if verify_mode == "stat":
+            assert expected_file_identities is not None
+            dicom_files = tuple(Path(entry[0]) for entry in expected_file_identities)
+        else:
+            dicom_files = _dicom_plan(source).files  # type: ignore[arg-type]
         selected_bytes = math.prod(sizes) * np.dtype("float64").itemsize
         _check_memory(inspection.estimated_decoded_bytes, max_decoded_bytes, eager=True)
         reader = library.ImageSeriesReader()
-        reader.SetFileNames([str(path) for path in plan.files])
+        reader.SetFileNames([str(path) for path in dicom_files])
         reader.SetOutputPixelType(library.sitkFloat64)
         reader.MetaDataDictionaryArrayUpdateOff()
         reader.LoadPrivateTagsOff()
@@ -864,9 +993,10 @@ def _read_medical(source, region, expected_identity, max_decoded_bytes) -> Medic
         else:
             geometry = decoded_geometry
         _check_memory(selected_bytes, max_decoded_bytes, eager=False)
-        source_files = plan.files
+        source_files = dicom_files
     else:
-        path = source
+        assert single_path is not None
+        path = single_path
         _, source_files, eager = _file_plan(path)
         selected_bytes = math.prod(sizes) * np.dtype(inspection.dtype).itemsize
         guarded_bytes = inspection.estimated_decoded_bytes if eager else selected_bytes
@@ -897,11 +1027,18 @@ def _read_medical(source, region, expected_identity, max_decoded_bytes) -> Medic
         raise MedicalImageError("The decoded medical pixels have an unsupported scalar dtype")
     if not np.isfinite(array).all():
         raise MedicalImageError("Non-finite medical image voxels are unsupported")
-    identity_after, _ = _hash_files(source_files)
-    if identity_after != inspection.source_identity:
-        raise MedicalImageError(
-            "The medical source changed during pixel decode; the result was rejected"
-        )
+    if verify_mode == "stat":
+        assert expected_file_identities is not None
+        if medical_file_identities(source) != expected_file_identities:
+            raise MedicalImageError(
+                "The medical source changed during pixel decode; the result was rejected"
+            )
+    else:
+        identity_after, _ = _hash_files(source_files)
+        if identity_after != inspection.source_identity:
+            raise MedicalImageError(
+                "The medical source changed during pixel decode; the result was rejected"
+            )
     return MedicalVolume(
         array=array,
         geometry=geometry,

@@ -26,6 +26,7 @@ from loci_engine.remote_compute import (
 )
 from loci_engine.research_project import ResearchProject, canonical_json
 from loci_engine.research_remote import ResearchRemoteError, execute_remote
+from loci_engine.research_remote_results import RemoteResultsError
 from loci_engine.workbench import Workbench
 
 FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -393,6 +394,18 @@ def _save_and_stage(
     return project, workbench, staged
 
 
+def test_remote_profile_reports_missing_revision_without_echoing_input(tmp_path: Path) -> None:
+    _, wb, _ = _project(tmp_path)
+    request = _profile_request(tmp_path)
+    del request["expected_revision"]
+    request["private-key-name"] = "private-value"
+    with pytest.raises(ResearchRemoteError, match="expected_revision") as error:
+        execute_remote(wb, "profile_save", request)
+    assert "remote_profile_list" in str(error.value)
+    assert "private" not in str(error.value)
+    assert execute_remote(wb, "profile_list", {})["profiles"] == []
+
+
 def test_profile_dto_redacts_manual_paths_and_uses_fixed_saved_resources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -423,8 +436,9 @@ def test_profile_dto_redacts_manual_paths_and_uses_fixed_saved_resources(
     workbench.close()
 
 
+@pytest.mark.parametrize("agent_attach", [False, True])
 def test_complete_remote_lifecycle_preserves_request_and_attachment_parity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_attach: bool
 ) -> None:
     key = "a" * 32
     state = TransportState()
@@ -459,7 +473,20 @@ def test_complete_remote_lifecycle_preserves_request_and_attachment_parity(
         {"alias": "vanda", "request_key": key, "transfer_authorized": True},
     )
     assert retrieved["run"]["outputs"][0]["relative_path"] == "results.zip"
-    attached = execute_remote(workbench, "attach", {"alias": "vanda", "request_key": key})
+    binding = {"alias": "vanda", "request_key": key}
+    if agent_attach:
+        job = project.submit("remote-results", binding, "agent-attach")
+        project.update_job(job["id"], expected_state="queued", state="running", max_running=1)
+        attached = execute_remote(workbench, "attach", {**binding, "local_job_id": job["id"]})
+        assert attached["attachment"]["local_job_id"] == job["id"]
+        assert project.job(job["id"])["state"] == "succeeded"
+        workbench.close()
+        workbench = Workbench(project)
+        with pytest.raises(RemoteResultsError, match="already attached"):
+            execute_remote(workbench, "attach", {**binding, "local_job_id": "f" * 32})
+        assert execute_remote(workbench, "attach", binding) == attached
+    else:
+        attached = execute_remote(workbench, "attach", binding)
 
     run = attached["run"]
     receipt = attached["attachment"]

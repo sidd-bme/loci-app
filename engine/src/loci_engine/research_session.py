@@ -238,6 +238,9 @@ def clone_study(
                 # An invitation belongs to the original study session, even though
                 # Save as retains the scientific project ID and historical records.
                 writer.execute("DELETE FROM documents WHERE kind='training_offer'")
+                from .agent_sessions import detach_copied_access
+
+                detach_copied_access(writer)
                 # Only managed model package roots relocate. External source
                 # locators, provenance, identities and revisions stay exact.
                 for row in writer.execute(

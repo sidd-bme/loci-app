@@ -1,3 +1,4 @@
+import { Slider } from "./Slider";
 import {
   ArrowLeftToLine,
   ExternalLink,
@@ -30,6 +31,7 @@ import type {
 } from "../shared/research-contracts";
 import { SourceAnnotationPanel, type AnnotationTool } from "./SourceAnnotationPanel";
 import { DetachedHistogram } from "./DetachedHistogram";
+import { rgbChannelsForPlane } from "./initial-source-display";
 import { ValidatedNumberInput as NumberSetting } from "./ValidatedNumberInput";
 import type { SourceInterpretation } from "./SourceDisplayPanel";
 import type { ImageAnnotation, ImagePoint, ViewerChannel } from "./ImageViewport";
@@ -128,10 +130,9 @@ function validatedChannel(candidate: unknown, source: ResearchSource, seen: Set<
   }
   const sourceDimensions = dimensions(source);
   const channel = candidate as Partial<ViewerChannel>;
-  const maximumChannel = isRgbSource(source) ? 1 : sourceDimensions.c;
   const lowIsValid = channel.low === undefined || typeof channel.low === "number" && Number.isFinite(channel.low);
   const highIsValid = channel.high === undefined || typeof channel.high === "number" && Number.isFinite(channel.high);
-  if (!Number.isInteger(channel.channel) || channel.channel! < 0 || channel.channel! >= maximumChannel ||
+  if (!Number.isInteger(channel.channel) || channel.channel! < 0 || channel.channel! >= sourceDimensions.c ||
     seen.has(channel.channel!) || !lowIsValid || !highIsValid ||
     (channel.low === undefined) !== (channel.high === undefined) ||
     (channel.low !== undefined && channel.high !== undefined && channel.high <= channel.low) ||
@@ -154,18 +155,20 @@ function validatedChannel(candidate: unknown, source: ResearchSource, seen: Set<
   };
 }
 
-function validatedChannels(value: unknown, source: ResearchSource): ViewerChannel[] {
+function validatedChannels(value: unknown, source: ResearchSource, selectedC: number): ViewerChannel[] {
   const expectedChannelCount = isRgbSource(source) ? 1 : dimensions(source).c;
   if (!Array.isArray(value) || value.length !== expectedChannelCount) {
     throw new Error("Display settings do not match this source's channels.");
   }
   const seen = new Set<number>();
   const channels = value.map((candidate) => validatedChannel(candidate, source, seen));
+  if (isRgbSource(source) && channels[0].channel !== selectedC)
+    throw new Error("Display settings do not match the selected image channel.");
   return channels.sort((left, right) => left.channel - right.channel);
 }
 
 function validatedChannelSubset(value: unknown, source: ResearchSource): ViewerChannel[] {
-  if (!Array.isArray(value)) throw new Error("Volume display channels are invalid.");
+  if (isRgbSource(source) || !Array.isArray(value)) throw new Error("Volume display channels are invalid.");
   const seen = new Set<number>();
   return value.map((candidate) => validatedChannel(candidate, source, seen));
 }
@@ -351,13 +354,14 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
         throw new Error("Saved display settings do not match this view's source.");
       }
       const restored = entry.initialPresentation;
-      const nextChannels = validatedChannels(restored?.channels ?? saved.state?.channels ?? defaults.channels, entry.source);
       const nextSelectionValue = restored?.selection ?? saved.state?.selection;
       const nextSelection = nextSelectionValue === undefined
         ? defaultSelection(entry.source)
         : validatedSelection(nextSelectionValue, entry.source);
       const nextProjection = restored?.projection ?? saved.state?.projection ?? "plane";
-      if (!validProjection(nextProjection)) throw new Error("Saved projection is invalid.");
+      const nextChannels = validatedChannels(restored?.channels ?? saved.state?.channels ?? defaults.channels, entry.source, nextSelection.c);
+      if (!validProjection(nextProjection) || (isRgbSource(entry.source) &&
+        (nextProjection !== "plane" || nextSelection.z_stop !== undefined))) throw new Error("Saved projection is invalid.");
       const nextInterpretation = restored?.interpretation ?? saved.state?.interpretation ?? "auto";
       if (!validInterpretation(nextInterpretation)) throw new Error("Saved image interpretation is invalid.");
       const nextVolumeDisplay = validatedVolumeDisplay(restored?.volumeDisplay ?? saved.state?.volumeDisplay);
@@ -507,13 +511,13 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
     });
   };
   const setAxis = (axis: "t" | "z", oneBased: number) => {
-    const maximum = axis === "t" ? sourceDimensions.t : sourceDimensions.z;
-    const value = Math.min(maximum - 1, Math.max(0, Math.round(oneBased) - 1));
+    const value = oneBased - 1;
     setSelection((previous) => ({
       ...previous,
       [axis]: value,
       ...(axis === "z" && previous.z_stop !== undefined ? { z_stop: sourceDimensions.z } : {}),
     }));
+    return true;
   };
   const volumeUnavailable = rawVolumeUnavailableReason(entry.source);
   const rgb = isRgbSource(entry.source);
@@ -534,7 +538,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
   const modalityGuidance: Record<SourceInterpretation, string> = {
     auto: rgb
       ? `${entry.source.metadata.sample_semantics} is declared by the source. One display curve controls all colour samples.`
-      : "Uses recorded source structure only; no stain, marker, or biological channel is inferred.",
+      : "Display colours do not identify stains or markers.",
     generic: "General display settings preserve the recorded source values and axes.",
     histology: "Presentation label only. No stain, tissue class, or diagnosis is inferred.",
     fluorescence: "Channel colours are display choices, not marker or fluorophore declarations.",
@@ -550,16 +554,8 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
     data-view-id={entry.target.viewId}
     hidden={!active}
   >
-    <header className="detached-controller-header">
-      <div>
-        <h2>{entry.label}</h2>
-        <p>{entry.source.name}</p>
-      </div>
-      <span className={`detached-view-status is-${entry.status}`}>{entry.status}</span>
-    </header>
-
     {entry.status === "crashed" && <div className="detached-controller-state" role="status">Reopen the image window to resume editing.</div>}
-    {entry.status === "ready" && loading && <div className="detached-controller-state" role="status">Loading source-bound display settings…</div>}
+    {entry.status === "ready" && loading && <div className="detached-controller-state" role="status">Loading display settings…</div>}
     {error && <div className="detached-controller-error" role="alert">
       <p>{error}</p>
       <button onClick={() => {
@@ -572,7 +568,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
     {entry.status === "ready" && !loading && !error && channels.length > 0 && <div className="detached-controller-body">
       <section className="detached-settings" aria-labelledby={`display-${entry.target.viewId}`}>
         <div className="detached-section-heading">
-          <div><h3 id={`display-${entry.target.viewId}`}>Display</h3><p>Source-bound settings for this view only.</p></div>
+          <h2 id={`display-${entry.target.viewId}`}>Display</h2>
           <div className="detached-display-actions">
             <button aria-pressed={showHistogram} onClick={() => setShowHistogram(value => !value)}>Histogram</button>
             {showVolumeMode && <div className="detached-mode-switch" aria-label={`${entry.label} image display mode`}>
@@ -615,15 +611,25 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
         {displayValidation && <p className="detached-field-error" role="alert">{displayValidation}</p>}
 
         <div className="detached-axis-grid">
+          {rgb && sourceDimensions.c > 1 && <label>Image channel
+            <select aria-label={`${entry.label} image channel`} value={selection.c} onChange={(event) => {
+              const c = Number(event.target.value);
+              setSelection(previous => ({ ...previous, c }));
+              setChannels(current => rgbChannelsForPlane(current, true, c));
+            }}>
+              {Array.from({ length: sourceDimensions.c }, (_, c) =>
+                <option key={c} value={c}>{entry.source.metadata.channel_names?.[c] || `Channel ${c + 1}`}</option>)}
+            </select>
+          </label>}
           {sourceDimensions.t > 1 && <label>Time
-            <span><input aria-label={`${entry.label} time`} type="number" min={1} max={sourceDimensions.t}
-              value={selection.t + 1} onChange={(event) => setAxis("t", Number(event.target.value))} /> of {sourceDimensions.t}</span>
+            <span><NumberSetting label={`${entry.label} time`} minimum={1} maximum={sourceDimensions.t} integer stepper commitOnChange
+              value={selection.t + 1} onValue={value => setAxis("t", value)} /><span>of {sourceDimensions.t}</span></span>
           </label>}
           {mode === "plane" && sourceDimensions.z > 1 && <label>Z plane
-            <span><input aria-label={`${entry.label} Z`} type="number" min={1} max={sourceDimensions.z}
-              value={selection.z + 1} onChange={(event) => setAxis("z", Number(event.target.value))} /> of {sourceDimensions.z}</span>
+            <span><NumberSetting label={`${entry.label} Z`} minimum={1} maximum={sourceDimensions.z} integer stepper commitOnChange
+              value={selection.z + 1} onValue={value => setAxis("z", value)} /><span>of {sourceDimensions.z}</span></span>
           </label>}
-          {mode === "plane" && sourceDimensions.z > 1 && <label>Projection
+          {!rgb && mode === "plane" && sourceDimensions.z > 1 && <label>Projection
             <select aria-label={`${entry.label} projection`} value={projection} onChange={(event) => {
               const next = event.target.value as ImageWindowPresentation["projection"];
               setProjection(next);
@@ -653,8 +659,8 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
             </select>
           </label>
           <label>Quality <output>{volumeDisplay.quality}%</output>
-            <input aria-label={`${entry.label} volume quality`} type="range" min={10} max={100} step={1}
-              value={volumeDisplay.quality} onChange={(event) => setVolumeDisplay((current) => ({
+            <Slider aria-label={`${entry.label} volume quality`} min={10} max={100} step={1}
+              aria-valuetext={`${volumeDisplay.quality}%`} value={volumeDisplay.quality} onChange={(event) => setVolumeDisplay((current) => ({
                 ...current,
                 quality: Number(event.target.value),
               }))} />
@@ -664,24 +670,24 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
         {rgb ? <details className="detached-advanced-display" open>
           <summary>Image tone</summary>
           <p>One curve controls all recorded {entry.source.metadata.sample_semantics} components.</p>
-          <div className="detached-tone-grid">
+          <div className="detached-tone-grid" key={selection.c}>
             <label>Black point<NumberSetting label="RGB black point" value={channels[0].low ?? 0}
               minimum={0} maximum={rgbMaximum}
               onValue={(low) => {
                 if (low >= (channels[0].high ?? rgbMaximum)) return false;
-                updateChannel(0, { low });
+                updateChannel(selection.c, { low });
                 return true;
               }} /></label>
             <label>White point<NumberSetting label="RGB white point" value={channels[0].high ?? rgbMaximum}
               minimum={0} maximum={rgbMaximum}
               onValue={(high) => {
                 if (high <= (channels[0].low ?? 0)) return false;
-                updateChannel(0, { high });
+                updateChannel(selection.c, { high });
                 return true;
               }} /></label>
             <label>Gamma<NumberSetting label="RGB gamma" value={channels[0].gamma} minimum={0.1} maximum={10}
               onValue={(gamma) => {
-                updateChannel(0, { gamma });
+                updateChannel(selection.c, { gamma });
                 return true;
               }} /></label>
           </div>
@@ -717,9 +723,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
 
           <details className="detached-advanced-display" open={mode === "volume" || !medical || undefined}>
             <summary>{medical ? "Scalar details" : "Channel display"}</summary>
-            <p>{mode === "volume"
-              ? "These transfer settings are shared with the detached 3D view."
-              : "Display colours and ranges do not declare biological channel identity."}</p>
+            {mode === "volume" && <p>Changes also apply to the 3D view.</p>}
             <div className="detached-channel-list" aria-label={`${entry.label} channels`}>
               {channels.map((channel) => <details className="detached-channel" key={channel.channel}
                 open={channels.length === 1 ? true : undefined}>
@@ -753,7 +757,7 @@ function ViewController({ api, researchApi, entry, active, interaction, cameraIn
                       return true;
                     }} /></label>
                   <label className="detached-opacity">Opacity <output aria-label={`${entry.label} channel ${channel.channel + 1} opacity value`}>{channel.opacity ?? 1}</output>
-                    <input aria-label={`${entry.label} channel ${channel.channel + 1} opacity`} type="range"
+                    <Slider aria-label={`${entry.label} channel ${channel.channel + 1} opacity`}
                       min={0} max={1} step={0.01} value={channel.opacity ?? 1}
                       onChange={(event) => updateChannel(channel.channel, { opacity: Number(event.target.value) })} />
                   </label>
@@ -911,13 +915,13 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
     </header>
 
     <section className="detached-target-strip" aria-label="Control target">
-      <div>
+      <div aria-live="polite" aria-atomic="true">
         <span className={`detached-target-state${windowState?.pinned ? " is-pinned" : ""}`}>
           {windowState?.pinned ? <Pin aria-hidden="true" /> : <Focus aria-hidden="true" />}
           {windowState?.pinned ? "Pinned target" : "Following focus"}
         </span>
         <strong>{activeEntry?.label ?? "No image window selected"}</strong>
-        <span>{activeEntry ? `${activeEntry.source.name}, ${activeEntry.source.metadata.format ?? "image"}` : "Open or focus a view to show its controls."}</span>
+        <span title={activeEntry?.source.name}>{activeEntry ? `${activeEntry.source.name}, ${activeEntry.source.metadata.format ?? "image"}` : "Open or focus a view to show its controls."}</span>
       </div>
       <button disabled={busy || !windowState?.target} onClick={() => void run(
         () => windowState?.pinned ? api.pin(null) : api.pin(windowState!.target),
@@ -931,20 +935,21 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
     <div className="detached-control-layout">
       <aside className="detached-view-rail" aria-label="Detached image windows">
         <div className="detached-open-source">
-          <label htmlFor="detached-source">Open source in a new view</label>
-          <div>
-            <select id="detached-source" value={selectedSourceId}
-              disabled={busy || !snapshot?.sources.length || openSlots === 0}
-              onChange={(event) => setSelectedSourceId(event.target.value)}>
-              {snapshot?.sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
-            </select>
-            <button aria-label="Open selected source" title="Open selected source"
-              disabled={busy || !selectedSourceId || openSlots === 0}
-              onClick={() => void run(() => api.open(selectedSourceId), "Could not open the image window.")}>
-              <ExternalLink aria-hidden="true" />
-            </button>
-          </div>
-          <small>{openSlots > 0 ? `${openSlots} view ${openSlots === 1 ? "slot" : "slots"} available` : "Two image views are open"}</small>
+          {openSlots > 0 && <>
+            <label htmlFor="detached-source">Open source in a new view</label>
+            <div>
+              <select id="detached-source" value={selectedSourceId}
+                disabled={busy || !snapshot?.sources.length}
+                onChange={(event) => setSelectedSourceId(event.target.value)}>
+                {snapshot?.sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
+              </select>
+              <button aria-label="Open selected source" title="Open selected source"
+                disabled={busy || !selectedSourceId}
+                onClick={() => void run(() => api.open(selectedSourceId), "Could not open the image window.")}>
+                <ExternalLink aria-hidden="true" />
+              </button>
+            </div>
+          </>}
           {arrangement && windowState && windowState.views.length > 0 && <button type="button" disabled={busy || hasFullscreenView}
             title={hasFullscreenView ? "Exit full screen to arrange image windows" : "Keep the controls here and use the other display for images"}
             onClick={() => void run(() => api.arrange(windowState.views.map(view => view.target)), "Could not arrange the image windows.")}>
@@ -959,16 +964,15 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
             const isFullscreen = Boolean(entry.fullscreen);
             return <article key={entry.target.viewId} className={isActive ? "is-active" : ""}>
               <button className="detached-view-summary" aria-pressed={isActive}
-                onClick={() => void run(() => api.focus(entry.target), "Could not focus the image window.")}>
+                aria-label={`${entry.status === "crashed" ? "Reopen" : "Show"} ${entry.label}, ${entry.source.name}`}
+                title={entry.status === "crashed" ? "Reopen the crashed window" : `Show ${entry.source.name}`}
+                onClick={() => entry.status === "crashed"
+                  ? void run(() => api.reopen(entry.target), "Could not reopen the image window.")
+                  : void run(() => api.focus(entry.target), "Could not focus the image window.")}>
                 <span><strong>{entry.label}</strong><small>{entry.source.name}</small></span>
-                <span className={`detached-view-status is-${entry.status}`}>{entry.status}</span>
+                {entry.status === "crashed" && <span className="detached-reopen"><RefreshCw aria-hidden="true" /> Reopen</span>}
               </button>
               <div className="detached-view-actions">
-                {entry.status === "crashed" ? <button onClick={() => void run(
-                  () => api.reopen(entry.target), "Could not reopen the image window.",
-                )}><RefreshCw aria-hidden="true" /> Reopen</button> : <button onClick={() => void run(
-                  () => api.focus(entry.target), "Could not show the image window.",
-                )}><Focus aria-hidden="true" /> Show</button>}
                 <button disabled={entry.status !== "ready"} onClick={() => void run(async () => {
                   await api.fullscreen(entry.target, !isFullscreen);
                 }, "Could not change native full screen.")}>
@@ -989,7 +993,7 @@ export function DetachedControlPanel({ api, researchApi, preferences, onReturn }
         </div>
       </aside>
 
-      <section className="detached-controller-stack" aria-live="polite">
+      <section className="detached-controller-stack" aria-label="Image settings">
         {windowState?.views.map((entry) => <ViewController
           key={targetKey(entry.target)}
           api={api}

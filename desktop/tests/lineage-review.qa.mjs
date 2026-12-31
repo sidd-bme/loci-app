@@ -93,6 +93,25 @@ export async function exerciseReview({page, panel, workspace, graph, firstLink, 
     await button(`Show node ${b+1} on image`).waitFor({state:"visible"});
     await locate(b);
     await click("Incoming link");
+    step("empty filter clears the edit target");
+    const filter = panel.getByLabel("Links to review", {exact:true});
+    await filter.selectOption("gaps");
+    await panel.getByText("No links match. Choose another filter.", { exact: true }).waitFor();
+    assert.ok(await button("Previous review link").isDisabled());
+    assert.ok(await button("Next review link").isDisabled());
+    assert.equal(await button("Accept link").count(), 0);
+    assert.equal(await button("Break link").count(), 0);
+    await filter.selectOption("low");
+    await button("Next review link").press("ArrowRight");
+    const [earliest] = edges.filter(e => e[3] !== null && e[3] < 0.99)
+      .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    await locate(earliest[0]);
+    await button(`Show node ${earliest[1]+1} on image`).waitFor({ state: "visible" });
+    await filter.selectOption("all");
+    await panel.getByRole("spinbutton", { name: "Node number" }).fill(String(b+1));
+    await click("Find node");
+    await click("Incoming link");
+    await locate(a);
     await click("Accept link");
     await revision(1);
     const values = await panel.getByRole("group",{name:"Reported probabilities"})

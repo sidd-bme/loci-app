@@ -12,6 +12,48 @@ from typing import Any
 from .windows_paths import local_io_path
 
 
+def identity(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def signature(path, limit):
+    if os.name == "nt":
+        from .windows_paths import extended_local_path
+
+        path = extended_local_path(path)
+    st = path.lstat()
+    if (
+        not path.is_absolute()
+        or not stat.S_ISREG(st.st_mode)
+        or (
+            os.name == "nt"
+            and (st.st_nlink != 1 or st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        )
+        or path.resolve(strict=True) != path
+        or not 0 < st.st_size <= limit
+    ):
+        raise ValueError("Choose a plain local input within the supported size budget")
+    return identity(st)
+
+
+def open_input(stack, path, limit):
+    sig = signature(path, limit)
+    if os.name == "nt":
+        from .windows_files import directory, open_regular
+
+        parent = stack.enter_context(directory(path.parent))
+        fd = open_regular(parent.fd, path.name)
+    else:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    stream = stack.enter_context(os.fdopen(fd, "rb"))
+    held = identity(os.fstat(fd))
+    # The CRT and pathname can expose different Windows ctime semantics.
+    # Compare both path observations exactly with the file pinned throughout.
+    if (held[:4] != sig[:4] or signature(path, limit) != sig) if os.name == "nt" else held != sig:
+        raise ValueError("Input changed during opening")
+    return stream, sig
+
+
 def _sha256_stream(stream: Any, check: Callable[[], None] | None = None) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0

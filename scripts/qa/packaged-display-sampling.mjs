@@ -406,7 +406,7 @@ for index, name in enumerate(("sampling-a.ome.tif", "sampling-b.ome.tif")):
     await button(main, "1:1").click();
     await button(main, "Zoom out").click();
     await chooseMode(main, "Nearest pixel", "nearest");
-    await button(page, "Preview selected crop").click();
+    await button(page, "Preview recipe").click();
     await readout(main).getByText("Source, nearest pixel", { exact: true }).waitFor({ state: "visible" });
     await readout(main).getByText("Preview, smoothed", { exact: true }).waitFor({ state: "visible" });
     const reducedPreview = await readout(main).allTextContents();

@@ -5,7 +5,8 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { closeSettings, escapeSettings, openSettings, resolveSettings } from "./settings-qa-helpers.mjs";
+import { selectMeasurement } from "./workbench-qa-helpers.mjs";
+import { closeSettings, escapeSettings, openSettings, resolveSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 
 // Presentation qualification only. Analysis/result-integrity journeys remain
 // the authority for numerical behavior; this harness never inserts results.
@@ -50,7 +51,7 @@ const expectedTools = {
     "Detected points", "Spatial expression", "Fluorescence & field assay", "Nuclear & cell shape",
     "Track over time", "Wound closure", "Register & resample", "Connect an assistant", "Remote compute",
   ],
-  Results: ["Review & export", "Spatial donor density", "Statistics & objects", "Study & batch", "Import & share results"],
+  Results: ["Details & export", "Spatial donor density", "Statistics & objects", "Study & batch", "Import & share results"],
 };
 const startedAt = new Date().toISOString();
 const captures = {};
@@ -266,6 +267,28 @@ async function step(name, action) {
     throw error;
   }
 }
+// macOS can finish a native focus transfer after Chromium reports document
+// focus. Require both endpoints, including the starting window, before testing
+// a command. Never call focus while verifying the menu's effect.
+async function expectWindowFocus(target, label) {
+  const native = await app.browserWindow(target);
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    if (await native.evaluate(window => window.isFocused()) && await target.evaluate(() => document.hasFocus())) {
+      assert.equal(await native.evaluate(window => window.isFocused()), true, label);
+      return;
+    }
+    await target.waitForTimeout(40);
+  }
+  assert.fail(label);
+}
+async function focusDetachedImage(image) {
+  // A native menu invocation starts in the active app. Chromium focus alone
+  // can belong to an inactive, background macOS window.
+  await app.evaluate(({ app: runtime }) => runtime.focus({ steal: true }));
+  await (await app.browserWindow(image)).evaluate(window => { window.show(); window.focus(); });
+  await expectWindowFocus(image, "Start the Window command from the detached image");
+}
 async function nativeMenu(top, label) {
   await app.evaluate(({ Menu, BrowserWindow, app: runtime }, request) => {
     const menu = Menu.getApplicationMenu();
@@ -299,7 +322,7 @@ async function nativeFile(label, kind, title) {
   assert.deepEqual(calls, [{ kind, title }], `Native ${label} must use the research picker`);
   // The real document-switch wrapper commits its busy state before invoking
   // a native dialog. Its visible Local state and prepared viewer mark return.
-  await page.waitForFunction(() => document.querySelector('.workbench-status [role="status"]')?.textContent === "Local");
+  await page.waitForFunction(() => document.querySelector('.workbench-status > [role="status"]')?.dataset.busy === "false");
   await page.locator('.image-viewport[data-prepared="true"]').waitFor({ timeout: 60_000 });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return { command: `File/${label.replace("…", "")}`, picker: { kind, title } };
@@ -332,7 +355,7 @@ async function resize({ width, height }) {
 }
 async function appearance(theme, textSize, density = "compact") {
   const surface = await openSettings(app, page);
-  await surface.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption(theme);
+  await selectSettingsTheme(surface, theme);
   await surface.dialog.getByRole("radio", { name: density === "compact" ? "Compact" : "Comfortable", exact: true }).click();
   await surface.dialog.getByRole("radio", { name: textSize === "large" ? "Large" : "Standard", exact: true }).click();
   await page.waitForFunction((value) => document.documentElement.dataset.theme === value.theme &&
@@ -341,11 +364,19 @@ async function appearance(theme, textSize, density = "compact") {
   const geometry = await surface.dialog.evaluate((element) => {
     const { x, y, right, bottom } = element.getBoundingClientRect();
     const pane = element.querySelector(".settings-pane");
-    return { x, y, right, bottom, width: innerWidth, height: innerHeight, paneOverflow: pane.scrollWidth - pane.clientWidth };
+    const choices = Array.from(element.querySelectorAll(".settings-choices"), group => ({
+      left: group.getBoundingClientRect().left,
+      fits: [...group.querySelectorAll("button")].every(button => button.scrollWidth <= button.clientWidth + 1),
+      selected: group.querySelectorAll('[role="radio"][aria-checked="true"][tabindex="0"]').length,
+    }));
+    return { x, y, right, bottom, width: innerWidth, height: innerHeight, paneOverflow: pane.scrollWidth - pane.clientWidth, choices };
   });
   assert.ok(geometry.x > 0 && geometry.y > 0 && geometry.right < geometry.width && geometry.bottom < geometry.height,
     `${theme}/${textSize}: Settings must fit inside the workbench`);
   assert.ok(geometry.paneOverflow <= 1, `${theme}/${textSize}: Settings pane clips horizontally`);
+  assert.ok(geometry.choices.length > 0 && geometry.choices.every(({ left, fits, selected }) =>
+    Math.abs(left - geometry.choices[0].left) < 1 && fits && selected === 1),
+  `${theme}/${textSize}: Settings choices should align, fit, and have one selected tab stop`);
   await closeSettings(surface);
 }
 async function selectTool(group, label) {
@@ -572,13 +603,26 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     const histogram = page.locator("details.source-channel").first().locator("details.source-histogram-disclosure");
     await histogram.waitFor();
     if (!await histogram.evaluate((element) => element.open)) await histogram.locator(":scope > summary").click();
-    await page.waitForFunction(() => {
-      const node = document.querySelector("details.source-channel details.source-histogram-disclosure .source-histogram-basis");
-      return node && !node.textContent.includes("Reading a stable image sample");
-    }, undefined, { timeout: 30_000 });
+    await histogram.getByRole("img", { name: "Channel 1 histogram", exact: true }).waitFor({ state: "visible", timeout: 30_000 });
     const basis = await histogram.locator(".source-histogram-basis").textContent();
-    assert.ok(basis.includes("Native scalar values") && basis.includes("samples per component"), basis);
-    await histogram.getByRole("img", { name: "Channel 1 histogram", exact: true }).waitFor({ state: "visible" });
+    assert.match(basis, /Native scalar values, [\d,]+ samples/u);
+    const controls = histogram.locator("..").locator(".display-levels");
+    const ranges = controls.getByRole("slider");
+    assert.equal(await ranges.count(), 3, "Black, white and gamma should each have one slider and an exact field");
+    assert.equal(await controls.getByRole("textbox").count(), 3);
+    for (const label of ["Channel 1 black point", "Channel 1 white point", "Channel 1 gamma slider"]) {
+      const range = controls.getByRole("slider", { name: label, exact: true });
+      const { width, height, value, min, max, progress } = await range.evaluate(el => {
+        const { width, height } = el.getBoundingClientRect();
+        return { width, height, value: el.valueAsNumber, min: Number(el.min), max: Number(el.max),
+          progress: parseFloat(getComputedStyle(el).getPropertyValue("--range-progress")) };
+      });
+      assert.ok(width >= 56 && height >= 24, label + " must have room to drag");
+      assert.ok(Math.abs(progress - 100 * (value - min) / (max - min)) < 0.001, label + " track and input disagree");
+    }
+    const log = histogram.getByRole("checkbox", { name: "Log counts", exact: true });
+    const countsBox = await log.boundingBox();
+    assert.ok(countsBox && countsBox.width <= 24 && countsBox.height <= 24, "Log counts should be an inline checkbox");
     disclosureCoverage.push({ name: "native-histogram", status: "passed", basis });
     await histogram.scrollIntoViewIfNeeded(); await capture("scalar-histogram-open");
     await histogram.locator(":scope > summary").click();
@@ -760,6 +804,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   for (const density of ["compact", "comfortable"]) await step(`compact-large-text-dense-inspector-${density}`, async () => {
     await appearance("graphite", "large", density);
     await selectTool("Analyze", "Fluorescence & field assay");
+    await selectMeasurement(page, "Edit channel identities");
     await page.getByRole("heading", { name: "Channel identities", exact: true }).waitFor();
     await page.waitForFunction(() => {
       const inspector = document.querySelector(".research-inspector");
@@ -833,11 +878,9 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     const before = await page.evaluate(() => window.lociResearch.getSnapshot());
     const dialogsBefore = await app.evaluate(() => globalThis.__lociDesignQaDialogs.length);
     const { image, entry } = await detachFixture("native-file-detached");
-    await (await app.browserWindow(image)).evaluate((window) => { window.show(); window.focus(); });
+    await focusDetachedImage(image);
     await nativeMenu("Window", "Focus control panel");
-    await page.waitForFunction(() => document.hasFocus());
-    assert.equal(await (await app.browserWindow(page)).evaluate((window) => window.isFocused()), true,
-      "Window Focus control panel must focus the real control window");
+    await expectWindowFocus(page, "Window Focus control panel must focus the real control window");
     const closed = image.waitForEvent("close", { timeout: 30_000 });
     await nativeMenu("File", "Open images…");
     await closed;
@@ -853,7 +896,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
     }
     assert.deepEqual(dialogs.slice(dialogsBefore).map((call) => call.title), ["Add microscopy or medical images"],
       "Detached native Open images must use the research picker, never a legacy picker");
-    await page.waitForFunction(() => document.querySelector('.workbench-status [role="status"]')?.textContent === "Local");
+    await page.waitForFunction(() => document.querySelector('.workbench-status > [role="status"]')?.dataset.busy === "false");
     await page.locator('.image-viewport[data-prepared="true"]').waitFor({ timeout: 60_000 });
     assert.equal((await imageWindowState()).views.length, 0);
     const after = await page.evaluate(() => window.lociResearch.getSnapshot());
@@ -870,7 +913,7 @@ tifffile.imwrite(output, image, ome=True, metadata={"axes": "TCYX",
   });
   await step("native-detached-return-to-workspace", async () => {
     const { image, entry } = await detachFixture("native-window-detached");
-    await (await app.browserWindow(image)).evaluate((window) => { window.show(); window.focus(); });
+    await focusDetachedImage(image);
     const closed = image.waitForEvent("close", { timeout: 30_000 });
     await nativeMenu("Window", "Return to workspace");
     await closed;

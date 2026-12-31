@@ -26,6 +26,7 @@ vi.mock("./ImageViewport", () => ({
     resultCentroid?: { u: number; v: number } | null;
     controlledCamera?: { x: number; y: number; scale: number } | null;
     onViewReady?: (key: string) => void;
+    onObjectClick?: (point: { x: number; y: number }) => void;
     onResultRendered?: (key: string) => void;
   }) => {
     capturedViewportProps.push({
@@ -41,6 +42,7 @@ vi.mock("./ImageViewport", () => ({
     return (
       <div
         data-testid="mock-viewport"
+        onClick={() => props.onObjectClick?.({ x: 15, y: 24 })}
         data-source-id={props.source.id}
         data-result-overlay={props.resultOverlay?.key ?? ""}
         data-centroid={props.resultCentroid ? `${props.resultCentroid.u},${props.resultCentroid.v}` : ""}
@@ -189,6 +191,7 @@ function makeResults(options?: { referenceKind?: string; tamperPredRevision?: bo
               mean_matched_iou: 0.8,
               undefined_reasons: {},
               matches_count: 1,
+              changed_matches_count: 1,
               unmatched_reference_count: 1,
               unmatched_prediction_count: 2,
             },
@@ -256,6 +259,13 @@ function buildHarness(options?: {
   ]);
 
   const execute = vi.fn(async (op: string, req: Record<string, unknown>) => {
+    if (op === "correction_info") {
+      const overlay = resultsById.get(String(req.result_id))!;
+      return { result_id: overlay.id, revision_hash: overlay.revision_hash, shape: [24, 30],
+        label_sha256: overlay.arrays?.labels?.sha256, label_ids: overlay.id === PRED_ID ? [2, 11, 22] : [1, 33],
+        parent_id: null, measurement_channels: [], derived_measurement_arrays: null };
+    }
+    if (op === "result_label_at") return { result_id: req.result_id, revision_hash: req.revision_hash, label: 0 };
     if (op === "viewer_defaults") {
       const target = snapshot.sources.find((s) => s.id === req.source_id)!;
       if (target.locator_state === "relink-required") {
@@ -395,10 +405,24 @@ function openInfoTab(container: HTMLElement) {
   const toolbar = within(container.querySelector<HTMLElement>(".workbench-tools")!);
   fireEvent.click(toolbar.getByRole("button", { name: "Results" }));
   fireEvent.click(toolbar.getByRole("combobox", { name: "Results tool" }));
-  fireEvent.click(toolbar.getByRole("option", { name: "Review & export" }));
+  fireEvent.click(toolbar.getByRole("option", { name: "Details & export" }));
 }
 
 describe("Show me the differences workbench workflow", () => {
+  it("opens the comparison controls from saved layers without running an analysis", async () => {
+    const h = buildHarness();
+    render(<ResearchWorkbench api={h.api} onBack={vi.fn()} />);
+    await screen.findByTestId("mock-viewport");
+    fireEvent.click(await screen.findByText("Manage images & results"));
+    const button = await screen.findByRole("button", { name: "Compare masks" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByRole("combobox", { name: "Prediction mask" })).toHaveFocus();
+    expect(screen.getByLabelText("Saved reference mask")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Compare saved annotations" })).toBeDisabled();
+    expect(h.execute).not.toHaveBeenCalledWith("annotation_evaluation_run", expect.anything());
+  });
+
   it("opens an agent-linked agreement into Review, steps across signed differences on exact parent overlays with crop offset, and preserves comparison context", async () => {
     let releaseDifferencePage!: () => void;
     const differencePageBarrier = new Promise<void>((resolve) => { releaseDifferencePage = resolve; });
@@ -434,6 +458,9 @@ describe("Show me the differences workbench workflow", () => {
     });
     expect(screen.getByText(/Label 11/)).toBeVisible();
     expect(screen.getByText("(15, 24) px")).toBeVisible();
+    expect(h.execute).toHaveBeenCalledWith("result", expect.objectContaining({ locate_label: 11 }));
+    expect(screen.getByText(/Showing 1 of 3 objects/)).toBeVisible();
+    expect(screen.queryByText(/First 1 of/)).toBeNull();
     expect(screen.getByText(/origin \(10, 20\)/)).toBeVisible();
     expect(screen.getByText("1 of 2")).toBeVisible();
 
@@ -456,12 +483,36 @@ describe("Show me the differences workbench workflow", () => {
       expect(vp.dataset.camera).toBe("18.5,26.5,1.5");
     });
     expect(screen.getByText(/Label 33/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit object" })).not.toBeInTheDocument();
 
     // Return to agreement restores the agreement result while preserving the summary view
     fireEvent.click(screen.getByRole("button", { name: "Return to agreement" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-viewport").dataset.resultOverlay).toBe(`${AGR_ID}:${AGR_REV}`);
     });
+  });
+
+  it.each(["prediction", "reference"] as const)("opens exactly the located %s label for editing", async role => {
+    const h = buildHarness({ referenceKind: "adaptive-segmentation" });
+    render(<ResearchWorkbench api={h.api} onBack={vi.fn()} />);
+    await screen.findByTestId("mock-viewport");
+    fireEvent.click(await screen.findByRole("button", { name: "Agent session status" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open result ${AGR_ID}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show me the differences" }));
+    const steps = within(screen.getByRole("region", { name: "Show me the differences" }));
+    await steps.findByText(/Label 11/);
+    if (role === "reference") {
+      fireEvent.click(steps.getByRole("button", { name: /Only in prediction b/i }));
+      await steps.findByText(/Label 33/);
+    }
+    fireEvent.click(steps.getByRole("button", { name: "Edit object" }));
+    const prediction = role === "prediction";
+    expect(await screen.findByLabelText("Correction label")).toHaveValue(prediction ? "11" : "33");
+    expect(h.execute).toHaveBeenCalledWith("correction_info", {
+      result_id: prediction ? PRED_ID : REF_ID, revision_hash: prediction ? PRED_REV : REF_REV,
+    });
+    expect(screen.getByRole("button", { name: "Redo revision" })).toBeDisabled();
+    expect(h.execute).not.toHaveBeenCalledWith("correct_result", expect.anything());
   });
 
   it("refuses mismatched parent revisions without jumping on coincident label IDs", async () => {
@@ -480,6 +531,20 @@ describe("Show me the differences workbench workflow", () => {
     // Overlay stays on agreement, never jumps to the tampered prediction parent
     expect(screen.getByTestId("mock-viewport").dataset.resultOverlay).toBe(`${AGR_ID}:${AGR_REV}`);
     expect(h.execute).not.toHaveBeenCalledWith("annotation_evaluation_get", expect.objectContaining({ table: "locate" }));
+  });
+
+  it("retires the located pair when a researcher deselects that object on the same source", async () => {
+    const h = buildHarness();
+    render(<ResearchWorkbench api={h.api} onBack={vi.fn()} />);
+    await screen.findByTestId("mock-viewport");
+    fireEvent.click(await screen.findByRole("button", { name: "Agent session status" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open result ${AGR_ID}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show me the differences" }));
+    expect(await screen.findByText(/Label 11/)).toBeVisible();
+    fireEvent.click(screen.getByTestId("mock-viewport"));
+    await waitFor(() => expect(h.execute).toHaveBeenCalledWith("result_label_at", expect.objectContaining({ result_id: PRED_ID })));
+    await waitFor(() => expect(screen.queryByText(/Label 11/)).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Return to agreement" })).toBeEnabled();
   });
 
   it("discards stale async locate responses when the source changes mid-navigation", async () => {
@@ -511,10 +576,10 @@ describe("Show me the differences workbench workflow", () => {
     const h = buildHarness({ offlineSource: true, referenceKind: "adaptive-segmentation" });
     const { container } = render(<ResearchWorkbench api={h.api} onBack={vi.fn()} />);
 
-    // Open Review & export tool and select the saved agreement on the offline source
+    // Open Details & export tool and select the saved agreement on the offline source
     await waitFor(() => expect(container.querySelector(".workbench-tools")).not.toBeNull());
     openInfoTab(container);
-    const selectButton = await screen.findByRole("button", { name: new RegExp(`Select rev ${AGR_REV.slice(0, 8)}`) });
+    const selectButton = await screen.findByRole("button", { name: new RegExp(`Revision ${AGR_REV.slice(0, 8)}$`) });
     fireEvent.click(selectButton);
 
     expect(await screen.findByRole("region", { name: "Saved annotation agreement" })).toBeVisible();
@@ -527,6 +592,7 @@ describe("Show me the differences workbench workflow", () => {
     expect(circle).toHaveAttribute("cx", "5");
     expect(circle).toHaveAttribute("cy", "4");
     expect(screen.getByText(/Label 11/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit object" })).not.toBeInTheDocument();
   });
 
   it("steps differences between a model-segmentation without selection.c and adaptive-segmentation in prediction disagreement mode", async () => {

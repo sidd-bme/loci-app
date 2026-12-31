@@ -161,6 +161,9 @@ def restore(project, target, wrapper, documents, members, archive):
                 "UPDATE documents SET record=? WHERE kind=? AND id=?",
                 (canonical_json(doc), spatial.KIND, doc["id"]),
             )
+    from .cytassist_counts import verify_archived_counts
+
+    verify_archived_counts(project, documents)
     saved = get_view(project)["view"]
     if saved is not None:
         check_selection(project, saved)
@@ -200,12 +203,12 @@ def relocate(db, previous, target, source_ids):
         )
 
 
-def copy_managed(project, staging, target, writer, budget):
-    """Copy referenced managed bytes only. Linked section inputs remain external."""
+def managed_inputs(project, writer):
+    """Resolve each study-owned original once, including shared histology."""
     if not writer.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cytassist_private'"
     ).fetchone():
-        return
+        return {}, set()
     from . import research_cytassist as spatial
 
     expected = {}
@@ -223,6 +226,12 @@ def copy_managed(project, staging, target, writer, budget):
                 if path != project.root / name:
                     raise ValueError("Invalid managed CytAssist locator")
                 expected[name] = role
+    return expected, source_ids
+
+
+def copy_managed(project, staging, target, writer, budget):
+    """Copy referenced managed bytes only. Linked section inputs remain external."""
+    expected, source_ids = managed_inputs(project, writer)
     if not expected:
         return
     local_io_path(staging / DIRECTORY).mkdir(mode=0o700)

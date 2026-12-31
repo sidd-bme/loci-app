@@ -394,6 +394,23 @@ export class ImageWindowCoordinator {
       this.target(event, target); // Closing, crashing or replacing a study discards a late reply.
       return result;
     });
+    handle("zarr-display-tiles", false, async (event, target, group, lane) => {
+      const entry = this.target(event, target);
+      if (entry.status !== "ready") throw new Error("Reopen the crashed image window before using its controls.");
+      const generation = entry.requestGeneration;
+      const assertLive = () => {
+        this.target(event, target);
+        if (generation !== entry.requestGeneration) throw new Error("Image view cancelled.");
+      };
+      const tiles = await this.bridge.executeImageViewZarrTiles(
+        entry.target,
+        group,
+        lane ?? "default",
+        assertLive,
+      );
+      this.target(event, target);
+      return tiles;
+    });
     handle("export-figure", false, (event, target, request) => {
       const entry = this.target(event, target);
       const value = request as { source_id?: unknown; source_sha256?: unknown } | null;

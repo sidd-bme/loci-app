@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatBytes } from "./format-bytes";
 import { AlertTriangle, PanelLeft } from "lucide-react";
 import {
   sameStudyNavigatorTarget,
@@ -15,18 +16,6 @@ import { SourceTree } from "./SourceTree";
 import { useUserPreferences } from "./use-user-preferences";
 import { WorkbenchFilename } from "./WorkbenchFilename";
 import "./DetachedStudyNavigator.css";
-
-function formatBytes(bytes?: number): string | null {
-  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return null;
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
 
 function formatCalibration(source: StudyNavigatorSource): string | null {
   const calibration = source.metadata.physical_calibration;
@@ -124,7 +113,8 @@ export function DetachedStudyNavigator({ api }: { api: StudyNavigatorApi }) {
   const activeCalibration = activeSource ? formatCalibration(activeSource) : null;
   const activeDtype = activeSource ? formatDtypes(activeSource) : null;
   const activeFormat = activeSource ? formatSourceKind(activeSource) : null;
-  const activeSize = activeSource ? formatBytes(activeSource.size_bytes) : null;
+  const bytes = activeSource?.size_bytes;
+  const activeSize = typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0 ? formatBytes(bytes) : null;
   const activeDimensions = activeSource ? sourceMetadataDimensions(activeSource.metadata) : {};
   const activeSamples = activeSource ? sourceSampleLayout(activeSource.metadata, activeDimensions.s) : null;
   const activeDimensionSummary = formatDimensionsSummary(activeDimensions, activeSamples);

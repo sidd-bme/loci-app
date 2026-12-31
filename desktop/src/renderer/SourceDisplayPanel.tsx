@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Copy, RotateCcw, Undo2, X } from "lucide-react";
+import { Slider } from "./Slider";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { ArrowRight, Check, ChevronDown, Contrast, Copy, RotateCcw, Undo2, X } from "lucide-react";
 import type {
   BatchChannelColorsResponse,
   ResearchDesktopApi,
@@ -8,27 +9,34 @@ import type {
 } from "../shared/research-contracts";
 import type { ViewerChannel } from "./ImageViewport";
 import { rawVolumeUnavailableReason } from "./raw-volume-eligibility";
-import { checkedHistogram, HistogramPlot, type SourceHistogram } from "./DisplayHistogram";
-import { BatchChannelColorsDialog } from "./BatchChannelColorsDialog";
+import { DisplayLevels } from "./DisplayLevels";
+import { HistogramPlot, outsidePercent, usePlaneHistogram } from "./DisplayHistogram";
+import { checkColorPreview } from "./batch-color-mapping";
+import { batchColourError, BatchChannelColorsDialog } from "./BatchChannelColorsDialog";
 import { ValidatedNumberInput as NumberSetting } from "./ValidatedNumberInput";
-import type { ChannelEdit, DisplayProjection, SourceInterpretation } from "../shared/display-inspector-api";
+import type { AutoRangeStatus, ChannelEdit, DisplayHistogram, DisplaySections, DisplayProjection, SourceInterpretation } from "../shared/display-inspector-api";
 import { applyDisplayChannelEdit } from "./display-channel-edit";
 import type { ImageTask } from "./workbench-discovery";
 
 export type { SourceInterpretation } from "../shared/display-inspector-api";
 
-export function SourceDisplayPanel({ source, selection, onSelection, channels, onChannels,
-  projection, onProjection, onAuto, onReset, onCompare, interpretation, onInterpretation,
-  viewReady = false,
+export function SourceDisplayPanel({ source, selection, analysisSelection: workingRegion, onSelection, channels, onChannels,
+  projection, onProjection, onAuto, autoStatus, onUndoAuto, onReset, onCompare, interpretation, onInterpretation,
+  viewReady = false, histogramTarget, sections, onSections, histogram: suppliedHistogram,
   rgbMapping = null, onRgbMapping, onTask, suggestedTask, api,
   sources, selectedSourceIds, onBeforeBatch, onBatchApplied, inspector,
 }: {
-  source: ResearchSource; selection: ResearchSelection; onSelection?: (value: ResearchSelection) => void;
+  source: ResearchSource; selection: ResearchSelection; analysisSelection?: ResearchSelection; onSelection?: (value: ResearchSelection) => void;
   channels: ViewerChannel[]; onChannels?: (channels: ViewerChannel[]) => void;
   projection: DisplayProjection; onProjection?: (value: DisplayProjection) => void;
+  autoStatus?: AutoRangeStatus; onUndoAuto?: (serial: number) => void;
   onAuto: (channel?: number) => void; onReset: () => void; onCompare: (active: boolean) => void;
   interpretation: SourceInterpretation; onInterpretation?: (value: SourceInterpretation) => void;
   viewReady?: boolean;
+  histogramTarget?: Ref<HTMLDetailsElement>;
+  sections?: DisplaySections;
+  onSections?: (sections: DisplaySections, sampling: boolean) => void;
+  histogram?: DisplayHistogram;
   suggestedTask?: { tab: ImageTask; label: string };
   onTask?: (task: ImageTask | "Analyze" | "Quantify" | "volume") => void;
   rgbMapping?: [number, number, number] | null; onRgbMapping?: (mapping: [number, number, number] | null) => void;
@@ -47,7 +55,8 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
   const dimensions = source.metadata.dimensions ?? { x: source.metadata.shape?.at(-1) ?? 1,
     y: source.metadata.shape?.at(-2) ?? 1, z: source.metadata.shape?.length === 3 ? source.metadata.shape[0] : 1, t: 1, c: 1 };
   const rgbMaximum = source.metadata.channel_dtypes?.[selection.c] === "uint16" ? 65535 : 255;
-  const rgb = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "");
+  const rgba = source.metadata.sample_semantics === "RGBA";
+  const rgb = rgba || source.metadata.sample_semantics === "RGB";
   const volumeUnavailable = inspector ? null : rawVolumeUnavailableReason(source);
   const volumeAction = interpretation === "volume" || interpretation === "medical" && dimensions.z > 1;
   const information = useRef<HTMLDetailsElement>(null);
@@ -59,31 +68,37 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
   useEffect(() => { if (information.current) information.current.open = false; }, [source.id]);
   const [playing, setPlaying] = useState(false);
   const [histogramRequested, setHistogramRequested] = useState(false);
-  const [histogram, setHistogram] = useState<SourceHistogram | null>(null);
-  const [histogramError, setHistogramError] = useState<string | null>(null);
-  const histogramToken = useRef(0);
-  useEffect(() => { setHistogramRequested(false); setHistogram(null); setHistogramError(null); }, [source.id, source.sha256]);
-  useEffect(() => {
-    const token = ++histogramToken.current;
-    setHistogram(null); setHistogramError(null);
-    if (!api || !histogramRequested || playing) return;
-    void api.execute("viewer_histogram", { source_id: source.id, t: selection.t, z: selection.z,
-      ...(rgb ? { c: selection.c } : {}), bins: 256 })
-      .then((value) => {
-        const output = checkedHistogram(value, source, selection.t, selection.z, selection.c);
-        if (histogramToken.current === token) setHistogram(output);
-      }).catch(() => { if (histogramToken.current === token) setHistogramError("The histogram is unavailable for this source plane."); });
-    return () => { if (histogramToken.current === token) histogramToken.current++; };
-  }, [api, source.id, source.sha256, selection.t, selection.z, selection.c, rgb, histogramRequested, playing]);
+  const display = useRef<HTMLDivElement>(null);
+  // Restore disclosure state once at dock/undock. Later snapshots must never
+  // reopen a section the researcher has just closed.
+  const initial = useRef(sections).current;
+  const reportSections = useRef(onSections);
+  reportSections.current = onSections;
+  const updateHistogramDemand = useCallback(() => {
+    const root = display.current;
+    if (!root) return;
+    const open = (key: string) => Array.from(root.querySelectorAll<HTMLDetailsElement>(`details[open][${key}]`),
+      element => Number(element.getAttribute(key)));
+    const state = { channels: open("data-source-channel"), levels: open("data-source-levels") };
+    const sampling = !playing && state.levels.some(id => rgb || state.channels.includes(id));
+    setHistogramRequested(sampling);
+    reportSections.current?.(state, sampling);
+  }, [rgb, playing]);
+  useEffect(updateHistogramDemand, [source.id, source.sha256, updateHistogramDemand]);
+  const localHistogram = usePlaneHistogram(api, source, selection, histogramRequested && !inspector, viewReady);
+  const result = inspector ? suppliedHistogram : localHistogram;
+  const histogram = result === "unavailable" ? null : result;
   const [mappingDraft, setMappingDraft] = useState<[number, number, number]>(rgbMapping ?? [0, 1, 2]);
   useEffect(() => { setMappingDraft(rgbMapping ?? [0, 1, 2]); }, [source.id, rgbMapping]);
   useEffect(() => { setPlaying(false); }, [source.id, source.sha256]);
   const comparing = useRef(false);
+  const [holdingLevels, setHoldingLevels] = useState(false);
   const onCompareRef = useRef(onCompare);
   onCompareRef.current = onCompare;
   const changeComparison = useCallback((active: boolean) => {
     if (comparing.current === active) return;
     comparing.current = active;
+    setHoldingLevels(active);
     onCompareRef.current(active);
   }, []);
   useEffect(() => {
@@ -91,10 +106,15 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
     window.addEventListener("blur", release);
     return () => { window.removeEventListener("blur", release); release(); };
   }, [source.id, source.sha256, changeComparison]);
+  // Keep the working bounds and scalar input when leaving a saved overlay.
+  const analysisSelection = workingRegion ?? selection;
+  const navigationPlane = useMemo<ResearchSelection>(() => workingRegion ? {
+    ...workingRegion, z: selection.z, t: selection.t, c: rgb ? selection.c : workingRegion.c, z_stop: undefined,
+  } : selection, [workingRegion, selection, rgb]);
   const selectAxis = useCallback((axis: "t" | "c" | "z", value: number) => {
     if (inspector) inspector.onPlane(axis, value);
-    else onSelection?.({ ...selection, [axis]: value });
-  }, [inspector, onSelection, selection]);
+    else onSelection?.({ ...navigationPlane, [axis]: value });
+  }, [inspector, onSelection, navigationPlane]);
   useEffect(() => {
     if (!playing || !viewReady || dimensions.t < 2) return;
     const timer = setTimeout(() => selectAxis("t", (selection.t + 1) % dimensions.t), 200);
@@ -114,13 +134,16 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
     palettes: Record<string, Array<{ channel: number; color: string }>>;
     expectedRevisions: Record<string, number>;
   } | null>(null);
-  const [undoStatus, setUndoStatus] = useState<string | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoStatus, setUndoStatus] = useState<{ role: "status" | "alert"; text: string } | null>(null);
   const copyColorsLabel = selectedSourceIds && selectedSourceIds.length > 1
     ? `Copy colours to images… (${selectedSourceIds.length})`
     : "Copy colours to images…";
 
   const undoBatchColors = async () => {
-    if (!batchUndo || !api) return;
+    if (!batchUndo || !api || undoBusy || batchOpening) return;
+    setUndoBusy(true);
+    setUndoStatus(null);
     try {
       await onBeforeBatch?.();
       const sourceIds = Object.keys(batchUndo.palettes);
@@ -128,13 +151,16 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         sourceId,
         batchUndo.expectedRevisions[sourceId],
       ]));
-      const preflight = (await api.execute("batch_channel_colors", {
+      const preflight = checkColorPreview(await api.execute("batch_channel_colors", {
         source_ids: sourceIds,
         preview_only: true,
         mapping_mode: "restore",
         restore_palettes: batchUndo.palettes,
         expected_revisions: expectedRevisions,
-      })) as BatchChannelColorsResponse;
+      }) as BatchChannelColorsResponse, sourceIds);
+      if (preflight.applicable_count !== sourceIds.length ||
+          sourceIds.some(id => preflight.new_revisions[id] !== expectedRevisions[id]))
+        throw new Error("Could not verify the copied colours. No settings were restored.");
       const resp = (await api.execute("batch_channel_colors", {
         source_ids: sourceIds,
         preview_only: false,
@@ -155,34 +181,86 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
       }
       if (onBatchApplied) onBatchApplied(resp, updatedChannels);
       else if (updatedChannels) onChannels?.(updatedChannels);
-      setUndoStatus(`Restored previous colors for ${resp.applied_count} image(s).`);
+      setUndoStatus({ role: "status", text: `Restored previous colours for ${resp.applied_count} ${resp.applied_count === 1 ? "image" : "images"}.` });
       setBatchUndo(null);
     } catch (err) {
-      setUndoStatus(err instanceof Error ? err.message : "Failed to restore colors");
+      setUndoStatus({ role: "alert", text: batchColourError(err, true) });
+    } finally {
+      setUndoBusy(false);
     }
   };
-  const histogramFor = (channel: ViewerChannel, globalRgb = false) => {
-    if (!api) return null;
+  const levelsFor = (channel: ViewerChannel, globalRgb = false) => {
     const current = histogram?.source_id === source.id && histogram.source_sha256 === source.sha256 &&
       histogram.sample.t === selection.t && histogram.sample.z === selection.z &&
       (!rgb || histogram.sample.c === selection.c) ? histogram : null;
     const records = current?.histograms.filter((record) => globalRgb ? record.component < 3 : record.component === channel.channel) ?? [];
+    const axes = current ? [globalRgb && dimensions.c > 1 && `C ${selection.c + 1}`,
+      dimensions.z > 1 && `Z ${selection.z + 1}`, dimensions.t > 1 && `T ${selection.t + 1}`,
+      current.sample.level > 0 && `level ${current.sample.level}`].filter(Boolean) : [];
     const label = globalRgb ? "RGB tone" : `Channel ${channel.channel + 1}`;
-    return <details className="source-histogram-disclosure" onToggle={(event) => { if (event.currentTarget.open) setHistogramRequested(true); }}>
+    const section = globalRgb ? 0 : channel.channel;
+    return <>{(api || inspector) && <details className="source-histogram-disclosure" data-source-levels={section}
+      open={initial?.levels.includes(section)} onToggle={updateHistogramDemand}
+      ref={globalRgb || channel.channel === selection.c ? histogramTarget : undefined}>
       <summary>Histogram & levels</summary>
-      {records.length ? <><HistogramPlot records={records} low={channel.low ?? 0} high={channel.high ?? 1} label={label}
+      {records.length ? <><HistogramPlot records={records} low={channel.low ?? 0} high={channel.high ?? (globalRgb ? rgbMaximum : 1)} label={label} showSliders={false} showOutside={!globalRgb || !autoStatus?.sample} fitSample={globalRgb}
         colors={globalRgb ? ["#f47d7d", "#84cf91", "#86b9ec"] : [channel.color]}
         onRange={(low, high) => {
           const nextLow = globalRgb ? Math.max(0, low) : low;
           const nextHigh = globalRgb ? Math.min(rgbMaximum, high) : high;
-          if (nextHigh > nextLow) update(channel.channel, { low: nextLow, high: nextHigh });
+          if (nextHigh > nextLow) editChannel(channel, { field: "range", value: [nextLow, nextHigh],
+            plane: { t: selection.t, z: selection.z, c: selection.c } });
         }} />
-        <p className="source-histogram-basis">{globalRgb ? source.metadata.palette ? "Palette lookup RGB values" : "Stored RGB component values" : "Native scalar values"}, {current!.sample.sample_count_per_component.toLocaleString()} samples per component, {globalRgb && `C ${selection.c + 1}, `}Z {current!.sample.z + 1}, T {current!.sample.t + 1}, level {current!.sample.level}. Full-plane sample; unchanged by pan or zoom.{projection !== "plane" && " This histogram describes the selected plane, not the Z projection."}</p></>
-        : <p className="source-histogram-basis" role="status">{playing ? "Pause playback to inspect this plane's histogram." : histogramError ?? "Reading a stable image sample…"}</p>}
-    </details>;
+        <p className="source-histogram-basis"
+          title={`Full-plane sample at Z ${selection.z + 1}, T ${selection.t + 1}, level ${current!.sample.level}. Pan and zoom do not change it.`}>
+          {globalRgb ? source.metadata.palette ? "Palette lookup RGB values" : "Stored RGB" : "Native scalar values"},{" "}
+          {current!.sample.sample_count_per_component.toLocaleString()} {globalRgb ? "pixels" : "samples"}
+          {rgba && " including transparent pixels"}{axes.length > 0 && `, ${axes.join(", ")}`}
+          {projection !== "plane" && ". Sampled before projection."}
+        </p></>
+        : <p className="source-histogram-basis" role="status">
+          {playing ? "Pause playback to inspect this plane's histogram." :
+            !viewReady ? "Waiting for the selected plane…" :
+            result === "unavailable" ? "Histogram unavailable for this plane." : "Reading the plane sample…"}
+        </p>}
+    </details>}
+    <DisplayLevels key={`${source.id}:${source.sha256}:${globalRgb ? selection.c : channel.channel}`}
+      channel={channel} records={records} rgbMaximum={globalRgb ? rgbMaximum : null}
+      medical={!globalRgb && (source.source_kind === "medical" || interpretation === "medical")}
+      restoreToken={inspector?.restoreDrafts} onEdit={edit => editChannel(channel, edit)} />
+    </>;
   };
+  const autoButton = (channel?: number) => {
+    const status = autoStatus?.channel === channel ? autoStatus : undefined;
+    const undo = status?.changed && onUndoAuto ? () => onUndoAuto(status.serial) : undefined;
+    const title = undo ? "Restore the range before Auto" : status ? "This range already fits the sample" :
+      rgb ? "Fit one RGB range to the plane. Limit contrast gain to 2×." :
+      `Fit ${channel === undefined ? "all channels" : "this channel"} to the sample at Z ${selection.z + 1}, T ${selection.t + 1}`;
+    const waiting = !viewReady && !undo;
+    return <button type="button" disabled={waiting} title={waiting ? "Waiting for the selected plane" : title}
+      onClick={undo ?? (() => onAuto(channel))}>
+      {undo ? "Undo Auto" : <>{status && <Check size={13} aria-hidden="true" />}{channel === undefined ? "Auto" : "Auto range"}</>}
+    </button>;
+  };
+  const holdLevels = <button type="button" className="compare-source" aria-label="Hold for default levels"
+    data-active={holdingLevels} title="Hold to compare the default range and gamma on the same channels"
+    onPointerDown={event => { if (event.button === 0) changeComparison(true); }}
+    onPointerUp={() => changeComparison(false)} onPointerLeave={() => changeComparison(false)}
+    onPointerCancel={() => changeComparison(false)} onBlur={() => changeComparison(false)}
+    onKeyDown={event => {
+      if (event.key === "Escape") changeComparison(false);
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        if (!event.repeat) changeComparison(true);
+      }
+    }}
+    onKeyUp={event => { if (event.key === " " || event.key === "Enter") changeComparison(false); }}>
+    <Contrast size={14} aria-hidden="true" />Hold
+  </button>;
+  const sample = autoStatus?.sample;
+  const sampleLabel = rgba ? "sampled pixels with nonzero alpha" : "sampled pixels";
   const imageKind = rgb ? "Colour image" : dimensions.z > 1 ? "Volume" : dimensions.c > 1 ? "Multichannel image" : "Scalar image";
-  return <div className="research-panel source-display">
+  return <div ref={display} className="research-panel source-display">
     <div className="source-presentation">
       {suggestedTask && onTask && interpretation === "auto"
         ? <button type="button" className="source-task" onClick={() => onTask(suggestedTask.tab)}>
@@ -239,13 +317,13 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         {Array.from({ length: dimensions.c }, (_, c) => <option key={c} value={c}>{source.metadata.channel_names?.[c] || `Channel ${c + 1}`}</option>)}
       </select></label>}
       {dimensions.z > 1 && <label className="source-axis"><span>Z</span>
-        <input aria-label="Z plane" aria-valuetext={`${selection.z + 1} of ${dimensions.z}`} type="range"
+        <Slider aria-label="Z plane" aria-valuetext={`${selection.z + 1} of ${dimensions.z}`}
           min={0} max={dimensions.z - 1} value={selection.z} onChange={(event) => selectAxis("z", Number(event.target.value))} />
         <output>{selection.z + 1} / {dimensions.z}</output>
       </label>}
       {dimensions.t > 1 && <div className="source-playback">
         <label className="source-axis"><span>Time</span>
-          <input aria-label="Time frame" aria-valuetext={`${selection.t + 1} of ${dimensions.t}`} type="range"
+          <Slider aria-label="Time frame" aria-valuetext={`${selection.t + 1} of ${dimensions.t}`}
             min={0} max={dimensions.t - 1} value={selection.t} onChange={(event) => { setPlaying(false); selectAxis("t", Number(event.target.value)); }} />
           <output>{selection.t + 1} / {dimensions.t}</output>
         </label>
@@ -255,29 +333,28 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
         const next = event.target.value as typeof projection;
         if (inspector) { inspector.onProjection(next); return; }
         onProjection?.(next);
-        const { z_stop: _stop, ...plane } = selection;
+        const { z_stop: _stop, ...plane } = navigationPlane;
         onSelection?.(next === "plane" ? plane : { ...plane, z: 0, z_stop: dimensions.z });
       }}><option value="plane">Single plane</option><option value="max" disabled={rgb}>Maximum projection</option><option value="mean" disabled={rgb}>Mean projection</option></select></label>}
       {rgb && dimensions.z > 1 && <small>Colour images display one Z plane at a time.</small>}
       {projection !== "plane" && <small>Z {selection.z + 1}–{selection.z_stop}, display projection</small>}
     </div>}
     {rgb ? <><div className="source-channel-heading"><h2>Image tone</h2><div className="source-channel-actions">
-      <button type="button" title="Automatically adjust tone for this histology or RGB image" onClick={() => onAuto()}>Auto</button>
+      {holdLevels}
+      {autoButton()}
       <button type="button" className="source-channel-icon-button" aria-label="Reset display" title="Restore the source RGB display" onClick={onReset}>
         <RotateCcw size={15} aria-hidden="true" />
       </button>
     </div></div>
-      <p className="source-colour-policy">One tone curve for all RGB components. Embedded profiles are applied once.</p>
+      <p className="source-colour-policy" role="status" title={sample && !sample.neutral
+        ? `${sample.clipped.toLocaleString()} of ${sample.total.toLocaleString()} ${sampleLabel} have an RGB component outside the range.`
+        : "The same range applies to red, green and blue before colour management."}>
+        {!sample ? "One range for red, green and blue" : !sample.total ? "No visible pixels in this sample" :
+          sample.neutral ? "Full range for a near-uniform sample" :
+          `${outsidePercent(sample.clipped, sample.total)} of ${sampleLabel} outside range${sample.limited ? ". Gain limited to 2×." : ""}`}
+      </p>
       {channels[0] && <div className="source-tone-settings">
-        {histogramFor(channels[0], true)}
-        <div className="research-property-grid">
-          <label>Black point<NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}:${selection.c}`} label="RGB black point" minimum={0} maximum={rgbMaximum} rejectionHint="Black point must be below white point." value={channels[0].low ?? 0} onValue={(low) => editChannel(channels[0], { field: "low", value: low })} /></label>
-          <label>White point<NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}:${selection.c}`} label="RGB white point" minimum={0} maximum={rgbMaximum} rejectionHint="White point must be above black point." value={channels[0].high ?? rgbMaximum}
-            onValue={(high) => editChannel(channels[0], { field: "high", value: high })} /></label>
-          <label>Gamma<NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}:${selection.c}`} label="RGB gamma" value={channels[0].gamma} minimum={0.1} maximum={10}
-            onValue={(gamma) => editChannel(channels[0], { field: "gamma", value: gamma })} /></label>
-          <label>Gamma slider<input aria-label="RGB gamma slider" type="range" min={0.1} max={5} step={0.05} value={Math.min(5, channels[0].gamma)} onChange={(event) => editChannel(channels[0], { field: "gamma", value: Number(event.target.value) })} /></label>
-        </div>
+        {levelsFor(channels[0], true)}
       </div>}</> : <>
       <div className="source-channel-heading">
         <h2>{rgbMapping ? "Declared RGB planes" : "Channels"}</h2>
@@ -288,12 +365,12 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
               className="source-channel-icon-button"
               aria-label={copyColorsLabel}
               title={copyColorsLabel}
-              disabled={batchOpening}
+              disabled={batchOpening || undoBusy}
               onClick={() => {
                 setBatchOpening(true);
                 setUndoStatus(null);
                 void (onBeforeBatch?.() ?? Promise.resolve()).then(() => setBatchColorsOpen(true))
-                  .catch((error) => setUndoStatus(error instanceof Error ? error.message : "Could not prepare saved display settings"))
+                  .catch((error) => setUndoStatus({ role: "alert", text: batchColourError(error) }))
                   .finally(() => setBatchOpening(false));
               }}
             >
@@ -304,20 +381,24 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
             <button
               type="button"
               className="source-channel-icon-button"
-              aria-label="Undo colors"
-              title="Restore previous channel colors before the last batch application"
+              aria-label="Undo colour copy"
+              title="Restore the colours used before the last copy"
+              disabled={batchOpening || undoBusy}
               onClick={() => void undoBatchColors()}
             >
               <Undo2 size={15} aria-hidden="true" />
             </button>
           )}
-          <button type="button" title="Set stable ranges from a full-image sample." onClick={() => onAuto()}>Auto</button>
+          {holdLevels}
+          {autoButton()}
           <button type="button" className="source-channel-icon-button" aria-label="Reset display" title="Restore acquisition display settings" onClick={onReset}>
             <RotateCcw size={15} aria-hidden="true" />
           </button>
         </div>
       </div>
-      {channels.map((channel) => <details className="source-channel" key={channel.channel}>
+      {undoStatus && <p role={undoStatus.role}>{undoStatus.text}</p>}
+      {channels.map((channel) => <details className="source-channel" key={channel.channel} data-source-channel={channel.channel}
+        open={initial?.channels.includes(channel.channel)} onToggle={updateHistogramDemand}>
         <summary>
           <label className="source-channel-visibility" onClick={(event) => event.stopPropagation()}>
             <input type="checkbox" aria-label={`Channel ${channel.channel + 1} visible`} checked={channel.visible}
@@ -327,43 +408,31 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
           <span>{source.metadata.channel_names?.[channel.channel]?.trim() || `Channel ${channel.channel + 1}`}</span>
           <ChevronDown className="source-channel-chevron" size={14} aria-hidden="true" />
         </summary>
-        <div className="source-channel-settings">{histogramFor(channel)}<div className="research-property-grid">
-          <label>Low <NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}`} label={`Channel ${channel.channel + 1} low`} rejectionHint="Low must be below high." value={channel.low ?? 0} onValue={(low) => editChannel(channel, { field: "low", value: low })} /></label>
-          <label>High <NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}`} label={`Channel ${channel.channel + 1} high`} rejectionHint="High must be above low." value={channel.high ?? 1} onValue={(high) => editChannel(channel, { field: "high", value: high })} /></label>
-          <label>Gamma <NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}`} label={`Channel ${channel.channel + 1} gamma`} value={channel.gamma} minimum={0.1} maximum={10} onValue={(gamma) => editChannel(channel, { field: "gamma", value: gamma })} /></label>
-          {(source.source_kind === "medical" || interpretation === "medical") && <>
-          <label>Window<NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}`} label={`Channel ${channel.channel + 1} window`} value={(channel.high ?? 1) - (channel.low ?? 0)} minimum={Number.MIN_VALUE}
-            onValue={(width) => editChannel(channel, { field: "window", value: width })} /></label>
-          <label>Level<NumberSetting restoreToken={inspector?.restoreDrafts} key={`${source.id}:${source.sha256}`} label={`Channel ${channel.channel + 1} level`} value={((channel.high ?? 1) + (channel.low ?? 0)) / 2}
-            onValue={(level) => editChannel(channel, { field: "level", value: level })} /></label>
-          </>}
-        </div>
-        <label>Colour <input aria-label={`Channel ${channel.channel + 1} color`} type="color" value={channel.color} onChange={(event) => editChannel(channel, { field: "color", value: event.target.value })} /></label>
-        <label className="source-opacity">Opacity <output aria-label={`Channel ${channel.channel + 1} opacity value`}>{channel.opacity ?? 1}</output><input aria-label={`Channel ${channel.channel + 1} opacity`} type="range" min={0} max={1} step={0.01} value={channel.opacity ?? 1} onChange={(event) => editChannel(channel, { field: "opacity", value: Number(event.target.value) })} /></label>
-        <button onClick={() => onAuto(channel.channel)} title="Set a stable full-image range for this channel.">Auto range</button></div>
+        <div className="source-channel-settings">{levelsFor(channel)}
+        <label className="source-colour">Colour <input title={channel.color.toUpperCase()} aria-label={`Channel ${channel.channel + 1} color`} type="color" value={channel.color} onChange={(event) => editChannel(channel, { field: "color", value: event.target.value })} /></label>
+        <label className="source-opacity">Opacity <output aria-label={`Channel ${channel.channel + 1} opacity value`}>{channel.opacity ?? 1}</output><Slider aria-label={`Channel ${channel.channel + 1} opacity`} min={0} max={1} step={0.01} value={channel.opacity ?? 1} onChange={(event) => editChannel(channel, { field: "opacity", value: Number(event.target.value) })} /></label>
+        {autoButton(channel.channel)}</div>
       </details>)}
     </>}
-      <button type="button" className="compare-source" title="Hold to compare with acquisition/default display settings" onPointerDown={(event) => { if (event.button === 0) changeComparison(true); }} onPointerUp={() => changeComparison(false)} onPointerLeave={() => changeComparison(false)} onPointerCancel={() => changeComparison(false)} onBlur={() => changeComparison(false)}
-        onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); if (!event.repeat) changeComparison(true); } }} onKeyUp={(event) => { if (event.key === " " || event.key === "Enter") changeComparison(false); }}>Hold for default display</button>
     {!inspector && <details className="analysis-region-settings"><summary>Analysis region</summary><p>Used by analysis tools. X and Y are pixel offsets. X, Y, C, Z and T are zero-based here. Stop Z is exclusive. Moving the camera does not change this region.</p><div className="research-property-grid">
       {(["x", "y", "width", "height", "c"] as const).map((key) => <label key={key}>{key === "c" ? "Analysis channel" : key[0].toUpperCase() + key.slice(1)}<NumberSetting
-        key={`${source.id}:${source.sha256}`} integer label={key === "c" ? "C" : key[0].toUpperCase() + key.slice(1)} value={selection[key]}
+        key={`${source.id}:${source.sha256}`} integer label={key === "c" ? "C" : key[0].toUpperCase() + key.slice(1)} value={analysisSelection[key]}
         minimum={key === "width" || key === "height" ? 1 : 0}
-        maximum={key === "c" ? dimensions.c - 1 : key === "x" ? dimensions.x - selection.width
-          : key === "y" ? dimensions.y - selection.height : key === "width" ? dimensions.x - selection.x : dimensions.y - selection.y}
-        onValue={(value) => { onSelection?.({ ...selection, [key]: value }); return true; }} /></label>)}
+        maximum={key === "c" ? dimensions.c - 1 : key === "x" ? dimensions.x - analysisSelection.width
+          : key === "y" ? dimensions.y - analysisSelection.height : key === "width" ? dimensions.x - analysisSelection.x : dimensions.y - analysisSelection.y}
+        onValue={(value) => { onSelection?.({ ...analysisSelection, [key]: value }); return true; }} /></label>)}
       {dimensions.z > 1 && <>
-        <label>Start Z<NumberSetting key={`${source.id}:${source.sha256}`} integer label="Z" value={selection.z} minimum={0}
-          maximum={Math.min(dimensions.z - 1, (selection.z_stop ?? dimensions.z) - 1)} onValue={(z) => { onSelection?.({ ...selection, z }); return true; }} /></label>
-        <label>Depth<select aria-label="Analysis depth" value={selection.z_stop === undefined ? "plane" : "volume"} onChange={(event) => {
-          const { z_stop: _stop, ...plane } = selection;
+        <label>Start Z<NumberSetting key={`${source.id}:${source.sha256}`} integer label="Z" value={analysisSelection.z} minimum={0}
+          maximum={Math.min(dimensions.z - 1, (analysisSelection.z_stop ?? dimensions.z) - 1)} onValue={(z) => { onSelection?.({ ...analysisSelection, z }); return true; }} /></label>
+        <label>Depth<select aria-label="Analysis depth" value={analysisSelection.z_stop === undefined ? "plane" : "volume"} onChange={(event) => {
+          const { z_stop: _stop, ...plane } = analysisSelection;
           onSelection?.(event.target.value === "plane" ? plane : { ...plane, z_stop: dimensions.z });
         }}><option value="plane">One plane</option><option value="volume" disabled={rgb}>Z range</option></select></label>
-        {selection.z_stop !== undefined && <label>Stop Z<NumberSetting key={`${source.id}:${source.sha256}`} integer label="Z stop" value={selection.z_stop}
-          minimum={selection.z + 1} maximum={dimensions.z} onValue={(z_stop) => { onSelection?.({ ...selection, z_stop }); return true; }} /></label>}
+        {analysisSelection.z_stop !== undefined && <label>Stop Z<NumberSetting key={`${source.id}:${source.sha256}`} integer label="Z stop" value={analysisSelection.z_stop}
+          minimum={analysisSelection.z + 1} maximum={dimensions.z} onValue={(z_stop) => { onSelection?.({ ...analysisSelection, z_stop }); return true; }} /></label>}
       </>}
-      {dimensions.t > 1 && <label>Time<NumberSetting key={`${source.id}:${source.sha256}`} integer label="T" value={selection.t}
-        minimum={0} maximum={dimensions.t - 1} onValue={(t) => { onSelection?.({ ...selection, t }); return true; }} /></label>}
+      {dimensions.t > 1 && <label>Time<NumberSetting key={`${source.id}:${source.sha256}`} integer label="T" value={analysisSelection.t}
+        minimum={0} maximum={dimensions.t - 1} onValue={(t) => { onSelection?.({ ...analysisSelection, t }); return true; }} /></label>}
     </div></details>}
       {batchColorsOpen && sources && api && (
         <BatchChannelColorsDialog
@@ -378,14 +447,15 @@ export function SourceDisplayPanel({ source, selection, onSelection, channels, o
           onApplied={(response, updatedChannels) => {
             if (onBatchApplied) onBatchApplied(response, updatedChannels);
             else if (updatedChannels) onChannels?.(updatedChannels);
-            setBatchUndo({
-              palettes: response.previous_palettes,
-              expectedRevisions: response.new_revisions,
-            });
+            // An unchanged or skipped image has nothing to undo. A later edit
+            // there must not block restoration on the images we did recolour.
+            const palettes = Object.fromEntries(response.affected_sources
+              .filter(row => row.status === "applied")
+              .map(row => [row.source_id, response.previous_palettes[row.source_id]]));
+            setBatchUndo({ palettes, expectedRevisions: response.new_revisions });
             setUndoStatus(null);
           }}
         />
       )}
-      {undoStatus && <p role="status" style={{ fontSize: "0.85rem", color: "var(--muted, #888)", margin: "4px 0" }}>{undoStatus}</p>}
   </div>;
 }

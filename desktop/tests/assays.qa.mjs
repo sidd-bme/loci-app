@@ -98,7 +98,7 @@ async function exportWound(panel, target) {
   await packageManifest(target); await page.getByText(`Exported ${path.basename(target)}. Exact endpoints, provenance and original masks were saved.`, { exact: true }).waitFor();
 }
 async function exportShape(result, target, review) {
-  await chooseResult(result); await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Review');
+  await chooseResult(result); await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Details');
   if (review) {
     await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
     await wait(snapshot, value => value.results.find(r => r.id === result.id)?.review?.disposition === 'reviewed', 'simulated GUI shape review');

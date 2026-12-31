@@ -265,7 +265,7 @@ describe("LineageTree contract and pointer interaction", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent(/2 families · 6 nodes · 4 links/);
+    expect(screen.getByRole("status")).toHaveTextContent(/2 families, 6 nodes, 4 links/);
     expect(screen.getByRole("button", { name: "Fit family" })).toBeDisabled();
   });
 });
@@ -668,7 +668,7 @@ describe("LineageTree missing vs zero probabilities, gaps, and ARIA", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveAttribute("aria-live", "polite");
     // Exact zero must be shown as "0", NEVER "unavailable".
-    expect(status).toHaveTextContent(/Link 1 \(1 → 2\).*Probability below 0\.99.*link 0 · marginal 0/);
+    expect(status).toHaveTextContent(/Link 1 \(1 → 2\).*Probability below 0\.99.*link 0, marginal 0/);
     expect(status).not.toHaveTextContent(/unavailable/);
 
     // Verify distinct stroke dash patterns were used for uncertain [5, 3], missing [2, 3.5], and gap [7, 5].
@@ -687,7 +687,7 @@ describe("LineageTree missing vs zero probabilities, gaps, and ARIA", () => {
         acceptedEdges={accepted}
       />,
     );
-    expect(status).toHaveTextContent(/Link 2 \(2 → 3\).*Missing probability.*link unavailable · marginal unavailable/);
+    expect(status).toHaveTextContent(/Link 2 \(2 → 3\).*Missing probability.*link unavailable, marginal unavailable/);
 
     // Gap edge with mixed zero + missing reports gap missing-frame count and preserves exact 0 vs unavailable.
     rerender(
@@ -700,7 +700,7 @@ describe("LineageTree missing vs zero probabilities, gaps, and ARIA", () => {
         acceptedEdges={accepted}
       />,
     );
-    expect(status).toHaveTextContent(/Gap \(1 missing frame\).*link 0 · marginal unavailable/);
+    expect(status).toHaveTextContent(/Gap \(1 missing frame\).*link 0, marginal unavailable/);
 
     // Accepted normal link reports Accepted status.
     rerender(
@@ -713,7 +713,7 @@ describe("LineageTree missing vs zero probabilities, gaps, and ARIA", () => {
         acceptedEdges={accepted}
       />,
     );
-    expect(status).toHaveTextContent(/Accepted.*link 0\.995 · marginal 0\.999/);
+    expect(status).toHaveTextContent(/Accepted.*link 0\.995, marginal 0\.999/);
   });
 
   it("exposes accessible region, toolbar, live status, instructions, and honors reduced-motion context", () => {
@@ -846,7 +846,7 @@ describe("LineageTree empty, singleton, stress 50k, and graph revisions", () => 
         onSelectEdge={vi.fn()}
       />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent(/2 families · 6 nodes · 4 links/);
+    expect(screen.getByRole("status")).toHaveTextContent(/2 families, 6 nodes, 4 links/);
     expect(activeCanvasLog.nonFiniteArgs).toBe(0);
   });
 

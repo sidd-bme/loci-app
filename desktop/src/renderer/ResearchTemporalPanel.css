@@ -11,6 +11,37 @@
   overflow-wrap: anywhere;
 }
 
+.research-temporal .research-frame-list {
+  padding-inline: 0 4px;
+  max-height: 32vh;
+  overflow: auto;
+}
+.research-temporal .research-frame-list li {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.research-temporal .research-frame-list strong { font-weight: 550; }
+.research-temporal .research-frame-list label:has(input[type="number"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.research-temporal .research-frame-list input[type="number"] {
+  max-width: 50%;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.research-temporal .research-result-table li + li { margin-block-start: 8px; }
+.research-temporal .research-result-table ul { padding-inline: 22px 10px; }
+
 .research-temporal details code {
   overflow-wrap: anywhere;
 }
+
+.research-temporal .trackastra-comparison {
+  border-block: 1px solid var(--border-subtle);
+  padding-block: 8px;
+}
+.research-temporal .trackastra-comparison[open] > summary { margin-bottom: 8px; }
+.research-temporal .trackastra-comparison .research-actions { align-items: center; }

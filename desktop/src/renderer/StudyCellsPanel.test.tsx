@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { StudyCellObservations } from "./StudyCellObservations";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
@@ -336,6 +337,33 @@ function mount(overrides: Partial<StudyCellsPanelProps> = {}, apiOptions?: Param
 }
 
 describe("StudyCellsPanel", () => {
+  it("shows a zero count only after the list succeeds, including a retry", async () => {
+    const { api } = makeApi();
+    const execute = api.execute;
+    let fail!: () => void;
+    let first = true;
+    api.execute = async (op, payload, options) => {
+      if (op === "experiment_observations_list" && first) {
+        first = false;
+        await new Promise<void>(resolve => { fail = resolve; });
+        throw new Error("Read failed");
+      }
+      return execute(op, payload, options);
+    };
+    mount({ api });
+    const picker = screen.getByRole("combobox", { name: "Saved cell table" });
+    expect(picker).toHaveTextContent("Loading tables…");
+    expect(picker.closest("label")).not.toHaveTextContent("(0)");
+    await act(async () => fail());
+    expect(picker).toHaveTextContent("Could not load tables");
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(picker.closest("label")).not.toHaveTextContent("(0)");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh tables" }));
+    await waitFor(() => expect(picker).toHaveTextContent("No saved cell tables"));
+    expect(picker.closest("label")).toHaveTextContent("(0)");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("exports the selected saved table by identity and verifies the full receipt hash", async () => {
     const { api } = makeApi({ initialTables: true });
     const hash = tableId.repeat(2), planHash = "a".repeat(64);
@@ -400,7 +428,9 @@ describe("StudyCellsPanel", () => {
     const tableRegion = await screen.findByRole("region", { name: "Saved cell table" });
     const observationsRegion = within(tableRegion).getByRole("region", { name: "Cell observations" });
     expect(within(observationsRegion).getAllByRole("columnheader").map(header => header.textContent))
-      .toEqual(["Object", "Measurement", "Field", "Sample & condition"]);
+      .toEqual(["Object", "Object mean Source intensity", "Field", "Sample & condition"]);
+    expect(within(observationsRegion).getByRole("columnheader", { name: "Object mean Source intensity" })).toBeVisible();
+    expect(within(observationsRegion).queryAllByText("source-intensity")).toHaveLength(0);
     const rows = within(observationsRegion).getAllByRole("row");
     // Header + 28 rows (default page size 50)
     expect(rows.length).toBe(29);
@@ -422,6 +452,32 @@ describe("StudyCellsPanel", () => {
     expect(row1B.getAttribute("data-cell-row-key")).not.toBe(row1A.getAttribute("data-cell-row-key"));
     expect(within(row1A).getByText(/C2: GFP/)).toBeVisible();
     expect(within(row1B).getByText(/C1: GFP/)).toBeVisible();
+    expect(within(row1A).getAllByRole("cell")[1]).toHaveTextContent("Z 2, T 1");
+    expect(within(row1A).getAllByRole("cell")[1]).not.toHaveTextContent(/C\d/);
+    expect(within(row1B).getAllByRole("cell")[1]).toHaveTextContent("Z 1, T 1");
+  });
+
+  it.each([
+    { statistic: "median" },
+    { unit: "counts" },
+    { compartment: "nuclear" as const },
+  ])("keeps different measurement definitions visible even across pages (%o)", difference => {
+    const features = [featureA, { ...featureB, ...difference }];
+    const page = {
+      table_id: tableId, created_at: "2026-11-28T17:00:00Z", total: allRows.length,
+      offset: 0, limit: 25, features, bindings: [bindingA, bindingB], rows: allRows.slice(0, 25),
+    };
+    const onLocate = vi.fn();
+    render(<StudyCellObservations page={page} active disabled={false} selectedRowKey={null}
+      features={new Map(features.map(f => [f.id, f]))} onLocate={onLocate} />);
+    expect(screen.getByRole("columnheader", { name: "Measurement" })).toBeVisible();
+    const first = within(screen.getAllByRole("row")[1]);
+    expect(first.getByText("source-intensity")).toBeVisible();
+    expect(first.getByText("Object, mean")).toBeVisible();
+    const locate = first.getByRole("button", { name: `Locate object 1 in ${srcA.name}` });
+    expect(locate).toHaveTextContent("#1");
+    fireEvent.click(locate);
+    expect(onLocate).toHaveBeenCalledWith(allRows[0]);
   });
 
   it("offers reviewed indexed parents and deletions in Cells and explains offline fields", async () => {
@@ -771,9 +827,14 @@ describe("paired conditions", () => {
     await act(async () => finish({...response, design: {...design, name: "Wrong comparison"}}));
     expect(screen.getByRole("alert")).toHaveTextContent(/inconsistent/);
     click("Preview comparison");
+    await act(async () => finish({...response, summary: {...response.summary, mean_difference: delta + 1}}));
+    expect(screen.getByRole("alert")).toHaveTextContent(/inconsistent/);
+    expect(screen.queryByRole("figure", {name: "Paired replicate differences"})).toBeNull();
+    click("Preview comparison");
     await act(async () => finish(response));
     expect(screen.getByRole("region", {name: "Comparison results"})).toHaveTextContent("1 complete of 1 declared");
     expect(screen.queryByRole("button", {name: "Export paired comparison…"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Export paired figure…"})).toBeNull();
     click("Save comparison");
     change("Comparison name", "Next draft");
     await act(async () => finishSave(response));
@@ -789,6 +850,11 @@ describe("paired conditions", () => {
     await screen.findByText("Saved pair.json.");
     expect(exportPairedComparison).toHaveBeenCalledWith({table_id: plot.table_id, report_hash: plot.report_hash,
       comparison_sha256: response.comparison_sha256});
+    exportPairedComparison.mockResolvedValueOnce({basename: "pair.svg"});
+    click("Export paired figure…");
+    await screen.findByText("Saved pair.svg.");
+    expect(exportPairedComparison).toHaveBeenLastCalledWith({table_id: plot.table_id, report_hash: plot.report_hash,
+      comparison_sha256: response.comparison_sha256, format: "svg"});
     fireEvent.click(screen.getByText("Fields (2)"));
     fireEvent.click(screen.getAllByRole("button", {name: "Locate example #2"})[1]);
     expect(onLocate).toHaveBeenCalledWith({source_id: srcB.id, result_id: resB.id, revision_hash: resB.revision_hash, label: 2});

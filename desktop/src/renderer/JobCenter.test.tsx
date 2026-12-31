@@ -106,6 +106,21 @@ describe("Job Center drawer", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("distinguishes unknown and queued work from reported zero and near-complete progress", () => {
+    const { rerender } = render(<JobCenter jobs={[
+      job("active", "running"), job("pending", "queued", { progress: 0 }),
+    ]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Open Job Center/ }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    rerender(<JobCenter jobs={[
+      job("active", "running", { progress: 0 }), job("pending", "running", { progress: 0.999 }),
+    ]} />);
+    const drawer = within(screen.getByRole("region", { name: "Job Center" }));
+    expect(drawer.getByText("0%")).toBeVisible();
+    expect(drawer.getByRole("progressbar", { name: "99 percent" })).toHaveAttribute("aria-valuenow", "99");
+    expect(drawer.queryByText("100%")).toBeNull();
+  });
+
   it("keeps a compact live summary and reveals grouped phase details on demand", () => {
     const jobs = [
       job("queued", "queued", {

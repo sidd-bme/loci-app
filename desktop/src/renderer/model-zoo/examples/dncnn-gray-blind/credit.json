@@ -1,0 +1,164 @@
+{
+  "modelId": "dncnn-gray-blind",
+  "modelVersion": "DnCNN Blind Gaussian Denoiser for Fluorescence Microscopy · BioImage.IO tough-lion v0",
+  "kind": "prediction",
+  "subject": "Two-photon fluorescence and the DnCNN estimate",
+  "attribution": "Yide Zhang, Yinhao Zhu, Evan Nichols, Qingfei Wang, Siyuan Zhang, Cody Smith and Scott Howard. AI4Life-MDC25-FMD (2025), with Vera Galinova. Loci cropped the supplied noisy image, ran DnCNN and pseudocoloured both views.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15761900",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15761900/files/Archive.zip/content",
+  "publicationUrl": "https://doi.org/10.1109/CVPR.2019.01198",
+  "displayTransform": "Both views show the same central 256 × 256 pixels on a shared 0–255 scale. Colour is for display only.",
+  "predictionOrigin": "Loci ran the natural-image Gaussian denoiser on one CPU thread. This challenge training crop has real microscope noise. A Gaussian blur (σ 1 pixel) was closer to the 50-frame average than DnCNN (RMSE 8.83 versus 9.01). Check details against the input.",
+  "imageLabel": "Noisy input",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "BioImage.IO tough-lion v0 lists MIT. The KAIR licence credits Kai Zhang, 2019. No weights are included.",
+  "modelLicenseUrl": "https://github.com/cszn/KAIR/blob/fc1732f4a4514e42ce15e5b3a1e18c828af47a1e/LICENSE",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/tough-lion/files/bioimageio.yaml?version=v0",
+  "modelDescriptorSha256": "ca4c0b64d18e677133f53ee4dac4c30fd92ec76036a5cb962083594c8f7e15c3",
+  "modelDocumentationUrl": "https://hypha.aicell.io/bioimage-io/artifacts/tough-lion/files/README.md?version=v0",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/tough-lion/files/weights.pt?version=v0",
+  "modelWeightsSha256": "c1bc1ade186a645dc58291df87232f3827ab69ece6f85f12c3441cb2c44c6e66",
+  "modelWeightsBytes": 2684422,
+  "modelPublicationUrl": "https://doi.org/10.1109/TIP.2017.2662206",
+  "sourceCreators": [
+    "Zhang, Yide",
+    "Zhu, Yinhao",
+    "Nichols, Evan",
+    "Wang, Qingfei",
+    "Zhang, Siyuan",
+    "Smith, Cody",
+    "Howard, Scott"
+  ],
+  "sourceFiles": {
+    "TP_G_L1_634_28.tif": "f1bd3e330be797fd5b75ea21a57e81479f13641f9cc61240110ae2441dbb42a4"
+  },
+  "sourceMember": "noisy/TP_G_L1_634_28.tif",
+  "sourceMemberCrc32": "35876444",
+  "selection": {
+    "sourceTIFFAxes": "YX",
+    "sourceShape": [
+      512,
+      512
+    ],
+    "page": 0,
+    "dtype": "uint8"
+  },
+  "cropYXHW": [
+    128,
+    128,
+    256,
+    256
+  ],
+  "planeSha256": "1e801f1a943dee80d670e5492f82108fe0e6a504a8680b0a9b1b6e4dfeed6ffb",
+  "inputSha256": "38d941fe68bbd85490d823d27ad41013609b1cf973646083152ffa00bf43519e",
+  "predictionFloat32YXSha256": "86d7f875866b9bbe2104325f4757549f4295471726218eaf47b0b34ed0129261",
+  "arrayHashBasis": "C-order YX uint8 source and crop, little-endian float32 estimate.",
+  "comparison": {
+    "referenceMember": "gt/TP_G_L1_634_28.tif",
+    "referenceSha256": "94b9805742211b149e9d9f80837b623af12bf1a8d2b28f03e9944ba2c268b675",
+    "referenceCropSha256": "c973aec370f40109ff37481eb32596f90dd201f71e2dad40a4455c117e2914a1",
+    "inputRmse": 13.658495685635781,
+    "dncnnRmse": 9.013735480937173,
+    "gaussianSigmaOnePixelRmse": 8.82514729897007
+  },
+  "inference": {
+    "method": "loci_engine.zoo_dncnn.predict",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_dncnn.py": "8850716db44e4c9ae4dd90a44166b6b97ccbde9f2e43dfcc8787f8927e73d333",
+      "zoo_gel_network.py": "e5389e22c49f7bc4cd089a2458b685986b3f4efb73c87cf9e771241eacdf81be"
+    }
+  },
+  "reproduction": "scripts/qa/zoo_dncnn_gallery.py",
+  "displayEncoding": "Interpolate linearly between [intensity, R, G, B] stops and round to nearest 8-bit sRGB with ties to even. The thumbnail repeats the estimate. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23.",
+  "displayIntensityRGB": [
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      7,
+      6,
+      3,
+      7
+    ],
+    [
+      24,
+      53,
+      22,
+      34
+    ],
+    [
+      42,
+      139,
+      64,
+      68
+    ],
+    [
+      64,
+      204,
+      128,
+      93
+    ],
+    [
+      98,
+      244,
+      196,
+      134
+    ],
+    [
+      160,
+      253,
+      233,
+      193
+    ],
+    [
+      255,
+      255,
+      255,
+      255
+    ]
+  ],
+  "cropRanges": {
+    "source": [
+      3.0,
+      255.0
+    ],
+    "estimate": [
+      4.377487659454346,
+      252.71092224121094
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "eb38af2491185ac9321cc4d934908927d30df73fa1235d933d827427846975d4",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "9064e81b87f20f6c839b63df3a856fb890b9453e28e99cc3d83bfa742ee197fe",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "9064e81b87f20f6c839b63df3a856fb890b9453e28e99cc3d83bfa742ee197fe",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  }
+}

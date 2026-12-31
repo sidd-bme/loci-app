@@ -1,0 +1,107 @@
+{
+  "modelId": "n2v-mouse-nuclei-torch",
+  "modelVersion": "CAREamics MouseNuclei_N2V 0.3.2 · BioImage.IO jolly-ox v1",
+  "kind": "prediction",
+  "subject": "Mouse embryo nuclei · denoised estimate from a model trained on mouse skull nuclei",
+  "attribution": "K. McDole, L. Guignard, F. Amat, A. Berger, G. Malandain, L. A. Royer, S. C. Turaga, K. Branson and P. J. Keller, light-sheet dataset idr0044 (https://doi.org/10.17867/10000116). Wei Zheng, NIS3D (2023), MusMusculus_2, embryo 4 at time point 150. Loci cropped and pseudocoloured one plane and rendered the model estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.11456029",
+  "sourceAssetUrl": "https://zenodo.org/api/records/11456029/files/NIS3D.zip/content",
+  "publicationUrl": "https://doi.org/10.1016/j.cell.2018.09.031",
+  "displayTransform": "Both views show the same 224 × 140 native pixels on plane 56 (zero-based) of the NIS3D volume. A shared blue scale shows intensities from 0 to 400 in source units.",
+  "predictionOrigin": "Loci ran the CAREamics N2V checkpoint on the full plane using one CPU thread. This is a different tissue and acquisition from the mouse skull benchmark. Loci added no noise. The response on this light-sheet image does not establish accuracy.",
+  "imageLabel": "Source image",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "The CAREamics authors at Human Technopole list BSD-3-Clause for this model. The gallery contains no weights.",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/jolly-ox/files/rdf.yaml?version=v1",
+  "modelDescriptorSha256": "92f5e8966b769bcbfc9fa3f50a33d5a0b648f16be17693fa33a4559c2d7ec4a7",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/jolly-ox/files/weights.pth?version=v1",
+  "modelWeightsSha256": "bc5673a4c202e6b4e1f6b52a998f05159d1c72b8a10026792f42eb78c4ca10e9",
+  "modelPublicationUrl": "https://doi.org/10.1109/CVPR.2019.00223",
+  "sourceFiles": {
+    "data.tif": "ab05184c242fdfe4f3889a461ff2ede13e1c0f13d27c558d0008d52ce6ed21c1"
+  },
+  "sourceMember": "NIS3D/suggestive splitting/in-image/test/MusMusculus_2/data.tif",
+  "sourceMemberCrc32": "3e2bcdc6",
+  "originalDatasetUrl": "https://doi.org/10.17867/10000116",
+  "benchmarkPublicationUrl": "https://proceedings.neurips.cc/paper_files/paper/2023/file/0f2cd3d09a132757555b602e2dd43784-Paper-Datasets_and_Benchmarks.pdf",
+  "selection": {
+    "sourceTIFFAxes": "IYX",
+    "sourceShape": [
+      65,
+      1356,
+      776
+    ],
+    "page": 56,
+    "dtype": "uint16",
+    "z": 56,
+    "sourceTimePoint": 150
+  },
+  "cropYXHW": [
+    239,
+    393,
+    140,
+    224
+  ],
+  "planeSha256": "4f29d03f5e4cdb259cfd0af9c1395eab334b8cf72ef5c4a6e17845af9d521ea4",
+  "predictionFloat32YXSha256": "b244ab6341f96a1e382d3ac5c7493b64c0019411ec778a61dcdccbbebdc88026",
+  "inference": {
+    "method": "loci_engine.zoo_restore.predict_field",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_restore.py": "a7fd33ef240263ad1fbc7d8ccf6f0c26a47aa70abcc1aed05a6ca1e0c871a694",
+      "zoo_restore_profiles.py": "d46a5067d729809c0b1df11884fe193b5aa23b6ef3d6abebacf3562c85cd2477",
+      "zoo_restore_graph.py": "0eced0bb5c5a8a7f6badbab1ee36b068d50723bfd28f836d4ff3c2e69a75ab84"
+    }
+  },
+  "reproduction": "scripts/qa/gallery_restore.py",
+  "displayEncoding": "Monotone piecewise-linear interpolation between [intensity, R, G, B] stops in 8-bit sRGB, rounded to nearest with ties to even. No values in either crop fall outside the window. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the displayed estimate at native crop size.",
+  "displayIntensityRGB": [
+    [0, 0, 0, 0],
+    [35, 9, 10, 26],
+    [72, 34, 36, 76],
+    [145, 104, 120, 207],
+    [220, 175, 198, 248],
+    [295, 224, 242, 255],
+    [400, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      0.0,
+      371.0
+    ],
+    "estimate": [
+      7.895205020904541,
+      336.9043884277344
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "23fa51ff07e7430e8e3f113967dcffb7743b1c434947e9be44fe8f670938f7a1",
+      "dimensionsXY": [
+        224,
+        140
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "7b3f0c2f75281b27b4f6e8de650379374860e5449af81a6a7932d26204d8db92",
+      "dimensionsXY": [
+        224,
+        140
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "7b3f0c2f75281b27b4f6e8de650379374860e5449af81a6a7932d26204d8db92",
+      "dimensionsXY": [
+        224,
+        140
+      ]
+    }
+  }
+}

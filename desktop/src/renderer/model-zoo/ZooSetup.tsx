@@ -147,7 +147,7 @@ export function ZooActivity({ control, onOpen }: {
   const label = { running: t.percent || "Setting up", cancelling: "Stopping", failed: "Setup failed",
     done: "Model ready", cancelled: "Setup stopped" }[t.state];
   return <button type="button" className="zoo-activity" data-state={t.state}
-    aria-label={`Show ${t.title} in Model Zoo`} title={`${t.title} · ${t.phase} ${t.amount ?? ""}`.trim()}
+    aria-label={`Show ${t.title} in Model Zoo`} title={`${t.title} — ${t.phase} ${t.amount ?? ""}`.trim()}
     onClick={() => onOpen(t.id)}>
     <Icon aria-hidden size={15} />
     <span aria-hidden>{label}</span>
@@ -159,9 +159,9 @@ export function TransferStatus({ control }: { control: ZooTransfer }) {
   if (!t) return null;
   return <div className="zoo-transfer">
     <span role={t.state === "failed" ? "alert" : "status"}>
-      <strong>{t.title}</strong> · {t.phase}
+      <strong>{t.title}</strong> — {t.phase}
     </span>
-    {t.amount && <small>{t.amount} · {t.percent}</small>}
+    {t.amount && <small>{t.amount} ({t.percent})</small>}
     {control.busy && <progress aria-label={`Setting up ${t.title}`} aria-valuetext={t.amount} max={1} value={t.fraction} />}
     <button type="button" className="model-zoo-back-btn" disabled={t.state === "cancelling"}
       onClick={control.busy ? control.cancel : control.dismiss}>{control.busy ? "Cancel setup" : "Dismiss"}</button>
@@ -208,9 +208,9 @@ export function ZooSetup({ api, control, id, entry, blocked }: {
       plan?.state === "runtime" ? <span>{plan.weights ? "" : "Model files present. "}This model needs a compatible local runtime. {entry.artifact.runtimeRequirement}</span> :
       plan && <>
         <span>{plan.bytes ? `${sizeLabel(plan.bytes)} download` : "Cached locally"}
-          {runtime && plan.weights && ` · ${sizeLabel(bytes)} model + ${sizeLabel(runtime.download_bytes)} runtime`}
-          {runtime && !plan.weights && " · model already installed"}</span>
-        {runtime && <span>{sizeLabel(runtime.available_bytes)} free · {sizeLabel(runtime.required_free_bytes + (plan.weights ? bytes : 0))} needed for setup</span>}
+          {runtime && plan.weights && ` (${sizeLabel(bytes)} model + ${sizeLabel(runtime.download_bytes)} runtime)`}
+          {runtime && !plan.weights && " (model already installed)"}</span>
+        {runtime && <span>{sizeLabel(runtime.available_bytes)} free, {sizeLabel(runtime.required_free_bytes + (plan.weights ? bytes : 0))} needed for setup</span>}
         {plan.weights && <span className="zoo-setup__rights">{entry.rights.weightsLicense}</span>}
         {plan.state === "space" ? <span role="alert">Free up space on the installation drive and check again.</span> :
           <button type="button" className="model-library-action-btn model-library-action-btn--primary"

@@ -703,6 +703,22 @@ describe("M4 integration boundaries", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["mean", "plane"] as const)("rejects mismatched %s detail even with a valid overview", async projection => {
+    const onError = vi.fn();
+    const execute = vi.fn(async (_: string, request: Record<string, unknown>) => {
+      const value = receipt(request);
+      if (!request.overview) {
+        if (projection === "plane") value.selection = { ...value.selection, z_stop: 2 };
+        else value.projection = "max";
+      }
+      return value;
+    });
+    const plane = projection === "plane" ? selection : { ...selection, z_stop: 2 };
+    render(<ImageViewport api={{ execute } as unknown as ResearchDesktopApi}
+      source={source} selection={plane} projection={projection} channels={channels} onError={onError} />);
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("The decoded tile does not match its requested projection."));
+  });
+
   it("signals readiness after paint and blocks a gesture begun before the plane is ready", async () => {
     let resolve!: (value: unknown) => void;
     const execute = vi.fn((_op: string, request: Record<string, unknown>) => request.overview
@@ -779,6 +795,28 @@ describe("M4 integration boundaries", () => {
     expect(context.drawImage.mock.calls.length).toBeGreaterThan(painted);
   });
 
+  it("keeps the previous display after an adjusted gamma, but clears its companion on a Z change", async () => {
+    const execute = vi.fn((_op: string, request: Record<string, unknown>) => Number(request.z ?? 0) === 1
+      ? new Promise(() => {}) : Promise.resolve(receipt(request)));
+    const api = { execute } as unknown as ResearchDesktopApi;
+    const paint = vi.fn();
+    const presentation = { paint, copySource: vi.fn(), dispose: vi.fn() };
+    const error = vi.fn();
+    const pane = (gamma: number, z: number) => <ImageViewport api={api} source={source}
+      selection={{ ...selection, z }} channels={[{ ...channels[0], gamma }]} onError={error} presentation={presentation} />;
+    const view = render(pane(1, 0));
+    const ready = () => waitFor(() => expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "true"));
+    await ready();
+    view.rerender(pane(1.6, 0));
+    await ready();
+    expect(paint).toHaveBeenLastCalledWith("image", expect.objectContaining({ detail: expect.stringContaining("Z 1") }));
+    const clears = context.fillRect.mock.calls.length;
+    view.rerender(pane(1.6, 1));
+    expect(context.fillRect).toHaveBeenCalledTimes(clears);
+    expect(within(view.container).getByText("Showing Z 1, loading Z 2")).toBeVisible();
+    expect(paint).toHaveBeenLastCalledWith("image", null);
+  });
+
   it("keeps the displayed plane named after stopping a replacement", async () => {
     const execute = vi.fn((_op: string, request: Record<string, unknown>) => Number(request.z ?? 0) === 1
       ? new Promise(() => {}) : Promise.resolve(receipt(request)));
@@ -790,6 +828,35 @@ describe("M4 integration boundaries", () => {
     fireEvent.click(await within(view.container).findByRole("button", { name: "Stop loading" }));
     expect(within(view.container).getByText("Showing Z 1, View loading stopped.")).toHaveAttribute("role", "status");
     expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "false");
+  });
+
+  it("offers retry with a readable tile error and keeps local paths out of the viewport", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error(
+      "Error invoking remote method 'loci-research:execute': Error: Cannot read '/Volumes/data/section.png': unavailable",
+    ));
+    const onError = vi.fn();
+    const view = render(<ImageViewport api={{ execute } as unknown as ResearchDesktopApi}
+      source={source} selection={selection} channels={channels} onError={onError} />);
+    const message = "Cannot read '[local path redacted]': unavailable";
+    expect(await view.findByText(message)).toBeVisible();
+    expect(view.getByRole("button", { name: "Retry view" })).toBeVisible();
+    expect(onError).toHaveBeenCalledWith(message);
+  });
+
+  it("keeps transient loading controls in the compact readout and restores dimensions after retry", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 300));
+    let ready = false;
+    const execute = vi.fn((_op: string, request: Record<string, unknown>) =>
+      ready ? Promise.resolve(receipt(request)) : new Promise(() => {}));
+    const view = render(<ImageViewport dockedControls="compact" api={{ execute } as unknown as ResearchDesktopApi}
+      source={source} selection={selection} channels={channels} onError={vi.fn()} />);
+    const readout = within(view.getByLabelText("Image dimensions and display sampling"));
+    fireEvent.click(await readout.findByRole("button", { name: "Stop loading" }));
+    ready = true;
+    fireEvent.click(readout.getByRole("button", { name: "Retry view" }));
+    await waitFor(() => expect(view.container.querySelector(".image-viewport")).toHaveAttribute("data-prepared", "true"));
+    expect(await readout.findByText("400 × 300 px")).toBeVisible();
+    expect(view.container.querySelector(".image-view-loading")).toBeNull();
   });
 
   it("stops and retries one pending view while another completes without global cancellation", async () => {
@@ -954,5 +1021,152 @@ describe("Zarr plane reads", () => {
     const { container } = render(<ImageViewport api={api} source={zarr} selection={selection} channels={channels} onError={onError} />);
     await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringMatching(/dimensions/)));
     expect(container.querySelector(".image-viewport")).toHaveAttribute("data-cache-bytes", String(1024 * 768 * 4));
+  });
+
+  it("avoids blanking on tone-only LUT updates while keeping export readiness fail-closed and blanking on visibility changes (N-07)", async () => {
+    let resolveTone!: (value: unknown) => void;
+    let call = 0;
+    const execute = vi.fn(async () => {
+      call += 1;
+      if (call === 1) {
+        return {
+          image: "data:image/png;base64,initial#viewer-400x300",
+          source_sha256: source.sha256,
+          source_extent: [400, 300],
+          selection: { t: 0, z: 0, c: 0, level: -1, x: 0, y: 0, width: 400, height: 300 },
+          projection: null,
+        };
+      }
+      return new Promise((resolve) => { resolveTone = resolve; });
+    });
+    const onViewReady = vi.fn();
+    const api = { execute } as unknown as ResearchDesktopApi;
+    const sel: ResearchSelection = { x: 0, y: 0, width: 400, height: 300, z: 0, t: 0, c: 0, level: 0 };
+    const view = render(
+      <ImageViewport api={api} source={source} selection={sel} channels={channels} onError={vi.fn()} onViewReady={onViewReady} />,
+    );
+    await waitFor(() => expect(onViewReady).toHaveBeenCalledWith(`${source.id}:${source.sha256}:0:0:0`));
+
+    // Tone-only LUT change (gamma 1 -> 1.6): does NOT synchronously blank canvas,
+    // yet STILL resets onViewReady("") fail-closed until the new frame arrives.
+    const clearsBeforeTone = context.fillRect.mock.calls.length;
+    view.rerender(
+      <ImageViewport api={api} source={source} selection={sel} channels={[{ ...channels[0], gamma: 1.6 }]} onError={vi.fn()} onViewReady={onViewReady} />,
+    );
+    expect(context.fillRect).toHaveBeenCalledTimes(clearsBeforeTone);
+    expect(onViewReady).toHaveBeenLastCalledWith("");
+
+    // Toggling channel visibility OFF (structural change): MUST synchronously blank canvas!
+    view.rerender(
+      <ImageViewport api={api} source={source} selection={sel} channels={[{ ...channels[0], gamma: 1.6, visible: false }]} onError={vi.fn()} onViewReady={onViewReady} />,
+    );
+    expect(context.fillRect.mock.calls.length).toBeGreaterThan(clearsBeforeTone);
+    resolveTone?.({
+      image: "data:image/png;base64,tone#viewer-400x300",
+      source_sha256: source.sha256,
+      source_extent: [400, 300],
+      selection: { t: 0, z: 0, c: 0, level: -1, x: 0, y: 0, width: 400, height: 300 },
+      projection: null,
+    });
+  });
+});
+
+describe("Viewport cache under pressure", () => {
+  const MiB = 1024 ** 2;
+  const image = (name: string, w = 1024, h = 1024) => `data:image/png;base64,${name}#viewer-${w}x${h}`;
+  function fixture(kind: "native" | "ome_zarr", edge: number) {
+    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1280, 768));
+    const dimensions = { x: edge, y: edge, z: 1, c: 1, t: 1 };
+    const field = { ...source, source_kind: kind, metadata: { dimensions, levels: [{ index: 0, dimensions }] } };
+    const plane = { x: 0, y: 0, width: edge, height: edge, z: 0, t: 0, c: 0, level: 0 };
+    const onError = vi.fn(), onViewReady = vi.fn();
+    let delayed: () => void;
+    const held = new Promise<void>(resolve => { delayed = resolve; });
+    const log = { tiles: 0, overviews: 0, holdGamma: 0, holdTile: 0, pending: [] as string[] };
+    async function details(batch: ResearchSelection[]) {
+      log.tiles += batch.length;
+      const uris = batch.map(tile => image(`tile-${tile.x}-${tile.y}`, tile.width, tile.height));
+      if (log.tiles === log.holdTile) { log.pending = uris; await held; }
+      return uris;
+    }
+    const execute = async (_op: string, request: { selection?: ResearchSelection; channels: typeof channels }) => {
+      if (!request.selection) {
+        log.overviews++;
+        if (request.channels[0].gamma === log.holdGamma) await held;
+      }
+      return { source_sha256: field.sha256, source_extent: [edge, edge], selection: request.selection ?? plane,
+        projection: null, image: request.selection ? (await details([request.selection]))[0] : image("overview") };
+    };
+    const api = { execute, readZarrTiles: ({ selections }: { selections: ResearchSelection[] }) => details(selections) } as unknown as ResearchDesktopApi;
+    function pane(x: number, y: number, scale: number, gamma = 1) {
+      const camera = { x, y, scale };
+      return <ImageViewport api={api} source={field} selection={plane} channels={[{ ...channels[0], gamma }]}
+        initialCamera={camera} controlledCamera={camera} onError={onError} onViewReady={onViewReady} />;
+    }
+    return { pane, log, onError, onViewReady, release: () => delayed() };
+  }
+
+  it.each(["native", "ome_zarr"] as const)("admits every visible tile after a pan during a pending %s read", async kind => {
+    const { pane, log, release, onError } = fixture(kind, 10240);
+    log.holdTile = 60;
+    const view = render(pane(2560, 1536, 0.25));
+    const viewport = view.container.querySelector(".image-viewport")!;
+    await waitFor(() => expect(log.pending.length).toBeGreaterThan(0));
+    expect(viewport).toHaveAttribute("data-cache-bytes", String((64 - log.pending.length) * MiB));
+    view.rerender(pane(7680, 1536, 0.25));
+    context.drawImage.mockClear();
+    await act(async () => release());
+    await waitFor(() => {
+      const sources = context.drawImage.mock.calls.map(([tile]) => String(tile.src));
+      const x = (uri: string) => Number(uri.match(/tile-(\d+)-/)?.[1]);
+      expect(new Set(sources.filter(uri => x(uri) >= 5120)).size).toBe(60);
+      for (const pending of log.pending) expect(sources).not.toContain(pending);
+    });
+    expect(log.tiles).toBe(120);
+    expect(viewport).toHaveAttribute("data-cache-bytes", String(64 * MiB));
+    expect(view.queryByText(/Overview retained because detail exceeds the view cache/)).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("counts restored and fallback scopes once across gamma A→B→A and pans", async () => {
+    const { pane, log, onError, onViewReady } = fixture("native", 8192);
+    const home = (gamma: number) => pane(1280, 768, 0.5, gamma);
+    const view = render(home(1));
+    const viewport = view.container.querySelector(".image-viewport")!;
+    const bytes = (mb: number) => waitFor(() => expect(viewport).toHaveAttribute("data-cache-bytes", String(mb * MiB)));
+    await bytes(19);
+    log.holdGamma = 1.5;
+    view.rerender(home(1.5));
+    expect(viewport).toHaveAttribute("data-prepared", "false");
+    expect(onViewReady).toHaveBeenLastCalledWith("");
+    await bytes(19);
+    view.rerender(home(1));
+    await bytes(19);
+    expect(log.tiles).toBe(15);
+    log.holdGamma = 2;
+    view.rerender(home(1.5));
+    await bytes(38);
+    view.rerender(home(2));
+    await bytes(19);
+    expect(viewport).toHaveAttribute("data-prepared", "false");
+    view.rerender(home(1));
+    await bytes(38);
+    view.rerender(home(1.5));
+    await bytes(38);
+    expect(log.tiles).toBe(45);
+    for (const [x, y, used] of [[3840, 768, 53], [6400, 768, 49], [1280, 2304, 64], [3840, 2304, 64], [1280, 768, 64]]) {
+      const prior = log.tiles;
+      view.rerender(pane(x, y, 0.5, 1.5));
+      await waitFor(() => expect(log.tiles).toBe(prior + 15));
+      await bytes(used);
+    }
+    const prior = log.overviews;
+    log.holdGamma = 1;
+    view.rerender(home(1));
+    expect(log.overviews).toBe(prior + 1);
+    expect(viewport).toHaveAttribute("data-prepared", "false");
+    expect(onViewReady).toHaveBeenLastCalledWith("");
+    await bytes(64);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

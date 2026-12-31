@@ -48,7 +48,7 @@ _MANIFEST_HASH_BATCH_FILES = 32
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _UNSAFE_ENTRY_NAME = re.compile(r"[\x00-\x1f/\\]")
 _AXES = ("t", "c", "z", "y", "x")
-_SPATIAL_UNITS_TO_MICROMETRES = {
+SPATIAL_UNITS_TO_MICROMETRES: dict[str, float] = {
     "angstrom": 1e-4,
     "nanometer": 1e-3,
     "micrometer": 1.0,
@@ -56,6 +56,7 @@ _SPATIAL_UNITS_TO_MICROMETRES = {
     "centimeter": 1e4,
     "meter": 1e6,
 }
+_SPATIAL_UNITS_TO_MICROMETRES = SPATIAL_UNITS_TO_MICROMETRES
 
 
 class OMEZarrError(ValueError):
@@ -1063,13 +1064,20 @@ class _LocalZarrReader:
         return self._opening_receipt
 
     def _verify_inventory(self) -> None:
-        if (
-            _root_dir_identity(self._root) != self._root_dir_id
-            or _inventory(self._root) != self._entries
-            or _root_dir_identity(self._root) != self._root_dir_id
-        ):
+        changed = "The OME-Zarr store changed after this session was opened."
+        if _root_dir_identity(self._root) != self._root_dir_id:
+            raise OMEZarrSourceChangedError(changed)
+        current = _inventory(self._root)
+        if _root_dir_identity(self._root) != self._root_dir_id:
+            raise OMEZarrSourceChangedError(changed)
+        if current != self._entries:
+            # Finder may add metadata while a directory is open. It is still
+            # part of the strict manifest and other changes may coexist.
+            if current.get(".DS_Store") != self._entries.get(".DS_Store"):
+                changed += " Changes include the macOS .DS_Store entry."
             raise OMEZarrSourceChangedError(
-                "The OME-Zarr store changed after this session was opened."
+                changed + " Verify the original folder before reopening. Use a read-only copy "
+                "to prevent further changes."
             )
 
     def _verify_strict(self, *, verify_before: bool) -> OMEZarrIntegrityReceipt:

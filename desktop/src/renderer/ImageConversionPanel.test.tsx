@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { StrictMode } from "react";
+import { StrictMode, useState, type ComponentProps } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ImageConversionBinding, ImageConversionPlan, ImageConversionReceipt, ImageFormat } from "../shared/image-conversion";
-import { ImageConversionPanel } from "./ImageConversionPanel";
+import { ImageConversionPanel as Panel } from "./ImageConversionPanel";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 
 afterEach(cleanup);
+
+function ImageConversionPanel(props: Omit<ComponentProps<typeof Panel>, "mode" | "setMode">) {
+  const [mode, setMode] = useState<"study" | "vendor">(props.source ? "study" : "vendor");
+  return <Panel {...props} mode={mode} setMode={setMode} />;
+}
 
 const source: ResearchSource = { id: "a".repeat(32), sha256: "b".repeat(64), name: "Kidney",
   source_kind: "native", metadata: { sample_semantics: "none", channel_dtypes: ["uint16", "uint16"],

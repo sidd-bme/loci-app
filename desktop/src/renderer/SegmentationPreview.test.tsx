@@ -72,7 +72,7 @@ describe("checkedSegmentationPreview", () => {
     });
   });
 
-  it.each<MicrosamId>(["micro-sam-vit-t-lm", "micro-sam-vit-b-lm", "micro-sam-vit-l-lm"])(
+  it.each<MicrosamId>(Object.values(MICROSAM_VARIANTS).map(model => model.id))(
     "accepts matching µSAM model ID and digest for %s",
     (modelId) => {
       const request = makeMicrosamRequest(modelId);
@@ -96,6 +96,11 @@ describe("checkedSegmentationPreview", () => {
   it("rejects mismatched µSAM model ID, mismatched digest, unknown model_id and altered reply request", () => {
     const tinyReq = makeMicrosamRequest("micro-sam-vit-t-lm");
     const key = "microsam-preview:mismatch";
+    const emReq = makeMicrosamRequest("micro-sam-vit-t-em-organelles");
+    expect(() => checkedSegmentationPreview("microsam", emReq, key,
+      makeReply("microsam", emReq, key, {
+        model: emReq.model_id, weights_sha256: MICROSAM_VARIANTS["micro-sam-vit-t-lm"].sha256,
+      }, [{ name: "Box mask", objects_on_plane: 1, overlay }]))).toThrow();
 
     // Wrong receipt model ID (Base receipt for Tiny request)
     expect(() =>
@@ -237,6 +242,17 @@ describe("checkedSegmentationPreview", () => {
 });
 
 describe("SegmentationPreview component", () => {
+  it.each(["tapenade", "plantseg"] as const)("explains %s volume cost and keeps cancellation available", (model) => {
+    const request = { source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 0,
+      selection: { t: 0, z: 2, z_stop: 6, c: 0, x: 0, y: 0, width: 64, height: 64, level: 0 } };
+    const jobs = { run: vi.fn(() => new Promise(() => {})), cancel: vi.fn(async () => undefined) };
+    render(<SegmentationPreview model={model} request={request} disabled={false} jobs={jobs} />);
+    expect(screen.getByRole("status").textContent).toContain("Saving runs the model again");
+    fireEvent.click(screen.getByRole("button", { name: "Preview segmentation" }));
+    expect(screen.getByRole("status").textContent).toContain("Processing the selected volume");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel preview" }));
+    expect(jobs.cancel).toHaveBeenCalledWith(model, expect.stringMatching(new RegExp("^" + model + "-preview:")));
+  });
   it("clears prior previews/errors and ignores stale replies when request.model_id changes", async () => {
     const tinyReq = makeMicrosamRequest("micro-sam-vit-t-lm");
     const largeReq = makeMicrosamRequest("micro-sam-vit-l-lm");

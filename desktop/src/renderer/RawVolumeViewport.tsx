@@ -1,4 +1,5 @@
-import { decodeVolumeBytes, volumeByteDigest, VOLUME_SCALAR_ENCODINGS as TYPE_INFO } from "./volume-bytes";
+import { Slider } from "./Slider";
+import { normalizeVolumeBytes, validateStrictBase64, volumeByteDigest, VOLUME_SCALAR_ENCODINGS as TYPE_INFO } from "./volume-bytes";
 import "@kitware/vtk.js/Rendering/Profiles/Volume";
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
@@ -25,6 +26,7 @@ import vtkVolume from "@kitware/vtk.js/Rendering/Core/Volume";
 import vtkVolumeMapper from "@kitware/vtk.js/Rendering/Core/VolumeMapper";
 import { BlendMode } from "@kitware/vtk.js/Rendering/Core/VolumeMapper/Constants";
 import vtkGenericRenderWindow from "@kitware/vtk.js/Rendering/Misc/GenericRenderWindow";
+import { createPortal } from "react-dom";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VolumeFigureExportReceipt, VolumeFigureExportRequest, VolumeFigurePayloadRecord, VolumeLevelZeroIndexTransform } from "../shared/research-contracts";
 import { validateVolumeFocusGeometry, validateVolumeLevelZeroSampling, volumeLevelZeroGeometry,
@@ -89,7 +91,8 @@ export type RawVolumePayload = {
   encoding_basis: string;
   interleave: "voxel-major";
   components: RawVolumeComponent[];
-  data_base64: string;
+  data_base64?: string;
+  data_bytes?: Uint8Array;
   data_sha256: string;
   byte_length: number;
   sampling: {
@@ -176,7 +179,7 @@ const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() =>
 function verifiedOverviewKey(payload: RawVolumePayload): string {
   // Snapshot the verified digest and all sampling, binding, geometry and
   // display metadata. The refinement hint does not change the VTK inputs.
-  return sceneKey({ ...payload, data_base64: undefined, refinement: undefined });
+  return sceneKey({ ...payload, data_base64: undefined, data_bytes: undefined, refinement: undefined });
 }
 
 function displayMemory(bytes: number): string {
@@ -190,6 +193,12 @@ type Props = {
   regionExecute?: RegionExecute;
   onVolumeCorrected?: (id: string, revision: string) => void;
   externalDisplay?: VolumeDisplayControls;
+  sourceChannels?: {
+    names: string[];
+    requested?: number[];
+    disabled: boolean;
+    onVisibility: (channel: number, visible: boolean) => void;
+  };
   onDisplayChange?: (display: VolumeDisplayControls) => void;
   volume: RawVolumeResponse | null;
   loading?: boolean;
@@ -408,12 +417,18 @@ export function validateRawVolumePayload(payload: RawVolumePayload): void {
   ) {
     throw new Error("Raw-volume aggregate memory accounting is invalid.");
   }
-  if (!/^[0-9a-f]{64}$/.test(payload.data_sha256) || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload.data_base64)) {
+  if (!/^[0-9a-f]{64}$/.test(payload.data_sha256)) {
     throw new Error("Raw-volume data identity or base64 encoding is invalid.");
   }
-  const maximumBase64 = 4 * Math.ceil(expected / 3);
-  if (payload.data_base64.length !== maximumBase64) {
-    throw new Error("Raw-volume base64 length disagrees with its declared bytes.");
+  if (payload.data_bytes !== undefined) {
+    if (!(payload.data_bytes instanceof Uint8Array)) {
+      throw new Error("Raw-volume data identity or base64 encoding is invalid.");
+    }
+    if (payload.data_bytes.byteLength !== expected) {
+      throw new Error("Raw-volume byte length violates the bounded payload contract.");
+    }
+  } else {
+    validateStrictBase64(payload.data_base64 as string, expected);
   }
   for (const component of payload.components) {
     if (
@@ -473,7 +488,7 @@ export function validateRawVolumeResponse(response: RawVolumeResponse): void {
 
 function decodeScalars(payload: RawVolumePayload) {
   // validateRawVolumeResponse checked dimensions, budget and encoding before decoding.
-  const bytes = decodeVolumeBytes(payload.data_base64, payload.byte_length);
+  const bytes = normalizeVolumeBytes(payload);
   const [, construct] = TYPE_INFO[payload.scalar_type];
   return { bytes, values: construct(bytes.buffer) };
 }
@@ -732,6 +747,7 @@ function TransferNumber({ label, value, minimum, maximum, onCommit }: {
 
 export function RawVolumeViewport({
   externalDisplay,
+  sourceChannels,
   onDisplayChange,
   volume,
   loading = false,
@@ -789,6 +805,7 @@ export function RawVolumeViewport({
   const sceneLockedRef = useRef(false);
   const [sceneLocked, setSceneLocked] = useState(false);
   useEffect(() => {
+    if (contactHost) return;
     const dismissOutside = (event: PointerEvent | FocusEvent) => {
       const settings = settingsRef.current;
       if (settings?.open && event.target instanceof Node && !settings.contains(event.target)) settings.open = false;
@@ -799,7 +816,7 @@ export function RawVolumeViewport({
       document.removeEventListener("pointerdown", dismissOutside, true);
       document.removeEventListener("focusin", dismissOutside);
     };
-  }, []);
+  }, [contactHost]);
   const [targetLongAxis, setTargetLongAxis] = useState(128);
   const lastOverviewRequest = useRef<number | "explicit" | null>(null);
   const snapshotRef = useRef<() => VolumeSceneSnapshot | null>(() => null);
@@ -895,7 +912,9 @@ export function RawVolumeViewport({
     // Anchor the initial point to this source and time so a refined overview
     // cannot move it to the nearest sample of a different display grid.
     setBoundCrosshair((current) => {
-      if (sourceBinding === null || sourcePoint === null) return null;
+      // A channel change can leave a gap between payloads. The binding
+      // above prevents carrying a point across sources, fingerprints or time.
+      if (sourceBinding === null || sourcePoint === null) return current;
       return current?.binding === sourceBinding ? current : { binding: sourceBinding, source: sourcePoint };
     });
   }, [sourceBinding, sourcePoint]);
@@ -2108,6 +2127,102 @@ export function RawVolumeViewport({
     if (pendingApply.current) { clearTimeout(pendingApply.current.timer); pendingApply.current.reject(new Error("The native volume view closed.")); pendingApply.current = null; }
   }, []);
 
+  const settings = (
+    <details ref={settingsRef} open={contactHost ? true : undefined} className="raw-volume-disclosure raw-volume-rendering-detail"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && event.currentTarget.open) {
+          event.preventDefault(); event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }
+      }}>
+      <summary aria-label="Rendering & detail" title="Rendering & detail">{!contactHost && <SlidersHorizontal aria-hidden="true" />}<span>{contactHost ? "Volume" : "Rendering & detail"}</span>
+        {clipEnabled && <small className="raw-volume-active-setting">Clip {(["X", "Y", "Z"] as const)[clipAxis]}, {clipPosition}%</small>}
+      </summary>
+      <div className="raw-volume-settings-panel">
+        {volume && crosshair && <fieldset>
+          <legend>Source crosshair</legend>
+          <div className="raw-volume-slices">
+            {(["X", "Y", "Z"] as const).map((label, axis) => <label key={label}>
+              {label}<Slider aria-label={`${label} slice`} min={0} max={volume.context.source_dimensions_xyz[axis] - 1}
+                value={crosshair.source[axis]} onChange={(event) => {
+                  invalidateFigureCapture();
+                  const point: Vec3 = [...crosshair.source];
+                  point[axis] = Number(event.target.value);
+                  setSourceCrosshair(point);
+                }} /><output aria-label={`${label} source index`}>{crosshair.source[axis]}</output>
+            </label>)}
+            <span className="raw-volume-world">World {crosshair.world.map(value => value.toFixed(3)).join(", ")} {volume.context.unit === "um" ? "µm" : volume.context.unit}</span>
+          </div>
+        </fieldset>}
+        <fieldset><legend>Rendering</legend>
+          <div className="raw-volume-advanced-controls">
+            {mode === "volume" && <label className="raw-volume-quality-control" title="Adjust ray sampling density for the rendered volume">
+              <span>Quality</span>
+              <Slider
+                aria-label="3D rendering quality"
+                min={10}
+                max={100}
+                step={1}
+                value={quality}
+                aria-valuetext={`${quality}%`}
+                onChange={(event) => {
+                  invalidateFigureCapture();
+                  const next = Number(event.target.value);
+                  setQuality(next);
+                  onDisplayChange?.({ channels: transfers.length ? volumeDisplayChannels(transfers) : externalDisplay?.channels ?? [], renderMode, quality: next });
+                }}
+              />
+              <span className="raw-volume-quality-val">{quality}%</span>
+            </label>}
+            <label title="Clip the volume rendering and visible 3D label surface"><input type="checkbox" checked={clipEnabled} onChange={(event) => { invalidateFigureCapture(); setClipEnabled(event.target.checked); }} />Clip</label>
+            {clipEnabled ? (
+              <><label>Axis<select aria-label="Clipping axis" value={clipAxis} onChange={(event) => { invalidateFigureCapture(); setClipAxis(Number(event.target.value) as 0 | 1 | 2); }}><option value={0}>X</option><option value={1}>Y</option><option value={2}>Z</option></select></label><label>Position<Slider aria-label="Clipping position" min={0} max={100} value={clipPosition} onChange={(event) => { invalidateFigureCapture(); setClipPosition(Number(event.target.value)); }} /></label></>
+            ) : null}
+            {volume?.context.refinement?.focus_supported && onRequestRefinement ? <>
+              <label>Detail span<select aria-label="Detail span" value={detailSpan}
+                onChange={(event) => setDetailSpan(event.target.value)}>
+                <option value={32}>32 voxels</option><option value={64}>64 voxels</option><option value={96}>96 voxels</option>
+                <option value="wide">256 × 256 × 64 voxels (XYZ)</option>
+              </select></label>
+              <button type="button" onClick={() => requestFocus()}>Detail at crosshair</button>
+            </> : null}
+            {activePayload && verifiedPlanes?.volume === volume && <span className="raw-volume-world">
+              {activePayload.role === "whole-volume-context" ? "Whole volume" : "Focus"} {activePayload.dimensions_xyz.join(" × ")} (XYZ), level {activePayload.level}
+              <br />Estimated memory {displayMemory(activePayload.sampling.estimated_aggregate_bytes)} of {displayMemory(activePayload.sampling.aggregate_budget_bytes)} budget
+            </span>}
+          </div>
+        </fieldset>
+        <details className="raw-volume-controls-guide">
+          <summary>Controls &amp; sampling</summary>
+          <div className="raw-volume-guide-content">
+            <p><strong>Slice panes.</strong> {verifiedLabels ? "Click a label to select it. " : ""}Drag the crosshair to pick a location. Scroll or use ↑ and ↓ to step through slices.</p>
+            <p><strong>3D view.</strong> Drag to orbit. Right-drag or Shift-drag to pan. Scroll, pinch or Ctrl-drag to zoom. XY, XZ and YZ face the corresponding source plane.</p>
+            <p>{mode === "volume" ? "Arrow keys orbit." : "Arrow keys move the source X and Y indices. Page Up and Page Down move Z."} Shift plus an arrow key pans. + and − zoom. R restores the fitted camera for the active extent.</p>
+            {volume?.focus && mode === "volume" && <p>MIP shows the brightest sample along each ray through the focus volume.</p>}
+            <p><strong>Sampling.</strong> Raw slices use linear interpolation. {verifiedLabels && "Labels use nearest native sampling. The 3D label surface is a bounded voxel approximation. "}{activePayload?.frame === "image" ? "Slice panes follow source coordinates." : activePayload ? "Slice panes follow the radiological patient frame." : ""} The linked crosshair gives the level-zero source location. Use native source data for measurements.</p>
+            {onExportFigure && <p><strong>Figure export.</strong> The PNG records the 3D pane and its display provenance. Hide labels to export the raw-volume figure.</p>}
+          </div>
+        </details>
+        {onExportFigure ? <button type="button" disabled={exporting || loading || !volume || contextState !== "ready" || Boolean(error || renderError) || Boolean(verifiedLabels && labelStyle.visible)}
+          onClick={() => void exportFigure()} title={verifiedLabels && labelStyle.visible ? "Hide labels to export a raw-volume figure. Open Controls & sampling for the figure scope." : "Export the 3D pane with its exact display provenance; the separate slice panes are not included"}>
+          {exporting ? "Exporting…" : "Export PNG…"}
+        </button> : null}
+      </div>
+    </details>
+  );
+
+  // The renderer only holds the requested subset. Keep other source channels
+  // reachable here, without inventing a range or loading their voxels.
+  const dockChannels = sourceChannels && externalDisplay
+    ? externalDisplay.channels.map(({ channel, visible }) => {
+        const transfer = volume && transfers.find(item => item.channel_index === channel);
+        return { channel, transfer, visible: visible && (sourceChannels.requested?.includes(channel) ?? true) };
+      })
+    : transfers.map(transfer => ({ channel: transfer.channel_index, transfer, visible: transfer.visible }));
+  const atCapacity = Boolean(sourceChannels) && dockChannels.filter(item => item.visible).length >= 4;
+  const pendingChannels = sceneLocked || sourceChannels?.disabled;
+
   return (
     <section ref={workspaceRef} className="raw-volume" aria-label="Raw whole-volume viewport" aria-busy={sceneLocked}
       onPointerDownCapture={(event) => { if (sceneLockedRef.current) { event.preventDefault(); event.stopPropagation(); return; } gestureRef.current = true; liveEpochRef.current++; }}
@@ -2122,6 +2237,7 @@ export function RawVolumeViewport({
       data-context-dimensions={volume?.context.dimensions_xyz.join("x")}
       data-context-byte-length={volume?.context.byte_length}
       data-context-level={volume?.context.level}
+      data-context-target={targetLongAxis}
       data-active-view={activePayload?.role}
       data-focus-extent={volume?.focus?.source_extent_xyzxyz.join(",")}
       data-focus-byte-length={volume?.focus?.byte_length}
@@ -2158,88 +2274,7 @@ export function RawVolumeViewport({
             </select>
           </label>
         }
-        <details ref={settingsRef} className="raw-volume-disclosure raw-volume-rendering-detail"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && event.currentTarget.open) {
-              event.preventDefault(); event.stopPropagation();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector("summary")?.focus();
-            }
-          }}>
-          <summary aria-label="Rendering & detail" title="Rendering & detail"><SlidersHorizontal aria-hidden="true" /><span>Rendering &amp; detail</span>
-            {clipEnabled && <small className="raw-volume-active-setting">Clip {(["X", "Y", "Z"] as const)[clipAxis]}, {clipPosition}%</small>}
-          </summary>
-          <div className="raw-volume-settings-panel">
-            {volume && crosshair && <fieldset>
-              <legend>Source crosshair</legend>
-              <div className="raw-volume-slices">
-                {(["X", "Y", "Z"] as const).map((label, axis) => <label key={label}>
-                  {label}<input aria-label={`${label} slice`} type="range" min={0} max={volume.context.source_dimensions_xyz[axis] - 1}
-                    value={crosshair.source[axis]} onChange={(event) => {
-                      invalidateFigureCapture();
-                      const point: Vec3 = [...crosshair.source];
-                      point[axis] = Number(event.target.value);
-                      setSourceCrosshair(point);
-                    }} /><output aria-label={`${label} source index`}>{crosshair.source[axis]}</output>
-                </label>)}
-                <span className="raw-volume-world">World {crosshair.world.map(value => value.toFixed(3)).join(", ")} {volume.context.unit === "um" ? "µm" : volume.context.unit}</span>
-              </div>
-            </fieldset>}
-            <fieldset><legend>Rendering &amp; sampling</legend>
-              <div className="raw-volume-advanced-controls">
-                {mode === "volume" && <label className="raw-volume-quality-control" title="Adjust ray sampling density for the rendered volume">
-                  <span>Quality</span>
-                  <input
-                    aria-label="3D rendering quality"
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={quality}
-                    onChange={(event) => {
-                      invalidateFigureCapture();
-                      const next = Number(event.target.value);
-                      setQuality(next);
-                      onDisplayChange?.({ channels: transfers.length ? volumeDisplayChannels(transfers) : externalDisplay?.channels ?? [], renderMode, quality: next });
-                    }}
-                  />
-                  <span className="raw-volume-quality-val">{quality}%</span>
-                </label>}
-                <label title="Clip the volume rendering and visible 3D label surface"><input type="checkbox" checked={clipEnabled} onChange={(event) => { invalidateFigureCapture(); setClipEnabled(event.target.checked); }} />Clip</label>
-                {clipEnabled ? (
-                  <><label>Axis<select aria-label="Clipping axis" value={clipAxis} onChange={(event) => { invalidateFigureCapture(); setClipAxis(Number(event.target.value) as 0 | 1 | 2); }}><option value={0}>X</option><option value={1}>Y</option><option value={2}>Z</option></select></label><label>Position<input aria-label="Clipping position" type="range" min={0} max={100} value={clipPosition} onChange={(event) => { invalidateFigureCapture(); setClipPosition(Number(event.target.value)); }} /></label></>
-                ) : null}
-                {volume?.context.refinement?.focus_supported && onRequestRefinement ? <>
-                  <label>Detail span<select aria-label="Detail span" value={detailSpan}
-                    onChange={(event) => setDetailSpan(event.target.value)}>
-                    <option value={32}>32 voxels</option><option value={64}>64 voxels</option><option value={96}>96 voxels</option>
-                    <option value="wide">256 × 256 × 64 voxels (XYZ)</option>
-                  </select></label>
-                  <button type="button" onClick={() => requestFocus()}>Detail at crosshair</button>
-                </> : null}
-                {activePayload && verifiedPlanes?.volume === volume && <span className="raw-volume-world">
-                  {activePayload.role === "whole-volume-context" ? "Whole volume" : "Focus"} · {activePayload.dimensions_xyz.join(" × ")} (XYZ) · level {activePayload.level}
-                  <br />Estimated memory {displayMemory(activePayload.sampling.estimated_aggregate_bytes)} of {displayMemory(activePayload.sampling.aggregate_budget_bytes)} budget
-                </span>}
-              </div>
-            </fieldset>
-            <details className="raw-volume-controls-guide">
-              <summary>Controls &amp; sampling</summary>
-              <div className="raw-volume-guide-content">
-                <p><strong>Slice panes.</strong> {verifiedLabels ? "Click a label to select it. " : ""}Drag the crosshair to pick a location. Scroll or use ↑ and ↓ to step through slices.</p>
-                <p><strong>3D view.</strong> Drag to orbit. Right-drag or Shift-drag to pan. Scroll, pinch or Ctrl-drag to zoom. XY, XZ and YZ face the corresponding source plane.</p>
-                <p>{mode === "volume" ? "Arrow keys orbit." : "Arrow keys move the source X and Y indices. Page Up and Page Down move Z."} Shift plus an arrow key pans. + and − zoom. R restores the fitted camera for the active extent.</p>
-                {volume?.focus && mode === "volume" && <p>MIP shows the brightest sample along each ray through the focus volume.</p>}
-                <p><strong>Sampling.</strong> Raw slices use linear interpolation. {verifiedLabels && "Labels use nearest native sampling. The 3D label surface is a bounded voxel approximation. "}{activePayload?.frame === "image" ? "Slice panes follow source coordinates." : activePayload ? "Slice panes follow the radiological patient frame." : ""} The linked crosshair gives the level-zero source location. Use native source data for measurements.</p>
-                {onExportFigure && <p><strong>Figure export.</strong> The PNG records the 3D pane and its display provenance. Hide labels to export the raw-volume figure.</p>}
-              </div>
-            </details>
-            {onExportFigure ? <button type="button" disabled={exporting || loading || !volume || contextState !== "ready" || Boolean(error || renderError) || Boolean(verifiedLabels && labelStyle.visible)}
-              onClick={() => void exportFigure()} title={verifiedLabels && labelStyle.visible ? "Hide labels to export a raw-volume figure. Open Controls & sampling for the figure scope." : "Export the 3D pane with its exact display provenance; the separate slice panes are not included"}>
-              {exporting ? "Exporting…" : "Export PNG…"}
-            </button> : null}
-          </div>
-        </details>
+        {contactHost ? createPortal(settings, contactHost) : settings}
       </div>
       <div
         ref={panesContainerRef}
@@ -2357,14 +2392,27 @@ export function RawVolumeViewport({
           </>
         )}
       </div>
-      {transfers.length > 0 ? <div className="raw-volume-dock" role="group" aria-label="Volume channels" onKeyDown={channelKey}>
-        <div className="raw-volume-channels">{transfers.map((component) => {
-        const defaults = volume?.context.components.find((item) => item.channel_index === component.channel_index);
-        const histogram = contextHistograms.find((item) => item.channel_index === component.channel_index);
-        return <details className="raw-volume-channel" name={channelGroup} key={component.channel_index}>
-          <summary title={component.name + " — Edit display range, colour and opacity"}><input aria-label={`${component.name} visible`} type="checkbox" checked={component.visible}
-            onClick={(event) => event.stopPropagation()}
-            onChange={(event) => updateTransfer(component.channel_index, (value) => ({ ...value, visible: event.target.checked }))} />
+      {dockChannels.length > 0 ? <div className="raw-volume-dock" role="group" aria-label="Volume channels" onKeyDown={channelKey}>
+        <div className="raw-volume-channels">{dockChannels.map(({ channel, transfer: component, visible }) => {
+        const limit = atCapacity && !visible ? "Hide a channel first. Up to four can be shown in 3D." : undefined;
+        const name = component?.name || sourceChannels?.names[channel] || `Channel ${channel + 1}`;
+        const id = channelGroup + "-" + channel;
+        const defaults = volume?.context.components.find(item => item.channel_index === channel);
+        const histogram = contextHistograms.find(item => item.channel_index === channel);
+        return <div className="raw-volume-tab" key={channel}>
+          <label className="raw-volume-visibility" title={limit}>
+          <input type="checkbox" id={id} aria-label={`${name} visible`} checked={visible}
+            disabled={pendingChannels || Boolean(limit)} aria-description={limit}
+            onChange={event => {
+              const checked = event.target.checked;
+              if (sourceChannels) sourceChannels.onVisibility(channel, checked);
+              else updateTransfer(channel, value => ({ ...value, visible: checked }));
+            }} />
+          </label>
+          {!component ? <label className="raw-volume-unloaded" htmlFor={id} title={limit ?? name}>
+            <span className="raw-volume-channel-name">{name}</span>
+          </label> : <details className="raw-volume-channel" name={channelGroup}>
+          <summary title={component.name + " — Edit display range, colour and opacity"}>
             <span className="raw-volume-swatch" style={{ backgroundColor: rgbHex(component.color_rgb) }} />
             <span className="raw-volume-channel-name">{component.name}</span><small>{component.window.low.toLocaleString()}–{component.window.high.toLocaleString()}</small><ChevronDown aria-hidden="true" /></summary>
           <div className="raw-volume-channel-settings" role="group" aria-label={component.name + " display settings"}>
@@ -2377,7 +2425,7 @@ export function RawVolumeViewport({
               onCommit={(high) => { if (high <= component.window.low) return false; updateTransfer(component.channel_index, (value) => ({ ...value, window: { ...value.window, high } })); return true; }} /></label>
             <label>Gamma<TransferNumber label={`${component.name} gamma`} value={component.window.gamma} minimum={0.1} maximum={10}
               onCommit={(gamma) => { updateTransfer(component.channel_index, (value) => ({ ...value, window: { ...value.window, gamma } })); return true; }} /></label>
-            <label className="raw-volume-opacity">Opacity <output aria-label={`${component.name} opacity value`}>{component.opacity}</output><input aria-label={`${component.name} opacity`} type="range" min={0} max={1} step={0.01} value={component.opacity}
+            <label className="raw-volume-opacity">Opacity <output aria-label={`${component.name} opacity value`}>{component.opacity}</output><Slider aria-label={`${component.name} opacity`} min={0} max={1} step={0.01} value={component.opacity}
               onChange={(event) => updateTransfer(component.channel_index, (value) => ({ ...value, opacity: Number(event.target.value) }))} /></label>
             <button type="button" disabled={!defaults} onClick={() => defaults && updateTransfer(component.channel_index, () => ({ ...defaults }))}>Reset channel</button>
             </div>
@@ -2388,7 +2436,8 @@ export function RawVolumeViewport({
               <small>Whole-context display sample, level {histogram.basis.level}, T {histogram.basis.t}, {histogram.sample_count.toLocaleString()} values, {histogram.basis.seed.replaceAll("-", " ")}</small>
             </div> : null}
           </div>
-        </details>;
+          </details>}
+        </div>;
       })}</div>
       </div> : null}
       <div className="raw-volume-review">
@@ -2443,7 +2492,10 @@ export function RawVolumeViewport({
         onVisibilityChange={(visible) => setLabelStyle(s => ({ ...s, visible }))} onOpacityChange={(opacity) => setLabelStyle(s => ({ ...s, opacity }))}
         onSelectedOnlyChange={(selected_only) => setLabelStyle(s => ({ ...s, selected_only }))} onLocateObject={locateLabel}
         onCorrectObject={() => { if (verifiedLabels && selectedLabel) onCorrectLabel?.(selectedLabel, Math.max(0, Math.min(verifiedLabels.payload.dimensions_xyz[2] - 1, (crosshair?.source[2] ?? verifiedLabels.payload.source_offset_xyz[2]) - verifiedLabels.payload.source_offset_xyz[2]))); }}
-        onClearSelection={() => onSelectLabel(null)} /> : null}
+        onClearSelection={() => {
+          setLabelStyle(style => style.selected_only ? { ...style, selected_only: false } : style);
+          onSelectLabel(null);
+        }} /> : null}
       </div>
       <footer className="raw-volume-status" aria-live="polite">
         {volume?.focus ? <div className="raw-volume-segment" role="group" aria-label="Displayed volume extent">

@@ -213,7 +213,8 @@ def fingerprint_file(path: Path, *, label: str) -> dict[str, object]:
     """Return a stable SHA-256 identity for one no-follow regular file."""
 
     before = _lstat_regular(path, label=label)
-    flags = os.O_RDONLY
+    # The Windows CRT otherwise translates CRLF and treats byte 0x1a as EOF.
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     try:
@@ -706,31 +707,6 @@ def _zip_app_tree(
     }
 
 
-def _validate_license_payloads(
-    archive: zipfile.ZipFile, members: Sequence[zipfile.ZipInfo]
-) -> int:
-    uncompressed_size = sum(member.file_size for member in members)
-    if uncompressed_size > MAX_LICENSE_ARCHIVE_UNCOMPRESSED_BYTES:
-        raise EvidenceError(
-            "Licence archive exceeds the bounded uncompressed-size limit."
-        )
-    payload_files = 0
-    for member in members:
-        if _zip_member_kind(member) != "file":
-            continue
-        with archive.open(member) as stream:
-            size = 0
-            while chunk := stream.read(HASH_CHUNK_BYTES):
-                size += len(chunk)
-        if size != member.file_size:
-            raise EvidenceError(
-                f"ZIP member size changed while reading: {member.filename}"
-            )
-        if size > 0:
-            payload_files += 1
-    return payload_files
-
-
 def inspect_zip(
     path: Path,
     *,
@@ -767,14 +743,11 @@ def inspect_zip(
             if not members:
                 raise EvidenceError("archive is empty")
             if require_app:
-                app_roots = {
-                    PurePosixPath(member.filename.replace("\\", "/")).parts[0]
-                    for member in members
-                    if PurePosixPath(member.filename.replace("\\", "/")).parts
-                    and PurePosixPath(member.filename.replace("\\", "/"))
-                    .parts[0]
-                    .endswith(".app")
-                }
+                app_roots: set[str] = set()
+                for member in members:
+                    parts = PurePosixPath(member.filename.replace("\\", "/")).parts
+                    if parts and parts[0].endswith(".app"):
+                        app_roots.add(parts[0])
                 if len(app_roots) != 1:
                     raise EvidenceError(
                         "distribution archive must contain exactly one top-level .app root"

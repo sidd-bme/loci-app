@@ -49,6 +49,26 @@ function open(container: HTMLElement) { const details = container.querySelector(
 afterEach(cleanup);
 
 describe("recorded analysis details", () => {
+  it("shows the saved processing steps and drops them immediately on revision change", async () => {
+    const selected = { ...result, kind: "processed", object_count: 0 };
+    const settings = [
+      { name: "op", value: "gaussian", source: "provenance.processing[0].op" },
+      { name: "sigma", value: 0.5, source: "provenance.processing[0].sigma" },
+      { name: "unit", value: "pixel", source: "provenance.processing[0].unit" },
+      { name: "op", value: "subtract_constant", source: "provenance.processing[1].op" },
+      { name: "value", value: 0, source: "provenance.processing[1].value" },
+    ];
+    const execute = vi.fn().mockResolvedValue({ ...context(selected), settings });
+    const desktop = api(execute);
+    const { rerender } = render(<ResultContextPanel api={desktop} result={selected} />);
+    expect(await screen.findByText("Gaussian blur")).toBeVisible();
+    expect(screen.getByText("σ 0.5 px")).toBeVisible();
+    expect(screen.getByText("Subtract constant")).toBeVisible();
+    expect(screen.getByText("= 0")).toBeVisible();
+    expect(execute).toHaveBeenCalledTimes(1);
+    await act(async () => { rerender(<ResultContextPanel api={desktop} result={{ ...selected, revision_hash: "e".repeat(64) }} />); });
+    expect(screen.queryByText("Gaussian blur")).toBeNull();
+  });
   it("loads only on request and keeps identifiers inside the technical record", async () => {
     const desktop = api();
     const { container } = render(<ResultContextPanel api={desktop} result={result} />);

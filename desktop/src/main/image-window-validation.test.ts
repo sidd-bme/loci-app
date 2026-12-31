@@ -24,6 +24,19 @@ describe("detached display boundary", () => {
     expect(validateImagePresentation({ ...display(), interpretation: "histology" }, rgb).channels).toHaveLength(1);
     expect(() => validateImagePresentation({ ...display(), channels: [{ ...display().channels[0], channel: 1 }] }, rgb)).toThrow(/channel/i);
   });
+  it.each(["RGB", "RGBA"])("binds one %s tone record to the selected logical C on a single plane", sample_semantics => {
+    const rgb = { ...source, metadata: { ...source.metadata, sample_semantics } };
+    const plane = { ...display(), selection: { ...display().selection, c: 1 },
+      channels: [{ ...display().channels[0], channel: 1 }] };
+    expect(validateImagePresentation(plane, rgb).channels).toEqual(plane.channels);
+    for (const unsupported of [
+      { channels: display().channels }, { channels: [...display().channels, ...plane.channels] },
+      { projection: "max" }, { projection: "mean" }, { selection: { ...plane.selection, z_stop: 2 } },
+      { mode: "volume" },
+    ]) expect(() => validateImagePresentation({ ...plane, ...unsupported }, rgb)).toThrow(/channel/i);
+    expect(() => validateImageInteraction({ kind: "volume-display", channels: plane.channels,
+      renderMode: "mip", quality: 50 }, rgb)).toThrow(/channel/i);
+  });
   it("checks volume display interactions before forwarding them", () => {
     const event = { kind: "volume-display", channels: display().channels, renderMode: "mip", quality: 75 };
     expect(validateImageInteraction(event, source)).toEqual(event);

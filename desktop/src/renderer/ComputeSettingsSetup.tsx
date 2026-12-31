@@ -165,7 +165,7 @@ export function NewTarget({ service, targets, busy, blocked, perform, onSave, on
       {draft && <>
         <details><summary ref={identity}>Trusted host identity</summary><code>{draft.host_key_sha256}</code></details>
         <details open className="compute-settings__advanced" onInvalidCapture={event => { event.currentTarget.open = true; }}>
-          <summary>Advanced · Workspaces and scheduler</summary>
+          <summary>Advanced settings for workspaces and scheduler</summary>
           <div className="compute-settings__setup">
             <p>Use the Python executable in a prepared Linux Loci runtime. Install any required models there before running.</p>
             <label>Loci runtime executable<input name="runtime" required spellCheck={false} placeholder="/path/to/runtime/bin/python" /></label>

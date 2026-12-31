@@ -70,7 +70,7 @@ try {
   await waitForSnapshot(page, value => value?.results?.some(result => result.id === original.id), "saved original");
   await page.locator('button[data-result-id="' + original.id + '"]').click();
   await selectWorkbenchTool(page, "Info");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
   await page.getByText("Analysis details", { exact: true }).click();
   const before = await snapshot();
   const copy = async (name, confirmation) => {

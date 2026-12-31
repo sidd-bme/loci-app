@@ -13,21 +13,19 @@ from experiment_observations_oracle import (
     FIELDS,
     MIN_SIZE,
     ORIGINAL_GRIDS,
+    PUBLISHER_SHA,
     SELECTION,
     THRESHOLD,
     components,
     crop_pixels,
     measurements,
+    publisher_name,
     read_pixels,
     saved_results,
     sha,
 )
 from indexed_portable import read_indexed_grid, write_engineering_grid
 
-PUBLISHER_SHA = {
-    "A06": "f9a51ae558e53416980ca152c740ad9dced85eedbd105261841139aada16b77d",
-    "A15": "79d8d52851dd1fdff52bc8b480e5201415c124f2793c6e3a7c9c9926cf5658fa",
-}
 SEGMENTATION = {
     "method": "components",
     "threshold": THRESHOLD,
@@ -35,10 +33,6 @@ SEGMENTATION = {
     "min_size": MIN_SIZE,
     "exclude_border": False,
 }
-
-
-def publisher_name(name):
-    return name.replace(".ome.tif", ".tif")
 
 
 def prepare(originals, target):

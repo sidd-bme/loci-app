@@ -6,12 +6,14 @@ import copy
 import hashlib
 import itertools
 import math
+import os
 import sys
 
 import numpy as np
 import pytest
 import tifffile
 
+from loci_engine import research_population, research_tiled_store
 from loci_engine.quantitative import Geometry, measure_objects
 from loci_engine.research_annotations import label_array_sha256
 from loci_engine.research_operations import OPERATION_CATALOG
@@ -323,6 +325,21 @@ def test_saved_subnormal_raw_intensity_summary_preserves_nonzero_values(tmp_path
         assert response["histogram"]["counts"] == [2]
 
 
+def test_scatter_log10_matches_inclusive_gate_math_without_changing_raw_values():
+    from loci_engine.research_population import _scatter_log10
+
+    area = 15.376000000000001
+    rows = [row(1, area, -1), row(2, area, 0), row(3, 43.052800000000005, 10)]
+    data = query(rows, x_metric="measure", y_metric=MEAN)
+    before = canonical_json(data)
+    log_axes = _scatter_log10(data)
+    assert log_axes["x"]["values"] == [math.log10(item["measure"]) for item in rows]
+    assert log_axes["y"] == {"min": None, "max": 1.0, "values": [None, None, 1.0]}
+    assert canonical_json(data) == before
+    empty = _scatter_log10(query([]))
+    assert empty["x"] == empty["y"] == {"min": None, "max": None, "values": []}
+
+
 def _published(tmp_path, schema):
     project = ResearchProject.create(
         tmp_path / "population.loci-study", "Population", schema_version=schema
@@ -372,6 +389,161 @@ def _published(tmp_path, schema):
 
 
 @pytest.mark.parametrize("schema", [1, 2])
+def test_population_navigation_reuses_preparation_without_sharing_receipts(
+    tmp_path, monkeypatch, schema
+):
+    workbench, result, _, _, _, measurements = _published(tmp_path, schema)
+    request = {
+        "result_id": result["id"],
+        "revision_hash": result["revision_hash"],
+        "limit": 25,
+        "plot_limit": 13,
+        "selected_label": 70000,
+    }
+    first = workbench.execute("population_query", request)
+    binding = {key: first[key] for key in BINDING}
+    expected = canonical_json(first)
+    first["rows"][0]["values"][MEAN] = None
+    first["rows"][0]["bbox_start"][0] = 999
+    first["selected"]["row"]["label"] = 9
+    first["metrics"][0]["unit"] = "changed"
+    page = {
+        **request,
+        "offset": 200,
+        "filters": [{"metric": "measure", "min": 1, "max": 1}],
+        "sort": {"metric": MEAN, "direction": "desc"},
+    }
+    reference = query_population(measurements, page, binding)
+    reference["scatter_log10"] = research_population._scatter_log10(reference)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Navigation rebuilt an unchanged population")
+
+    monkeypatch.setattr(research_population, "_objects", unexpected)
+    assert canonical_json(workbench.execute("population_query", page)) == canonical_json(reference)
+    assert canonical_json(workbench.execute("population_query", request)) == expected
+
+
+def test_cold_tiled_population_checks_every_row_once_before_reuse(tmp_path, monkeypatch):
+    writer, result, _, _, _, rows = _published(tmp_path, 2)
+    workbench = Workbench(ResearchProject(writer.project.root))
+    request = {"result_id": result["id"], "revision_hash": result["revision_hash"]}
+    checked = []
+    statements = []
+    original = research_tiled_store._checked_row
+    open_table = research_tiled_store._open_table
+
+    def counted(row):
+        checked.append(row["label"])
+        return original(row)
+
+    def traced(*args, **kwargs):
+        connection = open_table(*args, **kwargs)
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    monkeypatch.setattr(research_tiled_store, "_checked_row", counted)
+    monkeypatch.setattr(research_tiled_store, "_open_table", traced)
+    response = workbench.execute("population_query", request)
+    expected = query_population(rows, request, {key: response[key] for key in BINDING})
+    expected["scatter_log10"] = research_population._scatter_log10(expected)
+    assert canonical_json(response) == canonical_json(expected)
+    assert workbench.execute("population_query", request) == response
+    assert statements.count("PRAGMA integrity_check(1)") == 1
+    assert checked == sorted(row["label"] for row in rows)
+
+
+def test_tiled_population_rechecks_bytes_and_replaces_one_bounded_entry(tmp_path, monkeypatch):
+    workbench, result, _, _, _, _ = _published(tmp_path, 2)
+    project = workbench.project
+    request = {"result_id": result["id"], "revision_hash": result["revision_hash"]}
+    table = project.arrays / (result["object_table"]["sha256"] + ".sqlite3")
+    other = project.save_tiled_result(
+        source_id=result["source_id"],
+        kind=result["kind"],
+        arrays=result["arrays"],
+        provenance=result["provenance"],
+        object_table=result["object_table"],
+        label_sha256=result["label_sha256"],
+    )
+    calls = []
+    original = research_tiled_store.iter_object_rows
+
+    def counted(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(research_tiled_store, "iter_object_rows", counted)
+    expected = workbench.execute("population_query", request)
+    assert workbench.execute("population_query", request) == expected
+    assert len(calls) == 1
+    # A byte-identical replacement has a new file identity and needs fresh preparation.
+    replacement = tmp_path / "replacement.sqlite3"
+    replacement.write_bytes(table.read_bytes())
+    table.chmod(0o600)
+    replacement.replace(table)
+    assert workbench.execute("population_query", request) == expected
+    assert len(calls) == 2
+    assert len(project._verified_population_objects) == 1
+    # A different revision of the same table must not reuse or retain the old result.
+    other_request = {"result_id": other["id"], "revision_hash": other["revision_hash"]}
+    second = workbench.execute("population_query", other_request)
+    assert second["rows"] == expected["rows"]
+    assert second["membership_sha256"] != expected["membership_sha256"]
+    assert workbench.execute("population_query", request) == expected
+    assert len(calls) == 4
+    assert len(project._verified_population_objects) == 1
+
+    monkeypatch.setattr(research_population, "MAX_CACHED_TILED_VALUES", 1)
+    fresh = Workbench(ResearchProject(project.root))
+    for _ in range(2):
+        assert fresh.execute("population_query", request) == expected
+    assert len(calls) == 6
+    assert not fresh.project._verified_population_objects
+
+    # Neither matching size and mtime nor a previously validated revision is sufficient.
+    stat = table.stat()
+    with table.open("r+b") as stream:
+        stream.seek(-1, os.SEEK_END)
+        last = stream.read(1)
+        stream.seek(-1, os.SEEK_END)
+        stream.write(bytes([last[0] ^ 1]))
+    os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(ValueError, match="hash/size verification"):
+        workbench.execute("population_query", request)
+
+
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("change", ["mutable sidecar", "hash/size verification", "changed during"])
+def test_tiled_population_rechecks_table_after_query(tmp_path, monkeypatch, change, warm):
+    writer, result, _, _, _, _ = _published(tmp_path, 2)
+    workbench = Workbench(ResearchProject(writer.project.root))
+    request = {"result_id": result["id"], "revision_hash": result["revision_hash"]}
+    if warm:
+        workbench.execute("population_query", request)
+    table = workbench.project.arrays / (result["object_table"]["sha256"] + ".sqlite3")
+    original = research_population._query_prepared_population
+
+    def changed_during_query(*args, **kwargs):
+        response = original(*args, **kwargs)
+        if change == "mutable sidecar":
+            table.with_suffix(".sqlite3-wal").write_bytes(b"changed")
+        elif change == "hash/size verification":
+            table.chmod(0o600)
+            table.write_bytes(b"changed")
+        else:
+            stat = table.stat()
+            os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns - 2_000_000_000))
+        return response
+
+    monkeypatch.setattr(research_population, "_query_prepared_population", changed_during_query)
+    with pytest.raises(ValueError, match=change):
+        workbench.execute("population_query", request)
+    if not warm:
+        assert not workbench.project._verified_population_objects
+
+
+@pytest.mark.parametrize("schema", [1, 2])
 def test_workbench_exact_revision_source_array_free_query_and_full_numeric_oracle(
     tmp_path, monkeypatch, schema
 ):
@@ -408,6 +580,14 @@ def test_workbench_exact_revision_source_array_free_query_and_full_numeric_oracl
     assert response["summaries"]["x"]["mean"] == pytest.approx(np.mean(means), abs=1e-12)
     assert response["summaries"]["x"]["median"] == float(np.median(means))
     assert response["scatter"]["sampled"]
+    for axis in ("x", "y"):
+        log_axis = response["scatter_log10"][axis]
+        assert len(log_axis["values"]) == 17
+        for point, value in zip(response["scatter"]["points"], log_axis["values"], strict=True):
+            assert value == (math.log10(point[axis]) if point[axis] > 0 else None)
+        for key in ("min", "max"):
+            raw = response["summaries"][axis][key]
+            assert log_axis[key] == (math.log10(raw) if raw > 0 else None)
     assert str(tmp_path) not in canonical_json(response)
     assert path.read_bytes() == original
     with pytest.raises(ValueError, match="exact result revision"):

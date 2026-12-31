@@ -1,0 +1,56 @@
+/* Preserve the heading and, in source-linked tables, the name that owns each measurement. */
+:is(.intensity-table, .study-sample-table, .study-object-table) {
+  min-width: 0;
+  max-width: 100%;
+  max-height: clamp(260px, 52vh, 620px);
+  overflow: auto;
+  container-type: inline-size;
+  scroll-padding-block-start: 4em;
+}
+:is(.intensity-table, .study-sample-table, .study-object-table) table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+:is(.intensity-table, .study-sample-table, .study-object-table) caption {
+  position: sticky;
+  left: 0;
+  inline-size: 100cqi;
+  max-inline-size: 100cqi;
+  box-sizing: border-box;
+  text-align: left;
+  color: var(--ink-secondary);
+  padding-block: 8px;
+}
+:is(.intensity-table, .study-sample-table, .study-object-table) :is(td, th) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+:is(.intensity-table, .study-sample-table, .study-object-table) thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-3);
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+:is(.intensity-images, .study-sample-table) {
+  --image-width: clamp(156px, 25cqi, 260px);
+  scroll-padding-inline-start: clamp(172px, 28%, 276px);
+}
+:is(.intensity-images, .study-sample-table) tr > th:first-child {
+  min-width: var(--image-width);
+  max-width: var(--image-width);
+}
+:is(.intensity-images, .study-sample-table, .study-object-table) tr > th:first-child {
+  position: sticky;
+  left: 0;
+  box-shadow: 1px 0 var(--border-subtle);
+}
+:is(.intensity-images, .study-sample-table, .study-object-table) thead th:first-child { z-index: 3; }
+:is(.intensity-images, .study-sample-table, .study-object-table) tbody th { z-index: 1; background: var(--surface-2); font-weight: 400; }
+:is(.intensity-images, .study-sample-table, .study-object-table) tbody tr:is(:hover, :focus-within) > * { background: var(--surface-3); }

@@ -195,6 +195,50 @@ def test_later_agent_access_traverses_all_mask_dependencies(spatial, tmp_path, m
     assert inputs[2]["id"] in visited
 
 
+def test_old_physical_rounding_is_replayed_only_for_its_exact_contract(spatial):
+    from loci_engine.quantitative import Geometry
+    from loci_engine.research_spatial import LEGACY_RULES, RULES
+    from loci_engine.spatial_measurements import measure_distance_bands
+
+    wb, request, _ = spatial
+    result = wb.execute("spatial_distance_run", request)["result"]
+    record = wb.project.result(result["id"])
+    arrays = {k: wb.project.load_array(v) for k, v in record["arrays"].items()}
+    provenance = record["provenance"]
+    spatial = provenance["spatial"]
+    assert spatial["rules"] == RULES
+    assert spatial["rules"] != LEGACY_RULES
+
+    # Replay an old field with six horizontal steps of 0.1 µm. The former
+    # physical-coordinate subtraction placed the object one float past 0.6.
+    geometry = Geometry.diagonal((0.1, 0.1), "um")
+    provenance["geometry"] = geometry.to_dict()
+    edges = [0, 0.6, 0.6000000000000001, 2]
+    provenance["accepted_request"]["band_edges"] = edges
+    spatial["rules"] = dict(LEGACY_RULES)
+    rows, spatial["bands"], arrays["distance_bands"] = measure_distance_bands(
+        arrays["labels"],
+        arrays["compartment_labels"] > 0,
+        arrays["boundary_labels"] > 0,
+        geometry,
+        edges,
+        _legacy_rounding=True,
+    )
+    assert rows[1]["distance"] == 0.6000000000000001
+    assert rows[1]["band_index"] == 2
+    assert spatial["bands"][1]["pixel_count"] == 0
+    for measurement, row in zip(provenance["measurements"], rows, strict=True):
+        assert measurement["label"] == row.pop("label")
+        measurement["spatial"] = row
+    validate_arrays(record, arrays)
+    spatial["rules"] = dict(RULES)
+    with pytest.raises(ValueError, match="measurements disagree"):
+        validate_arrays(record, arrays)
+    spatial["rules"]["distance_evaluation"] = "unknown"
+    with pytest.raises(ValueError, match="persisted spatial contract"):
+        validate_arrays(record, arrays)
+
+
 def test_portable_interchange_preserves_spatial_arrays_and_inputs(spatial, tmp_path):
     from loci_engine.research_interchange import export_project, import_project
 

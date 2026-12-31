@@ -1,0 +1,72 @@
+.research-panel .cell-painting-channels label {
+  grid-template-columns: 4ch minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  margin-block: var(--space-1);
+}
+
+.cell-painting-channels summary span {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.cell-painting-scope {
+  display: block;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  line-height: 1.45;
+  margin-block-end: var(--space-3);
+}
+
+.cell-painting-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.cell-painting-reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.cell-painting-reference label { margin: 0; }
+.cell-painting-reference select { font-variant-numeric: tabular-nums; }
+.cell-painting-results > button { justify-content: center; overflow-wrap: anywhere; }
+.cell-painting-results .research-actions button { flex: 1 0 auto; }
+
+.cell-painting-overlap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: middle;
+}
+
+.cell-painting-overlap svg { flex-shrink: 0; color: var(--ink-secondary); }
+.cell-painting-list .cell-painting-overlap { margin-inline-start: var(--space-1); }
+
+.cell-painting-results .cell-painting-list {
+  max-height: min(32vh, 340px);
+}
+
+.cell-painting-list td button {
+  min-width: 24px;
+  min-height: var(--row-height);
+  justify-content: end;
+  padding: 0 2px;
+  border: 0;
+  font: inherit;
+  background: transparent;
+  color: var(--accent);
+}
+
+.cell-painting-results .cell-painting-list tr[aria-selected="true"],
+.cell-painting-results .cell-painting-list tr[aria-selected="true"]:hover {
+  background: var(--accent-wash);
+}
+
+.cell-painting-list tr[aria-selected="true"] button { font-weight: 600; }
+.cell-painting-list tr:has(button:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cell-painting-list td button:focus-visible { outline: none; }

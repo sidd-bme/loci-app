@@ -25,7 +25,7 @@ KEYS = {
     "boundary_coverage",
     "working_bytes",
 }
-RULES = {
+LEGACY_RULES = {
     "distance": "Euclidean distance to declared boundary pixel centers, not tissue thickness",
     "membership": "Object centroid containing pixel floor(index + 0.5); ties toward higher index",
     "bands": "Half-open [lower, upper); final upper endpoint excluded",
@@ -33,6 +33,10 @@ RULES = {
     "coverage": "Only the declared boundary subset; unseen boundary outside crop is not inferred",
     "density": "Eligible object count / sampled compartment area; zero area is undefined",
     "aggregation": "One field only; objects are not independent biological replicates",
+}
+RULES = {
+    **LEGACY_RULES,
+    "distance_evaluation": "Decimal YX spacing on offsets, rounded once to binary64 before binning",
 }
 
 
@@ -153,7 +157,7 @@ def validate_record(result):
     if (
         result.get("kind") != KIND
         or record.get("schema") != SCHEMA
-        or not _same(record.get("rules"), RULES)
+        or record.get("rules") not in (RULES, LEGACY_RULES)
         or set(result["arrays"])
         != {"image", "labels", "compartment_labels", "boundary_labels", "distance_bands"}
     ):
@@ -238,10 +242,11 @@ def validate_arrays(result, arrays):
         arrays["labels"],
         arrays["compartment_labels"] > 0,
         arrays["boundary_labels"] > 0,
-        geometry_from_dict(result["provenance"]["geometry"]),
+        geometry,
         request["band_edges"],
         exclude_crop_border=request["exclude_crop_border"],
         working_bytes=request["working_bytes"],
+        _legacy_rounding=result["provenance"]["spatial"]["rules"] == LEGACY_RULES,
     )
     measurements = result["provenance"]["measurements"]
     stored = [{"label": row["label"], **row["spatial"]} for row in measurements]

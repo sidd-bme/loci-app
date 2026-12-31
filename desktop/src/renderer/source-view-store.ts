@@ -92,6 +92,20 @@ export class SourceViewStore {
   hasPending(): boolean {
     return Boolean(this.pending || this.running || this.timer);
   }
+  /** A palette write changes only colours and clears the RGB assignment. Keep
+   *  the saved camera and ranges so a repeated viewport notification is idle. */
+  adoptPalette(revision: number, channels: ViewerChannel[]) {
+    const before = this.lastSavedState;
+    if (revision !== this.revision + 1 || !before)
+      throw new Error("The saved display changed. Reload the image to see its current colours.");
+    const colors = new Map(channels.map(ch => [ch.channel, ch.color]));
+    this.adoptRevision(revision);
+    this.lastSavedState = {
+      ...before,
+      channels: before.channels.map(ch => ({ ...ch, color: colors.get(ch.channel) ?? ch.color })),
+      rgb_mapping: null,
+    };
+  }
   /** Adopt a revision written by a separate, already-verified display operation. */
   adoptRevision(revision: number) {
     if (!Number.isSafeInteger(revision) || revision < this.revision)

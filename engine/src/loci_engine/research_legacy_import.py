@@ -227,7 +227,8 @@ def import_legacy_project(
             ):
                 raise ValueError("The verified legacy pack does not match its project binding")
 
-        source = workbench.import_native(source_path, name=source_name)
+        # Working packs and their measurements are bound to the original pixel grid.
+        source = workbench.import_native(source_path, name=source_name, legacy_tiff_pixels=True)
         if expected_source_sha256 is not None and source["sha256"] != expected_source_sha256:
             raise ValueError("The imported source does not match its legacy project fingerprint")
         if restored is None or result_binding is None or active_pack is None:

@@ -19,7 +19,7 @@ const source: ResearchSource = {
 };
 function mount(overrides: Partial<Parameters<typeof SourceDisplayPanel>[0]> = {}) {
   const onRgbMapping = vi.fn(), onInterpretation = vi.fn();
-  const props = { source, selection: { t: 0, c: 0, z: 0, x: 0, y: 0, width: 512, height: 512, level: 0 },
+  const props = { source, viewReady: true, selection: { t: 0, c: 0, z: 0, x: 0, y: 0, width: 512, height: 512, level: 0 },
     onSelection: vi.fn(), channels: [0, 1, 2].map((channel) => ({ channel, visible: true, color: "#ffffff", low: 0, high: 255, gamma: 1, opacity: 1 })),
     onChannels: vi.fn(), projection: "plane" as const, onProjection: vi.fn(), onAuto: vi.fn(), onReset: vi.fn(),
     onCompare: vi.fn(), interpretation: "auto" as const, onInterpretation, onRgbMapping, ...overrides };
@@ -47,6 +47,20 @@ describe("image information disclosure", () => {
     expect(screen.getByRole("button", { name: "Quantify channels" })).toBeVisible();
   });
 
+  it("moves in time on the displayed Z plane and retains the working bounds and input channel", () => {
+    const working = { x: 8, y: 12, width: 25, height: 30, z: 1, t: 1, c: 2, z_stop: 4, level: 0 };
+    const view = mount({ source: { ...source, metadata: { ...source.metadata,
+      dimensions: { ...source.metadata.dimensions!, z: 5, t: 8 } } },
+      selection: { ...working, x: 1, y: 2, width: 5, z: 3, t: 4, c: 0, z_stop: undefined },
+      analysisSelection: working });
+    const time = screen.getByRole("slider", { name: "Time frame" });
+    expect(time).toHaveAttribute("aria-valuetext", "5 of 8");
+    fireEvent.change(time, { target: { value: "6" } });
+    expect(view.props.onSelection).toHaveBeenLastCalledWith({ ...working, z: 3, t: 6, z_stop: undefined });
+    fireEvent.change(screen.getByLabelText("Analysis depth"), { target: { value: "plane" } });
+    expect(view.props.onSelection).toHaveBeenLastCalledWith({ ...working, z_stop: undefined });
+  });
+
   it("keeps channel visibility separate from the display settings disclosure", () => {
     const { props } = mount();
     const channelVisibility = screen.getByRole("checkbox", { name: "Channel 1 visible" });
@@ -58,6 +72,29 @@ describe("image information disclosure", () => {
     expect(channelRow.open).toBe(false);
   });
 
+  it("explains that RGBA Auto ignores hidden colour while the stored histogram includes every pixel", async () => {
+    const rgba = { ...source, metadata: { ...source.metadata, sample_semantics: "RGBA" as const,
+      dimensions: { ...source.metadata.dimensions!, c: 1, s: 4 } } };
+    const execute = vi.fn(async () => ({
+      source_id: rgba.id, source_sha256: rgba.sha256,
+      sample: { kind: "deterministic-nearest-whole-source", t: 0, z: 0, c: 0, level: 0,
+        viewport_dependent: false, sample_count_per_component: 2000, shape: [40, 50] },
+      histograms: [0, 1, 2, 3].map(component => ({ component, label: "Stored", units: "RGB", dtype: "uint8",
+        sample_count: 2000, min: 0, max: 255, bin_range: [0, 255], counts: [1700, 300], percentile_1: 0, percentile_99: 255 })),
+    }));
+    const view = mount({ source: rgba, api: { execute }, channels: [
+      { channel: 0, visible: true, color: "#ffffff", low: 60, high: 245, gamma: 1, opacity: 1 },
+    ], autoStatus: { serial: 4, changed: true, sample: { total: 1000, clipped: 2, limited: false, neutral: false } } });
+    expect(screen.getByText(/0.2% of sampled pixels with nonzero alpha/)).toBeVisible();
+    expect(screen.getByLabelText("RGB tone black point")).toHaveAttribute("min", "0");
+    expect(screen.getByLabelText("RGB tone white point")).toHaveAttribute("max", "255");
+    const details = screen.getByText("Histogram & levels").closest("details")!;
+    details.open = true; fireEvent(details, new Event("toggle"));
+    await waitFor(() => expect(screen.getByText(/2,000 pixels including transparent pixels/)).toBeVisible());
+    expect(view.container.querySelectorAll(".display-histogram path")).toHaveLength(3);
+    expect(view.container.querySelector(".display-histogram .histogram-coverage")?.textContent).toBe("");
+    expect(view.container.querySelector(".display-histogram")?.textContent).not.toMatch(/outside range|values in range/i);
+  });
   it("selects logical RGB channels and edits the selected tone without recoloring the lookup table", async () => {
     const rgb: ResearchSource = { ...source, metadata: { ...source.metadata, sample_semantics: "RGB",
       dimensions: { ...source.metadata.dimensions!, c: 2, z: 3, s: 3 }, channel_dtypes: ["uint16", "uint16"],
@@ -228,15 +265,59 @@ describe("image information disclosure", () => {
       sample: { kind: "deterministic-native-pyramid-level", t: 0, z: 0, level: 0, viewport_dependent: false, sample_count_per_component: 100, shape: [10, 10] },
       histograms: [{ component: 0, label: "Channel 1", units: "native scalar sample values", dtype: "uint8", sample_count: 100,
         min: 0, max: 255, bin_range: [0, 255], counts: [10, 80, 10], percentile_1: 0, percentile_99: 255 }] }));
-    const view = mount({ api: { execute } });
+    const dimensions = { ...source.metadata.dimensions!, z: 2 };
+    const stack = { ...source, metadata: { ...source.metadata, dimensions, levels: [{ index: 0, dimensions }] } };
+    const view = mount({ source: stack, api: { execute } });
     expect(execute).not.toHaveBeenCalled();
     const details = screen.getAllByText("Histogram & levels")[0].closest("details")!;
+    const channel = details.closest<HTMLDetailsElement>(".source-channel")!;
+    channel.open = true;
     details.open = true; fireEvent(details, new Event("toggle"));
     await waitFor(() => expect(screen.getByRole("img", { name: "Channel 1 histogram", hidden: true })).toBeTruthy());
     expect(execute).toHaveBeenCalledExactlyOnceWith("viewer_histogram", { source_id: source.id, t: 0, z: 0, bins: 256 });
+    const low = screen.getByRole("slider", { name: "Channel 1 black point" });
+    const high = screen.getByRole("slider", { name: "Channel 1 white point" });
+    expect(low.style.getPropertyValue("--range-progress")).toBe("0%");
+    expect(high.style.getPropertyValue("--range-progress")).toBe("100%");
+    fireEvent.change(low, { target: { value: "25.25" } });
+    expect(view.props.onChannels).toHaveBeenLastCalledWith(expect.arrayContaining([
+      expect.objectContaining({ channel: 0, low: 25.25, high: 255 }),
+    ]));
+    fireEvent.change(low, { target: { value: "255" } });
+    expect(view.props.onChannels).toHaveBeenCalledTimes(1);
+    view.rerender(<SourceDisplayPanel {...view.props} viewReady={false} />);
+    expect(screen.getByRole("img", { name: "Channel 1 histogram", hidden: true })).toBeInTheDocument();
     view.rerender(<SourceDisplayPanel {...view.props} selection={{ ...view.props.selection, x: 512 }} />);
     expect(execute).toHaveBeenCalledTimes(1);
+    channel.open = false; fireEvent(channel, new Event("toggle"));
+    view.rerender(<SourceDisplayPanel {...view.props} selection={{ ...view.props.selection, z: 1 }} />);
+    expect(execute).toHaveBeenCalledTimes(1);
+    channel.open = true; fireEvent(channel, new Event("toggle"));
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
+    expect(execute).toHaveBeenLastCalledWith("viewer_histogram", { source_id: source.id, t: 0, z: 1, bins: 256 });
+    details.open = false; fireEvent(details, new Event("toggle"));
+    view.rerender(<SourceDisplayPanel {...view.props} selection={{ ...view.props.selection, z: 0 }} />);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
+  it("keeps the gamma handle and precise entry in sync across the full RGB range", () => {
+    const view = mount({ source: { ...source, metadata: { ...source.metadata, sample_semantics: "RGB" } } });
+    const number = screen.getByLabelText("RGB gamma");
+    const slider = screen.getByLabelText("RGB gamma slider");
+    expect(slider).toHaveAttribute("min", "0.1");
+    expect(slider).toHaveAttribute("max", "10");
+    for (const value of [7.5, 1.23456789012345, 0.1, 10]) {
+      fireEvent.change(number, { target: { value: String(value) } });
+      fireEvent.blur(number);
+      const channels = vi.mocked(view.props.onChannels).mock.lastCall![0];
+      expect(channels[0].gamma).toBe(value);
+      view.rerender(<SourceDisplayPanel {...view.props} channels={channels} />);
+      expect(slider).toHaveValue(String(value));
+      expect(Number.parseFloat(slider.style.getPropertyValue("--range-progress"))).toBeCloseTo(100 * (value - 0.1) / 9.9);
+    }
+    fireEvent.change(slider, { target: { value: "1.75" } });
+    expect(vi.mocked(view.props.onChannels).mock.lastCall![0][0].gamma).toBe(1.75);
+  });
+
   it("offers one RGB tone curve and validates window/level changes for medical scalars", () => {
     const rgbView = mount({ source: { ...source, metadata: { ...source.metadata, sample_semantics: "RGB" } } });
     fireEvent.change(screen.getByLabelText("RGB gamma"), { target: { value: "2" } });
@@ -338,11 +419,12 @@ describe("batch channel colors (Milestone 5A)", () => {
       channel_dtypes: ["uint16", "uint16", "uint16"], sample_semantics: "none" },
   };
 
-  it("opens batch channel colors dialog, previews changes, applies palette, and supports undo", async () => {
+  it.each([false, true])("previews and restores only changed palettes (later edit: %s)", async (stale) => {
     const execute = vi.fn(async (op: string, req: Record<string, unknown>) => {
       if (op === "batch_channel_colors") {
         if (req.preview_only === true) {
           if (req.mapping_mode === "restore") {
+            if (stale) throw new Error("Error invoking remote method 'loci-research:execute': Error: Saved view changed for source internal-id; reload before applying batch colors");
             const response: BatchChannelColorsResponse = {
               preview_only: true,
               total_sources: 1,
@@ -436,7 +518,10 @@ describe("batch channel colors (Milestone 5A)", () => {
             ],
             applied_count: 1,
             skipped_count: 1,
-            previous_palettes: { [source.id]: [{ channel: 0, color: "#ffffff" }] },
+            previous_palettes: {
+              [source.id]: [{ channel: 0, color: "#ffffff" }],
+              [otherSource.id]: [{ channel: 0, color: "#aaaaaa" }],
+            },
             new_revisions: { [source.id]: 2, [otherSource.id]: 1 },
           };
           return response;
@@ -486,7 +571,7 @@ describe("batch channel colors (Milestone 5A)", () => {
     const applyBtn = screen.getByRole("button", { name: /Apply colour to all 2 images/ });
     fireEvent.click(applyBtn);
 
-    await waitFor(() => expect(screen.getByText(/Applied channel colors to 1 image/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Applied channel colours to 1 image/)).toBeTruthy());
     expect(onBatchApplied).toHaveBeenCalledWith(expect.objectContaining({ new_revisions: {
       [source.id]: 2,
       [otherSource.id]: 1,
@@ -500,13 +585,24 @@ describe("batch channel colors (Milestone 5A)", () => {
     // Close dialog
     fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
 
-    // "Undo colors" button is now visible
-    const undoBtn = screen.getByRole("button", { name: "Undo colors" });
+    // "Undo colour copy" button is now visible
+    const undoBtn = screen.getByRole("button", { name: "Undo colour copy" });
     expect(undoBtn).toBeTruthy();
 
     // Click Undo
     fireEvent.click(undoBtn);
-    await waitFor(() => expect(screen.getByText(/Restored previous colors for 1 image/)).toBeTruthy());
+    expect(undoBtn).toBeDisabled();
+    if (stale) {
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Undo stopped to keep the newer settings");
+      expect(alert).not.toHaveTextContent(/remote method|internal-id/);
+      expect(execute).not.toHaveBeenCalledWith("batch_channel_colors", expect.objectContaining({
+        mapping_mode: "restore", preview_only: false,
+      }));
+      expect(onBatchApplied).toHaveBeenCalledTimes(1);
+      return;
+    }
+    await waitFor(() => expect(screen.getByText(/Restored previous colours for 1 image\./)).toBeTruthy());
     expect(execute).toHaveBeenCalledWith("batch_channel_colors", expect.objectContaining({
       mapping_mode: "restore",
       preview_only: true,

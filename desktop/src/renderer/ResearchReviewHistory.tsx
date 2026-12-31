@@ -10,8 +10,20 @@ export function reviewLabel(review?: ResearchReview | null, context: "status" | 
   return status;
 }
 
+/** Summary receipts are already bound. Reject any explicit identity that disagrees. */
+export function resultReviewState(result: ResearchResult): "pending" | "reviewed" | "excluded" {
+  const review = result.review;
+  if (!review || (review.result_id !== undefined && review.result_id !== result.id)
+    || (review.revision_hash !== undefined && review.revision_hash !== result.revision_hash)) return "pending";
+  return review.disposition === "reviewed" || review.disposition === "excluded" ? review.disposition : "pending";
+}
+
 export function researcherReviewed(result?: ResearchResult | null): boolean {
-  return result?.review?.disposition === "reviewed" && result.review.actor !== "agent";
+  return !!result && resultReviewState(result) === "reviewed" && (result.review?.actor === undefined || result.review.actor === "human");
+}
+
+export function isAgentTriaged(result?: ResearchResult | null): boolean {
+  return !!result && resultReviewState(result) === "reviewed" && result.review?.actor === "agent";
 }
 
 type HistoryPage = { result_id: string; revision_hash: string; events: ResearchReview[]; total_events: number; next_offset: number | null };

@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +30,7 @@ from .temporal import (
     TrackingEditor,
     TrackingGraph,
     TrackingHypothesis,
+    TrackingPairLimit,
     estimate_translation,
     track_detections,
     trajectories,
@@ -43,6 +44,12 @@ if TYPE_CHECKING:
 PAGE_BYTES = 64 * 1024
 MAX_INPUT_RECORDS = 2048
 MAX_CORRECTION_DEPTH = 64
+
+_UNVERSIONED_METHODS = {
+    "fixed": "distance-gated-one-to-one-linear-sum-assignment",
+    "time-aware": "time-aware-distance-gated-one-to-one-linear-sum-assignment",
+}
+_CURRENT_METHODS = {mode: method + "/v2" for mode, method in _UNVERSIONED_METHODS.items()}
 
 
 def _graph_record(graph: TrackingGraph) -> dict[str, Any]:
@@ -135,12 +142,68 @@ def metrics_summary(result: dict[str, Any], metrics: dict[str, Any]) -> dict[str
     }
 
 
+def gap_and_interop_summary(
+    graph: TrackingGraph, temporal_inputs: Sequence[dict[str, Any]]
+) -> dict[str, Any]:
+    """Summarize multi-frame gap links, ambiguity, and adjacent-only format constraints."""
+    gap_edges = [edge for edge in graph.edges if edge.gap > 0]
+    uncertain_edges = [edge for edge in graph.edges if edge.identity_uncertain]
+    missing_frames = sum(1 for item in temporal_inputs if item.get("missing_reason"))
+    max_gap = max((edge.gap for edge in gap_edges), default=0)
+    adjacent_only = len(gap_edges) == 0
+    return {
+        "edge_count": len(graph.edges),
+        "gap_edge_count": len(gap_edges),
+        "max_observed_gap_frames": max_gap,
+        "uncertain_edge_count": len(uncertain_edges),
+        "hypothesis_count": len(graph.hypotheses),
+        "missing_frame_count": missing_frames,
+        "adjacent_only_interop": {
+            "adjacent_frames_only": adjacent_only,
+            "exports_aut": False,
+            "note": (
+                "All associations link adjacent frames; Loci imports OrganoidTracker v1 .aut "
+                "graphs read-only and does not export .aut files."
+                if adjacent_only
+                else f"Graph contains {len(gap_edges)} multi-frame gap link(s) (max gap "
+                f"{max_gap} frame(s)). Adjacent-only tracking formats such as OrganoidTracker "
+                "v1 .aut require frame-to-frame links without skipped frames; Loci never "
+                "invents intermediate detections and does not export .aut files."
+            ),
+        },
+    }
+
+
 def _settings(provenance):
     settings = provenance.get("tracking_settings")
-    if not isinstance(settings, dict) or settings.get("method") != (
-        "distance-gated-one-to-one-linear-sum-assignment"
+    exact_keys(
+        settings,
+        {
+            "method",
+            "registration",
+            "time_declaration",
+            "working_bytes",
+            "max_distance",
+            "max_gap_frames",
+            "ambiguity_distance",
+            "distance_mode",
+            "max_speed",
+            "max_gap_seconds",
+        },
+        "retained tracking settings",
+    )
+    distance_mode = settings.get("distance_mode", "fixed")
+    if distance_mode not in ("fixed", "time-aware") or settings.get("method") not in (
+        _UNVERSIONED_METHODS[distance_mode],
+        _CURRENT_METHODS[distance_mode],
     ):
-        raise ValueError("Tracking requires its retained code-owned automatic method")
+        raise ValueError("Tracking method does not match its retained distance mode")
+    if (
+        not {"max_distance", "max_gap_frames", "ambiguity_distance"} <= settings.keys()
+        or ("max_speed" in settings) != (distance_mode == "time-aware")
+        or ("max_gap_seconds" in settings and settings["max_gap_seconds"] is None)
+    ):
+        raise ValueError("Tracking method requires its exact retained gate settings")
     registration = settings.get("registration")
     if not isinstance(registration, dict) or registration.get("method") not in {
         "none",
@@ -160,6 +223,45 @@ def _settings(provenance):
         MAX_WORKING_BYTES,
     )
     return settings, registration, budget
+
+
+def _validate_automatic(
+    graph: TrackingGraph, settings: dict[str, Any], retained: dict[str, Any]
+) -> None:
+    """Accept an exact historical replay without relabelling the stored revision."""
+    mode = settings.get("distance_mode", "fixed")
+    expected = canonical_json(retained)
+
+    def matches(replay=None) -> bool:
+        automatic = track_detections(
+            graph.frames,
+            max_distance=settings["max_distance"],
+            max_gap_frames=settings["max_gap_frames"],
+            ambiguity_distance=settings["ambiguity_distance"],
+            distance_mode=mode,
+            max_speed=settings.get("max_speed"),
+            max_gap_seconds=settings.get("max_gap_seconds"),
+            _replay=replay,
+        )
+        return canonical_json(_graph_record(automatic)) == expected
+
+    if settings["method"] == _CURRENT_METHODS[mode]:
+        if matches():
+            return
+    else:
+        # ba169406 and 006f221e wrote the same fixed ID and engine version.
+        # Only the latter supported seconds gates or time-aware association.
+        if mode == "fixed" and "max_gap_seconds" not in settings:
+            try:
+                if matches("source-order"):
+                    return
+            except TrackingPairLimit:
+                # Different assignment orders can leave different sized matrices.
+                # The joint replay below must still pass its own bounds.
+                pass
+        if matches("pooled-crossings"):
+            return
+    raise ValueError("Stored automatic tracking differs from its retained method/settings")
 
 
 def validate_inputs(result: dict[str, Any], results: dict[str, dict[str, Any]]) -> None:
@@ -264,14 +366,7 @@ def validate_inputs(result: dict[str, Any], results: dict[str, dict[str, Any]]) 
     if correction is None:
         if result.get("parent_id") != first["id"]:
             raise ValueError("Tracking lost its exact first observation parent")
-        automatic = track_detections(
-            graph.frames,
-            max_distance=settings.get("max_distance"),
-            max_gap_frames=settings.get("max_gap_frames", 0),
-            ambiguity_distance=settings.get("ambiguity_distance", 1e-9),
-        )
-        if canonical_json(_graph_record(automatic)) != canonical_json(p["tracking"]):
-            raise ValueError("Stored automatic tracking differs from its retained method/settings")
+        _validate_automatic(graph, settings, p["tracking"])
         return
     if (
         not isinstance(correction, dict)
@@ -476,7 +571,18 @@ def _tracking_result(workbench: Workbench, request: dict[str, Any]) -> dict[str,
         raise ValueError("Select the exact temporal result revision")
     if "tracking" not in result["provenance"]:
         raise ValueError("The selected result contains no temporal observation graph")
-    workbench.project.validate_result_arrays(result)
+    if "radial_profile" in request or "particle_motion" in request:
+        # Authorize the one movie before replaying any graph registration arrays.
+        for item in result["provenance"]["temporal_inputs"]:
+            if "missing_reason" in item:
+                if "result_id" in item:
+                    raise ValueError("A missing slot cannot also bind a mask.")
+                continue
+            if any(item.get(key) != result[key] for key in ("source_id", "source_sha256")):
+                raise ValueError("Use the exact original masks from a single movie.")
+        workbench.project.validate_result_arrays(result, working_bytes=DEFAULT_WORKING_BYTES)
+    else:
+        workbench.project.validate_result_arrays(result)
     return result
 
 
@@ -506,6 +612,22 @@ def execute_temporal(
 ) -> dict[str, Any]:
     from .workbench import geometry_from_dict, result_summary, runtime_record
 
+    if operation == "tracking_result" and "particle_motion" in request:
+        from .particle_motion import measure_motion
+
+        exact_keys(request, {"result_id", "revision_hash", "particle_motion"}, operation)
+        return measure_motion(
+            workbench, _tracking_result(workbench, request), request["particle_motion"]
+        )
+
+    if operation == "tracking_result" and "radial_profile" in request:
+        from .radial_profile import measure_profile
+
+        exact_keys(request, {"result_id", "revision_hash", "radial_profile"}, operation)
+        return measure_profile(
+            workbench, _tracking_result(workbench, request), request["radial_profile"]
+        )
+
     if operation in {"tracking_result", "correct_tracks"}:
         exact_keys(
             request,
@@ -530,6 +652,7 @@ def execute_temporal(
                 raise ValueError("Trajectory pagination requires an explicit table")
             return {
                 "trajectory_metrics": metrics_summary(parent, metrics),
+                "gap_summary": gap_and_interop_summary(graph, provenance["temporal_inputs"]),
                 "result": result_summary(parent, workbench.project.review_state(parent["id"])),
                 "tracking": provenance["tracking"],
                 "inputs": provenance["temporal_inputs"],
@@ -604,6 +727,9 @@ def execute_temporal(
                 "max_distance",
                 "max_gap_frames",
                 "ambiguity_distance",
+                "distance_mode",
+                "max_speed",
+                "max_gap_seconds",
                 "registration",
                 "working_bytes",
             },
@@ -725,13 +851,19 @@ def execute_temporal(
             }
         if first is None or len([item for item in bindings if not item.get("missing_reason")]) < 2:
             raise ValueError("Tracking requires at least two observed result frames")
+        distance_mode = request.get("distance_mode", "fixed")
+        max_speed = request.get("max_speed")
+        max_gap_seconds = request.get("max_gap_seconds")
         graph = track_detections(
             frames,
             max_distance=request.get("max_distance"),
             max_gap_frames=request.get("max_gap_frames", 0),
             ambiguity_distance=request.get("ambiguity_distance", 1e-9),
+            distance_mode=distance_mode,
+            max_speed=max_speed,
+            max_gap_seconds=max_gap_seconds,
         )
-        settings = {
+        settings: dict[str, Any] = {
             key: request.get(key, default)
             for key, default in (
                 ("max_distance", None),
@@ -739,6 +871,11 @@ def execute_temporal(
                 ("ambiguity_distance", 1e-9),
             )
         }
+        if distance_mode != "fixed":
+            settings["distance_mode"] = distance_mode
+            settings["max_speed"] = max_speed
+        if max_gap_seconds is not None:
+            settings["max_gap_seconds"] = max_gap_seconds
         provenance = {
             "geometry": geometry.to_dict(),
             "selection": first["provenance"]["selection"],
@@ -749,7 +886,7 @@ def execute_temporal(
                 **settings,
                 "registration": registration,
                 "time_declaration": declaration,
-                "method": "distance-gated-one-to-one-linear-sum-assignment",
+                "method": _CURRENT_METHODS[distance_mode],
                 "working_bytes": budget,
             },
             "measurement_basis": (
@@ -805,6 +942,9 @@ def execute_temporal(
     return {
         "result": result_summary(result),
         "trajectory_metrics": metrics_summary(result, provenance["trajectory_metrics"]),
+        "gap_summary": gap_and_interop_summary(
+            _graph_from_record(provenance["tracking"]), provenance["temporal_inputs"]
+        ),
         "tracking": provenance["tracking"],
         "inputs": provenance["temporal_inputs"],
         "units": provenance["trajectory_units"],

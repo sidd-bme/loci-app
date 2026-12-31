@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
@@ -129,6 +129,21 @@ function click(canvas: HTMLElement, pointerId: number, clientX: number, clientY:
 }
 
 describe("docked source navigation", () => {
+  it("keeps a whole image clear and labels a crop touching the upper edge inside the view", async () => {
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 400, 300));
+    const props = { api: api(), source, selection, channels, initialCamera: { x: 200, y: 75, scale: 1 },
+      onError: vi.fn(), showRegion: true, dockedControls: true };
+    const { rerender } = render(<ImageViewport {...props} />);
+    await preparedCanvas();
+    expect(context.fillText).not.toHaveBeenCalledWith("Analysis region", expect.anything(), expect.anything());
+    rerender(<ImageViewport {...props} selection={{ ...selection, width: 180 }} />);
+    await waitFor(() => expect(context.fillText).toHaveBeenCalledWith("Analysis region", expect.any(Number), expect.any(Number)));
+    const calls = (context.fillText as ReturnType<typeof vi.fn>).mock.calls.filter(([label]) => label === "Analysis region");
+    expect(calls.every(([, x, y]) => x >= 0 && y >= 12 && y < 300)).toBe(true);
+    rerender(<ImageViewport {...props} nativeRegion={selection} nativeRegionLabel="Model input" />);
+    await waitFor(() => expect(context.fillText).toHaveBeenCalledWith("Model input", expect.any(Number), expect.any(Number)));
+  });
+
   it("retains calibrated sub-millimetre precision on the scale bar", async () => {
     const calibrated = { ...source, metadata: { ...source.metadata,
       physical_calibration: { spacing: [1, 0.000002, 0.000001], unit: "mm" } } };
@@ -200,6 +215,10 @@ describe("docked source navigation", () => {
     const nearestBtn = within(samplingGroup).getByRole("button", { name: "Nearest pixel" });
     const smoothBtn = within(samplingGroup).getByRole("button", { name: "Smooth" });
 
+    const buttons = within(screen.getByLabelText("Image navigation")).getAllByRole("button");
+    expect(buttons[0]).toHaveAccessibleName("Fit image");
+    expect(buttons.at(-2)).toBe(smoothBtn);
+    expect(buttons.at(-1)).toHaveAccessibleName("Move navigation toolbar");
     expect(canvas.contains(samplingGroup)).toBe(false);
     expect(canvas.contains(readout)).toBe(false);
     nearestBtn.focus();
@@ -300,6 +319,81 @@ describe("docked source navigation", () => {
     await preparedCanvas();
     expect(screen.queryByRole("group", { name: "Display sampling" })).not.toBeInTheDocument();
     expect(drawSamples.at(-1)?.smooth).toBe(true);
+  });
+});
+
+describe("ImageViewport camera gestures", () => {
+  const pointer = (x: number, y: number, pointerId = 7) => ({ button: 0, pointerId, clientX: x, clientY: y });
+  const nextFrame = () => act(() => { vi.advanceTimersToNextFrame(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  async function setupPan() {
+    const props = { api: api(), source, selection, channels, initialCamera: { x: 200, y: 75, scale: 2 },
+      onCameraGesture: vi.fn(), onObjectClick: vi.fn(), onError: vi.fn() };
+    const view = render(<ImageViewport {...props} />);
+    const canvas = await preparedCanvas();
+    const viewer = screen.getByLabelText("Image viewer: Anisotropic source");
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    fireEvent.pointerDown(canvas, pointer(100, 100));
+    fireEvent.pointerMove(canvas, pointer(120, 120));
+    return { props, view, canvas, viewer, gesture: props.onCameraGesture };
+  }
+
+  it("flushes an anisotropic pan at release before the first frame, only for the captured pointer", async () => {
+    const { props, canvas, viewer, gesture } = await setupPan();
+    expect(viewer.setPointerCapture).toHaveBeenCalledWith(7);
+    fireEvent.pointerUp(canvas, pointer(0, 0, 8));
+    expect(gesture).not.toHaveBeenCalled();
+    expect(viewer.releasePointerCapture).not.toHaveBeenCalled();
+    fireEvent.pointerUp(canvas, pointer(131, 114));
+    expect(viewer.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(gesture).toHaveBeenCalledExactlyOnceWith({ x: 184.5, y: 71.5, scale: 2 });
+    nextFrame();
+    expect(gesture).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(canvas, pointer(100, 100));
+    fireEvent.pointerMove(canvas, pointer(130, 112));
+    nextFrame();
+    fireEvent.pointerUp(canvas, pointer(130, 112));
+    expect(gesture).toHaveBeenCalledTimes(2);
+    expect(gesture).toHaveBeenLastCalledWith({ x: 169.5, y: 68.5, scale: 2 });
+    fireEvent.pointerDown(canvas, pointer(100, 100));
+    fireEvent.pointerUp(canvas, pointer(120, 120));
+    expect(gesture).toHaveBeenLastCalledWith({ x: 159.5, y: 63.5, scale: 2 });
+    expect(props.onObjectClick).not.toHaveBeenCalled();
+    click(canvas, 9, 100, 100);
+    expect(props.onObjectClick).toHaveBeenCalledTimes(1);
+    expect(gesture).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["cancel", "lost capture", "blur", "escape", "change plane", "change view", "pause", "reset", "unmount"])(
+    "discards a queued pan on %s", async (interruption) => {
+      const { view, props, canvas, viewer, gesture } = await setupPan();
+      switch (interruption) {
+        case "cancel": fireEvent.pointerCancel(canvas, pointer(120, 120)); break;
+        case "lost capture": fireEvent.lostPointerCapture(viewer, pointer(120, 120)); break;
+        case "blur": fireEvent.blur(window); break;
+        case "escape": fireEvent.keyDown(viewer, { key: "Escape" }); break;
+        case "change plane": view.rerender(<ImageViewport {...props} selection={{ ...selection, z: 1 }} />); break;
+        case "change view": view.rerender(<ImageViewport {...props} requestLane="replacement" />); break;
+        case "pause": view.rerender(<ImageViewport {...props} paused />); break;
+        case "reset": view.rerender(<ImageViewport {...props} controlledCamera={{ x: 80, y: 30, scale: 1 }} />); break;
+        case "unmount": view.unmount(); break;
+      }
+      fireEvent.pointerUp(canvas, pointer(140, 140));
+      nextFrame();
+      expect(gesture).not.toHaveBeenCalled();
+      if (interruption === "reset") expect(JSON.parse(viewer.dataset.camera!)).toEqual({ x: 80, y: 30, scale: 1 });
+    },
+  );
+
+  it("applies wheel and keyboard navigation in order without replaying a queued pan", async () => {
+    const { canvas, viewer, gesture } = await setupPan();
+    fireEvent.wheel(canvas, { clientX: 200, clientY: 150, deltaY: -100 });
+    fireEvent.keyDown(viewer, { key: "+" });
+    fireEvent.pointerUp(canvas, pointer(140, 140));
+    nextFrame();
+    expect(gesture).toHaveBeenCalledTimes(2);
+    expect(gesture).toHaveBeenLastCalledWith({ x: 190, y: 70, scale: 2 * Math.exp(0.4) * 1.25 });
   });
 });
 

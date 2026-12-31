@@ -830,44 +830,6 @@ def _validate_task_record(
     _hex(result["record_sha256"], 64, "Remote result record SHA-256")
     _utc_timestamp(result["created_at"])
 
-    try:
-        if isinstance(task, RemoteRecipeTask):
-            validated = workbench.validate_recipe(
-                {
-                    "source_id": local_source["id"],
-                    "selection": task.selection,
-                    "recipe": task.recipe,
-                }
-            )
-            working_bytes = task.recipe["working_bytes"]
-            local_array, local_geometry, selected = workbench.load_scalar(
-                local_source["id"],
-                validated["selection"],
-                working_bytes=working_bytes,
-            )
-        else:
-            validated = None
-            working_bytes = task.cellpose["working_bytes"]
-            selected = workbench.selection(local_source["id"], task.selection)
-            local_array, local_geometry, selected = workbench.load_scalar(
-                local_source["id"],
-                selected,
-                working_bytes=working_bytes,
-                allow_rgb=True,
-            )
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise RemoteResultsError(
-            "Remote task cannot be resolved on the mapped local source"
-        ) from exc
-    del local_array
-    # JSON normalization makes tuple-backed affine rows comparable with the
-    # canonical list representation carried by the remote publication.
-    geometry = parse_json(canonical_json(local_geometry.to_dict()))
-    shape = (
-        (selected["z_stop"] - selected["z"], selected["height"], selected["width"])
-        if "z_stop" in selected
-        else (selected["height"], selected["width"])
-    )
     provenance_keys = (
         _PROVENANCE_KEYS if isinstance(task, RemoteRecipeTask) else _CELLPOSE_PROVENANCE_KEYS
     )
@@ -899,6 +861,45 @@ def _validate_task_record(
             "Remote channel declarations disagree with the request or acquisition"
         )
 
+    try:
+        if isinstance(task, RemoteRecipeTask):
+            validated = workbench.validate_recipe(
+                {
+                    "source_id": local_source["id"],
+                    "selection": task.selection,
+                    "recipe": task.recipe,
+                },
+                submitted_channels=declared["channels"],
+            )
+            working_bytes = task.recipe["working_bytes"]
+            local_array, local_geometry, selected = workbench.load_scalar(
+                local_source["id"],
+                validated["selection"],
+                working_bytes=working_bytes,
+            )
+        else:
+            validated = None
+            working_bytes = task.cellpose["working_bytes"]
+            selected = workbench.selection(local_source["id"], task.selection)
+            local_array, local_geometry, selected = workbench.load_scalar(
+                local_source["id"],
+                selected,
+                working_bytes=working_bytes,
+                allow_rgb=True,
+            )
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RemoteResultsError(
+            "Remote task cannot be resolved on the mapped local source"
+        ) from exc
+    del local_array
+    # JSON normalization makes tuple-backed affine rows comparable with the
+    # canonical list representation carried by the remote publication.
+    geometry = parse_json(canonical_json(local_geometry.to_dict()))
+    shape = (
+        (selected["z_stop"] - selected["z"], selected["height"], selected["width"])
+        if "z_stop" in selected
+        else (selected["height"], selected["width"])
+    )
     if isinstance(task, RemoteRecipeTask):
         if validated is None:
             raise RemoteResultsError("Remote recipe validation state is unavailable")

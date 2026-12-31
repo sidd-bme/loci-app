@@ -113,7 +113,7 @@ export function NucleiModelInstallControl({
   const primaryBtnClass =
     surface === "model-zoo"
       ? "model-library-action-btn model-library-action-btn--primary"
-      : "research-primary";
+      : undefined;
   const secondaryBtnClass =
     surface === "model-zoo" ? "model-library-action-btn" : undefined;
 
@@ -122,16 +122,15 @@ export function NucleiModelInstallControl({
       className={
         surface === "model-zoo"
           ? "model-zoo-detail__primary-action"
-          : "research-model-records"
+          : "model-install"
       }
       aria-label="Nuclei boundary ONNX installation"
       data-nuclei-install-surface={surface}
       data-nuclei-install-state={stateAttr}
     >
-      <p>
-        {surface === "model-panel" && <strong>BioImage.IO 2D Nuclei Boundary ONNX, </strong>}
-        {downloadSize} download. Runs locally with a {memoryBudget} working-memory budget.
-      </p>
+      {surface === "model-panel" && (!ready || selectedModelId !== install.installedModelId) &&
+        <h3>BioImage.IO 2D Nuclei Boundary ONNX</h3>}
+      {!ready && <p>{downloadSize} download, {memoryBudget} for local installation.</p>}
 
       {statusText && (
         <p role="status" aria-live="polite" data-nuclei-install-status={stateAttr}>

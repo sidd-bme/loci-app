@@ -157,7 +157,7 @@ export function TrainingWorkspace({ api, snapshot, profiles, source, selection, 
             void api.cancelJob(job.id).catch(e => { setCancelled(false); error(prettyError(e)); });
           }}>Stop task</button>}</> :
         <span>{library && [quantity(library.datasets.length, "frozen set"), quantity(library.runs.length, "run"),
-          quantity(library.models.length, "private model")].join(" · ")}</span>}
+          quantity(library.models.length, "private model")].join(", ")}</span>}
     </footer>
   </dialog>;
 }

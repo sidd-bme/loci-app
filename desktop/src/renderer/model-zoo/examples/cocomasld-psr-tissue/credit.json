@@ -1,0 +1,109 @@
+{
+  "modelId": "cocomasld-psr-tissue",
+  "modelVersion": "342b81daf9eb",
+  "kind": "prediction",
+  "subject": "Picrosirius red liver section at 40×. Blue shows the raw tissue score.",
+  "attribution": "Marta Wojciechowska, Decoding Fibrosis histology test data, version 3 (2026). Loci cropped the public example slide and added the score overlay.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.20929332",
+  "sourceAssetUrl": "https://zenodo.org/api/records/20929332/files/example_slide.zip/content",
+  "publicationUrl": "https://doi.org/10.1097/HEP.0000000000001811",
+  "displayTransform": "Native RGB at 0.220931 µm/px. Higher scores give a stronger blue tint. No threshold or slide mask.",
+  "predictionOrigin": "Loci ran CoCoMASLD PSR tissue on this tile alone. Bright gaps can score highly before slide masking. This uncalibrated score gives no area fraction or accuracy estimate.",
+  "imageLabel": "Original PSR",
+  "comparisonLabel": "Tissue score",
+  "selection": "Selected for visible fibres and gaps before comparing predictions. Training overlap is unknown. Both models use this same field.",
+  "sourceArchive": "example_slide.zip",
+  "sourceArchiveSha256": "0f637be8a58e777c7be511f01e9caac32b3d73d2eeb2870efae22a5df8aaef6c",
+  "sourceMember": "example_slide/example_PSR_slide.ndpi",
+  "sourceFiles": {
+    "example_PSR_slide.ndpi": "c28c3ff307747737ad5d2d9edf095ba30dca1a268dc9cf13f9181755f4f40703"
+  },
+  "sourceShapeYX": [
+    64512,
+    39424
+  ],
+  "sourceLevel": 0,
+  "sourceAxes": "YXS",
+  "sourceDtype": "uint8",
+  "sourceSamples": "RGB",
+  "sourceSpacingYXum": [
+    0.22093100324768575,
+    0.22093100324768575
+  ],
+  "calibration": "OpenSlide level-zero mpp-y and mpp-x. Checked opaque alpha and omitted it.",
+  "declaredStain": "Picrosirius red",
+  "cropYXHW": [
+    19456,
+    6400,
+    512,
+    512
+  ],
+  "sourcePixelArraySha256": "4ae798f5cccd938f60df810e24fb0c6e4c1a3196c7ba96ef3c68e658883f2d41",
+  "modelArtifactId": "unet_mini_CoCoMASLD_PSR_tissue",
+  "modelUrl": "https://github.com/mkatw/decoding-fibrosis/tree/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation",
+  "modelSource": "https://raw.githubusercontent.com/mkatw/decoding-fibrosis/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation/models/unet_mini_CoCoMASLD_PSR_tissue.h5",
+  "modelLicense": "MIT (repository)",
+  "modelLicenseUrl": "https://github.com/mkatw/decoding-fibrosis/blob/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/LICENSE",
+  "modelWeightsSha256": "962c673175e7ee36db8798093c5a3db4bad38d46f00dc052660fe8d0ef7e7986",
+  "modelWeightsBytes": 6366648,
+  "scoreArraySha256": {
+    "tissue": "b58a619c50e94bd20e63b434a6a2f212eb6453628fe9b323980c5f6a19c8c9cc"
+  },
+  "arrayHashBasis": "C-order YXS uint8 RGB and YX little-endian float32 scores.",
+  "predictionSettings": {
+    "normalization": "Divide native RGB by 255, then convert to float32.",
+    "activation": "sigmoid",
+    "resampling": "none",
+    "threshold": null,
+    "device": "cpu",
+    "threads": 1
+  },
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "h5py": "3.16.0",
+    "openslide": "4.0.1",
+    "openslide-python": "1.4.6",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0",
+    "opencv": "5.0.0"
+  },
+  "displayOverlay": {
+    "colorRgb": [
+      20,
+      108,
+      244
+    ],
+    "opacity": "0.62 × raw score. Blend RGB in float64, round to nearest, ties to even."
+  },
+  "cardDisplay": "Overlay resized to 320 × 320 by Lanczos. All WebP files are lossless.",
+  "files": {
+    "original.webp": {
+      "sha256": "50c20aaddfeb99e94390be1051784936e7c9ec33e4b58ef4fdec1619e33caef5",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "f134b92239d6ba8c8935d4dba66b9ffdb0cd6f80dacf989b07b8e88b483121f8",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "4f5fd6d616ee6b4d0b3bfa9784178048a2df71756bee1186adb62a5738a0c25c",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    }
+  }
+}

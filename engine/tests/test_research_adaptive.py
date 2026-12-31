@@ -163,6 +163,31 @@ def test_adaptive_rgb_mapping_is_explicit_and_raw_component_measurement_is_refus
     assert result["provenance"]["measurement_channels"] == []
     with pytest.raises(ValueError, match="RGB samples cannot be measured as biological channels"):
         workbench.execute("classical_run", {**request, "measurement_channels": [0]})
+    gray = tmp_path / "scalar.png"
+    Image.fromarray(scalar).save(gray)
+    other = workbench.import_native(str(gray))
+    gray_result = workbench.execute(
+        "classical_run", _request(other["id"], 96, 96, measurement_channels=[])
+    )["result"]
+    for index, field in enumerate((source, other)):
+        workbench.execute(
+            "sample",
+            {
+                "id": field["id"],
+                "data": {
+                    "study": "RGB adapter",
+                    "condition": "Control",
+                    "sample": str(index),
+                    "biological_replicate": f"R{index}",
+                },
+            },
+        )
+    # Identical values, channel names and dtypes do not equate scalar and RGB inputs.
+    with pytest.raises(ValueError, match="input channels"):
+        workbench.execute(
+            "study_summary",
+            {"purpose": "provisional", "result_ids": [result["id"], gray_result["id"]]},
+        )
     workbench.close()
 
 

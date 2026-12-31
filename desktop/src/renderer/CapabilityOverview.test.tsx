@@ -126,7 +126,11 @@ describe("Capabilities", () => {
     click("Check local models");
     await screen.findByText("Installed here");
     await screen.findByRole("button", {name:"Check local models"});
-    expect(microsamStatus.mock.calls).toEqual([["micro-sam-vit-t-lm"], [], ["micro-sam-vit-l-lm"]]);
+    expect(microsamStatus.mock.calls).toEqual([
+      ["micro-sam-vit-t-lm"], [], ["micro-sam-vit-l-lm"],
+      ["micro-sam-vit-t-em-organelles"], ["micro-sam-vit-b-em-organelles"], ["micro-sam-vit-l-em-organelles"],
+    ]);
+    expect(row("µSAM EM organelles · Tiny (ViT-T)").getByText("Check failed")).toBeVisible();
     expect(row("µSAM Tiny (ViT-T)").getByText("Installed here")).toBeVisible();
     expect(row("µSAM Large (ViT-L)").getByText("Check failed")).toBeVisible();
   });
@@ -179,7 +183,7 @@ describe("Capabilities", () => {
   });
 
   it("provides a check for every local catalog profile when the desktop services are available", () => {
-    const api = { nativeZooStatus: vi.fn(), mindGrabRuntimeStatus: vi.fn(), dynacellStatus: vi.fn(),
+    const api = { specialistStatus: vi.fn(), nativeZooStatus: vi.fn(), mindGrabRuntimeStatus: vi.fn(), dynacellStatus: vi.fn(),
       execute: vi.fn(), microsamStatus: vi.fn(), instansegStatus: vi.fn(), plantsegStatus: vi.fn(),
       stardist2dStatus: vi.fn(), tapenadeStatus: vi.fn(), carePlanariaStatus: vi.fn(), spotiflowStatus: vi.fn(),
       organoidPositionsStatus: vi.fn() };

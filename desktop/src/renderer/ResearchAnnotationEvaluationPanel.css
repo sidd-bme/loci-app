@@ -1,3 +1,8 @@
+.workspace-record-actions button.compare-saved-masks {
+  display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 8px;
+  font-size: var(--type-xs); color: var(--ink-secondary);
+}
+.compare-saved-masks svg { width: 15px; height: 15px; }
 .research-annotation-evaluation,
 .annotation-agreement-summary { min-width: 0; color: var(--ink); font-size: var(--type-md); }
 .research-annotation-evaluation h2 { font-size: var(--type-lg); margin: 0 0 8px; }
@@ -16,13 +21,21 @@
 .research-annotation-evaluation [role="alert"],
 .annotation-agreement-summary [role="alert"] { color: var(--error); overflow-wrap: anywhere; }
 .research-annotation-evaluation summary,
-.annotation-agreement-summary summary { cursor: pointer; min-height: 40px; align-content: center; }
+.annotation-agreement-summary > details > summary { cursor: pointer; min-height: 34px; align-content: center; }
+.annotation-agreement-summary > details { margin-block: 0; }
 .annotation-reference-create,
 .annotation-agreement-summary { margin-block-start: 24px; padding-block-start: 16px; border-top: 1px solid var(--line); }
 .annotation-reference-create fieldset { border: 0; margin: 16px 0; padding: 0; max-height: 240px; overflow: auto; }
 .annotation-reference-create fieldset label { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; }
 .annotation-agreement-binding { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; color: var(--ink-secondary); font-size: var(--type-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.annotation-agreement-summary h3 { font-size: var(--type-lg); margin: 0 0 8px; }
+.result-review-panel section.annotation-agreement-summary { margin-block-start: 0; padding-block-start: 0; border: 0; }
+.annotation-agreement-summary .annotation-agreement-binding { gap: var(--space-1); padding-block: var(--space-1); font-size: var(--type-sm); color: var(--ink); }
+.annotation-agreement-binding > button { min-height: var(--control-height-compact); padding: 3px 7px; }
+.annotation-agreement-binding + .annotation-agreement-binding { border-top: 1px solid var(--border-subtle); }
+.annotation-agreement-binding + .annotation-agreement-note { margin-block: var(--space-1); }
+.annotation-agreement-summary .annotation-agreement-binding small { font-size: var(--type-xs); color: var(--ink-muted); }
+.annotation-difference-trigger[aria-expanded="false"] { background: var(--action-background); color: var(--action-foreground); border-color: transparent; font-weight: 600; }
+.annotation-difference-trigger[aria-expanded="false"]:hover:not(:disabled) { background: var(--action-hover); color: var(--action-foreground); }
 .annotation-agreement-summary h4 { font-size: var(--type-md); margin: 20px 0 8px; }
 .annotation-agreement-declaration { padding-block: 8px; color: var(--ink-secondary); }
 .annotation-agreement-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; font-variant-numeric: tabular-nums; }
@@ -30,33 +43,73 @@
 .annotation-agreement-metrics dd { margin: 4px 0 0; font-size: var(--type-md); }
 .annotation-agreement-metrics dd > span { display: block; font-size: var(--type-xs); color: var(--ink-secondary); }
 .annotation-agreement-score { padding-block: 4px 8px; border-bottom: 1px solid var(--line); }
-.annotation-agreement-controls { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 8px 16px; }
-.annotation-agreement-controls label { display: grid; flex: 1 1 140px; gap: 6px; font-size: var(--type-xs); }
-.annotation-agreement-controls select { width: 100%; min-width: 0; }
-.annotation-agreement-table { max-height: 280px; overflow: auto; scrollbar-color: var(--line-strong) transparent; }
-.annotation-agreement-table table { width: 100%; border-collapse: collapse; font-size: var(--type-xs); font-variant-numeric: tabular-nums; }
+.annotation-agreement-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.annotation-agreement-summary :is(.annotation-agreement-controls label, .agreement-channel-choice) {
+  display: grid; flex: 1 1 110px; align-content: end; min-width: 0; gap: 4px; margin: 0; font-size: var(--type-sm); color: var(--ink-secondary);
+}
+.annotation-agreement-controls .agreement-rank-choice { flex-basis: 146px; }
+.annotation-agreement-summary :is(.annotation-agreement-controls select, .agreement-channel-choice select) { width: 100%; min-width: 0; min-height: var(--control-height); }
+.annotation-agreement-table { max-height: clamp(280px, 42vh, 520px); overflow: auto; scroll-padding-top: 36px; }
+.annotation-agreement-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .annotation-agreement-table caption { text-align: left; color: var(--ink-secondary); padding-block-end: 8px; }
-.annotation-agreement-table td,
-.annotation-agreement-table th { text-align: right; padding: 8px; border-bottom: 1px solid var(--line); }
-.annotation-agreement-table th { position: sticky; top: 0; background: var(--graphite-900); }
-.annotation-agreement-table-action button { min-height: 32px; padding: 4px 8px; }
-.annotation-agreement-table-pair { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.annotation-agreement-table :is(td, th) { text-align: right; padding: 6px 5px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow-wrap: normal; }
+.annotation-agreement-table th { position: sticky; z-index: 1; top: 0; background: var(--graphite-850); font-weight: 550; }
+.annotation-agreement-table tbody tr:is(:hover, :focus-within, [aria-current="true"]) { background: var(--mineral-wash); }
+.annotation-agreement-table td > button { min-height: 26px; padding: 2px 6px; font: inherit; font-weight: 550; }
+.annotation-agreement-table td > div { margin-top: 4px; }
+.annotation-agreement-topology :is(th, td):first-child { text-align: left; min-width: 9em; max-width: 16em; white-space: normal; }
+.annotation-agreement-topology td > div { color: var(--ink-secondary); }
+/* Only the exact highlighted row replaces the values above the table.
+   Paging away, loading or closing it restores the standalone readout. */
+.annotation-difference-workflow:has(+ .annotation-matched-rows[open] tr[aria-current="true"] .annotation-pair-delta)
+  .agreement-paired-readout { display: none; }
+.agreement-paired-readout { margin-block: 0 12px; font-size: var(--type-sm); }
+.agreement-paired-readout > span { color: var(--ink-secondary); margin-inline-start: 6px; }
+.agreement-paired-readout dl { display: grid; margin: 6px 0 0; gap: 4px; font-variant-numeric: tabular-nums; }
+.agreement-paired-readout dl > div { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
+.agreement-paired-readout dl > div:last-child { padding-block-start: 4px; border-top: 1px solid var(--line); }
+.agreement-paired-readout dd { display: flex; margin: 0; font-size: var(--type-md); user-select: text; }
+.agreement-paired-readout .scientific-number { margin: 0; text-align: end; }
+.annotation-agreement-summary .scientific-number > summary { display: inline-flex; min-height: 24px; padding: 0; align-items: center; }
+.annotation-agreement-summary .scientific-number > summary:hover { color: var(--mineral-bright); }
+.annotation-agreement-summary .scientific-number > summary::after { content: ""; width: 5px; height: 5px; margin-inline: 7px 2px; border-inline-end: 1px solid currentColor; border-block-end: 1px solid currentColor; transform: translateY(-1px) rotate(45deg); }
+.annotation-agreement-summary .scientific-number[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .annotation-agreement-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block: 12px; font-size: var(--type-xs); font-variant-numeric: tabular-nums; }
-.annotation-difference-context-banner { padding: 8px 10px; border: 1px solid var(--line-strong, var(--line)); border-radius: 6px; font-size: var(--type-xs); color: var(--ink); font-variant-numeric: tabular-nums; }
-.annotation-difference-workflow { margin-block: 12px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.annotation-agreement-binding > span { min-width: 0; flex: 1 1 9rem; }
+.annotation-agreement-binding small { display: block; margin-top: 3px; color: var(--ink-secondary); font: inherit; }
+.annotation-difference-workflow { scroll-margin-block-start: 6px; margin-block: 12px; padding-block-end: 12px; border-bottom: 1px solid var(--line); }
 .annotation-difference-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .annotation-difference-tally { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
-.annotation-difference-body { display: grid; gap: 10px; margin-top: 12px; }
-.annotation-difference-threshold { display: grid; gap: 6px; font-size: var(--type-xs); }
-.annotation-difference-threshold select { width: 100%; min-width: 0; font: inherit; }
+.annotation-difference-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.annotation-difference-workflow button { min-height: 32px; padding: 5px 8px; }
+.annotation-difference-stepbar button { padding-inline: 6px; }
+.annotation-difference-body .annotation-agreement-controls { margin: 0; }
+.annotation-difference-body .annotation-agreement-controls label { margin-block: 0; }
+.annotation-difference-body .annotation-difference-side button,
+.annotation-difference-body .annotation-difference-categories button { flex: 1 0 auto; min-height: var(--control-height-compact); font-size: var(--type-sm); }
+.annotation-difference-body .annotation-agreement-controls:empty { display: none; }
+.annotation-difference-body label.annotation-difference-threshold { flex: 1 1 86px; }
 .annotation-difference-categories { display: flex; flex-wrap: wrap; gap: 6px; }
 .annotation-difference-categories button[aria-pressed="true"],
-.annotation-difference-side button[aria-pressed="true"] { border-color: var(--mineral); color: var(--ink); font-weight: 600; }
+.annotation-difference-side button[aria-pressed="true"] { background: var(--mineral-wash); border-color: var(--mineral); color: var(--ink); font-weight: 600; }
 .annotation-difference-side { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--type-xs); color: var(--ink-secondary); }
-.annotation-difference-stepbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.annotation-difference-counter { font-size: var(--type-xs); color: var(--ink-secondary); }
+.annotation-difference-stepbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; font-variant-numeric: tabular-nums; }
+.annotation-difference-counter { font-size: var(--type-md); color: var(--ink-secondary); }
 .annotation-difference-readout { padding-top: 10px; border-top: 1px solid var(--line); }
-.annotation-difference-identity { margin: 0 0 4px; font-size: var(--type-xs); font-variant-numeric: tabular-nums; }
+.annotation-mask-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; font-size: var(--type-xs); font-variant-numeric: tabular-nums; }
+.annotation-mask-pair canvas { width: 96px; height: 96px; object-fit: contain; background: #171d21; image-rendering: pixelated; padding: 6px; border-radius: 5px; }
+.annotation-mask-pair figcaption { flex: 1 1 154px; min-width: 0; }
+.annotation-mask-pair dl { display: grid; gap: 4px; margin: 6px 0 0; }
+.annotation-mask-pair dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.annotation-mask-pair dt { color: var(--ink-secondary); }
+.annotation-mask-pair i { display: inline-block; width: 8px; height: 8px; margin-inline-end: 5px; border-radius: 2px; }
+.annotation-mask-pair dd { margin: 0; white-space: nowrap; }
+.annotation-difference-actions { margin-bottom: var(--space-2); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.annotation-difference-actions button { flex-shrink: 0; }
+.annotation-object-details > summary { cursor: pointer; min-height: var(--control-height-compact); align-content: center; color: var(--ink-secondary); }
+.annotation-paired-label { display: inline-block; margin-inline-start: 4px; color: var(--ink-secondary); }
+.annotation-active-mask { display: block; margin-top: 3px; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.annotation-difference-identity { min-width: 0; margin: 0; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .annotation-difference-coords { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
 .annotation-difference-coords dt { color: var(--ink-secondary); font-size: var(--type-xs); }
 .annotation-difference-coords dd { margin: 2px 0 0; font-size: var(--type-xs); }

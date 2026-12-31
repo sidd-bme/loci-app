@@ -161,7 +161,7 @@ async function exportNative(record, directory) {
   await selectResult(record.result); await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Export");
   if (record.result.review === null) {
     assert.equal(await page.getByRole("button", { name: "Export result", exact: true }).isEnabled(), false);
-    await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+    await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await wait(snapshot, state => state.results.find(item => item.id === record.result.id)?.review?.disposition === "reviewed", "SIMULATED automated review gate");
   }
   exportDestination = directory; await dialogs(); await selectResultSection(page, "Export");

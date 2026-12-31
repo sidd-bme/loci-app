@@ -1,6 +1,7 @@
 import type { PanelOpenOptions } from "./panel-open-options";
 import type { ImageViewTargetSnapshot } from "./image-view-contracts";
 import type { ResearchExecuteOptions, ResearchSelection, ResearchSource, VolumeFigureExportRequest, VolumeFigureExportReceipt } from "./research-contracts";
+import type { ZarrTileGroup } from "./zarr-display-tiles";
 
 /** Bounded display state. Scientific records remain in the study. */
 export interface ImageWindowPresentation {
@@ -68,6 +69,7 @@ export interface ImageWindowApi {
   interact(target: ImageViewTargetSnapshot, interaction: ImageWindowInteraction): Promise<void>;
   execute(target: ImageViewTargetSnapshot, operation: string, request: unknown,
     options?: ResearchExecuteOptions): Promise<unknown>;
+  readZarrTiles?(target: ImageViewTargetSnapshot, group: ZarrTileGroup, lane?: string): Promise<string[]>;
   cancel(target: ImageViewTargetSnapshot): Promise<void>;
   exportFigure(target: ImageViewTargetSnapshot, request: VolumeFigureExportRequest): Promise<VolumeFigureExportReceipt | null>;
   onState(listener: (state: ImageWindowState) => void): () => void;

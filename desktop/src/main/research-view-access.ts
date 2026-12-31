@@ -1,6 +1,7 @@
 import type { ImageViewTargetSnapshot } from "../shared/image-view-contracts";
 import { validateTargetSnapshot } from "../shared/image-view-contracts";
 import type { ResearchSnapshot } from "../shared/research-contracts";
+import { checkZarrGroup, type ZarrTileGroup } from "../shared/zarr-display-tiles";
 import { assertResearchRequestBound } from "./research-request-limits";
 import { VIEW_OPERATIONS } from "./viewer-request-queue";
 
@@ -13,7 +14,7 @@ interface ViewDocumentState {
 }
 
 interface ResearchViewAccessDependencies {
-  documentState: () => ViewDocumentState;
+  documentState: (purpose: CapturedDocument["purpose"]) => ViewDocumentState;
   snapshot: (project: string) => Promise<ResearchSnapshot>;
   executeControl: (
     project: string,
@@ -27,10 +28,26 @@ interface ResearchViewAccessDependencies {
     lane: string,
     scope: string,
   ) => Promise<unknown>;
+  executeViewerVerified?: (
+    project: string,
+    target: ImageViewTargetSnapshot,
+    operation: string,
+    request: Record<string, unknown>,
+    lane: string,
+    scope: string,
+  ) => Promise<unknown>;
+  executeViewerZarrTiles?: (
+    project: string,
+    target: ImageViewTargetSnapshot,
+    group: ZarrTileGroup,
+    lane: string,
+    scope: string,
+  ) => Promise<string[]>;
   cancelViewerScope: (scope: string, error: Error) => void;
 }
 
 interface CapturedDocument {
+  purpose: "snapshot" | "view";
   project: string;
   epoch: number;
 }
@@ -119,13 +136,14 @@ function assertTargetBoundValue(
   value: unknown,
   target: ImageViewTargetSnapshot,
   label: string,
+  volumePayload = false,
   seen = new WeakSet<object>(),
 ): void {
   if (!value || typeof value !== "object") return;
   if (seen.has(value)) return;
   seen.add(value);
   if (Array.isArray(value)) {
-    for (const item of value) assertTargetBoundValue(item, target, label, seen);
+    for (const item of value) assertTargetBoundValue(item, target, label, false, seen);
     return;
   }
   for (const [key, fieldValue] of Object.entries(value)) {
@@ -136,7 +154,18 @@ function assertTargetBoundValue(
     if (targetField && fieldValue !== target[targetField]) {
       throw new Error(`${label} ${key} does not match the captured image view target.`);
     }
-    assertTargetBoundValue(fieldValue, target, label, seen);
+    // The volume decoder constructs exact-size Uint8Arrays. Enumerating their
+    // indexes in Electron main would allocate millions of key/value tuples.
+    if (volumePayload && (key === "context" || key === "focus") && isPlainRecord(fieldValue)) {
+      const { data_bytes, ...metadata } = fieldValue;
+      if (data_bytes !== undefined &&
+          (!(data_bytes instanceof Uint8Array) || data_bytes.byteLength !== metadata.byte_length)) {
+        throw new Error("Invalid image view volume payload.");
+      }
+      assertTargetBoundValue(metadata, target, label, false, seen);
+    } else {
+      assertTargetBoundValue(fieldValue, target, label, false, seen);
+    }
   }
 }
 
@@ -198,7 +227,7 @@ export class ResearchViewAccess {
   constructor(private readonly dependencies: ResearchViewAccessDependencies) {}
 
   async getSnapshot(): Promise<ResearchSnapshot> {
-    const document = this.captureDocument();
+    const document = this.captureDocument("snapshot");
     const snapshot = await this.dependencies.snapshot(document.project);
     this.assertDocumentCurrent(document);
     return snapshot;
@@ -227,24 +256,73 @@ export class ResearchViewAccess {
     assertResearchRequestBound(operation, request);
 
     const document = this.captureDocument();
-    const snapshot = await this.dependencies.snapshot(document.project);
-    this.assertDocumentCurrent(document);
-    assertSnapshotTarget(snapshot, target);
-    assertTargetCurrent?.();
-
-    const response = VIEW_OPERATIONS.has(operation)
-      ? await this.dependencies.executeViewer(
+    let response: unknown;
+    if (VIEW_OPERATIONS.has(operation) && this.dependencies.executeViewerVerified) {
+      // Authoritative source/result revision verification runs directly on the viewer
+      // worker inside viewerQueue without stalling behind control-worker snapshots.
+      response = await this.dependencies.executeViewerVerified(
         document.project,
+        target,
         operation,
         request,
         lane,
         target.viewId,
-      )
-      : await this.dependencies.executeControl(document.project, operation, request);
+      );
+    } else {
+      const snapshot = await this.dependencies.snapshot(document.project);
+      this.assertDocumentCurrent(document);
+      assertSnapshotTarget(snapshot, target);
+      assertTargetCurrent?.();
+
+      response = VIEW_OPERATIONS.has(operation)
+        ? await this.dependencies.executeViewer(
+          document.project,
+          operation,
+          request,
+          lane,
+          target.viewId,
+        )
+        : await this.dependencies.executeControl(document.project, operation, request);
+    }
     this.assertDocumentCurrent(document);
     assertTargetCurrent?.();
-    assertTargetBoundValue(response, target, "Image view response");
+    assertTargetBoundValue(response, target, "Image view response", operation === "viewer_volume");
     return response;
+  }
+
+  async executeZarrTiles(
+    targetValue: ImageViewTargetSnapshot,
+    groupValue: unknown,
+    laneValue: unknown = "default",
+    assertTargetCurrent?: () => void,
+  ): Promise<string[]> {
+    const target = validateTargetSnapshot(targetValue);
+    if (assertTargetCurrent !== undefined && typeof assertTargetCurrent !== "function") {
+      throw new Error("Image view target assertion must be a function.");
+    }
+    assertTargetCurrent?.();
+    const lane = checkedViewerLane("viewer_tile", { viewer_lane: laneValue });
+    checkZarrGroup(groupValue);
+    const group = groupValue as unknown as Record<string, unknown>;
+    assertTargetBoundValue(group, target, "Image view request");
+    if (group.source_id !== target.sourceId || group.source_sha256 !== target.sourceSha256) {
+      throw new Error("Image view request source does not match the captured target.");
+    }
+    assertResearchRequestBound("viewer_tile", group);
+    if (!this.dependencies.executeViewerZarrTiles) {
+      throw new Error("Grouped OME-Zarr tile reads are unavailable for this view.");
+    }
+    const document = this.captureDocument();
+    const tiles = await this.dependencies.executeViewerZarrTiles(
+      document.project,
+      target,
+      groupValue as ZarrTileGroup,
+      lane,
+      target.viewId,
+    );
+    this.assertDocumentCurrent(document);
+    assertTargetCurrent?.();
+    return tiles;
   }
 
   cancel(viewId: string): void {
@@ -252,15 +330,15 @@ export class ResearchViewAccess {
     this.dependencies.cancelViewerScope(viewId, new Error("Image view cancelled."));
   }
 
-  private captureDocument(): CapturedDocument {
-    const state = this.dependencies.documentState();
+  private captureDocument(purpose: CapturedDocument["purpose"] = "view"): CapturedDocument {
+    const state = this.dependencies.documentState(purpose);
     if (state.switching) throw new Error("Wait for the study to finish opening.");
     if (!state.project) throw new Error("Create or open a study first.");
-    return { project: state.project, epoch: state.epoch };
+    return { purpose, project: state.project, epoch: state.epoch };
   }
 
   private assertDocumentCurrent(captured: CapturedDocument): void {
-    const current = this.dependencies.documentState();
+    const current = this.dependencies.documentState(captured.purpose);
     if (current.switching || current.project !== captured.project || current.epoch !== captured.epoch) {
       throw new Error("The study changed while the image view request was running.");
     }

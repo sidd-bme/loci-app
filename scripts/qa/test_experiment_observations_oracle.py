@@ -5,7 +5,16 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from experiment_observations_oracle import components, measurements, plot_summary, read_crop
+from experiment_observations_oracle import (
+    FIELDS,
+    PUBLISHER_SHA,
+    capture_fields,
+    components,
+    measurements,
+    plot_summary,
+    publisher_name,
+    read_crop,
+)
 
 
 class ObservationOracleTests(unittest.TestCase):
@@ -37,7 +46,8 @@ class ObservationOracleTests(unittest.TestCase):
         raw = np.array([[0, 8, 4]], dtype=np.uint16)
         labels = np.array([[1, 0, 3]], dtype=np.uint32)
         self.assertEqual(
-            [(row["label"], row["mean"]) for row in measurements(raw, labels)], [(1, 0), (3, 4)]
+            [(row["label"], row["mean"]) for row in measurements(raw, labels)],
+            [(1, 0), (3, 4)],
         )
 
     def test_source_fails_before_tiff_decode_if_pin_disagrees(self):
@@ -46,6 +56,31 @@ class ObservationOracleTests(unittest.TestCase):
             source.write_bytes(b"substituted bytes")
             with self.assertRaisesRegex(AssertionError, "source digest mismatch"):
                 read_crop(source, "0" * 64)
+
+    def test_publisher_and_archived_sources_are_complete_separate_pairs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for _, _, name, _ in FIELDS:
+                (root / publisher_name(name)).touch()
+            for well, _, filename, digest in capture_fields(root):
+                self.assertEqual(digest, PUBLISHER_SHA[well])
+                self.assertFalse(filename.endswith(".ome.tif"))
+                with self.assertRaisesRegex(AssertionError, "source digest mismatch"):
+                    read_crop(root / filename, digest)
+            prepared = root / FIELDS[0][2]
+            prepared.touch()
+            with self.assertRaisesRegex(ValueError, "one complete pair"):
+                capture_fields(root)
+            for _, _, name, _ in FIELDS:
+                (root / publisher_name(name)).unlink()
+            with self.assertRaisesRegex(ValueError, "one complete pair"):
+                capture_fields(root)
+            (root / FIELDS[1][2]).touch()
+            self.assertEqual(capture_fields(root), FIELDS)
+            prepared.unlink()
+            prepared.symlink_to(root / FIELDS[1][2])
+            with self.assertRaisesRegex(ValueError, "one complete pair"):
+                capture_fields(root)
 
     def test_plot_summary_preserves_unassigned_replicates_and_exact_quantiles(self):
         summary = plot_summary(

@@ -1,0 +1,125 @@
+.instrument-body[data-rdes] .reaction-columns,
+.instrument-body[data-rdes] .trace-rail-list button {
+  display: grid;
+  grid-template-columns: 3.4ch minmax(0, 1fr) minmax(5ch, auto);
+  gap: 8px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.instrument-body[data-rdes] .trace-rail-list button > span:first-child {
+  color: inherit;
+  font-size: var(--type-sm);
+  text-align: left;
+}
+.instrument-body[data-rdes] .trace-rail-list button > span:nth-child(2) {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.reaction-call, .reaction-columns span:last-child { text-align: right; }
+.reaction-call { font-size: var(--type-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9ch; }
+.reaction-columns { padding-inline: 15px; color: var(--ink-muted); font-size: var(--type-xs); margin-bottom: -8px; }
+.reaction-header, .reaction-position, .reaction-position label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.reaction-header { gap: 10px; }
+.reaction-position { color: var(--ink-secondary); font-size: var(--type-sm); }
+.reaction-position input { width: 12ch; font: inherit; font-variant-numeric: tabular-nums; padding: 4px 7px; }
+.reaction-position button { padding-inline: 7px; }
+.reaction-position [role=alert] { flex-basis: 100%; color: var(--ink); }
+.evidence-body .reaction-details:first-child { margin-top: 0; }
+.reaction-details + .reaction-details { border-top: 1px solid var(--line); padding-top: 16px; }
+.reaction-details h2 { display: flex; justify-content: space-between; align-items: baseline; }
+.reaction-details h2 span, .reaction-details dt, .evidence-body .reaction-pair {
+  font-size: var(--type-sm); color: var(--ink-secondary); font-weight: 400;
+}
+.evidence-body .reaction-details dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0 10px; align-items: baseline;
+}
+.reaction-details dd { text-align: right; }
+.reaction-details .same-labels { margin: 7px 0 10px; }
+.reaction-details .reaction-result { display: flex; flex-wrap: wrap; gap: 3px 8px; justify-content: space-between; margin-bottom: 4px; }
+.reaction-result strong { font-weight: 550; }
+.reaction-reading > div {
+  display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px;
+  margin-top: 4px; color: var(--mineral-bright);
+}
+.reaction-reading > div + div { color: var(--compare); }
+.reaction-reading strong { color: var(--ink); text-align: right; font-size: var(--type-xl); }
+.reaction-reading small { grid-column: 1 / -1; text-align: right; color: var(--ink-secondary); }
+.reaction-details + .reaction-details h2 { color: var(--compare); }
+.reaction-header .instrument-segment button { flex: auto; padding-inline: 10px; }
+.instrument .reaction-toggle[aria-expanded=true] { color: var(--mineral-bright); background: var(--mineral-wash); }
+.reaction-position { margin-left: auto; }
+.reaction-position input {
+  color: var(--ink); background: var(--graphite-850); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); min-height: 30px;
+}
+.reaction-position input:focus-visible { outline: 2px solid var(--mineral); outline-offset: 1px; }
+.reaction-wells { display: flex; align-items: start; gap: 14px; }
+.reaction-wells [role=grid] { overflow: auto; max-height: 235px; padding: 2px; }
+.reaction-wells [role=row] {
+  display: grid; grid-template-columns: 17px repeat(var(--columns), 24px); width: max-content;
+  gap: 3px; align-items: center; text-align: center; padding-bottom: 3px;
+  color: var(--ink-secondary); font-size: var(--type-xs);
+}
+.reaction-wells [role=row]:first-child { position: sticky; top: 0; background: var(--graphite-950); z-index: 1; }
+.reaction-wells button[data-address] {
+  width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 50%;
+  color: var(--ink-secondary); border: 1px solid var(--line-strong); background: var(--graphite-850);
+}
+.reaction-wells button[data-state=failed] { color: var(--state-warning); }
+.reaction-wells button[data-state=missing] { border-style: dashed; background: transparent; }
+.reaction-wells button[aria-current=true] { background: var(--mineral-wash); border: 2px solid var(--mineral-bright); }
+.reaction-wells button[data-compare] { outline: 2px dashed var(--compare); outline-offset: -1px; }
+.reaction-wells button[data-address]:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
+.reaction-well-guide { display: grid; flex: 1; min-width: 105px; gap: 8px; padding-top: 24px; overflow-wrap: anywhere; font-size: var(--type-sm); }
+.reaction-well-guide strong { font-size: var(--type-lg); font-weight: 550; }
+.reaction-well-guide label, .reaction-well-guide select { width: 100%; min-width: 0; }
+.reaction-well-guide select { margin-top: 8px; }
+.reaction-well-guide span:last-child { color: var(--ink-secondary); }
+.evidence-body .reaction-pair { margin-top: 20px; }
+.reaction-review {
+  display: grid;
+  gap: 4px;
+  margin-inline: 14px;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+}
+.instrument .reaction-review button {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.reaction-review > span { padding-block: 1px; }
+.reaction-call small { display: block; }
+.instrument .trace-rail-list button .reaction-call small, .instrument .reaction-excluded,
+.reaction-wells button[data-excluded] { color: var(--state-warning); }
+.reaction-details > small { display: block; margin-top: 4px; }
+.instrument .reaction-calls {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.42;
+}
+.reaction-reading + .reaction-calls { margin-top: 15px; }
+.reaction-calls th, .reaction-calls td { padding: 5px 0; text-align: right; vertical-align: baseline; }
+.reaction-calls tr > * + * { padding-left: 8px; }
+.reaction-calls th { font-weight: 500; }
+.reaction-calls th:first-child { text-align: left; }
+.reaction-calls thead { color: var(--ink-secondary); }
+.reaction-calls tbody { border-block: 1px solid var(--line); }
+.reaction-calls tbody th { color: var(--mineral-bright); }
+.reaction-calls tbody + tbody th { color: var(--compare); }
+.reaction-calls small { display: block; font-size: var(--type-xs); }
+.reaction-calls td[colspan] { text-align: left; padding: 0 0 6px; color: var(--ink-secondary); font-size: var(--type-xs); }
+.reaction-calls td[colspan] span { display: inline-block; }
+.reaction-calls .reaction-excluded { margin-right: 10px; font-size: var(--type-sm); }
+.reaction-location h3 { font-size: var(--type-sm); font-weight: 550; }
+
+@media (max-width: 1010px) {
+  .instrument-body[data-rdes] .instrument-rail { flex-wrap: wrap; }
+  .reaction-review { display: flex; flex-wrap: wrap; align-items: center; margin: 0; gap: 6px; }
+  .instrument-body[data-rdes] .instrument-rail:has(.reaction-review) .run-switch { width: 24%; }
+  .instrument-body[data-rdes] .compact-reading { min-width: 115px; }
+  .instrument-body[data-rdes] .reaction-columns { display: none; }
+}

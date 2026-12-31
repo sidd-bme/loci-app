@@ -254,6 +254,28 @@ def test_incompatible_units_edges_policies_or_strata_refused(kind):
         aggregate_spatial_density([a, b])
 
 
+def test_legacy_density_replays_but_cannot_mix_distance_rules():
+    from loci_engine.research_spatial import LEGACY_RULES
+    from loci_engine.spatial_density import (
+        aggregate_spatial_density_projections,
+        project_spatial_density_field,
+    )
+
+    first, second = field(1), field(2)
+    first["result"]["provenance"]["spatial"]["rules"] = dict(LEGACY_RULES)
+    rebind(first)
+    compact = project_spatial_density_field(first)
+    assert aggregate_spatial_density([first])["contract"]["rules"] == LEGACY_RULES
+    assert aggregate_spatial_density_projections([compact])["contract"]["rules"] == LEGACY_RULES
+    with pytest.raises(ValueError, match="Remeasure older fields"):
+        aggregate_spatial_density([first, second])
+    with pytest.raises(ValueError, match="Remeasure older fields"):
+        aggregate_spatial_density_projections([compact, project_spatial_density_field(second)])
+    compact["result"]["contract"]["rules"]["distance_evaluation"] = "unknown"
+    with pytest.raises(ValueError, match="endpoint policies"):
+        aggregate_spatial_density_projections([compact])
+
+
 def test_explicit_stratum_retains_excluded_records():
     out = aggregate_spatial_density([field(1), field(2, t=1, count=9)], stratum={"t": 0, "z": 0})
     assert out["donor_rows"][0]["object_count"] == 1

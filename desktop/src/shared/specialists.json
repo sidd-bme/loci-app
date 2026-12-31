@@ -1,0 +1,2009 @@
+{
+  "plantseg-stem-2d": {
+    "id": "plantseg-stem-2d",
+    "family": "tissue",
+    "name": "PlantSeg stem 2D",
+    "domain": "Confocal Arabidopsis shoot apex",
+    "artifact_id": "laid-back-lobster",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/laid-back-lobster/files/confocal_2d_unet_apical_stem.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/laid-back-lobster/files/rdf.yaml?version=v0",
+    "processing": "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "ce597fc8299061e6d7192ecbe342b142fdbc90664f1f8367039998ee0090e281",
+    "size_bytes": 5468711,
+    "filename": "confocal_2d_unet_apical_stem.pytorch",
+    "outputs": [
+      "wall"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.25,
+      0.25
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "plantseg-ovules-2d": {
+    "id": "plantseg-ovules-2d",
+    "family": "tissue",
+    "name": "PlantSeg ovules 2D",
+    "domain": "Confocal Arabidopsis ovule walls",
+    "artifact_id": "pioneering-rhino",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/pioneering-rhino/files/confocal_2D_unet_ovules_ds2x.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/pioneering-rhino/files/rdf.yaml?version=v0",
+    "processing": "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "4163e310baf0a826640b9a7016b3f2fe2cb6ac38e310b479d9cfee23085c5534",
+    "size_bytes": 21792615,
+    "filename": "confocal_2D_unet_ovules_ds2x.pytorch",
+    "outputs": [
+      "wall"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.15,
+      0.15
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "plantseg-ovule-nuclei-3d": {
+    "id": "plantseg-ovule-nuclei-3d",
+    "family": "tissue",
+    "name": "PlantSeg ovule nuclei",
+    "domain": "Confocal Arabidopsis ovule nuclei",
+    "artifact_id": "noisy-fish",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/noisy-fish/files/confocal_3D_unet_ovules_nuclei_ds1x.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/noisy-fish/files/rdf.yaml?version=v0",
+    "processing": "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "a02824ac1a3ac43122ba6345804664be7d70124ac23b07cd1c488818b61895ef",
+    "size_bytes": 16345705,
+    "filename": "confocal_3D_unet_ovules_nuclei_ds1x.pytorch",
+    "outputs": [
+      "nucleus"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      100,
+      100,
+      100
+    ],
+    "spacing_um": [
+      0.35,
+      0.1,
+      0.1
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "plantseg-ovules-ds2-3d": {
+    "id": "plantseg-ovules-ds2-3d",
+    "family": "tissue",
+    "name": "PlantSeg ovule walls",
+    "domain": "Confocal Arabidopsis ovule walls at half lateral resolution",
+    "artifact_id": "passionate-t-rex",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/passionate-t-rex/files/unet3d-arabidopsis-ovules-confocal-ds2x.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/passionate-t-rex/files/rdf.yaml?version=v0",
+    "processing": "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "0f11cbd0608d12ef161892586408c6ec1a074f1f27ea6afef9d1ceece3dd3c1f",
+    "size_bytes": 16345889,
+    "filename": "unet3d-arabidopsis-ovules-confocal-ds2x.pytorch",
+    "outputs": [
+      "wall"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      100,
+      128,
+      128
+    ],
+    "spacing_um": [
+      0.235,
+      0.15,
+      0.15
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "plantseg-stem-3d": {
+    "id": "plantseg-stem-3d",
+    "family": "tissue",
+    "name": "PlantSeg stem 3D",
+    "domain": "Confocal Arabidopsis shoot apex",
+    "artifact_id": "emotional-cricket",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/emotional-cricket/files/confocal_pnas_3d.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/emotional-cricket/files/rdf.yaml?version=v0",
+    "processing": "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "636ceb89e6f798fe27b1c4c5ef237dee6815443b0d23915b850624270d91fa76",
+    "size_bytes": 16337652,
+    "filename": "confocal_pnas_3d.pytorch",
+    "outputs": [
+      "wall"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      100,
+      128,
+      128
+    ],
+    "spacing_um": [
+      0.25,
+      0.25,
+      0.25
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "plantseg-lateral-root-3d": {
+    "id": "plantseg-lateral-root-3d",
+    "family": "tissue",
+    "name": "PlantSeg lateral root",
+    "domain": "Light-sheet Arabidopsis lateral root primordia",
+    "artifact_id": "thoughtful-turtle",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/thoughtful-turtle/files/unet3d-lateral-root-lightsheet-ds1x.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/thoughtful-turtle/files/rdf.yaml?version=v0",
+    "processing": "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "b8acbc7a6125bc5fc9109ca5126511e04d78dfebf6f983a8bf7f591ccdcb18a0",
+    "size_bytes": 16337652,
+    "filename": "unet3d-lateral-root-lightsheet-ds1x.pytorch",
+    "outputs": [
+      "wall"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      100,
+      128,
+      128
+    ],
+    "spacing_um": [
+      0.25,
+      0.1625,
+      0.1625
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "gonuclear-plant-3d": {
+    "id": "gonuclear-plant-3d",
+    "family": "tissue",
+    "name": "GoNuclear",
+    "domain": "TO-PRO-3 labelled Arabidopsis ovule nuclei",
+    "artifact_id": "efficient-chipmunk",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/efficient-chipmunk/files/FOR2581_PlantSeg_Plant_Nuclei_3D.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/efficient-chipmunk/files/rdf.yaml?version=v0",
+    "processing": "Standardize the uint8 volume (population SD + 1e-10). Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "fd115b1cfd908774d4289bc78e944cec1ab58458d0aae6eb5792b4477be0e2fc",
+    "size_bytes": 4103265,
+    "filename": "FOR2581_PlantSeg_Plant_Nuclei_3D.pytorch",
+    "outputs": [
+      "nucleus",
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      96,
+      96,
+      96
+    ],
+    "spacing_um": [
+      0.25,
+      0.25,
+      0.25
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "mouse-embryo-fixed-3d": {
+    "id": "mouse-embryo-fixed-3d",
+    "family": "tissue",
+    "name": "Fixed mouse embryo",
+    "domain": "Confocal nuclei in fixed mouse embryos",
+    "artifact_id": "loyal-squid",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-squid/files/unet-bce-dice-ab-nuclei-boundary-090121.pytorch?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-squid/files/rdf.yaml?version=v0",
+    "processing": "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders.",
+    "sha256": "c7c73485fd17273f8018e7e8ba76c030d7b0c8553a242ac1303b23904f6303ef",
+    "size_bytes": 4103265,
+    "filename": "unet-bce-dice-ab-nuclei-boundary-090121.pytorch",
+    "outputs": [
+      "nucleus",
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      128,
+      128
+    ],
+    "spacing_um": [
+      1,
+      0.2,
+      0.2
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "gelgenie-universal-v1": {
+    "id": "gelgenie-universal-v1",
+    "family": "gel",
+    "name": "GelGenie Universal V1",
+    "domain": "Gel electrophoresis. Start here and review faint, overlapping or sharp bands.",
+    "artifact_id": "self-disciplined-blowfish",
+    "version": "v0",
+    "license": "Apache-2.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/self-disciplined-blowfish/files/unet_dec_21_epoch_579.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/self-disciplined-blowfish/files/rdf.yaml?version=v0",
+    "processing": "Native scalar YX, bright bands on dark (invert dark bands explicitly). uint8 / 255, uint16 clipped to plane percentiles 0.1 and 99.9 and scaled to [0,1], float32 already in [0,1]. Centre zero-pad to multiples of 32, then crop. Band logit > background logit, 8-connected components, no size filter. Band softmax is uncalibrated.",
+    "sha256": "fcdca2fc286b1f00b9656fcd023756754d40cd4c62b1de83cbf3341bf0f7dfeb",
+    "size_bytes": 57594684,
+    "filename": "unet_dec_21_epoch_579.pt",
+    "outputs": [
+      "labels",
+      "probability"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 32,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "gelgenie-finetuned-v1": {
+    "id": "gelgenie-finetuned-v1",
+    "family": "gel",
+    "name": "GelGenie Finetuned V1",
+    "domain": "Sharper gel bands. Review extra detections around gel edges and wells.",
+    "artifact_id": "trustworthy-llama",
+    "version": "v0",
+    "license": "Apache-2.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/trustworthy-llama/files/unet_dec_21_finetune_epoch_590.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/trustworthy-llama/files/rdf.yaml?version=v0",
+    "processing": "Native scalar YX, bright bands on dark (invert dark bands explicitly). uint8 / 255, uint16 clipped to plane percentiles 0.1 and 99.9 and scaled to [0,1], float32 already in [0,1]. Centre zero-pad to multiples of 32, then crop. Band logit > background logit, 8-connected components, no size filter. Band softmax is uncalibrated.",
+    "sha256": "a3d0f3a86bdc07bec601fc46eedc08ab8d69b085ee7c1cd887620032bdfa8a76",
+    "size_bytes": 57603174,
+    "filename": "unet_dec_21_finetune_epoch_590.pt",
+    "outputs": [
+      "labels",
+      "probability"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 32,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-multiresunet-cells": {
+    "id": "biapy-multiresunet-cells",
+    "family": "biapy",
+    "name": "BiaPy 2D MultiResUNet — Bacterial cells",
+    "domain": "Widefield bacterial fluorescence (DeepBacs)",
+    "artifact_id": "unassuming-shark",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/unassuming-shark/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/unassuming-shark/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold.",
+    "sha256": "30ab8d038e2513aee92a56fc3c108a543eaaafb78965b28f17f02ecf7d115bf5",
+    "size_bytes": 29277153,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "labels",
+      "foreground",
+      "boundary"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-multiresunet-nuclei": {
+    "id": "biapy-multiresunet-nuclei",
+    "family": "biapy",
+    "name": "BiaPy 2D MultiResUNet — Nuclei",
+    "domain": "Fluorescence nuclei (2018 Data Science Bowl subset)",
+    "artifact_id": "modest-cow",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/modest-cow/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/modest-cow/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold.",
+    "sha256": "59b3995453fe36af4873426f960517b31b2cf3824ba1ddaf7be5457b2b062179",
+    "size_bytes": 29277153,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "labels",
+      "foreground",
+      "boundary"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-multiresunet-mitochondria": {
+    "id": "biapy-multiresunet-mitochondria",
+    "family": "biapy",
+    "name": "BiaPy 2D MultiResUNet — Mitochondria",
+    "domain": "Electron microscopy of mitochondria (Lucchi++)",
+    "artifact_id": "fearless-deer",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/fearless-deer/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/fearless-deer/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Semantic mitochondrial probability only.",
+    "sha256": "1f55da54ad583ee6789629fff9c944b8dcc2640be86e4f9516fa25e9e52564e8",
+    "size_bytes": 29276961,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "probability"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-resunetpp-cells": {
+    "id": "biapy-resunetpp-cells",
+    "family": "biapy",
+    "name": "BiaPy 2D ResUNet++ — Bacterial cells",
+    "domain": "Widefield bacterial fluorescence (DeepBacs)",
+    "artifact_id": "chatty-cat",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/chatty-cat/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/chatty-cat/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold.",
+    "sha256": "8d125cd45204865f488319e7a7e0652cf72b059bc8e95431b7b6299ae76024d2",
+    "size_bytes": 16001927,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "labels",
+      "foreground",
+      "boundary"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-resunetpp-nuclei": {
+    "id": "biapy-resunetpp-nuclei",
+    "family": "biapy",
+    "name": "BiaPy 2D ResUNet++ — Nuclei",
+    "domain": "Fluorescence nuclei (2018 Data Science Bowl subset)",
+    "artifact_id": "self-disciplined-honeybee",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/self-disciplined-honeybee/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/self-disciplined-honeybee/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold.",
+    "sha256": "e3192d8997965d56c5125f7cef67b6d5feb564a67ad93a7dea32701cfbfc40a1",
+    "size_bytes": 16001927,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "labels",
+      "foreground",
+      "boundary"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "biapy-resunetpp-mitochondria": {
+    "id": "biapy-resunetpp-mitochondria",
+    "family": "biapy",
+    "name": "BiaPy 2D ResUNet++ — Mitochondria",
+    "domain": "Electron microscopy of mitochondria (Lucchi++)",
+    "artifact_id": "zealous-spider",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/zealous-spider/files/checkpoint.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/zealous-spider/files/rdf.yaml?version=v0",
+    "processing": "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Semantic mitochondrial probability only.",
+    "sha256": "561cc54223cad951335c19d134655928ede35e2941b040bc5eae2af0f9fc72a8",
+    "size_bytes": 16001863,
+    "filename": "checkpoint.pth",
+    "outputs": [
+      "probability"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "n2v2-sem-torch": {
+    "id": "n2v2-sem-torch",
+    "family": "restore",
+    "name": "SEM_n2v2",
+    "domain": "Scanning electron microscopy, Buchholz et al. SEM example acquisition",
+    "artifact_id": "wild-rhino",
+    "version": "0.3.2",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/wild-rhino/files/weights.pth?version=v1",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/wild-rhino/files/rdf.yaml?version=v1",
+    "processing": "BCYX 1×1, (input - 39210.71484375) / (18725.439094219335 + 1e-06), float32 CPU depth-2 U-Net, max-blur pool, deep skip only, bilinear upsampling, linear head, (prediction - (-2.093981062038787)) / (5.2403287095964724e-05 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping.",
+    "sha256": "5daa0ad850701f8123645906d7a19f763debdaadb613155511bf69fdd82320ae",
+    "size_bytes": 1327179,
+    "filename": "weights.pth",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "n2v-sem-torch": {
+    "id": "n2v-sem-torch",
+    "family": "restore",
+    "name": "SEM_n2v",
+    "domain": "Scanning electron microscopy, Buchholz et al. SEM example acquisition",
+    "artifact_id": "humorous-fox",
+    "version": "0.3.2",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/humorous-fox/files/weights.pth?version=v1",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/humorous-fox/files/rdf.yaml?version=v1",
+    "processing": "BCYX 1×1, (input - 39282.9453125) / (18714.581073582434 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-2.0990555522427847)) / (5.2434271171486124e-05 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping.",
+    "sha256": "ad866a1d83747aa841eba0b0adaf6a937da496cf862d3cfdd192f3d383688b29",
+    "size_bytes": 1364043,
+    "filename": "weights.pth",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "n2v-hagen-torch": {
+    "id": "n2v-hagen-torch",
+    "family": "restore",
+    "name": "Hagen_N2V",
+    "domain": "Laser-scanning confocal fluorescence, bovine pulmonary artery endothelial actin",
+    "artifact_id": "dazzling-spider",
+    "version": "0.3.2",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/dazzling-spider/files/weights.pth?version=v1",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/dazzling-spider/files/rdf.yaml?version=v1",
+    "processing": "BCYX 1×1, (input - 1765.3782958984375) / (1391.9791777338453 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-1.2682505046549897)) / (0.0007174015503088253 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping.",
+    "sha256": "263fbaa122240d538f288f4d1125c9a4260d00151ad23f465c4deb1b8913458f",
+    "size_bytes": 1364043,
+    "filename": "weights.pth",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "n2v-mouse-nuclei-torch": {
+    "id": "n2v-mouse-nuclei-torch",
+    "family": "restore",
+    "name": "MouseNuclei_N2V",
+    "domain": "Mouse skull nuclei, DenoiSeg n20 benchmark with added noise",
+    "artifact_id": "jolly-ox",
+    "version": "0.3.2",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/jolly-ox/files/weights.pth?version=v1",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/jolly-ox/files/rdf.yaml?version=v1",
+    "processing": "BCYX 1×1, (input - 23.687191009521484) / (42.734581023644054 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-0.554286245186999)) / (0.023399252269853094 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping.",
+    "sha256": "bc5673a4c202e6b4e1f6b52a998f05159d1c72b8a10026792f42eb78c4ca10e9",
+    "size_bytes": 1364043,
+    "filename": "weights.pth",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "structn2v-convallaria-torch": {
+    "id": "structn2v-convallaria-torch",
+    "family": "restore",
+    "name": "Convallaria_StructN2V",
+    "domain": "Convallaria majalis fluorescence, horizontal structured noise, 11-pixel mask",
+    "artifact_id": "shy-lobster",
+    "version": "0.3.2",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/shy-lobster/files/weights.pth?version=v1",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/shy-lobster/files/rdf.yaml?version=v1",
+    "processing": "BCYX 1×1, (input - 548.4512329101562) / (99.52068485256653 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-5.510926981779962)) / (0.010047162263284996 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping.",
+    "sha256": "0009d1eee7f1ed8f7387b020d539626db40ebac190b621d94f47de54d4396369",
+    "size_bytes": 1364043,
+    "filename": "weights.pth",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 4096,
+    "max_pixels": 8388608,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "nafnet-nuclei": {
+    "id": "nafnet-nuclei",
+    "family": "nafnet",
+    "name": "NAFNet-GAN Noisy Nuclei Microscopy Denoiser",
+    "domain": "Widefield and confocal fluorescence microscopy of nuclei",
+    "artifact_id": "diplomatic-orangutan",
+    "version": "v0",
+    "license": "CC-BY-NC-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-orangutan/files/weights-torchscript.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-orangutan/files/rdf.yaml?version=v0",
+    "processing": "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional.",
+    "sha256": "beb83f1e761835567860cb9df678e944a53cfa600b612d7b7eb8ec28061044c8",
+    "size_bytes": 29754022,
+    "filename": "weights-torchscript.pt",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 16,
+    "max_side": 512,
+    "max_pixels": 262144,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "nafnet-planaria": {
+    "id": "nafnet-planaria",
+    "family": "nafnet",
+    "name": "NAFNet-GAN Planaria Spinning-Disk Denoiser",
+    "domain": "One spinning-disk fluorescence plane from CARE Schmidtea mediterranea stacks",
+    "artifact_id": "determined-cricket",
+    "version": "v0",
+    "license": "CC-BY-NC-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/determined-cricket/files/weights-torchscript.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/determined-cricket/files/rdf.yaml?version=v0",
+    "processing": "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional.",
+    "sha256": "18eb15a0209fb9c6a9d06e9ce9cb7d0f797955409f7418f63856239778dea1df",
+    "size_bytes": 29754086,
+    "filename": "weights-torchscript.pt",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 16,
+    "max_side": 512,
+    "max_pixels": 262144,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "nafnet-poisson-gaussian": {
+    "id": "nafnet-poisson-gaussian",
+    "family": "nafnet",
+    "name": "NAFNet-GAN Poisson-Gaussian Microscopy Denoiser",
+    "domain": "Confocal, two-photon and widefield fluorescence with Poisson-Gaussian noise",
+    "artifact_id": "lucky-boar",
+    "version": "v0",
+    "license": "CC-BY-NC-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/lucky-boar/files/weights-torchscript.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/lucky-boar/files/rdf.yaml?version=v0",
+    "processing": "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional.",
+    "sha256": "085befb2c2a9812a6b6225934cc267b9c0c588ba755059212d6923fabe5baba3",
+    "size_bytes": 29754022,
+    "filename": "weights-torchscript.pt",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 16,
+    "max_side": 512,
+    "max_pixels": 262144,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "nafnet-tribolium": {
+    "id": "nafnet-tribolium",
+    "family": "nafnet",
+    "name": "NAFNet-GAN Tribolium Multiphoton Denoiser",
+    "domain": "One multiphoton fluorescence plane from CARE Tribolium castaneum stacks",
+    "artifact_id": "resourceful-sheep",
+    "version": "v0",
+    "license": "CC-BY-NC-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/resourceful-sheep/files/weights-torchscript.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/resourceful-sheep/files/rdf.yaml?version=v0",
+    "processing": "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional.",
+    "sha256": "162978b88e5f8a84b2291722f896ded849974babaf448b311f169ec2bc7c646c",
+    "size_bytes": 29754086,
+    "filename": "weights-torchscript.pt",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 16,
+    "max_side": 512,
+    "max_pixels": 262144,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "dncnn-gray-blind": {
+    "id": "dncnn-gray-blind",
+    "family": "dncnn",
+    "name": "DnCNN Blind Gaussian Denoiser for Fluorescence Microscopy",
+    "domain": "Scalar fluorescence with approximately additive white Gaussian noise",
+    "artifact_id": "tough-lion",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/tough-lion/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/tough-lion/files/bioimageio.yaml?version=v0",
+    "processing": "One native 256 × 256 scalar plane with span above 1e-6. Subtract the minimum, divide by span + 1e-6, subtract the predicted noise on CPU, clip to [0, 1] and map to the source range. Trained on natural images. Shot noise or patterns may remain. Check for lost or invented detail and measure on the source.",
+    "sha256": "c1bc1ade186a645dc58291df87232f3827ab69ece6f85f12c3441cb2c44c6e66",
+    "size_bytes": 2684422,
+    "filename": "weights.pt",
+    "outputs": [
+      "restored"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [
+      256,
+      256
+    ],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "axon-bf-rat": {
+    "id": "axon-bf-rat",
+    "family": "myelin",
+    "name": "AxonDeepSeg rat nerve brightfield",
+    "domain": "Brightfield cross-sections of osmium tetroxide-stained rat peripheral nerve",
+    "artifact_id": "model_seg_rat_axon-myelin_bf",
+    "version": "71e238da22ba",
+    "license": "MIT",
+    "url": "https://raw.githubusercontent.com/axondeepseg/default-BF-model/71e238da22bab07a8480827aca7a6cde2c9ad133/model_seg_rat_axon-myelin_bf/model_seg_rat_axon-myelin_bf.onnx",
+    "reference": "https://raw.githubusercontent.com/axondeepseg/default-BF-model/71e238da22bab07a8480827aca7a6cde2c9ad133/model_seg_rat_axon-myelin_bf/model_seg_rat_axon-myelin_bf.json",
+    "processing": "One native 512 × 512 grayscale field at 0.1 µm per pixel. Treat the selection as a separate image. Subtract its mean and divide by its population SD. No resampling or stitching. Independent uncalibrated axon and myelin scores only. Check cut edges, thin sheaths and myelin splits that can mimic axons. Healthy nerves may be oversegmented at this scale. No counts or morphometry.",
+    "sha256": "4bbffb3500575b36b272825ba66f53c591ae71b265f854bf2d106de14984e8a5",
+    "size_bytes": 78425560,
+    "filename": "model_seg_rat_axon-myelin_bf.onnx",
+    "outputs": [
+      "axon",
+      "myelin"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.1,
+      0.1
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "phase-pancreatic-unet": {
+    "id": "phase-pancreatic-unet",
+    "family": "phase",
+    "name": "Pancreatic phase contrast U-Net",
+    "domain": "Phase contrast of pancreatic stem cells on 2D polystyrene",
+    "artifact_id": "discreet-rooster",
+    "version": "v0",
+    "license": "BSD-2-Clause",
+    "url": "https://zenodo.org/api/records/8186255/files/keras_model.h5/content",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/discreet-rooster/files/rdf.yaml?version=v0",
+    "processing": "Full 720 × 576 px uint8 grayscale field. Scale each field by its minimum and maximum. Native uncalibrated foreground sigmoid scores before binarization. Check faint edges, touching cells and grid artifacts. No instances, nuclei or counts.",
+    "sha256": "4f9f5dd9bbb0eb71eae15928abe24dcbba951c525373f862d19f33ce52d035e4",
+    "size_bytes": 2014784,
+    "filename": "keras_model.h5",
+    "outputs": [
+      "foreground"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      576,
+      720
+    ],
+    "spacing_um": [
+      1.6,
+      1.6
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "scsplit-htlif24": {
+    "id": "scsplit-htlif24",
+    "family": "scsplit",
+    "name": "scSplit HT-LIF24 — Microtubules and centromeres",
+    "domain": "Fixed HeLa cells, 500 ms spinning disk, microtubules and centromeres imaged together",
+    "artifact_id": "amiable-otter",
+    "version": "v0",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/amiable-otter/files/joint_indi_plus_HTLIF24.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/amiable-otter/files/rdf.yaml?version=v0",
+    "processing": "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 1383.904296875) / 1700.3511962890625. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates.",
+    "sha256": "077e584cbdc7055a8c40f7817cd8bbb0bf66f4a4cd3d153010c2c1c2e2f73adf",
+    "size_bytes": 29470213,
+    "filename": "joint_indi_plus_HTLIF24.pth",
+    "outputs": [
+      "microtubules",
+      "centromeres"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "scsplit-htt24": {
+    "id": "scsplit-htt24",
+    "family": "scsplit",
+    "name": "scSplit HT-T24 — Golgi and SOX2",
+    "domain": "Fixed E37 ferret brain sections, confocal GRASP65 and SOX2 imaged together",
+    "artifact_id": "faithful-swan",
+    "version": "v0",
+    "license": "BSD-3-Clause",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-swan/files/joint_indi_plus_HTT24.pth?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-swan/files/rdf.yaml?version=v0",
+    "processing": "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 706.9647216796875) / 254.0391387939453. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates.",
+    "sha256": "712c41d4a0cebb2646a6853320bd3a1ad5eb82807c1a549a3a1bcb39db8f07ea",
+    "size_bytes": 29469061,
+    "filename": "joint_indi_plus_HTT24.pth",
+    "outputs": [
+      "golgi",
+      "sox2"
+    ],
+    "kind": "specialist-restoration-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "cochlea-ihc": {
+    "id": "cochlea-ihc",
+    "family": "cochlea",
+    "name": "CochleaNet inner hair cells",
+    "domain": "VGlut3 light-sheet fluorescence in cleared mouse and gerbil cochleae",
+    "artifact_id": "content-fish",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/content-fish/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/content-fish/files/rdf.yaml?version=v0",
+    "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts.",
+    "sha256": "8c345996ea30256eb479553b0121a4f2ea978d11b596c19477881b67f8174a09",
+    "size_bytes": 85445721,
+    "filename": "weights.pt",
+    "outputs": [
+      "foreground",
+      "center_distance",
+      "boundary_distance"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.38,
+      0.38,
+      0.38
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "cochlea-sgn": {
+    "id": "cochlea-sgn",
+    "family": "cochlea",
+    "name": "CochleaNet spiral ganglion neurons",
+    "domain": "Parvalbumin light-sheet fluorescence of neuronal somata in cleared mouse cochleae",
+    "artifact_id": "knowledgeable-mouse",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/knowledgeable-mouse/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/knowledgeable-mouse/files/rdf.yaml?version=v0",
+    "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts.",
+    "sha256": "fb25affdbf7b05d9ea02458e44125866ceb93dadcc35389ae7d2c7c368887f52",
+    "size_bytes": 85445721,
+    "filename": "weights.pt",
+    "outputs": [
+      "foreground",
+      "center_distance",
+      "boundary_distance"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.38,
+      0.38,
+      0.38
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "cochlea-ihc-lowres": {
+    "id": "cochlea-ihc-lowres",
+    "family": "cochlea",
+    "name": "CochleaNet inner hair cells — lower resolution",
+    "domain": "Myosin VIIa, calretinin or VGlut3 light-sheet fluorescence in cleared cochleae",
+    "artifact_id": "confused-cow",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/confused-cow/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/confused-cow/files/rdf.yaml?version=v0",
+    "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 8 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts.",
+    "sha256": "77785144b839af15f95f2542946f04fab86061dd793a76798fdd8169eee60014",
+    "size_bytes": 85445721,
+    "filename": "weights.pt",
+    "outputs": [
+      "foreground",
+      "center_distance",
+      "boundary_distance"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      256,
+      256
+    ],
+    "spacing_um": [
+      3.0,
+      1.887779,
+      1.887779
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "cochlea-sgn-lowres": {
+    "id": "cochlea-sgn-lowres",
+    "family": "cochlea",
+    "name": "CochleaNet spiral ganglion neurons — lower resolution",
+    "domain": "Parvalbumin light-sheet fluorescence in cleared mouse and marmoset cochleae",
+    "artifact_id": "nervous-shark",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/nervous-shark/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/nervous-shark/files/rdf.yaml?version=v0",
+    "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 8 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts.",
+    "sha256": "2fe193929460a5933550b087c8221950fb92fcf313bb695d94e7c40fed7c0e17",
+    "size_bytes": 85445721,
+    "filename": "weights.pt",
+    "outputs": [
+      "foreground",
+      "center_distance",
+      "boundary_distance"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      128,
+      128
+    ],
+    "spacing_um": [
+      3.0,
+      1.887779,
+      1.887779
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "cochlea-ribbon": {
+    "id": "cochlea-ribbon",
+    "family": "cochlea",
+    "name": "CochleaNet ribbon synapse heatmap",
+    "domain": "CtBP2 light-sheet fluorescence in cleared mouse cochleae",
+    "artifact_id": "loyal-ant",
+    "version": "v0",
+    "license": "MIT",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-ant/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-ant/files/rdf.yaml?version=v0",
+    "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 64 × 64 ZYX voxel halo. Signed ribbon heatmap. Peaks can merge. No detections, coordinates or counts.",
+    "sha256": "37c435e34665df08b67673835f5fa0e69388d99fe3a46717f5d052a19a749856",
+    "size_bytes": 85445401,
+    "filename": "weights.pt",
+    "outputs": [
+      "synapse_heatmap"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.38,
+      0.38,
+      0.38
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16",
+      "float32"
+    ]
+  },
+  "em-mito-2d": {
+    "id": "em-mito-2d",
+    "family": "em",
+    "name": "EM mitochondria 2D",
+    "domain": "Serial-section TEM of the Drosophila larval ventral nerve cord",
+    "artifact_id": "shivering-raccoon",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/shivering-raccoon/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/shivering-raccoon/files/rdf.yaml?version=v0",
+    "processing": "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts.",
+    "sha256": "c305b673303e58cdd9f0617346240d260ff68cc5abb32186f63d52bee7d70d1f",
+    "size_bytes": 115784347,
+    "filename": "weights.pt",
+    "outputs": [
+      "mitochondria",
+      "boundary"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.0046,
+      0.0046
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "em-mito-3d": {
+    "id": "em-mito-3d",
+    "family": "em",
+    "name": "MitoEM mitochondria 3D",
+    "domain": "Serial-section EM of human and rat cortex",
+    "artifact_id": "kind-seashell",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/kind-seashell/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/kind-seashell/files/rdf.yaml?version=v0",
+    "processing": "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts.",
+    "sha256": "8863a1e7e3d75b5d82ea07761dc384338cdb6789155e325a4102bbd2585792d8",
+    "size_bytes": 341691611,
+    "filename": "weights.pt",
+    "outputs": [
+      "mitochondria",
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.03,
+      0.008,
+      0.008
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "float32"
+    ]
+  },
+  "em-platynereis-cells-3d": {
+    "id": "em-platynereis-cells-3d",
+    "family": "em",
+    "name": "Platynereis cell boundaries",
+    "domain": "Serial block-face EM of Platynereis dumerilii larvae",
+    "artifact_id": "willing-hedgehog",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/willing-hedgehog/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/willing-hedgehog/files/rdf.yaml?version=v0",
+    "processing": "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts.",
+    "sha256": "0e91d6567ee59c2b1b583519b91329e4e8ec6cccb374cda8107d5ec3c6d745c2",
+    "size_bytes": 85446349,
+    "filename": "weights.pt",
+    "outputs": [
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.025,
+      0.02,
+      0.02
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "em-platynereis-nuclei-3d": {
+    "id": "em-platynereis-nuclei-3d",
+    "family": "em",
+    "name": "Platynereis nuclei",
+    "domain": "Serial block-face EM of Platynereis dumerilii larvae",
+    "artifact_id": "organized-badger",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/organized-badger/files/weights.pt?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/organized-badger/files/rdf.yaml?version=v0",
+    "processing": "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts.",
+    "sha256": "01974431956ec3ad4b82260bda191d489be7d23cd3141383f03e7a9d17c8617d",
+    "size_bytes": 85446477,
+    "filename": "weights.pt",
+    "outputs": [
+      "nucleus",
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      256,
+      256
+    ],
+    "spacing_um": [
+      0.1,
+      0.08,
+      0.08
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "mgx-boundaries-2d": {
+    "id": "mgx-boundaries-2d",
+    "family": "mgx",
+    "name": "MorphoGraphX plant boundaries 2D",
+    "domain": "Plant cell walls in brightfield, DIC, epidermal imprints, confocal sections or SEM",
+    "artifact_id": "cheerful-elephant",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/cheerful-elephant/files/Boundaries2d.onnx?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/cheerful-elephant/files/bioimageio.yaml?version=v0",
+    "processing": "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). Dark background can also receive high scores. No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts.",
+    "sha256": "f761d9d739ca4b41fc8f2f1ebc8f88f056323d7acea338ea16296dc148954f84",
+    "size_bytes": 207630119,
+    "filename": "Boundaries2d.onnx",
+    "outputs": [
+      "boundary"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      256,
+      256
+    ],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "mgx-boundaries-fine-3d": {
+    "id": "mgx-boundaries-fine-3d",
+    "family": "mgx",
+    "name": "MorphoGraphX plant boundaries 3D Fine",
+    "domain": "Confocal plant cell walls at approximately 0.25 µm per voxel",
+    "artifact_id": "stupendous-trex",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/stupendous-trex/files/BoundariesFine.onnx?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/stupendous-trex/files/bioimageio.yaml?version=v0",
+    "processing": "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts.",
+    "sha256": "837c643c258940cdccdf9a571a6027f874deb8ee3db5bf3f5507b5797df2790c",
+    "size_bytes": 287420943,
+    "filename": "BoundariesFine.onnx",
+    "outputs": [
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      64,
+      64
+    ],
+    "spacing_um": [
+      0.2556530800130632,
+      0.23389766753068444,
+      0.23389766700783668
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "mgx-boundaries-3d": {
+    "id": "mgx-boundaries-3d",
+    "family": "mgx",
+    "name": "MorphoGraphX plant boundaries 3D",
+    "domain": "Confocal plant cell walls at approximately 0.5 µm per voxel",
+    "artifact_id": "passionate-peacock",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/passionate-peacock/files/Boundaries.onnx?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/passionate-peacock/files/bioimageio.yaml?version=v0",
+    "processing": "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts.",
+    "sha256": "b2916afc686fdbb2e2613659a5f962227bf48fb604a8cf394ebe4b5fbf9a4951",
+    "size_bytes": 287421172,
+    "filename": "Boundaries.onnx",
+    "outputs": [
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      64,
+      64
+    ],
+    "spacing_um": [
+      0.5113061600261264,
+      0.4677953350613689,
+      0.46779533401567336
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "mgx-boundaries-light-3d": {
+    "id": "mgx-boundaries-light-3d",
+    "family": "mgx",
+    "name": "MorphoGraphX plant boundaries 3D Light",
+    "domain": "Confocal plant cell walls at approximately 0.5 µm per voxel",
+    "artifact_id": "fast-skunk",
+    "version": "v0",
+    "license": "CC-BY-4.0",
+    "url": "https://hypha.aicell.io/bioimage-io/artifacts/fast-skunk/files/BoundariesLight.onnx?version=v0",
+    "reference": "https://hypha.aicell.io/bioimage-io/artifacts/fast-skunk/files/bioimageio.yaml?version=v0",
+    "processing": "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). Light re-centers this result and divides by its sample SD floored at 0.1. The publisher lists CC BY 4.0 but records a gap in the original model licence. No resampling. Review faint walls and the outer 8 samples on each side. Uncalibrated boundary scores only. No instances or counts.",
+    "sha256": "a38a231a5ccfcf8210705625f14c7e98a13d2804d804c4a6134014d004960b74",
+    "size_bytes": 18329766,
+    "filename": "BoundariesLight.onnx",
+    "outputs": [
+      "boundary"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      64,
+      64,
+      64
+    ],
+    "spacing_um": [
+      0.5113061600261264,
+      0.4677953350613689,
+      0.46779533401567336
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "scratch-unet-v3-seed42": {
+    "id": "scratch-unet-v3-seed42",
+    "family": "scratch",
+    "name": "Mariotto Scratch U-Net v3 — seed 42",
+    "domain": "Brightfield scratch assays on EA.hy926 or SKOV-3 monolayers",
+    "artifact_id": "zenodo-23453791-unet-black-seed42",
+    "version": "v3.0.0",
+    "license": "MIT",
+    "url": "https://zenodo.org/api/records/23453791/files/models_unet.zip/content",
+    "reference": "https://zenodo.org/records/23453791",
+    "processing": "Full 2452 × 2056 px grayscale uint8 field. Repeat as three channels, OpenCV linear resize to 640 × 537, black pad 51 rows above and 52 below, then float32 / 255. Seed 42 only. Remove padding from sigmoid scores and restore the native grid by nearest neighbour. Uncalibrated gap scores. Review small or missing gaps against the source. No closure estimate.",
+    "sha256": "107e9d7e46fd37424567c84db577b971bcd6f27b72f648e1b3a1938eea01c23f",
+    "size_bytes": 621187865,
+    "filename": "models_unet.zip",
+    "outputs": [
+      "gap"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      2056,
+      2452
+    ],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "root-foundation-mobilesam": {
+    "id": "root-foundation-mobilesam",
+    "family": "roots",
+    "name": "Root Foundation Model — MobileSAM",
+    "domain": "RGB plant root images in soil from rhizotrons or minirhizotrons",
+    "artifact_id": "zenodo-20180274",
+    "version": "1.0.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/20180274/files/mb_sam_vit_t_foundation_allin_pretrained_checkpoint_best.pth/content",
+    "reference": "https://zenodo.org/records/20180274",
+    "processing": "One native uint8 RGB field, 256–1024 px per axis. Center on black at 1024 × 1024, divide by 255 and normalize RGB with ImageNet means and standard deviations. Prompt-free MobileSAM, first mask logits bilinearly upsampled to 1024 × 1024, crop to source and apply sigmoid. Uncalibrated root foreground scores. Review soil artifacts, missed fine roots and merged roots. No count or length.",
+    "sha256": "a9c34bd8313d8c2792c98963205bbfd66ea34f8a73658f5ca797cb232823b48b",
+    "size_bytes": 40747868,
+    "filename": "mb_sam_vit_t_foundation_allin_pretrained_checkpoint_best.pth",
+    "outputs": [
+      "foreground"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 256,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "enteric-hu-v4-1": {
+    "id": "enteric-hu-v4-1",
+    "family": "enteric",
+    "name": "GAT enteric neurons (Hu)",
+    "domain": "Candidate neuronal somata in Hu-labelled gut wholemount fluorescence",
+    "artifact_id": "zenodo-15314214-hu",
+    "version": "v4.1",
+    "license": "BSD-3-Clause (model RDF), CC-BY-4.0 (Zenodo deposit)",
+    "url": "https://zenodo.org/api/records/15314214/files/2D_enteric_neuron.bioimage.io.model.zip/content",
+    "reference": "https://zenodo.org/records/15314214",
+    "processing": "Use one declared Hu plane at native scale. Training somata averaged 701 px² (mouse and rat 0.568 µm/px, human 0.9 µm/px). Entire field 1–99.8 percentile scaling, 96-ray StarDist, score > 0.6110141482639674 and overlap 0.3. Review splits, merges and cropped cells. No subtype assignment.",
+    "sha256": "fa89975f04605ac2bdfc99c6e287030b28d8aa8615dd0d73ae83624d0e64c9ef",
+    "size_bytes": 92479474,
+    "filename": "2D_enteric_neuron.bioimage.io.model.zip",
+    "outputs": [
+      "labels"
+    ],
+    "kind": "specialist-detections-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "trailmap-axon-210409": {
+    "id": "trailmap-axon-210409",
+    "family": "trailmap",
+    "name": "TRAILMAP axon projections",
+    "domain": "Fluorescent axons in cleared mouse brain imaged by light-sheet microscopy",
+    "artifact_id": "dfriedma/trailmap/AXON_model_210409",
+    "version": "f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff",
+    "license": "MIT",
+    "url": "https://huggingface.co/dfriedma/trailmap/resolve/f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff/AXON_model_210409.hdf5",
+    "reference": "https://huggingface.co/dfriedma/trailmap/tree/f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff",
+    "processing": "One native 72 × 72 × 72 ZYX block of bright-on-dark uint16 fluorescence. Divide by 65535, repeat edges by 14 voxels. Eight 64³ tiles each predict 36³. Tiles with maximum ≤0.01 score zero. Review uncalibrated axon scores near edges, crossings and faint fibres. No axon counts, density or connectivity.",
+    "sha256": "8d181a8ada8348ce57c9efd5672ee3911da610566b8a200bfcc6cac363a1dc59",
+    "size_bytes": 229205928,
+    "filename": "AXON_model_210409.hdf5",
+    "outputs": [
+      "axon"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      72,
+      72,
+      72
+    ],
+    "spacing_um": [
+      3.0,
+      4.0625,
+      4.0625
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint16"
+    ]
+  },
+  "cocomasld-psr-collagen": {
+    "id": "cocomasld-psr-collagen",
+    "family": "collagen",
+    "name": "CoCoMASLD PSR collagen",
+    "domain": "Picrosirius red liver sections scanned in brightfield at 40×",
+    "artifact_id": "unet_mini_CoCoMASLD_PSR_collagen",
+    "version": "342b81daf9eb",
+    "license": "MIT (repository)",
+    "url": "https://raw.githubusercontent.com/mkatw/decoding-fibrosis/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation/models/unet_mini_CoCoMASLD_PSR_collagen.h5",
+    "reference": "https://github.com/mkatw/decoding-fibrosis/tree/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation",
+    "processing": "One calibrated 512 × 512 native uint8 RGB tile at 40×. Divide by 255 without resampling. Uncalibrated collagen sigmoid score before slide masking and blending. Staining changes can cause over-segmentation. No area fraction.",
+    "sha256": "e75e500c96109d57b244616cccc9802d59fc8e5b17a0a2977f74d0d3cb691e4f",
+    "size_bytes": 6366648,
+    "filename": "unet_mini_CoCoMASLD_PSR_collagen.h5",
+    "outputs": [
+      "collagen"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.23,
+      0.23
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "cocomasld-psr-tissue": {
+    "id": "cocomasld-psr-tissue",
+    "family": "collagen",
+    "name": "CoCoMASLD PSR tissue",
+    "domain": "Picrosirius red liver sections scanned in brightfield at 40×",
+    "artifact_id": "unet_mini_CoCoMASLD_PSR_tissue",
+    "version": "342b81daf9eb",
+    "license": "MIT (repository)",
+    "url": "https://raw.githubusercontent.com/mkatw/decoding-fibrosis/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation/models/unet_mini_CoCoMASLD_PSR_tissue.h5",
+    "reference": "https://github.com/mkatw/decoding-fibrosis/tree/342b81daf9eb9d2348d1c6ee2f358c9f182ea60e/histology/collagen-segmentation",
+    "processing": "One calibrated 512 × 512 native uint8 RGB tile at 40×. Divide by 255 without resampling. Uncalibrated tissue sigmoid score before slide masking and blending. Check tissue voids and edges. No closing or filling. No area fraction.",
+    "sha256": "962c673175e7ee36db8798093c5a3db4bad38d46f00dc052660fe8d0ef7e7986",
+    "size_bytes": 6366648,
+    "filename": "unet_mini_CoCoMASLD_PSR_tissue.h5",
+    "outputs": [
+      "tissue"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [
+      512,
+      512
+    ],
+    "spacing_um": [
+      0.23,
+      0.23
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "subcell-3d": {
+    "id": "subcell-3d",
+    "family": "subcell",
+    "name": "SubCellSeg 3D",
+    "domain": "One tagged structure in a confocal fluorescence stack (WTC-11 hiPSCs)",
+    "artifact_id": "AllenCell/SubCellSeg",
+    "version": "weights-v1",
+    "license": "BSD-3-Clause project · no separate weight licence stated",
+    "url": "https://github.com/AllenCell/SubCellSeg/releases/download/weights-v1/subcellseg_v1.pt",
+    "reference": "https://github.com/AllenCell/SubCellSeg/releases/tag/weights-v1",
+    "processing": "One tagged fluorescence channel. Standardize one native 32 × 128 × 128 ZYX block by its population SD. No resampling. Uncalibrated sigmoid foreground score only. Check sampling, borders, diffuse signal and shell versus filled regions. The model does not identify the tag or count objects.",
+    "sha256": "858689a3c2fcdf84422c5b375011ad2d822bd8fc556e2ebe48b49603fef89300",
+    "size_bytes": 66716405,
+    "filename": "subcellseg_v1.pt",
+    "outputs": [
+      "foreground"
+    ],
+    "kind": "specialist-maps-3d",
+    "fixed_shape": [
+      32,
+      128,
+      128
+    ],
+    "spacing_um": [
+      0.29,
+      0.108,
+      0.108
+    ],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-8f-mixed": {
+    "id": "deepd3-8f-mixed",
+    "family": "dendrites",
+    "name": "DeepD3 8F — mixed XY sampling",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "0fb634f6-2104-42c6-a91e-a644fec4992a",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_8F.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "717e0a5b22a953be227c535d6d315a1acca1cb5cf2fe3d56f2524548091095b6",
+    "size_bytes": 2461672,
+    "filename": "DeepD3_8F.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-16f-mixed": {
+    "id": "deepd3-16f-mixed",
+    "family": "dendrites",
+    "name": "DeepD3 16F — mixed XY sampling",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "d8efd40b-4cb3-4eb3-ab6a-81ba8aa34868",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_16F.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "5afdf636baf49570c7146cad6a4ad2cec16aac2b2c3f56d4676be46049377bcf",
+    "size_bytes": 8969496,
+    "filename": "DeepD3_16F.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-32f-mixed": {
+    "id": "deepd3-32f-mixed",
+    "family": "dendrites",
+    "name": "DeepD3 32F — mixed XY sampling",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "445a6d1b-239b-42c3-b7d2-80b2db61dfda",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_32F.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "5d1bc0351b99418df45488d81d4d022022ccc175002b9e2ece9d17dd8891b49c",
+    "size_bytes": 34978216,
+    "filename": "DeepD3_32F.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-8f-94nm": {
+    "id": "deepd3-8f-94nm",
+    "family": "dendrites",
+    "name": "DeepD3 8F — 94 nm/px",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "a94dd5ba-a9cf-4e8e-9d21-2f6d4fe7dc06",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_8F_94nm.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "35cefbdf9979f7c9c20d4877458944655af96b7c556f4b1cc4742c92212bba0e",
+    "size_bytes": 2461672,
+    "filename": "DeepD3_8F_94nm.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [
+      0.094,
+      0.094
+    ],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-16f-94nm": {
+    "id": "deepd3-16f-94nm",
+    "family": "dendrites",
+    "name": "DeepD3 16F — 94 nm/px",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "90f90743-aa47-4d76-aad0-ac15996f32b3",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_16F_94nm.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "e5db07c59378c6ad7ff503f997f012ae3fb145ab4a33630a18947e069d63f15f",
+    "size_bytes": 8969496,
+    "filename": "DeepD3_16F_94nm.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [
+      0.094,
+      0.094
+    ],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepd3-32f-94nm": {
+    "id": "deepd3-32f-94nm",
+    "family": "dendrites",
+    "name": "DeepD3 32F — 94 nm/px",
+    "domain": "Dendrites and spines in two-photon or confocal neuronal fluorescence",
+    "artifact_id": "fac0ac36-40f8-49d7-bf94-229bfb87f553",
+    "version": "0.1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7590705/files/DeepD3_32F_94nm.h5/content",
+    "reference": "https://zenodo.org/records/7590705",
+    "processing": "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting.",
+    "sha256": "3f6a76aaf35ec30e08caea3d1c3c33c9e30a751a305256a286fcf489c8c97c34",
+    "size_bytes": 34978216,
+    "filename": "DeepD3_32F_94nm.h5",
+    "outputs": [
+      "dendrite",
+      "spine"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [
+      0.094,
+      0.094
+    ],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "mitosegnet": {
+    "id": "mitosegnet",
+    "family": "mitofluo",
+    "name": "MitoSegNet",
+    "domain": "2D mitochondrial fluorescence (C. elegans muscle mitoGFP projections)",
+    "artifact_id": "zenodo-3539340",
+    "version": "v1",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/3539340/files/MitoSegNet_model.hdf5/content",
+    "reference": "https://zenodo.org/records/3539340",
+    "processing": "One uint8 fluorescence YX plane, 128–1024 px per axis. Float32 ÷ 255, 656×656 native tiles with mirrored borders and midpoint seams. Uncalibrated mitochondrial foreground sigmoid scores only. Review scale, contrast, crossings and edges before interpreting connectivity.",
+    "sha256": "6269a1cbfc95d550e416c1ab33fb9ebc3e2b725525dea5610d144bc7a84855fa",
+    "size_bytes": 372759392,
+    "filename": "MitoSegNet_model.hdf5",
+    "outputs": [
+      "mitochondria"
+    ],
+    "kind": "specialist-maps-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "trackastra-general-2d": {
+    "id": "trackastra-general-2d",
+    "family": "tracking",
+    "name": "Trackastra",
+    "domain": "2D time series with saved cell masks and links",
+    "artifact_id": "trackastra/general_2d",
+    "version": "v0.3.0",
+    "license": "Private evaluation. No separate weight licence in ZIP. Training rights unresolved.",
+    "url": "https://github.com/weigertlab/trackastra-models/releases/download/v0.3.0/general_2d.zip",
+    "reference": "https://github.com/weigertlab/trackastra-models/releases/tag/v0.3.0",
+    "processing": "Compare consecutive links without divisions. Keep the original track and masks.",
+    "sha256": "35cefd8634860d1dd43bcdcbdef7ae0caa24445f19bcfd35ec6b19039f2cd876",
+    "size_bytes": 39869788,
+    "filename": "general_2d.zip",
+    "outputs": [
+      "links"
+    ],
+    "kind": "trackastra-comparison",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 0,
+    "max_side": 0,
+    "max_pixels": 0,
+    "dtypes": []
+  },
+  "stardist-2d-versatile-he": {
+    "id": "stardist-2d-versatile-he",
+    "family": "histology",
+    "name": "StarDist versatile H&E",
+    "domain": "Candidate nuclei in calibrated brightfield H&E tissue sections (RGB)",
+    "artifact_id": "2D_versatile_he",
+    "version": "0.1",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_he.zip",
+    "reference": "https://github.com/stardist/stardist/blob/5f21cc938cdd94a7bce6f5b63d0a95d826a75f14/stardist/models/__init__.py",
+    "processing": "Native resolution, joint RGB 1–99.8 percentiles and 32-ray polygons with global overlap suppression. Coarser sampling can miss many nuclei. MoNuSeg training data have noncommercial terms.",
+    "sha256": "f1696ef0631bd7e1c0e5c0d3017e2b4c6a95e284c6aab9c22fc2f08317817b28",
+    "size_bytes": 5294730,
+    "filename": "python_2D_versatile_he.zip",
+    "outputs": [
+      "labels"
+    ],
+    "kind": "specialist-histology-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "instanseg-brightfield-nuclei": {
+    "id": "instanseg-brightfield-nuclei",
+    "family": "histology",
+    "name": "InstanSeg brightfield nuclei",
+    "domain": "Candidate nuclei in calibrated brightfield H&E tissue sections (RGB)",
+    "artifact_id": "brightfield_nuclei",
+    "version": "0.1.1",
+    "license": "Apache-2.0",
+    "url": "https://github.com/instanseg/instanseg/releases/download/instanseg_models_v0.1.1/brightfield_nuclei.zip",
+    "reference": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/bioimageio_models/model-index.json",
+    "processing": "0.5 µm/px working grid, 0.1–99.9 percentiles per RGB sample, embedding and seed maps with global overlap merging. Native nuclear labels only.",
+    "sha256": "427aa9cfe961b6d0012e2abf6befc6a9f76398db5d28dc2302ad911327d1c448",
+    "size_bytes": 15054316,
+    "filename": "brightfield_nuclei.zip",
+    "outputs": [
+      "labels"
+    ],
+    "kind": "specialist-histology-2d",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8"
+    ]
+  },
+  "nimbus-v1": {
+    "id": "nimbus-v1",
+    "family": "marker",
+    "name": "Nimbus V1",
+    "domain": "One original multiplex marker channel and registered whole-cell IDs in a single complete field.",
+    "artifact_id": "JLrumberger/Nimbus-Inference",
+    "version": "V1",
+    "license": "MIT",
+    "url": "https://huggingface.co/JLrumberger/Nimbus-Inference/resolve/3affc9e774d68408701e44ed6136b1e13503c639/V1.pt",
+    "reference": "https://huggingface.co/JLrumberger/Nimbus-Inference/tree/3affc9e774d68408701e44ed6136b1e13503c639",
+    "processing": "Normalize by the 0.999 quantile of positive pixels, run half-resolution release TTA (four repeats of 270° and two flips), then average unthresholded scores over each original cell.",
+    "sha256": "0651a3852fbafc03be415a1ec80ef947cc1913a081cf0bc649301ade887a82a9",
+    "size_bytes": 142552114,
+    "filename": "V1.pt",
+    "outputs": [
+      "cell_scores"
+    ],
+    "kind": "marker-scores",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 64,
+    "max_side": 1024,
+    "max_pixels": 1048576,
+    "dtypes": [
+      "uint8",
+      "uint16",
+      "float32"
+    ]
+  },
+  "deepprofiler-cell-painting-v1": {
+    "id": "deepprofiler-cell-painting-v1",
+    "family": "painting",
+    "name": "DeepProfiler Cell Painting CNN V1",
+    "domain": "Five registered Cell Painting channels and native nucleus centers in one field.",
+    "artifact_id": "zenodo.7114558",
+    "version": "1.0",
+    "license": "CC-BY-4.0",
+    "url": "https://zenodo.org/api/records/7114558/files/Cell_Painting_CNN_v1.hdf5/content",
+    "reference": "https://zenodo.org/records/7114558",
+    "processing": "Bilinear 128 × 128 crops around supplied centers. Preserve neighbors, zero outside the field, min-max scale each crop channel. Raw signed block6a_activation features for morphology comparison only. Inspect edge crops, acquisition and batch effects.",
+    "sha256": "87b756f579336d606fd3d387b04bd2d422f9d410e5635a5d6b2cda7615833e73",
+    "size_bytes": 19236600,
+    "filename": "Cell_Painting_CNN_v1.hdf5",
+    "outputs": [
+      "cell_profiles"
+    ],
+    "kind": "cell-painting-profiles",
+    "fixed_shape": [],
+    "spacing_um": [],
+    "min_side": 128,
+    "max_side": 2048,
+    "max_pixels": 4194304,
+    "dtypes": [
+      "uint8",
+      "uint16"
+    ]
+  }
+}

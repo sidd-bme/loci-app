@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchLabelsImportBinding, ResearchLabelsImportPreview } from "../shared/research-contracts";
@@ -272,11 +272,11 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
 
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
 
-    // Switch to Results group / Review & export
+    // Switch to Results group / Details & export
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
 
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     await waitFor(() => {
@@ -305,7 +305,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
 
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     await waitFor(() => {
@@ -340,7 +340,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
 
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     await waitFor(() => {
@@ -358,16 +358,16 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
     });
   });
 
-  it("discards stale async pick response if a newer pick has started", async () => {
-    let delayedResolve: (value: unknown) => void;
+  it.each(["image", "table"])("discards a late pick after a newer selection from the %s", async via => {
+    let delayedResolve!: () => void;
     let callCount = 0;
 
     const api = buildApi(() => {
       callCount++;
       if (callCount === 1) {
-        return new Promise((resolve) => {
+        return new Promise<{ label: number }>((resolve) => {
           delayedResolve = () => resolve({ label: 5 });
-        }) as any;
+        });
       }
       return { label: 104 };
     });
@@ -376,7 +376,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
 
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     await waitFor(() => {
@@ -389,9 +389,13 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
     fireEvent.pointerDown(target, { clientX: 50, clientY: 50, button: 0 });
     fireEvent.pointerUp(target, { clientX: 50, clientY: 50, button: 0 });
 
-    // Click 2 (immediately resolves with label 104)
-    fireEvent.pointerDown(target, { clientX: 300, clientY: 300, button: 0 });
-    fireEvent.pointerUp(target, { clientX: 300, clientY: 300, button: 0 });
+    if (via === "table") {
+      fireEvent.click(screen.getByText(/^Preview rows/));
+      fireEvent.click(document.querySelectorAll("tr[role='row']")[3]);
+    } else {
+      fireEvent.pointerDown(target, { clientX: 300, clientY: 300, button: 0 });
+      fireEvent.pointerUp(target, { clientX: 300, clientY: 300, button: 0 });
+    }
 
     await waitFor(() => {
       const selected = document.querySelector("tr.selected");
@@ -399,13 +403,44 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
       expect(selected?.textContent).toContain("104");
     });
 
-    // Now resolve click 1's delayed response
-    delayedResolve!({});
-
-    // Selection should STILL be 104, NOT reverted to 5!
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => delayedResolve());
     const selectedAfter = document.querySelector("tr.selected");
     expect(selectedAfter?.textContent).toContain("104");
+  });
+
+  it("keeps a row on the current slice selected after a slow jump to another slice", async () => {
+    const api = buildApi();
+    const execute = api.execute;
+    const shape = [4, 512, 512];
+    const result = { ...sampleResult, selection: { ...sampleResult.selection, z_stop: 4 },
+      arrays: { image: { shape }, labels: { ...sampleResult.arrays.labels, shape } } };
+    const study = await api.getSnapshot();
+    const source = { ...sampleSource, metadata: { ...sampleSource.metadata,
+      dimensions: { ...sampleSource.metadata.dimensions, z: 4 } } };
+    api.getSnapshot = async () => ({ ...study!, sources: [source], results: [result] });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    api.execute = vi.fn(async (op, request) => {
+      if (op === "result") return { result, measurements: sampleRows.map((row, i) =>
+        ({ ...row, centroid_index: [i === 0 ? 3 : 0, ...row.centroid_index] })) };
+      if (op === "result_view") {
+        if (request.index === 3) await pending;
+        return { ...await execute(op, request) as object, shape };
+      }
+      return execute(op, request);
+    });
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Results" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cell segmentation/, pressed: false }));
+    fireEvent.click(await screen.findByText(/^Preview rows/));
+    const rows = document.querySelectorAll("tr[role='row']");
+    fireEvent.click(rows[1]);
+    await waitFor(() => expect(api.execute).toHaveBeenCalledWith("result_view", expect.objectContaining({ index: 3 })));
+    fireEvent.click(rows[2]);
+    await waitFor(() => expect(rows[2]).toHaveClass("selected"));
+    await act(async () => finish());
+    expect(rows[2]).toHaveClass("selected");
+    expect(rows[1]).not.toHaveClass("selected");
   });
 
   it("selects row from table and preserves camera scale without forced zoom", async () => {
@@ -414,7 +449,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
 
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     await waitFor(() => {
@@ -445,7 +480,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
     });
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Results" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Cell segmentation/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cell segmentation/, pressed: false }));
     await screen.findByText("Quantitative summary");
     fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Search all tools" }), { target: { value: "Statistics & objects" } });
@@ -463,7 +498,7 @@ describe("Exact object selection and predictable navigation (WP A)", () => {
     const api = buildApi(() => ({ label: 23, revision_hash: "wrong-revision" }));
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Results" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Cell segmentation/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cell segmentation/, pressed: false }));
     await screen.findByText("Quantitative summary");
     const target = (document.querySelector(".research-image-frame") || document.querySelector("canvas"))!;
     fireEvent.pointerDown(target, { clientX: 200, clientY: 200, button: 0 });

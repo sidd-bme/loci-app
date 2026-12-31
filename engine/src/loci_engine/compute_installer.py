@@ -11,6 +11,8 @@ from .compute_bundle import STARTUP_HOOKS, TRAINING_PINS, TRAINING_SCHEMA
 _COMMON = (
     f"PINS = {TRAINING_PINS!r}\nHOOKS = {STARTUP_HOOKS!r}\nTRAINING = {TRAINING_SCHEMA!r}\n"
     + r"""
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
@@ -66,8 +68,8 @@ def directory(path, private=False):
     return info
 
 
-def plain(path, limit, *, capture=False, base=False, size=None):
-    before = path.lstat()
+def plain(path, limit, *, capture=False, base=False, size=None, scanned=None):
+    before = path.lstat() if scanned is None else scanned
     require(stat.S_ISREG(before.st_mode) and not before.st_mode & 0o6022)
     require(before.st_uid in (0, OWNER) if base else
             before.st_uid == OWNER and before.st_nlink == 1)
@@ -174,6 +176,12 @@ def inventory(runtime, manifest_sha, base_sha, training, *, create=False):
     marker = runtime / "inventory.json"
     rows = []
     files = size = 0
+    pending = deque()
+
+    def collect():
+        name, mode, length, future = pending.popleft()
+        digest, _ = future.result()
+        rows.append([name, mode, length, digest])
 
     def walk(folder):
         nonlocal files, size
@@ -184,7 +192,7 @@ def inventory(runtime, manifest_sha, base_sha, training, *, create=False):
                 if path == marker:
                     continue
                 name = str(path.relative_to(runtime))
-                require(len(rows) < 120000 and len(name) <= 2048)
+                require(len(rows) + len(pending) < 120000 and len(name) <= 2048)
                 info = path.lstat()
                 mode = stat.S_IMODE(info.st_mode)
                 if stat.S_ISDIR(info.st_mode):
@@ -193,12 +201,20 @@ def inventory(runtime, manifest_sha, base_sha, training, *, create=False):
                 else:
                     size += info.st_size
                     require(size <= (10 if training else 4) << 30)
-                    digest, _ = plain(path, 1 << 30, size=info.st_size)
-                    rows.append([name, mode, info.st_size, digest])
+                    # Bind the descriptor and closing path to this exact scan, including mode.
+                    future = pool.submit(plain, path, 1 << 30, scanned=info)
+                    pending.append((name, mode, info.st_size, future))
                     files += 1
+                    if len(pending) == 8:
+                        collect()
+        while pending:
+            collect()
         require(identity(before) == identity(folder.lstat()))
 
-    walk(runtime)
+    # Overlap small file reads on shared storage. Bound work across the entire tree
+    # and join readers before publishing, unlocking or removing an installation.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        walk(runtime)
     launcher = runtime / "bin/python"
     require(launcher.lstat().st_mode & stat.S_IXUSR
             and plain(launcher, 4096, capture=True)[1] == LAUNCHER

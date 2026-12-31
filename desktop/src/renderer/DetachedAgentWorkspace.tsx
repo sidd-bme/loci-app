@@ -153,7 +153,7 @@ export function DetachedAgentWorkspace({ api }: { api: AgentWorkspaceApi }): Rea
       feedback={feedback ?? (state.error ? { kind: "error", message: state.error } : null)}
       onError={message => setFeedback({ kind: "error", message })} onControl={control}
       onFollowAgentChange={follow => { void command(binding => api.setFollow(binding, follow), "Updating Follow agent…", "Follow agent updated."); }}
-      onDock={() => { void dock(); }} onConfigureAccess={() => navigate("configure-access")}
+      onDock={() => { void dock(); }} onConfigureAccess={state.snapshot.sources.length ? () => navigate("configure-access") : undefined}
       currentTargets={state.currentTargets} inspectablePreviewJobIds={state.inspectablePreviewJobIds}
       onOpenSource={target => navigate("open-source", target)} onOpenResult={target => navigate("open-result", target)}
       onReviewResult={target => navigate("review-result", target)} onOpenJob={target => navigate("open-job", target)}

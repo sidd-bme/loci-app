@@ -15,7 +15,6 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  type CSSProperties,
   useEffect,
   useId,
   useMemo,
@@ -25,6 +24,7 @@ import {
 
 import type { JobSummary } from "../shared/contracts";
 
+import { JobProgress } from "./JobProgress";
 import "./JobCenter.css";
 
 const MAX_VISIBLE_CURRENT_JOBS = 64;
@@ -241,27 +241,6 @@ function displaysProgress(state: JobSummary["state"]): boolean {
     && state !== "disconnected";
 }
 
-function JobProgress({ job, compact = false }: { job: JobSummary; compact?: boolean }): React.JSX.Element | null {
-  if (!displaysProgress(job.state)) return null;
-  const progress = job.progress === null ? null : Math.max(0, Math.min(1, job.progress));
-  const percentage = progress === null ? null : Math.round(progress * 100);
-  const style = progress === null
-    ? undefined
-    : ({ "--loci-job-progress": progress } as CSSProperties);
-  return (
-    <span
-      className={`loci-job-progress ${progress === null ? "is-indeterminate" : ""} ${compact ? "is-compact" : ""}`}
-      role="progressbar"
-      aria-label={percentage === null ? "Progress unavailable" : `${percentage} percent`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percentage ?? undefined}
-    >
-      <span style={style} />
-    </span>
-  );
-}
-
 interface JobRowProps {
   job: JobSummary;
   pendingAction: PendingAction | null;
@@ -306,12 +285,7 @@ function JobRow({
           <time dateTime={updatedAt}>{formattedTimestamp(updatedAt)}</time>
           {job.cancellationRequested && <span className="loci-job-row__cancelling">Cancellation requested</span>}
         </div>
-        <div className="loci-job-row__progress">
-          <JobProgress job={job} />
-          {job.progress !== null && displaysProgress(job.state) && (
-            <span>{Math.round(Math.max(0, Math.min(1, job.progress)) * 100)}%</span>
-          )}
-        </div>
+        {displaysProgress(job.state) && <JobProgress value={job.progress} />}
         {actionError?.jobId === job.jobId && (
           <p className="loci-job-row__action-error" role="alert">{actionError.message}</p>
         )}
@@ -446,7 +420,7 @@ export default function JobCenter({
         <span className="loci-job-center__trigger-icon"><JobStateIcon job={primary} size={13} /></span>
         <span className="loci-job-center__trigger-title">{primary.title}</span>
         <span className="loci-job-center__trigger-state">{primaryPresentation.label}</span>
-        <JobProgress job={primary} compact />
+        {displaysProgress(primary.state) && <JobProgress value={primary.progress} compact />}
         {groups.current.length > 1 && (
           <span className="loci-job-center__trigger-count">+{(groups.current.length - 1).toLocaleString()}</span>
         )}

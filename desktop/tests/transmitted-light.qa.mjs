@@ -54,8 +54,11 @@ try {
   await selectWorkbenchTool(page, "Display");
   for (const [key, value] of [["X", 0], ["Y", 0], ["Width", 864], ["Height", 1292]])
     await setSelectionField(page, key, value);
-  await selectWorkbenchTool(page, "Analyze");
-  await page.getByLabel("Segmentation model", { exact: true }).selectOption("transmitted-light");
+  await page.getByRole("button", { name: "Search all tools" }).click();
+  const search = page.getByRole("combobox", { name: "Search all tools" });
+  await search.fill("brightfield");
+  await search.press("Enter");
+  assert.equal(await page.getByLabel("Segmentation model", { exact: true }).inputValue(), "transmitted-light");
   const panel = page.getByTestId("transmitted-light-panel");
   const preview = page.getByTestId("transmitted-light-preview");
   const save = page.getByTestId("transmitted-light-save");
@@ -65,6 +68,13 @@ try {
   const diameter = panel.getByLabel("Expected diameter (px)", { exact: true });
   await diameter.fill("200");
   await diameter.press("Enter");
+  const visibility = await preview.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return { height: innerHeight, bottom: rect.bottom,
+      exposed: button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 2)) };
+  });
+  report.previewPlacement = visibility;
+  if (visibility.height >= 860) assert.ok(visibility.exposed, "Preview should be visible with standard text at laptop height");
   await capture("01-settings");
   report.stage = "measure and inspect";
   await preview.click();
@@ -90,16 +100,71 @@ try {
   assert.equal(await filter("raw"), "none");
   assert.match(await filter("outlines"), /drop-shadow/);
   await capture("02-outlines");
+  const stageGeometry = () => page.evaluate(() => {
+    const viewport = document.querySelector('[data-testid="transmitted-light-viewport"]');
+    const frame = document.querySelector('[data-testid="transmitted-light-image"]');
+    const raw = frame?.querySelector('img[data-layer="raw"]');
+    const outlines = frame?.querySelector('img[data-layer="outlines"]');
+    const rect = node => {
+      const box = node?.getBoundingClientRect();
+      return box ? { left: box.left, top: box.top, width: box.width, height: box.height } : null;
+    };
+    return {
+      dpr: window.devicePixelRatio || 1,
+      zoom: frame?.getAttribute("data-zoom") ?? null,
+      frame: rect(frame),
+      raw: rect(raw),
+      outlines: rect(outlines),
+      rawRendering: raw ? getComputedStyle(raw).imageRendering : null,
+      outlinesRendering: outlines ? getComputedStyle(outlines).imageRendering : null,
+      scrollLeft: viewport?.scrollLeft ?? null,
+      scrollTop: viewport?.scrollTop ?? null,
+      clientWidth: viewport?.clientWidth ?? null,
+      clientHeight: viewport?.clientHeight ?? null,
+    };
+  });
+  const assertLayersRegistered = geometry => {
+    assert.ok(geometry.frame && geometry.raw && geometry.outlines);
+    for (const layer of [geometry.raw, geometry.outlines]) {
+      assert.ok(Math.abs(layer.left - geometry.frame.left) <= 0.05);
+      assert.ok(Math.abs(layer.top - geometry.frame.top) <= 0.05);
+      assert.ok(Math.abs(layer.width - geometry.frame.width) <= 0.05);
+      assert.ok(Math.abs(layer.height - geometry.frame.height) <= 0.05);
+    }
+  };
   await button("Native 1:1", dialog).click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="transmitted-light-image"]')?.clientWidth === 864);
+  await page.waitForFunction(() => {
+    const frame = document.querySelector('[data-testid="transmitted-light-image"]');
+    const box = frame?.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    return frame?.getAttribute("data-zoom") === "native" && !!box
+      && Math.abs(box.width * dpr - 864) <= 0.25
+      && Math.abs(box.height * dpr - 1292) <= 0.25;
+  });
+  const nativeGeometry = await stageGeometry();
+  assert.ok(Number.isFinite(nativeGeometry.dpr) && nativeGeometry.dpr > 0);
+  assert.ok(Math.abs(nativeGeometry.frame.width * nativeGeometry.dpr - 864) <= 0.25);
+  assert.ok(Math.abs(nativeGeometry.frame.height * nativeGeometry.dpr - 1292) <= 0.25);
+  assertLayersRegistered(nativeGeometry);
+  assert.equal(nativeGeometry.rawRendering, "pixelated");
+  assert.equal(nativeGeometry.outlinesRendering, "pixelated");
+  assert.ok(Math.abs(nativeGeometry.scrollLeft - Math.max(0, (nativeGeometry.frame.width - nativeGeometry.clientWidth) / 2)) <= 2);
+  assert.ok(Math.abs(nativeGeometry.scrollTop - Math.max(0, (nativeGeometry.frame.height - nativeGeometry.clientHeight) / 2)) <= 2);
+  report.native_geometry = nativeGeometry;
   assert.equal(await filter("outlines"), "none");
   await button("Raw", dialog).click();
   assert.equal(await image.getAttribute("data-layer"), "raw");
   await button("Outlines", dialog).click();
   await button("Fit", dialog).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="transmitted-light-image"]')?.getAttribute("data-zoom") === "fit");
+  const fitGeometry = await stageGeometry();
+  assertLayersRegistered(fitGeometry);
+  assert.equal(fitGeometry.scrollLeft, 0);
+  assert.equal(fitGeometry.scrollTop, 0);
+  assert.ok(fitGeometry.frame.width <= fitGeometry.clientWidth + 0.5 && fitGeometry.frame.height <= fitGeometry.clientHeight + 0.5);
   report.stage = "compare and edit";
   await button("Compare Otsu", dialog).click();
-  await dialog.getByText(/Otsu 44[,.\s]?285 .*Difference [-−]44[,.\s]?279/).waitFor();
+  await dialog.getByText(/Otsu 44[,.\s]?285,\s*difference [-−]44[,.\s]?279 \(method [−-] Otsu\)/).waitFor();
   assert.equal(await image.getAttribute("data-layer"), "otsu");
   assert.match(await filter("otsu"), /drop-shadow/);
   assert.equal(await filter("raw"), "none");
@@ -127,7 +192,7 @@ try {
   report.stage = "inspect Agent scope without granting";
   await button("Set up Agent with this preview").click();
   const scope = page.getByRole("region", { name: "Exact agent source and scope" });
-  await scope.getByText(/Transmitted light .*Brightfield .*210 px/).waitFor();
+  await scope.getByText(/Transmitted light \(brightfield\) with dark interiors, 210 px diameter and 0 seed edits/).waitFor();
   await scope.getByText("RGB-derived intensity", { exact: true }).waitFor();
   await scope.getByText("Displayed recipe settings", { exact: true }).click();
   const recipe = JSON.parse(await scope.locator("details").filter({ hasText: "Displayed recipe settings" }).locator("pre").innerText());

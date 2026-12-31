@@ -20,6 +20,7 @@ const geometry = { axes: "YX", unit: "um", affine: [[1, 0, 0, 0], [0, 1, 0, 0], 
 const result: ResearchResult = { id: RESULT_ID, source_id: ID_A, source_sha256: SHA_A, kind: "cell-segmentation",
   created_at: "2026-10-27T00:01:00Z", revision_hash: "f".repeat(64), object_count: 1, geometry, selection,
   arrays: { image: { shape: [512, 512], dtype: "uint16" }, labels: { shape: [512, 512], dtype: "uint32" } } };
+const reviewB: ResearchResult = { ...result, source_id: ID_B, source_sha256: SHA_B };
 let polls: Array<() => void>;
 let pollInterval: number;
 let now: number;
@@ -71,6 +72,7 @@ function harness() {
   let sourceView!: (value: unknown) => void;
   let previewOutput!: (value: unknown) => void;
   let delayedSource: string | null = null;
+  const savedViews = new Map<string, unknown>();
   const execute = vi.fn(async (operation: string, request: Record<string, unknown>): Promise<unknown> => {
     const target = current.sources.find((item) => item.id === request.source_id);
     if (operation === "viewer_defaults") return { source_id: target!.id, source_sha256: target!.sha256, basis: "Synthetic acquisition range",
@@ -78,10 +80,14 @@ function harness() {
         { channel: 1, low: 10, high: 4095, gamma: 1.2, color: "#00ff00", opacity: 0.8, visible: false }] };
     if (operation === "source_view") {
       if (request.source_id === delayedSource) return new Promise((resolve) => { sourceView = resolve; });
-      return { source_id: target!.id, source_sha256: target!.sha256, revision: 0, state: null };
+      return savedViews.get(target!.id) ?? { source_id: target!.id, source_sha256: target!.sha256, revision: 0, state: null };
     }
-    if (operation === "save_source_view") return { source_id: target!.id, source_sha256: target!.sha256,
-      revision: Number(request.expected_revision) + 1, state: request.state };
+    if (operation === "save_source_view") {
+      const view = { source_id: target!.id, source_sha256: target!.sha256,
+        revision: Number(request.expected_revision) + 1, state: request.state };
+      savedViews.set(target!.id, view);
+      return view;
+    }
     if (operation === "source_annotations") return { source_id: target!.id, source_sha256: target!.sha256,
       revision: 0, annotations: [], can_undo: false, can_redo: false };
     if (operation === "viewer_tile") return { image: png, source_sha256: target!.sha256,
@@ -100,6 +106,21 @@ function harness() {
   return { api, execute,
     publishResult() { current = { ...current, results: [result], agent_sessions: { ...current.agent_sessions!,
       sessions: current.agent_sessions!.sessions.map((session) => ({ ...session, recent_result_ids: [RESULT_ID] })) } }; },
+    publishAssessment() {
+      const target = { kind: "result" as const, id: reviewB.id, revision_hash: reviewB.revision_hash, source_id: ID_B, source_sha256: SHA_B };
+      const record = wire.sessions[0];
+      current = { ...current, results: [reviewB], agent_sessions: { ...current.agent_sessions!, tasks: [{
+        id: "task-1", revision: 3, policy_sha256: record.policy_sha256, session_id: record.session_id, client_id: "Codex",
+        created_at: reviewB.created_at, updated_at: reviewB.created_at, updated_by: "agent", goal: "Review the second image",
+        state: "awaiting_review", stale: false, targets: [], steps: [],
+        assessments: [{ id: "assessment-1", summary: "Check this mask.", observations: [], limitations: [],
+          targets: [target], created_at: reviewB.created_at, session_id: record.session_id, client_id: "Codex", stale: false }],
+      }] } };
+    },
+    addOtherJob() {
+      current = { ...current, jobs: [{ ...current.jobs[0], id: "1".repeat(32), request_hash: "2".repeat(64),
+        request: { source_id: ID_B, source_sha256: SHA_B } }, ...current.jobs] };
+    },
     publishSource() { current = { ...current, agent_sessions: { ...current.agent_sessions!, events: [{ ...wire.events[0],
       id: "new-source-event", approval_id: null, operation: "source_image", kind: "operation_inspected", summary: "Source B region inspected",
       timestamp: "2026-10-27T00:02:00Z", targets: [{ kind: "source", id: ID_B, sha256: SHA_B,
@@ -144,7 +165,8 @@ function harness() {
       previewOutput({ preview });
     },
     completeSource() { sourceView({ source_id: ID_B, source_sha256: SHA_B, revision: 0, state: null }); },
-    completeResult() {
+    completeResult(resultOverride = result) {
+      const result = resultOverride;
       resultPage({ result, measurements: [{ label: 1, measure: 2, measure_kind: "area", measure_unit: "um^2" }] });
       resultView({ result_id: result.id, revision_hash: result.revision_hash, image: png, shape: [512, 512], geometry, axis: "z", index: 0 });
     },
@@ -168,7 +190,63 @@ async function poll() {
 }
 function viewer() { return screen.getByLabelText(/^Image viewer:/); }
 
+async function displayFollowControl() {
+  userClick(screen.getByRole("button", { name: "Search all tools" }));
+  fireEvent.change(screen.getByLabelText("Search all tools"), { target: { value: "Connect an assistant" } });
+  userClick(await screen.findByRole("option", { name: /Connect an assistant/ }));
+  const follow = await screen.findByRole("checkbox", { name: "Follow assistant display" });
+  await waitFor(() => expect(follow).toBeEnabled());
+  return follow;
+}
+
 describe("Agent navigation integration", () => {
+  it.each([false, true])("opens the exact review on another image and honors subsequent human navigation (superseded %s)", async (superseded) => {
+    const state = harness();
+    state.publishAssessment();
+    state.delaySource();
+    render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
+    await screen.findByLabelText("Image viewer: Source A");
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+    userClick(await screen.findByLabelText(`Review result ${RESULT_ID}`));
+    await waitFor(() => expect(state.execute).toHaveBeenCalledWith("source_view", { source_id: ID_B }));
+    expect(state.execute).not.toHaveBeenCalledWith("result", expect.anything());
+    if (superseded) {
+      userClick(screen.getByRole("button", { name: /^Source A/ }));
+      await screen.findByLabelText("Image viewer: Source A");
+    }
+    await act(async () => { state.completeSource(); });
+    if (superseded) {
+      expect(state.execute).not.toHaveBeenCalledWith("result", expect.anything());
+      expect(viewer()).toHaveAttribute("data-viewer-source", ID_A);
+    } else {
+      await waitFor(() => expect(state.execute).toHaveBeenCalledWith("result", { result_id: RESULT_ID, offset: 0, limit: 200 }));
+      await act(async () => { state.completeResult(reviewB); });
+      expect(await screen.findByRole("region", { name: "Result details" })).toBeVisible();
+      expect(screen.getByLabelText("Active image")).toHaveTextContent("Source B");
+      userClick(screen.getByRole("button", { name: "Hide tools panel" }));
+      userClick(screen.getByRole("button", { name: "Open result details" }));
+      expect(screen.getByRole("region", { name: "Result details" })).toBeVisible();
+    }
+  });
+
+  it("focuses the requested job even when two previews share the same time", async () => {
+    const state = harness();
+    state.publishPreview();
+    state.addOtherJob();
+    render(<ResearchWorkbench api={state.api} onBack={vi.fn()} />);
+    await screen.findByLabelText("Image viewer: Source A");
+    userClick(screen.getByLabelText("Agent session status", { selector: "button" }));
+    userClick(screen.getByLabelText(`Open job ${"9".repeat(32)}`, { selector: "button" }));
+    const jobs = await screen.findByRole("region", { name: "Job center" });
+    const rows = within(jobs).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Source B");
+    expect(rows[1]).toHaveTextContent("Source A");
+    expect(rows[1]).toHaveAttribute("data-job-id", "9".repeat(32));
+    expect(rows[1]).toHaveFocus();
+    expect(rows[1]).not.toHaveTextContent("9".repeat(32));
+  });
+
   it("paints live progress without replacing the human view and reconciles pending approvals", async ({ onTestFinished }) => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     onTestFinished(() => { vi.useRealTimers(); });
@@ -200,6 +278,8 @@ describe("Agent navigation integration", () => {
     fireEvent.input(screen.getByLabelText("Z plane"), { target: { value: "1" } });
     expect(viewer()).toHaveAttribute("data-prepared", "false");
     userClick(screen.getByRole("button", { name: /^Jobs/ }));
+    expect(within(screen.getByLabelText("Job center")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+    expect(within(screen.getByLabelText("Job center")).getByText("0%")).toBeVisible();
     await poll(); await poll();
     expect(state.api.getActivity).toHaveBeenLastCalledWith(project_id, ID_A);
     expect(within(screen.getByLabelText("Job center")).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
@@ -270,6 +350,52 @@ describe("Agent navigation integration", () => {
     expect(screen.getByLabelText("Active image")).toHaveTextContent("Source B");
     expect(viewer()).toHaveAttribute("data-viewer-source", ID_B);
     expect(viewer()).not.toHaveAttribute("data-result-overlay");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("pauses assistant display reads for a native figure dialog and resumes after cancellation", async () => {
+    const state = harness();
+    let cancel!: (value: null) => void;
+    const dialog = new Promise<null>((resolve) => { cancel = resolve; });
+    state.api.exportSourceView = vi.fn(() => dialog);
+    await startFollowing(state);
+    const follow = await displayFollowControl();
+    const reads = () => state.execute.mock.calls.filter(([op]) => op === "source_view").length;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => userClick(follow));
+      expect(follow).toBeChecked();
+      userClick(screen.getByRole("button", { name: "View" }));
+      userClick(screen.getByText("Export rendered image"));
+      await act(async () => userClick(screen.getByRole("button", { name: "Export PNG…" })));
+      expect(state.api.exportSourceView).toHaveBeenCalledOnce();
+      const before = reads();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(reads()).toBe(before);
+      await act(async () => cancel(null));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(reads()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows a source crop without replacing the active assistant composite with its analysis channel", async () => {
+    const state = harness(); await startFollowing(state);
+    userClick(screen.getByRole("button", { name: /^Source B/ }));
+    await screen.findByLabelText("Image viewer: Source B");
+    const visibility = (n: number) => screen.getByLabelText(`Channel ${n} visible`, { selector: 'input[type="checkbox"]' });
+    await waitFor(() => expect(visibility(1)).toBeEnabled());
+    if (!(visibility(2) as HTMLInputElement).checked) userClick(visibility(2));
+    expect(visibility(1)).toBeChecked(); expect(visibility(2)).toBeChecked();
+    const follow = await displayFollowControl();
+    userClick(follow);
+    await waitFor(() => { expect(follow).toBeChecked(); expect(follow).toBeEnabled(); });
+    now += 2000;
+    state.publishSource(); await poll();
+    await waitFor(() => expect(screen.getByLabelText("Z plane")).toHaveValue("4"));
+    expect(visibility(1)).toBeChecked(); expect(visibility(2)).toBeChecked();
+    expect(visibility(1)).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

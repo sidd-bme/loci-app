@@ -4,7 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import "./LargeResultWorkspace.css";
 import { resultTitle } from "./result-title";
-import { ResearchReviewHistory, researcherReviewed, reviewLabel } from "./ResearchReviewHistory";
+import { ResearchReviewHistory, researcherReviewed, resultReviewState, reviewLabel } from "./ResearchReviewHistory";
 
 type Row = Record<string, unknown>;
 type Region = { x: number; y: number; width: number; height: number };
@@ -290,11 +290,11 @@ export function LargeResultInspector({ api, result, selected, onSelect, onLocate
       }); }}>Remove object in new revision</button>
     </section>}
     <div className="large-object-page"><button disabled={busy || !result.parent_id} onClick={onUndo}>Undo removal</button><button disabled={busy || !canRedo} onClick={onRedo}>Redo removal</button></div>
-    <hr /><p>{result.review ? reviewLabel(result.review) : "Review required before export"}</p>
+    <hr /><p>{resultReviewState(result) === "pending" ? "Unreviewed" : reviewLabel(result.review)}</p>
     <ResearchReviewHistory api={api} result={result} />
     <button disabled={busy || researcherReviewed(result)} onClick={() => void action("Review", async () => { await api.reviewResult(result.id, result.revision_hash, "reviewed"); await onRefresh(); })}>Mark reviewed</button>
-    <button disabled={busy || result.review?.disposition !== "reviewed"} onClick={() => void action("Export", async () => { await api.exportResult(result.id, result.revision_hash); })}>Export result</button>
-    <details><summary>Export contents</summary><p className="large-method-note">Includes image/label OME-TIFF, all object measurements and provenance. Save the study to retain correction history.</p></details>
+    <button disabled={busy || !researcherReviewed(result)} onClick={() => void action("Export", async () => { await api.exportResult(result.id, result.revision_hash); })}>Export result</button>
+    <details><summary>Export contents</summary><p className="large-method-note">The reviewed bundle includes image and label OME-TIFFs, all object measurements and provenance. Save the study to retain correction history.</p></details>
     <details><summary>Technical record</summary><p className="large-method-note">Result <code style={{ overflowWrap: "anywhere" }}>{result.id}</code><br />Revision <code style={{ overflowWrap: "anywhere" }}>{result.revision_hash}</code></p><p className="large-method-note">Labels identify objects. Sampled overviews support navigation; measurements use stored source pixels. Correction supports whole-object removal.</p></details>
   </section>;
 }

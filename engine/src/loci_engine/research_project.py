@@ -30,6 +30,7 @@ from numpy.lib import format as np_format
 
 from .export import _fsync_directory, _rename_noreplace
 from .file_fingerprint import _sha256_file_stable
+from .imagej_calibration import IMAGEJ_TIFF
 from .models import ENGINE_VERSION
 
 if TYPE_CHECKING:
@@ -44,6 +45,10 @@ DEFAULT_DISK_BUDGET = 20 * 1024**3
 ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 SHA_PATTERN = re.compile(r"^[a-f0-9]{64}$")
 ARRAY_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+
+
+class SourceLocatorUnavailable(ValueError):
+    """No local file is available. Distinct from a failed integrity check."""
 
 
 def timestamp() -> str:
@@ -148,8 +153,35 @@ def _virtual_stain_binding(record, path=None):
 def validate_source_calibration(
     record: dict[str, Any], current_metadata: dict[str, Any] | None = None
 ) -> None:
-    """Refuse legacy print-density geometry without rewriting scientific history."""
+    """Preserve the registered calibration policy and reject unverifiable geometry."""
     metadata = record.get("metadata", {})
+    if metadata.get("format") in {"LIF", "CZI"} or (current_metadata or {}).get("format") in {
+        "LIF", "CZI"
+    }:
+        selected = metadata.get("selected_series")
+        if (
+            record.get("source_kind") != "native"
+            or metadata.get("sha256") != record.get("sha256")
+            or type(selected) is not int
+            or type(metadata.get("series_count")) is not int
+            or not 0 <= selected < metadata["series_count"]
+            or (current_metadata is not None
+                and canonical_json(metadata) != canonical_json(current_metadata))
+        ):
+            raise ValueError("Saved acquisition series or calibration cannot be verified.")
+        return
+    if IMAGEJ_TIFF in (metadata.get("format"), (current_metadata or {}).get("format")):
+        if (
+            record.get("source_kind") != "native"
+            or metadata.get("physical_calibration") is None
+            or metadata.get("sha256") != record.get("sha256")
+            or (
+                current_metadata is not None
+                and canonical_json(metadata) != canonical_json(current_metadata)
+            )
+        ):
+            raise ValueError("Saved ImageJ calibration or native metadata cannot be verified.")
+        return
     if record.get("source_kind") != "native":
         return
     if metadata.get("format") in {"PNG", "JPEG", "TIFF", "BigTIFF"}:
@@ -176,11 +208,40 @@ def validate_source_calibration(
             )
 
 
+def _plain_source_fingerprint(path: Path, record: dict[str, Any]) -> tuple[str, int]:
+    """Verify ImageJ and acquisition metadata on registration and exact-file relink."""
+    if record["metadata"].get("format") not in {IMAGEJ_TIFF, "LIF", "CZI"}:
+        return _sha256_file_stable(path, reject_symlink=True)
+
+    from .native_image import _file_identity, _inspect_tiff
+    from .windows_paths import local_io_path
+
+    # Preserve the descriptor-based hash and symlink checks. Re-read only the
+    # headers inside the same identity boundary, without a third file hash.
+    local = local_io_path(path)
+    before = _file_identity(local)
+    fingerprint, size = _sha256_file_stable(path, reject_symlink=True)
+    if fingerprint == record["sha256"]:
+        if record["metadata"].get("format") == IMAGEJ_TIFF:
+            current = _inspect_tiff(local, fingerprint, 0)
+        else:
+            from .native_acquisition import inspect_acquisition
+
+            current = inspect_acquisition(local, record["metadata"]["selected_series"]).metadata(
+                fingerprint
+            )
+        if local.is_symlink() or _file_identity(local) != before:
+            raise ValueError("Image source changed during calibration verification.")
+        validate_source_calibration(record, asdict(current))
+    return fingerprint, size
+
+
 class ResearchProject:
     """A versioned .loci-study directory; all database writes are transactions."""
 
     def __init__(self, directory: str | Path):
         self._morphometrics_validation_cache: dict[str, None] = {}
+        self._spot_validation_cache: dict[str, None] = {}
         self._read_identity(directory)
         # Ordinary native opens still validate scientific snapshots. A policy
         # heartbeat only needs the separately checked directory/schema/project
@@ -196,6 +257,13 @@ class ResearchProject:
             observation_tables = connection.execute(
                 "SELECT id FROM documents WHERE kind='observation_table'"
             ).fetchall()
+            boundary_ids = connection.execute(
+                "SELECT kind, id, revision FROM documents "
+                "WHERE kind IN ('boundary_comparison','visium_region')"
+            ).fetchall()
+            has_instruments = connection.execute(
+                "SELECT 1 FROM documents WHERE kind='instrument_run' LIMIT 1"
+            ).fetchone()
             has_polygons = connection.execute(
                 "SELECT 1 FROM documents WHERE kind='observation_polygon' LIMIT 1"
             ).fetchone()
@@ -210,6 +278,10 @@ class ResearchProject:
                      AND cell_table.id=json_extract(population.record, '$.data.table_id')
                    ) LIMIT 1"""
             ).fetchone()
+        if has_instruments:
+            from .instrument_runs import catalog as instrument_catalog
+
+            instrument_catalog(self)
         if orphan:
             if orphan[0] == "observation_contrast":
                 raise ValueError("Paired comparison is missing its observation table")
@@ -231,6 +303,14 @@ class ResearchProject:
             if doc["id"] != identity or doc["kind"] != PCA_KIND:
                 raise ValueError("Stored PCA envelope disagrees with its identity")
             validate_pca(self, doc)
+
+        for kind, key, revision in boundary_ids:
+            from .boundary_study import validate_envelope
+
+            (row,) = self.documents(kind, document_id=key)
+            if revision != 1:
+                raise ValueError("Saved field disagrees with its study index")
+            validate_envelope(row, kind, key)
 
         if has_polygons:
             from .observation_polygon import validate_native as validate_polygons
@@ -260,6 +340,23 @@ class ResearchProject:
         candidate = cls.__new__(cls)
         candidate._locate_study(directory)
         return search_page(candidate, request, check=check)
+
+    @classmethod
+    def open_readonly_viewer(cls, directory: str | Path) -> ResearchProject:
+        """Open a strictly read-only identity-checked study handle for viewer reads.
+
+        Avoids re-validating every unrelated saved report on auxiliary viewer
+        processes after the study has already been opened and adopted. SQLite
+        ``PRAGMA query_only=ON`` and artifact-write guards block every mutation;
+        per-record source/result reads keep full integrity verification.
+        """
+        candidate = cls.__new__(cls)
+        candidate._morphometrics_validation_cache = {}
+        candidate._spot_validation_cache = {}
+        candidate._verified_source_identities = {}
+        candidate._readonly_viewer = True
+        candidate._read_identity(directory)
+        return candidate
 
     @classmethod
     def _policy_project_id(cls, directory: str | Path) -> str:
@@ -420,25 +517,31 @@ class ResearchProject:
     @contextmanager
     def connection(self, *, timeout: float = 10.0):
         self._check_layout()
+        readonly = getattr(self, "_readonly_viewer", False)
         connection = sqlite3.connect(self.database, timeout=timeout)
         try:
             connection.execute("PRAGMA trusted_schema=OFF")
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA synchronous=FULL")
+            if readonly:
+                connection.execute("PRAGMA query_only=ON")
             if hasattr(self, "schema_version"):
                 version = connection.execute("PRAGMA user_version").fetchone()[0]
                 meta = connection.execute(
                     "SELECT value FROM metadata WHERE key='project'"
                 ).fetchone()
+                current = parse_json(meta[0]) if meta is not None else {}
                 if (
                     version != self.schema_version
-                    or meta is None
-                    or parse_json(meta[0]).get("schema") != f"loci.study/v{version}"
+                    or current.get("schema") != f"loci.study/v{version}"
                 ):
                     raise ValueError("Study schema changed after opening")
+                if current.get("project_id") != self.meta["project_id"]:
+                    raise ValueError("Active project changed identity. Reopen the study.")
             yield connection
             self._check_layout()
-            connection.commit()
+            if not readonly:
+                connection.commit()
         except BaseException:
             connection.rollback()
             raise
@@ -451,10 +554,36 @@ class ResearchProject:
 
     @staticmethod
     def _counts(connection):
-        return {
+        counts = {
             table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             for table in ("sources", "results", "jobs")
         }
+        fields = connection.execute(
+            "SELECT count(*) FROM documents WHERE kind='boundary_comparison'"
+        ).fetchone()[0]
+        if fields:
+            counts["boundary_comparisons"] = fields
+        regions = connection.execute(
+            "SELECT count(*) FROM documents WHERE kind='visium_region'"
+        ).fetchone()[0]
+        if regions:
+            counts["visium_regions"] = regions
+        runs = connection.execute(
+            "SELECT count(*) FROM documents WHERE kind='instrument_run'"
+        ).fetchone()[0]
+        if runs:
+            counts["instrument_runs"] = runs
+        return counts
+
+    def _use_imagej_calibration(self, path: str) -> bool:
+        """Repeat imports of plain TIFFs use their saved pixel policy, even on a cold open."""
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT json_extract(record, '$.metadata.format') FROM sources "
+                "WHERE json_extract(record, '$.private_path')=? LIMIT 1",
+                (str(Path(path).resolve(strict=True)),),
+            ).fetchone()
+        return row is None or row[0] not in {"TIFF", "BigTIFF"}
 
     def register_source(
         self,
@@ -473,7 +602,8 @@ class ResearchProject:
         source = Path(path)
         if source_kind not in {"native", "whole_slide"}:
             raise ValueError("Unknown plain-file source reader")
-        validate_source_calibration({"source_kind": source_kind, "metadata": metadata})
+        binding = {"source_kind": source_kind, "metadata": metadata, "sha256": fingerprint}
+        validate_source_calibration(binding)
         if not source.is_absolute() or source.is_symlink() or not source.is_file():
             raise ValueError("Source must be an explicitly selected plain local file")
         source = source.resolve(strict=True)
@@ -481,7 +611,7 @@ class ResearchProject:
             raise ValueError("Raw sources must remain outside the derived study directory")
         if not isinstance(fingerprint, str) or not SHA_PATTERN.fullmatch(fingerprint):
             raise ValueError("Source requires an exact SHA-256 fingerprint")
-        actual, size = _sha256_file_stable(source, reject_symlink=True)
+        actual, size = _plain_source_fingerprint(source, binding)
         if actual != fingerprint:
             raise ValueError("Source changed after inspection; import it again")
         if derivation is not None:
@@ -509,6 +639,14 @@ class ResearchProject:
                         )
                     if existing.get("derivation") != derivation:
                         raise ValueError("Registered source has a different conversion derivation")
+                    if (
+                        metadata.get("format") in {"LIF", "CZI"}
+                        and existing["metadata"].get("format") == metadata["format"]
+                        and existing["metadata"].get("selected_series")
+                        != metadata["selected_series"]
+                    ):
+                        # One immutable container can own several independent study fields.
+                        continue
                     validate_source_calibration(existing, metadata)
                     if publication_guard:
                         publication_guard()
@@ -701,7 +839,7 @@ class ResearchProject:
         if verify:
             validate_source_calibration(record)
             if record.get("locator_state") == "relink-required":
-                raise ValueError(
+                raise SourceLocatorUnavailable(
                     "Source locator is unavailable after interchange; relink an exact local copy"
                 )
             if record.get("source_kind") == "medical":
@@ -724,6 +862,81 @@ class ResearchProject:
                     if receipt is None:
                         raise ValueError("OME-Zarr verification did not return a strict receipt")
                 actual, size = receipt.content_manifest_sha256, receipt.source_size_bytes
+            elif (
+                record.get("source_kind") == "native"
+                and record["metadata"].get("format") in {"OME-TIFF", IMAGEJ_TIFF, "LIF", "CZI"}
+            ):
+                from .native_image import (
+                    NativeImageError,
+                    NativeImageSession,
+                    NativeSourceChangedError,
+                )
+
+                # Consolidate calibrated source verification into a single streaming SHA-256
+                # pass while retaining symlink refusal, actual size, stat stability,
+                # calibration, requested metadata fields, and cancellation checks.
+                source_path = Path(record["private_path"])
+                try:
+                    if source_path.is_symlink():
+                        raise ValueError(
+                            "Registered source changed or is unavailable; relink an exact copy"
+                        )
+                    before = source_path.stat()
+                except FileNotFoundError:
+                    raise SourceLocatorUnavailable(
+                        "Registered source is unavailable. Relink an exact copy."
+                    ) from None
+                except OSError:
+                    raise ValueError(
+                        "Registered source changed or is unavailable; relink an exact copy"
+                    ) from None
+                if not stat.S_ISREG(before.st_mode) or before.st_size != record["size_bytes"]:
+                    raise ValueError(
+                        "Registered source changed or is unavailable; relink an exact copy"
+                    )
+                if check is not None:
+                    check()
+                try:
+                    with NativeImageSession(
+                        record["private_path"],
+                        series=record["metadata"]["selected_series"],
+                        expected_sha256=record["sha256"],
+                        check=check,
+                    ) as session:
+                        actual = session.metadata.sha256
+                        current_metadata = asdict(session.metadata)
+                        if source_path.is_symlink():
+                            raise ValueError(
+                                "Registered source changed or is unavailable; relink an exact copy"
+                            )
+                        after = source_path.stat()
+                        before_id = (
+                            before.st_dev,
+                            before.st_ino,
+                            before.st_size,
+                            before.st_mtime_ns,
+                        )
+                        after_id = (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+                        if (
+                            before_id != after_id
+                            or actual != record["sha256"]
+                            or after.st_size != record["size_bytes"]
+                        ):
+                            raise ValueError(
+                                "Registered source changed or is unavailable; relink an exact copy"
+                            )
+                        validate_source_calibration(record, current_metadata)
+                        for field in native_metadata_fields:
+                            if canonical_json(record["metadata"][field]) != canonical_json(
+                                current_metadata[field]
+                            ):
+                                raise ValueError("Saved metadata disagrees with the native image")
+                        _virtual_stain_binding(record, record["private_path"])
+                except (NativeImageError, NativeSourceChangedError, OSError) as exc:
+                    raise ValueError(
+                        "Registered source changed or is unavailable; relink an exact copy"
+                    ) from exc
+                return record
             else:
                 actual, size = _sha256_file_stable(
                     Path(record["private_path"]), reject_symlink=True, check=check
@@ -732,30 +945,105 @@ class ResearchProject:
                 raise ValueError(
                     "Registered source changed or is unavailable; relink an exact copy"
                 )
-            if (
-                record.get("source_kind") == "native"
-                and record["metadata"].get("format") == "OME-TIFF"
-            ):
-                from .native_image import NativeImageSession
-
-                # Older readers could use TIFF print density when OME omitted
-                # PhysicalSize. Recheck its declared geometry without rewriting
-                # saved sources, annotations, results, or measurements.
-                with NativeImageSession(
-                    record["private_path"],
-                    series=record["metadata"]["selected_series"],
-                    expected_sha256=record["sha256"],
-                    check=check,
-                ) as session:
-                    current_metadata = asdict(session.metadata)
-                    validate_source_calibration(record, current_metadata)
-                    for field in native_metadata_fields:
-                        if canonical_json(record["metadata"][field]) != canonical_json(
-                            current_metadata[field]
-                        ):
-                            raise ValueError("Saved metadata disagrees with the native image")
-                    _virtual_stain_binding(record, record["private_path"])
         return record
+
+    def _source_stat_identity(self, record: dict[str, Any]) -> Any:
+        kind = record.get("source_kind")
+        if kind == "medical":
+            from .medical_image import medical_file_identities
+
+            return ("medical", medical_file_identities(record["private_medical_selection"]))
+        if kind == "ome_zarr":
+            from .ome_zarr import _inventory, _root_dir_identity
+
+            root = Path(record["private_zarr_selection"]["path"])
+            root_id = _root_dir_identity(root)
+            entries = _inventory(root)
+            if _root_dir_identity(root) != root_id:
+                raise ValueError("OME-Zarr directory changed during stat check")
+            return (
+                "ome_zarr",
+                root_id,
+                tuple(
+                    (
+                        rel,
+                        entry.kind,
+                        entry.device,
+                        entry.inode,
+                        entry.size,
+                        entry.mtime_ns,
+                        entry.ctime_ns,
+                    )
+                    for rel, entry in sorted(entries.items())
+                ),
+            )
+        path = Path(record["private_path"])
+        if path.is_symlink():
+            raise ValueError("Registered source symlink is unsupported")
+        st = path.stat()
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("Registered source is not a regular file")
+        # A warm path/stat match cannot authorize a different scientific record.
+        metadata_identity = None
+        if record["metadata"].get("format") in {IMAGEJ_TIFF, "LIF", "CZI"}:
+            metadata_identity = hashlib.sha256(canonical_json(record["metadata"]).encode()).digest()
+        return (
+            "file",
+            str(path.resolve(strict=True)),
+            metadata_identity,
+            st.st_dev,
+            st.st_ino,
+            st.st_size,
+            st.st_mtime_ns,
+            getattr(st, "st_ctime_ns", 0),
+        )
+
+    def verify_source_identity(
+        self,
+        source_id: str,
+        *,
+        check: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """ADR-0006 identity-checked navigation with strict fallback on cold or changed sources."""
+        record = self.source(source_id, verify=False)
+        validate_source_calibration(record)
+        if record.get("locator_state") == "relink-required":
+            raise SourceLocatorUnavailable(
+                "Source locator is unavailable after interchange; relink an exact local copy"
+            )
+        cache: dict[str, tuple[str, int, Any, Any]] = getattr(
+            self, "_verified_source_identities", {}
+        )
+        if not hasattr(self, "_verified_source_identities"):
+            self._verified_source_identities = cache
+        try:
+            current_stat = self._source_stat_identity(record)
+        except Exception:
+            cache.pop(source_id, None)
+            return self.source(source_id, verify=True, check=check)
+        cached = cache.get(source_id)
+        expected_key = (
+            record["sha256"],
+            record["size_bytes"],
+            record.get("relinked_at"),
+            current_stat,
+        )
+        if cached == expected_key:
+            return record
+        cache.pop(source_id, None)
+        verified = self.source(source_id, verify=True, check=check)
+        try:
+            after_stat = self._source_stat_identity(verified)
+        except Exception:
+            return verified
+        if after_stat == current_stat:
+            cache[source_id] = (
+                verified["sha256"],
+                verified["size_bytes"],
+                verified.get("relinked_at"),
+                after_stat,
+            )
+        return verified
 
     def list_sources(self) -> list[dict[str, Any]]:
         with self.connection() as connection:
@@ -800,7 +1088,7 @@ class ResearchProject:
         else:
             if not path.is_absolute() or path.is_symlink() or not path.is_file():
                 raise ValueError("Relink requires an explicitly selected plain file")
-            actual, size = _sha256_file_stable(path, reject_symlink=True)
+            actual, size = _plain_source_fingerprint(path, source)
             updated = {"private_path": str(path.resolve(strict=True))}
         if actual != source["sha256"] or size != source["size_bytes"]:
             raise ValueError("Relink rejected: selected bytes do not exactly match the source")
@@ -879,6 +1167,9 @@ class ResearchProject:
             "observation_table",
             "observation_population",
             "observation_contrast",
+            "boundary_comparison",
+            "visium_region",
+            "instrument_run",
             "observation_polygon",
             "observation_pca",
             "cytassist_view",
@@ -950,6 +1241,12 @@ class ResearchProject:
             if type(expected_revision) is not int or expected_revision != 0:
                 raise ValueError("Saved cell PCA analyses are immutable")
             validate_retained(self, {"id": document_id, "revision": 1, "data": record})
+        if kind in {"boundary_comparison", "visium_region"}:
+            from .boundary_study import validate_field
+
+            if type(expected_revision) is not int or expected_revision != 0:
+                raise ValueError("Saved boundary comparisons are immutable")
+            validate_field(kind, record, document_id, 1)
         if kind == "observation_polygon":
             from .observation_polygon import validate_retained
 
@@ -974,6 +1271,10 @@ class ResearchProject:
             validate_report(record)
             if expected_revision != 0 or document_id != record["report_hash"][:32]:
                 raise ValueError("Spatial density reports are immutable; create a new report")
+        if kind == "instrument_run":
+            from .instrument_runs import validate_record
+
+            validate_record(record, document_id)
         if kind == "wound_closure_report":
             from .research_wound_closure import validate_report
 
@@ -1007,6 +1308,10 @@ class ResearchProject:
             revision = existing[0] if existing else 0
             if revision != expected_revision:
                 raise ValueError("Study document changed; reload before editing")
+            if kind == "instrument_run" and not revision:
+                from .instrument_runs import check_capacity
+
+                check_capacity(connection)
             if kind == "lineage_review":
                 from .lineage_review import validate_append
 
@@ -1020,23 +1325,50 @@ class ResearchProject:
             }
             if publication_guard is not None:
                 publication_guard()
+            serialized = canonical_json(envelope)
+            if kind == "instrument_run":
+                from .instrument_runs import MAX_RECORD_BYTES
+
+                if len(serialized.encode()) > MAX_RECORD_BYTES:
+                    raise ValueError("Instrument run metadata exceeds the supported limit")
             connection.execute(
                 "INSERT OR REPLACE INTO documents VALUES(?,?,?,?)",
-                (kind, document_id, revision + 1, canonical_json(envelope)),
+                (kind, document_id, revision + 1, serialized),
             )
+            if kind == "cytassist_view" and "region" in record["view"]:
+                from .cytassist_counts import retain_count
+
+                retain_count(self, connection, record["view"])
             if publication_guard is not None:
                 publication_guard()
         return envelope
 
+    @staticmethod
+    def _decode_document(kind, document_id, revision, raw):
+        doc = parse_json(raw)
+        if (
+            not isinstance(doc, dict)
+            or doc.get("kind") != kind
+            or doc.get("id") != document_id
+            or type(doc.get("revision")) is not int
+            or doc["revision"] != revision
+            or revision < 1
+        ):
+            raise ValueError("Study document does not match its index")
+        data = doc.get("data")
+        if kind != "instrument_run" and isinstance(data, dict) and "private_files" in data:
+            raise ValueError("Unexpected private instrument locations in a study document")
+        return doc
+
     def documents(self, kind: str, *, document_id: str | None = None) -> list[dict[str, Any]]:
-        query = "SELECT record FROM documents WHERE kind=?"
+        query = "SELECT kind,id,revision,record FROM documents WHERE kind=?"
         parameters = (kind,)
         if document_id is not None:
             query += " AND id=?"
             parameters += (checked_id(document_id),)
         with self.connection() as connection:
             return [
-                parse_json(row[0])
+                self._decode_document(*row)
                 for row in connection.execute(query + " ORDER BY rowid", parameters)
             ]
 
@@ -1046,11 +1378,12 @@ class ResearchProject:
             return grouped
         placeholders = ",".join("?" for _ in grouped)
         with self.connection() as connection:
-            for kind, raw in connection.execute(
-                f"SELECT kind, record FROM documents WHERE kind IN ({placeholders}) ORDER BY rowid",
+            for row in connection.execute(
+                "SELECT kind,id,revision,record FROM documents "
+                f"WHERE kind IN ({placeholders}) ORDER BY rowid",
                 tuple(grouped),
             ):
-                grouped[kind].append(parse_json(raw))
+                grouped[row[0]].append(self._decode_document(*row))
         return grouped
 
     def _artifact_file_path(self, filename: str) -> Path:
@@ -1066,7 +1399,7 @@ class ResearchProject:
         return _internal_windows_path(self.arrays).iterdir()
 
     def artifact_bytes_used(self) -> int:
-        """Count each regular filename, including unreferenced artifacts, at its observed size."""
+        """Account for all regular names. A directory stat misses in-place growth."""
         self._check_layout()
         used = 0
         for path in self._iter_artifact_paths():
@@ -1108,6 +1441,8 @@ class ResearchProject:
         return self._store_numeric(shape, "uint32", math.prod(shape) * 4, write)
 
     def _store_numeric(self, shape, dtype, nbytes, writer):
+        if getattr(self, "_readonly_viewer", False):
+            raise PermissionError("Read-only viewer handle cannot modify study artifacts")
         if nbytes > MAX_ARTIFACT_BYTES:
             raise ValueError("Array exceeds the per-artifact byte budget")
         if self.artifact_bytes_used() + nbytes + 4096 > self.meta["disk_budget_bytes"]:
@@ -1742,16 +2077,21 @@ class ResearchProject:
         publication_guard: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Atomically publish a fully verified v2 result after artifact staging."""
+        if getattr(self, "_readonly_viewer", False):
+            raise PermissionError("Read-only viewer handle cannot modify study artifacts")
         if self.schema_version != 2:
             raise ValueError("Tiled results require a new v2 study")
         from .research_tiled_store import (
             iter_object_rows,
-            iter_tiles,
-            label_value_hash,
             validate_grid,
-            validate_object_table,
+            validate_object_table_descriptor,
+            verify_label_grid_and_collect,
         )
 
+        # Keep the staged record independent of the caller's mutable argument.
+        validate_object_table_descriptor(object_table)
+        supplied_table = object_table
+        object_table = object_table.copy()
         checked_text(kind, "Result kind", 64)
         if (
             not isinstance(arrays, dict)
@@ -1786,9 +2126,9 @@ class ResearchProject:
             parent = self.result(parent_id)
             if parent["source_id"] != source_id or parent["schema"] != "loci.research-result/v2":
                 raise ValueError("Correction parent is not a matching tiled result")
-        for descriptor in arrays.values():
-            validate_grid(self, descriptor, verify=True, check=publication_guard)
         image, labels = arrays["image"], arrays["labels"]
+        validate_grid(self, image, verify=True, check=publication_guard)
+        validate_grid(self, labels, verify=False, check=publication_guard)
         if (
             image["dtype"] not in {"uint8", "uint16"}
             or labels["dtype"] != "uint32"
@@ -1797,19 +2137,19 @@ class ResearchProject:
             raise ValueError("Tiled result image and uint32 labels must share a YX grid")
         if not isinstance(label_sha256, str) or not SHA_PATTERN.fullmatch(label_sha256):
             raise ValueError("Invalid canonical label value hash")
-        if label_value_hash(self, labels, check=publication_guard) != label_sha256:
+        # Fuse label shard SHA-256 verification, canonical row-major hash, and unique
+        # label collection into one pass while preserving exact hash/label/abort semantics.
+        actual_label_hash, grid_labels = verify_label_grid_and_collect(
+            self, labels, check=publication_guard
+        )
+        if actual_label_hash != label_sha256:
             raise ValueError("Canonical label values disagree with result receipt")
-        validate_object_table(self, object_table, check=publication_guard)
+        # Exhaust the checked stream once, including its closing hash.
         table_labels = {
             row["label"] for row in iter_object_rows(self, object_table, check=publication_guard)
         }
         if len(table_labels) != object_table["count"]:
             raise ValueError("Object table has duplicate labels")
-        grid_labels: set[int] = set()
-        for _, _, tile in iter_tiles(self, labels, check=publication_guard):
-            grid_labels.update(int(value) for value in np.unique(tile) if value != 0)
-            if len(grid_labels) > 100_000:
-                raise ValueError("Tiled result exceeds 100000 objects")
         if grid_labels != table_labels:
             raise ValueError("Object table labels disagree with the effective label grid")
         verified_source = self.source(source_id, verify=True, check=publication_guard)
@@ -1849,6 +2189,9 @@ class ResearchProject:
             connection.execute("BEGIN IMMEDIATE")
             if publication_guard is not None:
                 publication_guard()
+            validate_object_table_descriptor(supplied_table)
+            if supplied_table != object_table:
+                raise ValueError("Object table descriptor changed during publication")
             existing_row = connection.execute(
                 "SELECT record FROM results WHERE id=?", (record["id"],)
             ).fetchone()
@@ -2052,8 +2395,10 @@ class ResearchProject:
 
     def validate_result_arrays(self, record, *, check=None, working_bytes=None):
         """Numerically check one exact record after its source access is authorized."""
-        from .research_result_extensions import validator
+        from .research_result_extensions import validate_remeasured_array, validator
 
+        if record.get("kind") == "remeasured-labels":
+            validate_remeasured_array(record, self.load_array(record["arrays"]["labels"]))
         extension = validator(record)
         if extension is not None:
             extension.validate_project_arrays(

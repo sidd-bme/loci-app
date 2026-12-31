@@ -174,6 +174,128 @@ def test_half_open_edges_overlap_and_last_upper_edge_exclusion():
     np.testing.assert_array_equal(output[2], [1, 1, 2, 2, 0])
 
 
+@pytest.mark.parametrize(
+    ("spacing", "edge", "offsets"),
+    [
+        ((1.24, 1.24), 31.0, [(0, 25), (7, 24), (15, 20), (24, 7), (20, 15), (25, 0)]),
+        ((1.24, 0.62), 31.0, [(0, 50), (7, 48), (15, 40), (25, 0)]),
+        ((0.29, 0.29), 29.0, [(0, 100), (28, 96), (60, 80), (100, 0)]),
+        ((0.1, 0.1), 0.7, [(0, 7), (7, 0)]),
+    ],
+)
+@pytest.mark.parametrize("origin", [(1, 2), (91, 143)])
+def test_decimal_pitch_preserves_equal_radii_and_adjacent_bands(spacing, edge, offsets, origin):
+    # Integer lattice points at the exact stated radius, translated within the image.
+    labels = np.zeros((origin[0] + 104, origin[1] + 104), dtype=np.uint32)
+    boundary = np.zeros_like(labels, dtype=bool)
+    boundary[origin] = True
+    for label, (y, x) in enumerate(offsets, 1):
+        labels[origin[0] + y, origin[1] + x] = label
+    edges = [0, math.nextafter(edge, 0), edge, math.nextafter(edge, math.inf), edge * 2]
+    rows, bands, mask = measure_distance_bands(
+        labels, labels > 0, boundary, Geometry.diagonal(spacing, "um"), edges
+    )
+    assert [row["distance"] for row in rows] == [edge] * len(offsets)
+    assert [row["band_index"] for row in rows] == [2] * len(offsets)
+    assert [b["pixel_count"] for b in bands] == [0, 0, len(offsets), 0]
+    np.testing.assert_array_equal(mask, np.where(labels, 3, 0))
+    rows, bands, mask = measure_distance_bands(
+        labels, labels > 0, boundary, Geometry.diagonal(spacing, "um"), [0, edge]
+    )
+    assert all(row["exclusions"] == ["outside_bands"] for row in rows)
+    assert bands[0]["pixel_count"] == 0
+    assert not mask.any()
+
+
+def test_band_membership_does_not_snap_a_genuinely_distinct_radius_to_the_edge():
+    labels = np.zeros((8, 8), dtype=np.uint32)
+    labels[4, 5] = 1
+    boundary = np.zeros_like(labels, dtype=bool)
+    boundary[4, 4] = True
+    below = math.nextafter(1.24, 0)
+    above = math.nextafter(1.24, math.inf)
+    for pitch, expected in ((below, 0), (1.24, 1), (above, 2)):
+        rows, _, mask = measure_distance_bands(
+            labels,
+            labels > 0,
+            boundary,
+            Geometry.diagonal((1.24, pitch), "um"),
+            [below, 1.24, above, 1.25],
+        )
+        assert rows[0]["distance"] == pitch
+        assert rows[0]["band_index"] == expected
+        assert mask[4, 5] == expected + 1
+
+
+def test_fractional_centroid_distance_is_independent_of_origin():
+    # The centroid is exactly (3.5, 12) from the boundary, i.e. half a 7-24-25 triple.
+    for y, x in ((2, 3), (53, 254)):
+        labels = np.zeros((y + 7, x + 16), dtype=np.uint32)
+        labels[y + 3 : y + 5, x + 12] = 21
+        boundary = np.zeros_like(labels, dtype=bool)
+        boundary[y, x] = True
+        rows, _, _ = measure_distance_bands(
+            labels,
+            labels > 0,
+            boundary,
+            Geometry.diagonal((1.24, 1.24), "um"),
+            [0, 15.5, math.nextafter(15.5, math.inf), 16],
+        )
+        assert rows == [{"label": 21, "distance": 15.5, "band_index": 1, "exclusions": []}]
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_competing_boundary_centers_choose_the_nearer_physical_offset(axis):
+    # At the origin the next float above one pitch separates these two lengths.
+    # A rounded tree or EDT lookup alone can choose the other boundary center.
+    spacing = [1.0, 1.0]
+    spacing[axis] = math.nextafter(1.0, math.inf)
+    labels = np.zeros((6, 6), dtype=np.uint32)
+    labels[0, 0] = 1
+    boundary = np.zeros_like(labels, dtype=bool)
+    boundary[3, 4] = boundary[4, 3] = True
+    edges = [5, math.nextafter(5.0, math.inf)]
+    rows, bands, mask = measure_distance_bands(
+        labels,
+        labels > 0,
+        boundary,
+        Geometry.diagonal(tuple(spacing), "um"),
+        edges,
+        exclude_crop_border=False,
+    )
+    assert rows == [{"label": 1, "distance": 5.0, "band_index": 0, "exclusions": []}]
+    assert mask[0, 0] == bands[0]["pixel_count"] == 1
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_elongated_grid_ties_do_not_enumerate_an_entire_boundary_for_each_pixel(
+    transpose, monkeypatch
+):
+    # Every point in the far row appears equidistant in binary64. Keep candidate
+    # discovery bounded even when an entire dimension collapses to the same float.
+    def collapsed_tree(*args, **kwargs):
+        raise AssertionError("Degenerate tree query would revisit the entire boundary")
+
+    monkeypatch.setattr(spatial, "cKDTree", collapsed_tree)
+    boundary = np.zeros((2, 1024), bool)
+    boundary[0] = True
+    spacing = (1e9, 1e-9)
+    if transpose:
+        boundary, spacing = boundary.T, spacing[::-1]
+    labels = (~boundary).astype(np.uint32)
+    rows, bands, mask = measure_distance_bands(
+        labels,
+        ~boundary,
+        boundary,
+        Geometry.diagonal(spacing, "um"),
+        [1e9, math.nextafter(1e9, math.inf)],
+        exclude_crop_border=False,
+    )
+    assert rows == [{"label": 1, "distance": 1e9, "band_index": 0, "exclusions": []}]
+    assert bands[0]["pixel_count"] == 1024
+    np.testing.assert_array_equal(mask, labels)
+
+
 def test_crop_border_excludes_whole_object_even_with_interior_centroid():
     labels = np.zeros((5, 5), dtype=np.uint32)
     labels[0:3, 2] = 77

@@ -41,7 +41,11 @@ def test_repeat_submission_and_atomic_result_recovery(task):
     result = reopened.project.result(output["result"]["id"])
     assert result["provenance"]["job_id"] == job["id"]
     with pytest.raises(ValueError, match="different parameters"):
-        submit_job(workbench, {**request, "selection": {"x": 1}}, "client-1")
+        submit_job(
+            workbench,
+            {**request, "selection": {"x": 1, "y": 0, "width": 31, "height": 32}},
+            "client-1",
+        )
 
 
 def test_policy_revoked_at_publication_leaves_no_accepted_result(task):

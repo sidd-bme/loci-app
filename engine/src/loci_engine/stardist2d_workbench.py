@@ -86,7 +86,7 @@ def _digest(array):
     return hashlib.sha256(memoryview(np.ascontiguousarray(array)).cast("B")).hexdigest()
 
 
-def _cancellation_poller(w, job_id, publication_guard):
+def _cancellation_poller(w, job_id, publication_guard, operation, request):
     last_poll = 0.0
 
     def cancelled(*, force=False):
@@ -96,7 +96,12 @@ def _cancellation_poller(w, job_id, publication_guard):
             last_poll = now
             if publication_guard:
                 publication_guard()
-            if w.project.job(job_id)["cancel_requested"]:
+            job = w.project.job(job_id)
+            if job.get("owner") is not None:
+                from .agent_zoo_native import require_owned_native_job
+
+                require_owned_native_job(job, publication_guard, operation, request)
+            if job["cancel_requested"] or job["state"] != "running":
                 raise InterruptedError("StarDist 2D inference was cancelled")
 
     return cancelled
@@ -133,10 +138,10 @@ def preview(w, request, job_id, publication_guard=None):
     """Run non-adopted StarDist 2D preview/pilot on an exact native 2D region."""
     if not job_id:
         raise ValueError("Start a cancellable native StarDist 2D preview job")
+    cancelled = _cancellation_poller(w, job_id, publication_guard, "stardist2d_preview", request)
+    cancelled(force=True)
     geometry, _channels, settings = resolve(w, request)
     source_id = request["source_id"]
-    cancelled = _cancellation_poller(w, job_id, publication_guard)
-    cancelled(force=True)
     image, loaded_geometry, selection = w.load_scalar(
         source_id, request["selection"], working_bytes=BUDGET
     )
@@ -166,10 +171,10 @@ def run(w, request, job_id, publication_guard=None):
 
     if not job_id:
         raise ValueError("Start a durable native StarDist 2D job")
+    cancelled = _cancellation_poller(w, job_id, publication_guard, "stardist2d_segment", request)
+    cancelled(force=True)
     geometry, channels, settings = resolve(w, request)
     source_id = request["source_id"]
-    cancelled = _cancellation_poller(w, job_id, publication_guard)
-    cancelled(force=True)
     image, loaded_geometry, selection = w.load_scalar(
         source_id, request["selection"], working_bytes=BUDGET
     )

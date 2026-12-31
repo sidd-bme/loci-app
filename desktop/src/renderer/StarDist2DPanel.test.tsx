@@ -162,6 +162,7 @@ it("supports shared runtime detection, explicit checkpoint download, pilot previ
   expect(api.setupStarDist2D).toHaveBeenCalledWith("download");
   expect(runBtn).toBeEnabled();
   expect(runBtn).toHaveAccessibleDescription(/plane from the nuclear fluorescence channel/);
+  expect(screen.getByRole("checkbox", { name: "Preview the central 256 × 256 px crop" })).toBeChecked();
   expect(onRun).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Preview pilot crop" }));
@@ -195,7 +196,7 @@ it("supports shared runtime detection, explicit checkpoint download, pilot previ
   await waitFor(() => expect(onEdit).toHaveBeenCalledExactlyOnceWith(savedResult));
 });
 
-it("cancels an active StarDist 2D inference job through cancelJob", async () => {
+async function runningInference() {
   let rejectRun!: (reason?: unknown) => void;
   let capturedKey = "";
   const api = {
@@ -237,10 +238,59 @@ it("cancels an active StarDist 2D inference job through cancelJob", async () => 
 
   await screen.findByText("StarDist CPU environment registered. Checkpoint verified.");
   fireEvent.click(screen.getByRole("button", { name: "Run and save nuclear labels" }));
+  expect(await screen.findByText(/first CPU run can take several minutes/)).toBeVisible();
+  return { api, rejectRun, capturedKey };
+}
+
+it("cancels an active StarDist 2D inference job through cancelJob", async () => {
+  const { api, rejectRun } = await runningInference();
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(api.cancelJob).toHaveBeenCalledExactlyOnceWith("job-2d"));
   rejectRun(new Error("StarDist 2D inference was cancelled"));
   await screen.findByText(/cancelled/i);
+  expect(screen.queryByText(/first CPU run can take several minutes/)).toBeNull();
+});
+
+it("allows a retry if the job is not visible yet or cancellation fails", async () => {
+  const { api, rejectRun } = await runningInference();
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  const getSnapshot = vi.mocked(api.getSnapshot);
+  for (let i = 0; i < 10; i++) getSnapshot.mockResolvedValueOnce(null);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(cancel);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(cancel).toBeEnabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Try Cancel again");
+  expect(api.cancelJob).not.toHaveBeenCalled();
+  vi.mocked(api.cancelJob).mockRejectedValueOnce(new Error("Job manager unavailable."));
+  fireEvent.click(cancel);
+  expect(await screen.findByText("Job manager unavailable.")).toBeVisible();
+  expect(cancel).toBeEnabled();
+  fireEvent.click(cancel);
+  await waitFor(() => expect(api.cancelJob).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(cancel).toBeDisabled();
+  rejectRun(new Error("StarDist 2D inference was cancelled"));
+  await screen.findByText(/cancelled/i);
+});
+
+it("ignores a snapshot that arrives after a different inference has started", async () => {
+  const { api, rejectRun, capturedKey } = await runningInference();
+  let finish!: (value: Awaited<ReturnType<typeof api.getSnapshot>>) => void;
+  const current = await api.getSnapshot();
+  expect(current?.jobs[0].request_key).toBe(capturedKey);
+  vi.mocked(api.getSnapshot).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await act(async () => { rejectRun(new Error("Run finished.")); });
+  fireEvent.click(screen.getByRole("button", { name: "Run and save nuclear labels" }));
+  await act(async () => { finish(current); });
+  expect(api.cancelJob).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 function managed2DApi() {

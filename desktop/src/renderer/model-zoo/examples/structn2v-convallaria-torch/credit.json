@@ -1,0 +1,107 @@
+{
+  "modelId": "structn2v-convallaria-torch",
+  "modelVersion": "CAREamics Convallaria_StructN2V 0.3.2 · BioImage.IO shy-lobster v1",
+  "kind": "prediction",
+  "subject": "Convallaria cross section and denoised estimate",
+  "attribution": "Alexander Krull, Tomáš Vičar, Mangal Prakash, Manan Lalit and Florian Jug. Probabilistic Noise2Void Convallaria dataset (2020), recorded with Britta Schroth-Diez at MPI-CBG. Loci cropped and pseudocoloured one frame and rendered the model estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.5156913",
+  "sourceAssetUrl": "https://zenodo.org/api/records/5156913/files/Convallaria_diaphragm.zip/content",
+  "publicationUrl": "https://doi.org/10.3389/fcomp.2020.00005",
+  "displayTransform": "Both views show the same 320 × 200 native pixels from the first frame. A shared amber scale shows intensities from 256 to 4,000 in source units.",
+  "predictionOrigin": "Loci ran the CAREamics StructN2V checkpoint on the full plane using one CPU thread. This alternate frame has a higher mean intensity than the published model input. The field may overlap training. Horizontal texture can remain or appear in the estimate.",
+  "imageLabel": "Source image",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "The CAREamics authors at Human Technopole list BSD-3-Clause for this model. The gallery contains no weights.",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/shy-lobster/files/rdf.yaml?version=v1",
+  "modelDescriptorSha256": "b8222eb5681ae883864e83382bc2f5451a54b385847b74f3f62daae4ea0368fd",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/shy-lobster/files/weights.pth?version=v1",
+  "modelWeightsSha256": "0009d1eee7f1ed8f7387b020d539626db40ebac190b621d94f47de54d4396369",
+  "modelPublicationUrl": "https://doi.org/10.1109/ISBI45749.2020.9098336",
+  "sourceFiles": {
+    "20190520_tl_25um_50msec_05pc_488_130EM_Conv.tif": "14b54bae1b0dfebc7279830e285aabaa3f460a98ab50ceaa3cddcc4121f9464c"
+  },
+  "sourceMember": "Convallaria_diaphragm/20190520_tl_25um_50msec_05pc_488_130EM_Conv.tif",
+  "sourceMemberCrc32": "65a13035",
+  "sourceArchiveSha256": "d2d60c12b2331fc69f708139361cc2ee0665ceaa7291af98a68d9964f5f1490b",
+  "selection": {
+    "sourceTIFFAxes": "TYX",
+    "sourceShape": [
+      100,
+      1024,
+      1024
+    ],
+    "page": 0,
+    "dtype": "uint16",
+    "t": 0
+  },
+  "cropYXHW": [
+    246,
+    70,
+    200,
+    320
+  ],
+  "planeSha256": "2e988989c78e16ce2e5e1cc35671a3e7e85618aa4041cf57c26f7dbe9d3fb722",
+  "predictionFloat32YXSha256": "492dad2fb5acb8509abdd010331881933c8bfb6b17eeb0b3af268e2f0f686742",
+  "inference": {
+    "method": "loci_engine.zoo_restore.predict_field",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_restore.py": "a7fd33ef240263ad1fbc7d8ccf6f0c26a47aa70abcc1aed05a6ca1e0c871a694",
+      "zoo_restore_profiles.py": "d46a5067d729809c0b1df11884fe193b5aa23b6ef3d6abebacf3562c85cd2477",
+      "zoo_restore_graph.py": "0eced0bb5c5a8a7f6badbab1ee36b068d50723bfd28f836d4ff3c2e69a75ab84"
+    }
+  },
+  "reproduction": "scripts/qa/gallery_restore.py",
+  "displayEncoding": "Monotone piecewise-linear interpolation between [intensity, R, G, B] stops in 8-bit sRGB, rounded to nearest with ties to even. No values in either crop fall outside the window. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the displayed estimate at native crop size.",
+  "displayIntensityRGB": [
+    [256, 0, 0, 0],
+    [500, 5, 3, 2],
+    [640, 22, 11, 6],
+    [875, 86, 39, 16],
+    [1200, 154, 73, 23],
+    [1800, 238, 150, 45],
+    [2500, 255, 215, 121],
+    [3600, 255, 244, 202],
+    [4000, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      369.0,
+      3892.0
+    ],
+    "estimate": [
+      471.06072998046875,
+      2371.802001953125
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "f1d5cea0e22d4735ca22ab61eacbde0c488a161f262636836a5dc71ce7b23cf3",
+      "dimensionsXY": [
+        320,
+        200
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "d9d1725c866b5e2e0672ca896e67b83ca9fdbda66e69cecfc89342fe549362c4",
+      "dimensionsXY": [
+        320,
+        200
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "d9d1725c866b5e2e0672ca896e67b83ca9fdbda66e69cecfc89342fe549362c4",
+      "dimensionsXY": [
+        320,
+        200
+      ]
+    }
+  }
+}

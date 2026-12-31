@@ -64,7 +64,7 @@ describe("bundled user manual", () => {
     expect([...web.querySelectorAll("#docs-chapter-toc a")].map((a) => a.outerHTML))
       .toEqual(sidebar.slice(0, 6).map((a) => a.outerHTML));
     expect(taskGroups.map((group) => group.title)).toEqual([
-      "Start a study", "Inspect the image", "Analyze and measure", "Review and share",
+      "Start a study", "Inspect the image", "Analyze and measure", "Use your results",
     ]);
     expect(siteLinks.slice(2)).toEqual(taskSections.map((task) => [task.id, task.title]));
     expect(taskSections.map(({ id }) => id)).toEqual([
@@ -85,6 +85,47 @@ describe("bundled user manual", () => {
     }
   });
 
+  it("opens an exact button match at its instructions and keeps the search on Back", () => {
+    render(<UserGuideDialog onClose={vi.fn()} />);
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "Keep processed image" } });
+    const article = screen.getByRole("article");
+    expect(article.querySelector(".manual-result-card strong")).toHaveTextContent("Preprocessing pipeline");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("heading", { level: 3, name: "Preprocessing pipeline" })).toHaveFocus();
+    expect(within(article).getByText("Keep processed image")).toBeVisible();
+    fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("Keep processed image");
+    fireEvent.change(search, { target: { value: "Run batch" } });
+    const first = article.querySelector(".manual-result-card")!;
+    expect(first).toHaveTextContent("Run a batch across images");
+    fireEvent.click(first);
+    expect(screen.getByRole("heading", { level: 3, name: "Run a batch across images" })).toHaveFocus();
+  });
+
+  it("keeps repeated control names on the chapter and targets a unique match within it", () => {
+    const { sections } = parseGuide("## Methods\nIntro **Open tool**.\n### First\n**Open tool**. **Run batch** here.\n### Second\n**Run batch**. **Show data** here. **Show data** repeats.");
+    const match = (phrase: string) => searchGuide(sections, phrase)[0];
+    expect(match("open tool").target).toBeUndefined();
+    expect(match("run batch").target).toBeUndefined();
+    expect(match("show data").target?.id).toBe("second");
+    expect(match("second").target?.id).toBe("second");
+    expect(match("methods").target).toBeUndefined();
+  });
+
+  it("leads from a provisional field summary to the exact image and keeps the Cells requirements explicit", () => {
+    const open = vi.fn();
+    render(<UserGuideDialog onClose={vi.fn()} onOpenTool={open} />);
+    fireEvent.click(screen.getByRole("link", { name: "Compare cells across fields" }));
+    const article = screen.getByRole("article");
+    expect(article).toHaveTextContent("Study & batch → Summary");
+    expect(article).toHaveTextContent("provisional");
+    expect(article).toHaveTextContent("reviewed segmentation per field");
+    fireEvent.click(screen.getByRole("button", { name: "Open Study & batch" }));
+    expect(open).toHaveBeenCalledExactlyOnceWith("Study");
+  });
+
   it("opens fitting and Linux worker instructions from segmentation without leaving the guide", () => {
     render(<UserGuideDialog onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("link", { name: "Segmentation methods" }));
@@ -99,6 +140,13 @@ describe("bundled user manual", () => {
       .map(match => match.section.id)).toContain("cell-model-training");
   });
 
+  it("links the offline molecular guide to the HD region workflow", () => {
+    const { sections } = parseGuide(guideMarkdown);
+    const target = resolveGuideTarget(sections, "compare-visium-hd-bin-sizes");
+    expect(target?.section.body).toContain("Pin region");
+    expect(searchGuide(sections, "SpatialData").map(match => match.section.id)).toContain(target?.section.id);
+  });
+
   it("shows the installed identity from a local snapshot without checking or offering a release", async () => {
     const getState = vi.fn().mockResolvedValue({
       installedVersion: "0.2.0", installedBuild: 107, release: { tag: "v0.9.0", build: 999 },
@@ -106,7 +154,7 @@ describe("bundled user manual", () => {
     const check = vi.fn();
     vi.stubGlobal("lociUpdates", { getState, check });
     render(<UserGuideDialog onClose={vi.fn()} />);
-    expect(await screen.findByText("Loci 0.2.0 · build 107")).toBeVisible();
+    expect(await screen.findByText("Loci 0.2.0 (build 107)")).toBeVisible();
     expect(getState).toHaveBeenCalledOnce();
     expect(check).not.toHaveBeenCalled();
     expect(screen.queryByText(/999|v0\.9\.0/)).not.toBeInTheDocument();
@@ -279,7 +327,7 @@ describe("bundled user manual", () => {
     const article = screen.getByRole("article", { name: "Loci user manual" });
     expect(within(article).getByRole("status")).toHaveTextContent("3 matching topics");
     expect(within(article).getByRole("button", { name: /Run practical analysis workflows/ })).toBeVisible();
-    expect(within(article).getByRole("button", { name: /Review, batch, and export results/ })).toBeVisible();
+    expect(within(article).getByRole("button", { name: /Find and export results/ })).toBeVisible();
     const match = within(article).getByRole("button", { name: /Work with external agents/ });
     expect(match).toHaveTextContent(/stated limitations/i);
     expect(match.querySelector("mark")).not.toBeNull();
@@ -287,7 +335,8 @@ describe("bundled user manual", () => {
     fireEvent.keyDown(search, { key: "ArrowDown" });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(search).toHaveValue("");
-    expect(screen.getByRole("heading", { level: 2, name: "Work with external agents" })).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 2, name: "Work with external agents" })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 3, name: "Inspect evidence and review results" })).toHaveFocus();
     expect(screen.queryByRole("heading", { name: "First study with synthetic shapes" })).not.toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: "continue unfinished" } });
@@ -500,6 +549,7 @@ describe("bundled user manual", () => {
       "work-with-external-agents",
       "compose-and-reuse-workflows",
       "inspect-scalar-volumes-and-mpr",
+      "find-and-export-results",
       "review-batch-and-export-results",
       "convert-study-images-to-ome-tiff-or-ome-zarr",
       "convert-vendor-files-bio-formats",

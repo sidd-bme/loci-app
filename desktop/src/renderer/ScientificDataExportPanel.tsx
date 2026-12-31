@@ -1,7 +1,11 @@
+import { CheckCircle2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import type { ScientificExportPreview, ScientificExportRequest } from "../shared/scientific-export-contracts";
 import { ResultChoicePage, resultKey, useResultChoices } from "./ResultChoicePage";
+import { displayMeasurementUnit } from "./measurement-unit";
+import { isContinuousVolume } from "./result-presentation";
+import { isAgentTriaged, researcherReviewed, resultReviewState } from "./ResearchReviewHistory";
 import "./ScientificDataExportPanel.css";
 
 type Group = {
@@ -10,7 +14,26 @@ type Group = {
 };
 type GroupState = { identity: string; groups: Group[]; status: "loading" | "ready" | "error"; error?: string };
 type ActiveRequest = { key: string; scope: string; phase: "planning" | "exporting"; generation: number };
-const reviewStatus = (result: ResearchResult) => result.review?.disposition ?? "pending";
+const reviewStatus = (result: ResearchResult) => isAgentTriaged(result) ? "triaged by agent" : resultReviewState(result);
+const pendingMeasurement = (entry: ResearchResult) => !entry.review || entry.review.disposition === "pending";
+export const supportsObjects = (entry: ResearchResult) => entry.kind !== "annotation-agreement" &&
+  entry.kind !== "annotation-reference" && entry.kind !== "processed" && !isContinuousVolume(entry);
+
+function ExportRequestCopy({ request }: { request: ScientificExportRequest }) {
+  const [feedback, setFeedback] = useState("");
+  const json = JSON.stringify(request, null, 2);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(json);
+      setFeedback("Request copied.");
+    } catch { setFeedback("Select the request below to copy it."); }
+  };
+  return <>
+    <button type="button" onClick={() => void copy()}>Copy CLI request</button>
+    {feedback && <p role="status">{feedback}</p>}
+    <pre tabIndex={0} aria-label="Exact prepared export bindings">{json}</pre>
+  </>;
+}
 function TechnicalIdentity({ result, sourceFingerprint }: { result: Pick<ResearchResult, "id" | "revision_hash" | "source_id"> & { created_at?: string }; sourceFingerprint?: string }) {
   return <dl className="scientific-data-export__technical-fields"><div><dt>Result ID</dt><dd>{result.id}</dd></div>
     <div><dt>Revision</dt><dd>{result.revision_hash}</dd></div><div><dt>Source ID</dt><dd>{result.source_id}</dd></div>
@@ -49,7 +72,7 @@ function checkedPreview(value: ScientificExportPreview, request: ScientificExpor
         typeof row.name !== "string" || typeof row.review_status !== "string" ||
         ![row.total_count, row.selected_count, row.measurement_count, row.group_count].every(count) || row.selected_count > row.total_count ||
         !Array.isArray(row.preview) || row.preview.length > 5 || row.preview.some((entry) =>
-          [entry.label, entry.measure, entry.measure_unit].some((cell) => typeof cell !== "string"));
+          !["value", "null", "missing"].includes(entry.status) || [entry.label, entry.measure, entry.measure_unit].some((cell) => typeof cell !== "string"));
     })) throw new Error("Preview does not match the requested exact revisions. Prepare it again.");
   return value;
 }
@@ -69,7 +92,7 @@ export type ScientificDataExportDraftControl = {
 export function ScientificDataExportPanel({ api, snapshot, result, busy = false, onSnapshot, onSelectResult, onOpenPopulation, draftControl }: {
   api: ResearchDesktopApi; snapshot: ResearchSnapshot; result: ResearchResult | null; busy?: boolean;
   onSnapshot?: (snapshot: ResearchSnapshot | null) => void;
-  onSelectResult?: (result: ResearchResult) => void;
+  onSelectResult?: (result: ResearchResult, section?: "review") => void;
   onOpenPopulation?: () => void;
   draftControl?: ScientificDataExportDraftControl;
 }) {
@@ -78,7 +101,10 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   // active requests remain local and cannot be restored by returning to a tab.
   const [localDraft, setLocalDraft] = useState<ScientificDataExportDraft>(() => ({
     scope: "current", chosenResults: result ? [resultKey(result)] : [],
-    purpose: "reviewed", subset: "all", chosenGroups: {},
+    // Start a new measurement in its existing state. An explicit choice of
+    // reviewed data must never be downgraded when the selection changes.
+    purpose: result && pendingMeasurement(result) ? "provisional" : "reviewed",
+    subset: "all", chosenGroups: {},
   }));
   const draft = draftControl?.draft ?? localDraft;
   const { scope, chosenResults, purpose, subset, chosenGroups } = draft;
@@ -100,6 +126,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [manifest, setManifest] = useState("");
   const generation = useRef(0), groupGeneration = useRef(0), mounted = useRef(true);
   const active = useRef<ActiveRequest | null>(null);
   const onSnapshotRef = useRef(onSnapshot); onSnapshotRef.current = onSnapshot;
@@ -121,7 +148,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   ]);
   const liveScope = useRef(signature);
   if (liveScope.current !== signature) { liveScope.current = signature; generation.current++; }
-  const validSources = selected.length === exactResults.length && boundSources.every((source, index) =>
+  const validSources = exactResults.every(supportsObjects) && selected.length === exactResults.length && boundSources.every((source, index) =>
     source && source.locator_state !== "relink-required" && source.sha256 === exactResults[index].source_sha256 &&
     /^[a-f0-9]{64}$/.test(source.sha256) && /^[a-f0-9]{64}$/.test(exactResults[index].revision_hash));
   const groupReady = groups?.identity === groupIdentity && groups.status === "ready";
@@ -134,9 +161,12 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   const unavailable = !api.planDataExport || !api.exportDataPackage || !api.cancelDataExport;
   const scopeIssue = selectedKeys.length === 0 ? "Choose at least one exact result revision." :
     selectedKeys.length > 100 ? "Choose at most 100 exact result revisions." :
+    exactResults.some(entry => !supportsObjects(entry)) ? "Choose an object result for CSV tables." :
     !validSources ? "A selected revision or its matching source is unavailable. Restore the source or choose an available revision." :
     missingGroups ? "Choose at least one named group for every selected result revision." : "";
   const currentPlan = prepared?.scope === signature ? prepared.value : null;
+  const needsReview = exactResults.find((entry) => !researcherReviewed(entry));
+  const reviewNeeded = !scopeIssue && purpose === "reviewed" && Boolean(needsReview);
   const job = pending?.phase === "exporting" ? snapshot.jobs.find((entry) =>
     entry.operation === "scientific_data_export" && entry.request_key === pending.key) : undefined;
 
@@ -151,7 +181,7 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
 
   useEffect(() => {
     setPrepared((old) => { if (old) setStalePreview(true); return null; });
-    setError(""); setNotice("");
+    setError(""); setNotice(""); setManifest("");
     const obsolete = active.current;
     if (obsolete && obsolete.scope !== signature) {
       active.current = null; setPending(null);
@@ -209,19 +239,20 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     generation.current === request.generation && liveScope.current === request.scope;
   const begin = (phase: ActiveRequest["phase"]) => {
     const request = { key: `scientific-export:${crypto.randomUUID()}`, scope: signature, phase, generation: ++generation.current };
-    active.current = request; setPending(request); setStalePreview(false); setError(""); setNotice("");
+    active.current = request; setPending(request); setStalePreview(false); setError(""); setNotice(""); setManifest("");
     return request;
   };
   const finish = (request: ActiveRequest) => {
     if (active.current === request) { active.current = null; if (mounted.current) setPending(null); }
   };
-  const preview = async () => {
-    if (active.current || cancelling || busy || scopeIssue || unavailable) return;
+  // A single full table has its complete scope on screen. Group unions and
+  // multiple revisions need a separate count preview before choosing a file.
+  const direct = scope === "current" && subset === "all" && exactResults.length === 1 &&
+    (researcherReviewed(exactResults[0]) || pendingMeasurement(exactResults[0])) &&
+    !prepared && !stalePreview && !error && !notice;
+  const preview = async (thenExport = false) => {
+    if (active.current || cancelling || busy || scopeIssue || unavailable || reviewNeeded) return;
     setPrepared(null); setStalePreview(false);
-    if (purpose === "reviewed" && exactResults.some((entry) => reviewStatus(entry) !== "reviewed")) {
-      setError("Review all selected revisions or choose provisional data.");
-      return;
-    }
     const request = begin("planning");
     const payload: ScientificExportRequest = { purpose, bindings: exactResults.map((entry, index) => ({
       result_id: entry.id, revision_hash: entry.revision_hash, source_id: entry.source_id,
@@ -229,18 +260,43 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     })) };
     try {
       const value = await api.planDataExport!(payload, request.key);
-      if (isCurrent(request)) setPrepared({ scope: request.scope, value: checkedPreview(value, payload) });
+      if (!isCurrent(request)) return;
+      const checked = checkedPreview(value, payload);
+      if (thenExport) {
+        const entry = exactResults[0], plan = checked.plan;
+        const row = plan.results[0];
+        if (row.review_status !== resultReviewState(entry) ||
+            (row.review_actor ?? "human") !== (entry.review?.actor ?? "human") ||
+            [plan.total_count, plan.selected_count, row.total_count, row.selected_count]
+              .some(n => n !== entry.object_count)) {
+          throw new Error("The object count or review status changed. Refresh the result before exporting.");
+        }
+      }
+      setPrepared({ scope: request.scope, value: checked });
+      if (thenExport) {
+        finish(request);
+        await exportData(checked);
+      }
     } catch (caught) { if (isCurrent(request)) setError(errorMessage(caught)); }
     finally { finish(request); }
   };
-  const exportData = async () => {
-    if (!currentPlan || active.current || cancelling || busy || scopeIssue || unavailable) return;
+  const exportData = async (preparedPlan: ScientificExportPreview) => {
+    if (active.current || cancelling || busy || scopeIssue || unavailable || reviewNeeded) return;
     const request = begin("exporting");
     try {
-      const receipt = await api.exportDataPackage!(currentPlan.plan_json, request.key);
+      const receipt = await api.exportDataPackage!(preparedPlan.plan_json, request.key);
       if (!isCurrent(request)) return;
       if (!receipt) { setNotice("Destination selection cancelled. The preview is ready to export."); return; }
-      setNotice(`Saved ${receipt.basename}, ${receipt.result_count} results, ${receipt.source_count} sources, ${receipt.selected_count} objects.`);
+      if (receipt.schema !== "loci.data-export-receipt/v1" || !/^[a-f0-9]{64}$/.test(receipt.manifest_sha256) ||
+        receipt.purpose !== preparedPlan.plan.purpose || receipt.result_count !== preparedPlan.plan.result_count ||
+        receipt.source_count !== preparedPlan.plan.source_count || receipt.selected_count !== preparedPlan.plan.selected_count) {
+        setPrepared(null);
+        setError("The export receipt did not match the prepared scope. Check the destination before retrying.");
+        return;
+      }
+      setManifest(receipt.manifest_sha256);
+      const quantity = (n: number, name: string) => `${n.toLocaleString()} ${name}${n === 1 ? "" : "s"}`;
+      setNotice(`Saved ${receipt.basename}, ${quantity(receipt.result_count, "result")}, ${quantity(receipt.source_count, "source")}, ${quantity(receipt.selected_count, "object")}.`);
       if (onSnapshotRef.current) {
         try { const next = await api.getSnapshot(); if (isCurrent(request)) onSnapshotRef.current(next); }
         catch (caught) { if (isCurrent(request)) setError(`Data saved; study refresh failed: ${errorMessage(caught)}`); }
@@ -269,28 +325,76 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
   };
   const resultObjectLabel = (entry: ResearchResult) => `${entry.object_count.toLocaleString()} ${entry.object_count === 1 ? "object" : "objects"}`;
   const toggle = (items: string[], key: string, checked: boolean) => checked ? [...items, key] : items.filter((item) => item !== key);
-  const unreviewedResults = exactResults.filter((entry) => reviewStatus(entry) !== "reviewed");
   const isStalePreview = !currentPlan && (prepared !== null || stalePreview) && !pending && !cancelling && !error && !notice && !scopeIssue;
+
+  const saved = Boolean(manifest && currentPlan);
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const node = confirmation.current;
+    if (saved && node?.getClientRects().length) {
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [saved]);
+  const scopeDetails = currentPlan && <div className="scientific-data-export__preview">
+      <h4>{saved ? "Exported scope" : "Prepared scope"}</h4>
+      <dl className="scientific-data-export__counts">
+        {[["Results", currentPlan.plan.result_count], ["Sources", currentPlan.plan.source_count],
+          ["Objects in revisions", currentPlan.plan.total_count], [saved ? "Objects exported" : "Objects to export", currentPlan.plan.selected_count],
+          ["Measurement rows", currentPlan.plan.measurement_count], ["Groups", currentPlan.plan.group_count],
+          ["Group memberships", currentPlan.plan.membership_count], ["Declared condition/replicate groups", currentPlan.plan.declared_replicate_count],
+          ["Sources without a declared replicate", currentPlan.plan.unassigned_source_count]].map(([label, value]) =>
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <details className="scientific-data-export__technical"><summary>Prepared package identity</summary>
+        <dl className="scientific-data-export__technical-fields"><div><dt>Plan fingerprint</dt><dd>{currentPlan.plan.plan_sha256}</dd></div></dl>
+        <ExportRequestCopy key={currentPlan.plan.plan_sha256} request={currentPlan.plan.request} />
+      </details>
+      {currentPlan.plan.results.map((entry, index) => {
+        // checkedPreview verifies both arrays against the requested order.
+        const exact = exactResults[index];
+        const binding = currentPlan.plan.request.bindings[index];
+        return <div key={JSON.stringify([entry.result_id, entry.revision_hash])} data-export-result-id={entry.result_id} data-revision-hash={entry.revision_hash}>
+        <h4>{entry.name}, {(entry.review_actor === "agent" || isAgentTriaged(exact)) && entry.review_status === "reviewed" ? "triaged by agent" : entry.review_status}</h4>
+        {exact && <p className="scientific-data-export__method">{exact.method_label ?? exact.kind}</p>}
+        <p className="scientific-data-export__identity">
+          {entry.selected_count} of {entry.total_count} objects, {entry.measurement_count} measurement rows, {entry.group_count} groups</p>
+        <details className="scientific-data-export__technical"><summary aria-label={`Technical identity for prepared ${exact ? resultLabel(exact) : entry.name}`}>Technical identity</summary>
+          <TechnicalIdentity result={{ id: entry.result_id, revision_hash: entry.revision_hash, source_id: entry.source_id, created_at: exact?.created_at }} sourceFingerprint={binding?.source_sha256} />
+        </details>
+        {entry.preview.length > 0 && <div className="scientific-data-export__table" role="region" aria-label={`Data preview for ${entry.name}`} tabIndex={0}>
+          <table><caption>First {entry.preview.length} object rows, exact stored values</caption>
+            <thead><tr><th scope="col">Label</th><th scope="col">Measure</th><th scope="col">Unit</th><th scope="col">Status</th></tr></thead>
+            <tbody>{entry.preview.map((row, index) => <tr key={index}><td>{row.label}</td><td>{row.measure}</td><td title={row.measure_unit}>{displayMeasurementUnit(row.measure_unit)}</td><td>{row.status}</td></tr>)}</tbody>
+          </table>
+        </div>}
+      </div>; })}
+    </div>;
 
   return <section className="scientific-data-export research-panel" aria-labelledby={headingId}>
     <h3 id={headingId}>Export scientific data</h3>
-    <p>UTF-8 CSV tables with schemas and provenance.</p>
+    <p>CSV includes all objects or named groups. Plot filters and zoom do not change the CSV.</p>
     <label>Results<select aria-label="Data export result scope" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}>
       <option value="current">Current result</option><option value="study">Choose study results</option>
     </select></label>
     {scope === "current" && (result ? <div className="scientific-data-export__identity">
-      <p>{resultLabel(result)}, {resultObjectLabel(result)}, {reviewStatus(result)}</p>
+      <p>{resultLabel(result)}, {resultObjectLabel(result)}{resultReviewState(result) !== "pending" && `, ${reviewStatus(result)}`}</p>
       <details className="scientific-data-export__technical"><summary>Technical identity</summary><TechnicalIdentity result={result} sourceFingerprint={result.source_sha256} /></details>
     </div> : <p>Select a result to export its scientific data.</p>)}
+    {scope === "study" && result && supportsObjects(result) && !checkedKeys.has(resultKey(result)) &&
+      <div className="scientific-data-export__caution">
+        <p>The current result is outside this selection.</p>
+        <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setScope("current")}>Use current result</button>
+      </div>}
     {scope === "study" && <fieldset><legend>Exact result revisions</legend>
       {snapshot.results.length === 0 && <p>This study has no results. Run an analysis first.</p>}
       <ResultChoicePage key={currentKey} choices={choices} anchor={result} label="Data export result pages"
         className="scientific-data-export__choices" renderResult={(entry, key, description) =>
           <div className="scientific-data-export__choice-row" key={key} data-export-result-id={entry.id} data-revision-hash={entry.revision_hash}>
             <label className="scientific-data-export__choice">
-              <input type="checkbox" checked={checkedKeys.has(key)}
+              <input type="checkbox" checked={checkedKeys.has(key)} disabled={!supportsObjects(entry) && !checkedKeys.has(key)}
                 onChange={(event) => setChosenResults((old) => toggle(old, key, event.target.checked))} />
-              <span>{description}, {resultObjectLabel(entry)}, {reviewStatus(entry)}</span>
+              <span>{description}, {supportsObjects(entry) ? `${resultObjectLabel(entry)}, ${reviewStatus(entry)}` : "No object table"}</span>
             </label>
             <details className="scientific-data-export__technical scientific-data-export__choice-identity"><summary aria-label={`Technical identity for ${description}`}>Technical identity</summary>
               <TechnicalIdentity result={entry} sourceFingerprint={entry.source_sha256} /></details>
@@ -301,11 +405,11 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
         onClick={() => setChosenResults((old) => old.filter((key) => choices.byKey.has(key)))}>Clear unavailable revisions</button>}
     </fieldset>}
     <label>Purpose<select aria-label="Data export purpose" value={purpose} onChange={(event) => setPurpose(event.target.value as typeof purpose)}>
-      <option value="reviewed">Reviewed data</option><option value="provisional">Provisional data for review</option>
+      <option value="reviewed">Reviewed data</option><option value="provisional">Provisional data</option>
     </select></label>
-    {purpose === "provisional" && <p>Pending and excluded review statuses are preserved. Export does not approve a result.</p>}
+    {purpose === "provisional" && <p>Export keeps the recorded review status.</p>}
     <label>Objects<select aria-label="Data export object scope" value={subset} onChange={(event) => setSubset(event.target.value as typeof subset)}>
-      <option value="all">All objects</option><option value="groups">Named groups subset</option>
+      <option value="all">All objects</option><option value="groups">Named groups</option>
     </select></label>
     {subset === "groups" && <>
       <p>The union of selected groups is exported for each exact revision.</p>
@@ -334,58 +438,45 @@ export function ScientificDataExportPanel({ api, snapshot, result, busy = false,
     {unavailable && <p role="status">Scientific data export is unavailable in this app connection.</p>}
     {scopeIssue && <p className="scientific-data-export__hint">{scopeIssue}</p>}
     {isStalePreview && <p className="scientific-data-export__caution">Export settings or review status changed. Preview again.</p>}
-    <div className="research-actions">
-      <button type="button" onClick={() => void preview()} disabled={unavailable || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>Preview data</button>
-      <button type="button" onClick={() => void exportData()} disabled={!currentPlan || unavailable || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>Export data package…</button>
-      {(pending || cancelling) && <button type="button" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? "Cancelling…" : "Cancel data export"}</button>}
-    </div>
+    {reviewNeeded && needsReview && <>
+      <p className="scientific-data-export__hint" id={headingId + "-review"}>Reviewed export requires researcher approval for each selected result.</p>
+      <div className="scientific-data-export__recovery">
+        {onSelectResult && (resultKey(needsReview) !== currentKey || needsReview.schema !== "loci.research-result/v2") && <button type="button"
+          aria-label={`Inspect unreviewed result: ${resultLabel(needsReview)}`} aria-describedby={headingId + "-review"} disabled={busy || Boolean(pending) || cancelling}
+          onClick={() => onSelectResult(needsReview, "review")}>Inspect result</button>}
+        <button type="button" disabled={busy || Boolean(pending) || cancelling} aria-describedby={headingId + "-review"}
+          onClick={() => setPurpose("provisional")}>Use provisional data</button>
+      </div>
+    </>}
+    {saved && <p ref={confirmation} role="status" tabIndex={-1} className="scientific-data-export__saved">
+      <CheckCircle2 size={16} aria-hidden />{notice}
+    </p>}
+    {(!reviewNeeded || pending || cancelling) && <div className="research-actions">
+      {!saved && <button type="button" className={!currentPlan && !direct ? "btn-primary" : undefined}
+        onClick={() => void preview()} disabled={reviewNeeded || unavailable || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>Preview data</button>}
+      <button type="button" className={!saved && (currentPlan || direct) ? "btn-primary" : undefined}
+        onClick={() => { if (currentPlan) void exportData(currentPlan); else if (direct) void preview(true); }}
+        disabled={(!currentPlan && !direct) || unavailable || reviewNeeded || Boolean(scopeIssue) || busy || Boolean(pending) || cancelling}>
+        {saved ? "Export again…" : "Export data package…"}
+      </button>
+      {!saved && (pending || cancelling) && <button type="button" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? "Cancelling…" : "Cancel data export"}</button>}
+    </div>}
     {pending?.phase === "planning" && <p role="status">Checking revisions, objects, metrics and groups…</p>}
-    {pending?.phase === "exporting" && <div role="status"><p>Exporting scientific data{job ? `, ${job.state}` : ", choose a destination in the native dialog"}…</p>
+    {!saved && pending?.phase === "exporting" && <div role="status"><p>Exporting scientific data{job ? `, ${job.state}` : ", choose a destination in the native dialog"}…</p>
       {job && Number.isFinite(job.progress) && job.progress >= 0 && job.progress <= 1 && <progress aria-label="Scientific data export progress" value={job.progress} max={1} />}
     </div>}
     {error && <p role="alert">{error}</p>}
-    {error && purpose === "reviewed" && unreviewedResults.length > 0 && <div className="scientific-data-export__recovery">
-      <button type="button" disabled={busy || Boolean(pending) || cancelling} onClick={() => setPurpose("provisional")}>Use provisional data</button>
-      {onSelectResult && unreviewedResults[0] && resultKey(unreviewedResults[0]) !== currentKey && <button type="button"
-        aria-label={`Inspect unreviewed result: ${resultLabel(unreviewedResults[0])}`} disabled={busy || Boolean(pending) || cancelling} onClick={() => onSelectResult(unreviewedResults[0])}>Inspect unreviewed result</button>}
-    </div>}
-    {notice && <p role="status" className="scientific-data-export__notice">{notice}</p>}
-    {currentPlan && <div className="scientific-data-export__preview">
-      <h4>Prepared scope</h4>
-      <dl className="scientific-data-export__counts">
-        {[["Results", currentPlan.plan.result_count], ["Sources", currentPlan.plan.source_count],
-          ["Objects in revisions", currentPlan.plan.total_count], ["Objects to export", currentPlan.plan.selected_count],
-          ["Metric values", currentPlan.plan.measurement_count], ["Groups", currentPlan.plan.group_count],
-          ["Group memberships", currentPlan.plan.membership_count], ["Declared condition/replicate groups", currentPlan.plan.declared_replicate_count],
-          ["Sources without a declared replicate", currentPlan.plan.unassigned_source_count]].map(([label, value]) =>
-          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      </dl>
-      {currentPlan.plan.mixed_units && <p className="scientific-data-export__caution">Mixed measurement units are present. Compare rows within the same metric and unit; convert units explicitly before pooling values.</p>}
+    {notice && !manifest && <p role="status" className="scientific-data-export__notice">{notice}</p>}
+    {currentPlan && <>
+      {currentPlan.plan.mixed_units && <p className="scientific-data-export__caution">Mixed measurement units are present. Compare rows within the same metric and unit. Convert units explicitly before pooling values.</p>}
       {currentPlan.plan.unassigned_source_count > 0 && <p>Assign biological replicates in study metadata before treating sources as independent samples.</p>}
-      {currentPlan.plan.selected_count === 0 && <p>This scope contains zero objects. The package will retain its empty tables, schemas and provenance.</p>}
-      <details className="scientific-data-export__technical"><summary>Prepared package identity</summary>
-        <dl className="scientific-data-export__technical-fields"><div><dt>Plan fingerprint</dt><dd>{currentPlan.plan.plan_sha256}</dd></div></dl>
-        <pre tabIndex={0} aria-label="Exact prepared export bindings">{JSON.stringify(currentPlan.plan.request, null, 2)}</pre>
-      </details>
-      {currentPlan.plan.results.map((entry, index) => {
-        // checkedPreview verifies both arrays against the requested order.
-        const exact = exactResults[index];
-        const binding = currentPlan.plan.request.bindings[index];
-        return <div key={JSON.stringify([entry.result_id, entry.revision_hash])} data-export-result-id={entry.result_id} data-revision-hash={entry.revision_hash}>
-        <h4>{entry.name}, {entry.review_status}</h4>
-        {exact && <p className="scientific-data-export__method">{exact.method_label ?? exact.kind}</p>}
-        <p className="scientific-data-export__identity">
-          {entry.selected_count} of {entry.total_count} objects, {entry.measurement_count} metric values, {entry.group_count} groups</p>
-        <details className="scientific-data-export__technical"><summary aria-label={`Technical identity for prepared ${exact ? resultLabel(exact) : entry.name}`}>Technical identity</summary>
-          <TechnicalIdentity result={{ id: entry.result_id, revision_hash: entry.revision_hash, source_id: entry.source_id, created_at: exact?.created_at }} sourceFingerprint={binding?.source_sha256} />
-        </details>
-        {entry.preview.length > 0 && <div className="scientific-data-export__table" role="region" aria-label={`Data preview for ${entry.name}`} tabIndex={0}>
-          <table><caption>First {entry.preview.length} object rows, exact stored values</caption>
-            <thead><tr><th scope="col">Label</th><th scope="col">Measure</th><th scope="col">Unit</th></tr></thead>
-            <tbody>{entry.preview.map((row, index) => <tr key={index}><td>{row.label}</td><td>{row.measure}</td><td>{row.measure_unit}</td></tr>)}</tbody>
-          </table>
-        </div>}
-      </div>; })}
-    </div>}
+      {currentPlan.plan.selected_count === 0 && <p>This scope contains zero objects. Empty tables keep their schemas and provenance.</p>}
+    </>}
+    {saved ? <details className="scientific-data-export__technical">
+      <summary>Saved files &amp; verification</summary>
+      <p>Open objects.csv for one row per object, or measurements.csv for individual measurements.</p>
+      <dl className="scientific-data-export__technical-fields"><div><dt>Manifest SHA-256</dt><dd>{manifest}</dd></div></dl>
+      {scopeDetails}
+    </details> : scopeDetails}
   </section>;
 }

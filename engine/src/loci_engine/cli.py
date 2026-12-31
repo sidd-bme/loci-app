@@ -13,7 +13,7 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
 
-from . import cli_support, research_cli
+from . import cli_instrument, cli_support, research_cli
 from .terminal import MARK, WorkIndicator, render, safe_text
 from .terminal_identity import animate_logo, logo_frame
 from .terminal_session import run_session
@@ -59,6 +59,15 @@ def _duration(value: str) -> float:
     return duration
 
 
+class _MolecularSelector(argparse.Action):
+    """A later argument must never replace the requested measurement silently."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, "supply this option only once per lookup")
+        setattr(namespace, self.dest, values)
+
+
 def parser() -> argparse.ArgumentParser:
     root = research_cli.parser()
     root.prog = "loci"
@@ -92,6 +101,99 @@ def parser() -> argparse.ArgumentParser:
     brain.add_argument(
         "--destination", required=True, help="New output directory outside the study"
     )
+    cli_instrument.register(sub)
+    cytometry = sub.add_parser(
+        "cytometry",
+        help="Inspect a local FCS sample or apply a gating strategy",
+        description="Inspect an FCS file with --json for the resolved request and channel IDs. "
+        "Use --request to apply an edited request or --strategy to replay a Loci JSON export.",
+        allow_abbrev=False,
+    )
+    cytometry.add_argument("file", help="One local FCS 3.0 or 3.1 file")
+    cytometry.add_argument("--sha256", action=_MolecularSelector, help="Require this source digest")
+    gates = cytometry.add_mutually_exclusive_group()
+    gates.add_argument("--request", action=_MolecularSelector, help="Complete request JSON file")
+    gates.add_argument("--strategy", action=_MolecularSelector, help="Saved cytometry JSON export")
+    cytometry.add_argument("--output", action=_MolecularSelector, help="New .csv or .json file")
+    molecular = sub.add_parser(
+        "molecular",
+        help="Inspect local AnnData, Xenium or Visium HD data without creating a study",
+        description="Inspect a file first. Search by name, then read one exact feature ID "
+        "with --feature. Use --json for all rows.",
+    )
+    molecular.add_argument(
+        "file",
+        help="Sparse .h5ad, XOA 3.0 .zip, comparison .json, Visium HD .h5 or Loci region .zarr",
+    )
+    molecular.add_argument(
+        "--center",
+        action=_MolecularSelector,
+        help="Read a field around this exact cell ID in a full Xenium section",
+    )
+    molecular.add_argument(
+        "--verify-source",
+        action=_MolecularSelector,
+        metavar="FILE",
+        help="Check a saved Xenium comparison or Visium HD region against its original ZIP or H5",
+    )
+    molecular.add_argument(
+        "--changes",
+        action="store_true",
+        help="Include changed detection IDs, assignments, quality and XYZ in a comparison",
+    )
+    molecular.add_argument(
+        "--matrix",
+        action=_MolecularSelector,
+        help="AnnData matrix, required for feature queries if several are present",
+    )
+    molecular.add_argument(
+        "--sha256",
+        action=_MolecularSelector,
+        help="Require the exact source digest from a previous inspection",
+    )
+    selection = molecular.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--search", action=_MolecularSelector, help="Find feature IDs by name or ID"
+    )
+    selection.add_argument(
+        "--feature",
+        action=_MolecularSelector,
+        help="Read exactly this feature ID for all observations or cells",
+    )
+    molecular.add_argument(
+        "--region",
+        nargs=4,
+        type=int,
+        action=_MolecularSelector,
+        metavar=("X", "Y", "WIDTH", "HEIGHT"),
+        help="With --feature ID, measure a Visium HD rectangle in 2 µm squares. "
+        "Zero-based X and Y from top left, up to 512 on each side.",
+    )
+    outputs = molecular.add_mutually_exclusive_group()
+    outputs.add_argument(
+        "--spatialdata",
+        action=_MolecularSelector,
+        metavar="NEW.zarr",
+        help="Export a Visium HD region as four calibrated SpatialData images",
+    )
+    outputs.add_argument(
+        "--counts-csv",
+        action=_MolecularSelector,
+        metavar="NEW.csv",
+        help="Export the Visium HD region counts for all three bin sizes",
+    )
+    rows = molecular.add_mutually_exclusive_group()
+    rows.add_argument(
+        "--id",
+        dest="row_id",
+        action=_MolecularSelector,
+        help="With --feature, match one exact observation or cell ID",
+    )
+    rows.add_argument(
+        "--barcode",
+        action=_MolecularSelector,
+        help="With --feature, show every AnnData row with the exact barcode",
+    )
     storage = sub.add_parser("storage", help="Inspect the storage used by a native study")
     storage.add_argument("--project", required=True, help="Absolute native study directory")
     export = sub.add_parser("export-study", help="Export a portable study ZIP")
@@ -106,6 +208,11 @@ def parser() -> argparse.ArgumentParser:
         "--include-indexed-crops",
         action="store_true",
         help="Include saved raw crops, labels and indexed measurements",
+    )
+    export.add_argument(
+        "--include-boundary-fields",
+        action="store_true",
+        help="Include saved field images, masks, detections and comparison notes",
     )
     restore = sub.add_parser("import-study", help="Restore a portable ZIP to a new local study")
     restore.add_argument("--archive", required=True)
@@ -161,8 +268,17 @@ def parser() -> argparse.ArgumentParser:
         "model_id",
         nargs="?",
         metavar="ID_OR_QUERY",
-        help="Exact Model Zoo profile ID or a quoted task search",
+        help="Exact profile or checkpoint ID for models, or a quoted task search for tools",
     )
+    guide.add_argument(
+        "--find",
+        nargs="?",
+        const="",
+        metavar="QUERY",
+        help="Browse models, search tasks or use an exact model or variant ID for instructions",
+    )
+    guide.add_argument("--limit", type=int, help="Models per --find page (1–10, default 5)")
+    guide.add_argument("--offset", type=int, help="First --find match, starting at zero")
     example = sub.add_parser(
         "example", help="Print an authored recipe request as JSON; never run it"
     )
@@ -200,8 +316,12 @@ def parser() -> argparse.ArgumentParser:
   discover [QUERY]     Search the operation catalog
   operation NAME       Read an exact invocation route
   guide tools [QUERY]  Find desktop tasks and related engine operations
+  molecular FILE       Inspect AnnData, Xenium or Visium HD and measure markers
+  cytometry FILE       Inspect an FCS sample, replay gates or export measurements
+  instrument inspect   Read a plate export or NanoDrop One summary, spectrum or pair
   guide recipe         Read authored recipe structure and units
-  guide models [ID]    List Model Zoo profiles or read one model’s inputs and output
+  guide models --find [QUERY]  Search models or read usage for an exact variant ID
+  guide models [ID]    List profiles or inspect an exact profile or checkpoint ID
   examples / example   List or print authored editable requests
 
 Study
@@ -252,6 +372,16 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
             args.runtime_archive,
             args.destination,
         )
+    if args.command == "instrument":
+        return cli_instrument.execute(args)
+    if args.command == "cytometry":
+        from .cytometry_session import inspect_cli
+
+        return inspect_cli(args)
+    if args.command == "molecular":
+        from .cli_molecular import inspect_file
+
+        return inspect_file(args)
     if args.command == "storage":
         from .study_storage import inventory
 
@@ -265,6 +395,7 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
             args.destination,
             include_cytassist=args.include_cytassist_originals,
             include_indexed=args.include_indexed_crops,
+            include_boundary_fields=args.include_boundary_fields,
         )
     if args.command == "import-study":
         from .research_interchange import import_project
@@ -342,6 +473,18 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
         }
     if args.command == "logo":
         return {"schema": "loci.cli-logo/v1", "mark": logo_frame()}
+    if args.command == "guide" and any(
+        value is not None for value in (args.find, args.limit, args.offset)
+    ):
+        if args.topic != "models" or args.find is None or args.model_id is not None:
+            raise ValueError("Use loci guide models --find [QUERY] [--limit N] [--offset N].")
+        from .model_discovery import find_models
+
+        return find_models(
+            args.find,
+            limit=5 if args.limit is None else args.limit,
+            offset=0 if args.offset is None else args.offset,
+        )
     if args.command == "guide" and args.topic == "tools":
         from .workbench_guide import workbench_guide
 
@@ -349,7 +492,7 @@ def _friendly_execute(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "guide" and args.topic == "models":
         from .model_guide import model_guide
 
-        return model_guide(args.model_id)
+        return model_guide(args.model_id, allow_checkpoint=True)
     if args.command == "guide" and args.model_id is not None:
         raise ValueError("A model ID applies only to loci guide models.")
     if args.command in {"guide", "example"}:
@@ -467,6 +610,8 @@ def main(argv: list[str] | None = None) -> int:
         "import-labels",
         "usam-handoff",
         "convert-image",
+        "molecular",
+        "cytometry",
         "execute",
         "submit",
         "run",
@@ -546,7 +691,11 @@ def main(argv: list[str] | None = None) -> int:
             type(exc).__name__,
             str(exc),
             machine,
-            "Inspect loci jobs/sources --project YOUR_STUDY; use loci COMMAND --help for inputs.",
+            "Use loci molecular FILE to inspect the available matrices and source digest."
+            if args.command == "molecular"
+            else "Use loci cytometry FILE --json to inspect channels and the source digest."
+            if args.command == "cytometry"
+            else "Inspect loci jobs/sources --project YOUR_STUDY or use loci COMMAND --help.",
         )
         return 1
 

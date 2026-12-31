@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
-import { closeSettings, openSettings } from './settings-qa-helpers.mjs';
+import { closeSettings, openSettings, selectSettingsTheme } from './settings-qa-helpers.mjs';
 import { selectWorkbenchTool } from './workbench-qa-helpers.mjs';
 
 const appPath = process.env.LOCI_PACKAGED_APP;
@@ -57,7 +57,7 @@ try {
   await page.locator(`button[data-result-id="${result.id}"]`).click();
   await selectWorkbenchTool(page, 'Population');
   const panel = page.getByRole('region', { name: 'Object population explorer', exact: true });
-  await panel.getByText(`${result.object_count} of ${result.object_count} objects match.`, { exact: true }).waitFor();
+  await panel.getByText(`${result.object_count} objects`, { exact: true }).waitFor();
   await page.waitForFunction((id) => document.querySelector(`[data-viewer-source="${id}"]`)?.getAttribute('data-prepared') === 'true', source.id);
   assert.equal(await page.locator('.result-source-count').textContent(), `${result.object_count} objects`);
   await page.screenshot({ path: path.join(output, '01-real-population.png') });
@@ -141,7 +141,7 @@ try {
   await panel.getByText('No finite Area values match these ranges.', { exact: true }).waitFor();
   await page.screenshot({ path: path.join(output, '04-empty-filter-selected-retained.png') });
   await panel.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await panel.getByText(`${result.object_count} of ${result.object_count} objects match.`, { exact: true }).waitFor();
+  await panel.getByText(`${result.object_count} objects`, { exact: true }).waitFor();
   await panel.getByLabel('Population sort metric', { exact: true }).selectOption('label');
   await panel.getByLabel('Population sort direction', { exact: true }).selectOption('desc');
   const reversed = await query({ sort: { metric: 'label', direction: 'desc' } });
@@ -149,7 +149,7 @@ try {
   const revision = snapshot.results.find((item) => item.source_id === source.id && item.id !== result.id);
   assert.ok(revision, 'Compare independently segmented results of the same real field.');
   await page.locator(`button[data-result-id="${revision.id}"]`).click();
-  await panel.getByText(`${revision.object_count} of ${revision.object_count} objects match.`, { exact: true }).waitFor();
+  await panel.getByText(`${revision.object_count} objects`, { exact: true }).waitFor();
   assert.equal(await panel.getByLabel('Selected population object').count(), 0);
   assert.equal(await panel.getByLabel('Population sort metric').inputValue(), 'label');
   assert.equal(await panel.getByLabel('Population sort direction').inputValue(), 'asc');
@@ -159,7 +159,7 @@ try {
     const settings = await openSettings(app, page);
     const { dialog } = settings;
     await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-    await dialog.getByLabel('Application theme', { exact: true }).selectOption(theme);
+    await selectSettingsTheme(dialog, theme);
     if (theme === 'paper') await dialog.getByRole('radio', { name: 'Large', exact: true }).click();
     await closeSettings(settings, 'Close settings');
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme &&

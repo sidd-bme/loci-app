@@ -8,8 +8,12 @@ listing an action grants no permission to execute it.
 from __future__ import annotations
 
 import copy
+import json
+from functools import cache
+from importlib.resources import files
 from typing import Any
 
+from . import agent_zoo_spec
 from .profiles import (
     CELLPOSE_PROFILE_ID,
     CELLPOSE_SETTINGS_CONTRACT,
@@ -146,6 +150,49 @@ REQUESTS = {
             "offset": {"type": "integer", "minimum": 0, "maximum": 2**31 - 1},
         },
         ["table_id"],
+    ),
+    "specialist_predict": _object(
+        {
+            "model_id": TEXT,
+            "source_id": ID,
+            "source_sha256": SHA,
+            "series": INDEX,
+            "selection": _object(
+                {
+                    **{k: INDEX for k in ("x", "y", "t", "z", "z_stop", "c")},
+                    "width": {"type": "integer", "minimum": 1},
+                    "height": {"type": "integer", "minimum": 1},
+                    "level": {"const": 0},
+                },
+                ["x", "y", "t", "z", "c", "width", "height", "level"],
+            ),
+            "invert": {"type": "boolean"},
+            "declared_stain": {"const": "hematoxylin-eosin"},
+            "declared_specimen": {"enum": sorted(set(agent_zoo_spec.SPECIMENS.values()))},
+        },
+        ["source_id", "source_sha256", "series", "selection", "model_id", "invert"],
+    ),
+    "cell_painting_profile": _object(
+        {
+            **BOUND,
+            "channel_indices": _array({"type": "integer", "minimum": 0, "maximum": 4}, 5, 5),
+            "reference_label": {"type": "integer", "minimum": 1, "maximum": 2**31 - 1},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 25},
+        },
+        [*BOUND, "channel_indices", "reference_label"],
+    ),
+    "nimbus_score": _object(
+        {
+            **BOUND,
+            "channel": INDEX,
+            "single_field_dataset": {"type": "boolean", "const": True},
+            "offset": INDEX,
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+        },
+        [*BOUND, "channel", "single_field_dataset"],
+    ),
+    "trackastra_compare": _object(
+        {**BOUND, "offset": INDEX, "limit": {"type": "integer", "minimum": 1, "maximum": 25}}
     ),
     "cellpose_model_status": _object({}),
     "cellpose_adopt": _object({"preview_id": ID, "preview_sha256": SHA}),
@@ -313,6 +360,7 @@ REQUESTS = {
                 "enum": [
                     "summary",
                     "matches",
+                    "changed_matches",
                     "unmatched_reference",
                     "unmatched_prediction",
                     "locate",
@@ -343,9 +391,13 @@ REQUESTS = {
             **BOUND,
             "signal_channel": {"type": "integer", "minimum": 0, "maximum": 255},
             "radius_px": {"type": "number", "exclusiveMinimum": 0, "maximum": 128},
+            "radius_um": {"type": "number", "exclusiveMinimum": 0, "maximum": 1e9},
+            "background_offset": {"type": "number", "minimum": 0, "maximum": 1e30},
+            "min_adjusted_ring_mean": {"type": "number", "exclusiveMinimum": 0, "maximum": 1e30},
             "working_bytes": MEMORY,
             "control": TEXT,
-        }
+        },
+        [*BOUND, "signal_channel", "working_bytes", "control"],
     ),
     "correction_info": _object({**BOUND, "label": LABEL, "plane": PLANE, "index": INDEX}, BOUND),
     "correct_result": _object(
@@ -374,6 +426,8 @@ REQUESTS = {
     "puncta_run": _object(
         {
             **SOURCE,
+            "output": {"enum": ["centers"]},
+            "expected_preview_sha256": SHA,
             "sigma": NUMBER,
             "response_threshold": NUMBER,
             "raw_threshold": NUMBER,
@@ -440,6 +494,9 @@ REQUESTS = {
             "max_distance": NUMBER,
             "max_gap_frames": INDEX,
             "ambiguity_distance": NUMBER,
+            "distance_mode": {"enum": ["fixed", "time-aware"]},
+            "max_speed": NUMBER,
+            "max_gap_seconds": NUMBER,
             "registration": _object(
                 {
                     "method": {"enum": ["none", "translation"]},
@@ -450,7 +507,7 @@ REQUESTS = {
             ),
             "working_bytes": MEMORY,
         },
-        ["frames", "time_declaration", "max_distance"],
+        ["frames", "time_declaration"],
     ),
     "spotiflow_object_counts": _object(
         {
@@ -652,7 +709,12 @@ REQUESTS.update(
             [*BOUND, "group_id"],
         ),
         "study_summary": _object(
-            {"result_ids": _array(ID, 1, 100), "value": {"const": "measure"}}, ["result_ids"]
+            {
+                "result_ids": _array(ID, 1, 100),
+                "value": {"const": "measure"},
+                "purpose": {"enum": ["reviewed", "provisional"]},
+            },
+            ["result_ids"],
         ),
         "intensity_catalog": _object({"result_ids": _array(ID, 1, 100)}),
         "intensity_preview": _object(
@@ -836,8 +898,14 @@ REQUESTS.update(
 
 # Explicit execution membership is deliberate: a new native operation gains no
 # agent authority by changing its mutates flag or joining a general dispatcher.
+REQUESTS.update(agent_zoo_spec.requests())
+REQUESTS[agent_zoo_spec.PROMPTS] = _object({"source_id": ID, "model_id": TEXT})
 READ_ACTIONS = frozenset(
     {
+        agent_zoo_spec.PROMPTS,
+        "nimbus_score",
+        "cell_painting_profile",
+        "trackastra_compare",
         "tissue_model_profiles",
         "tissue_model_status",
         "describe_result",
@@ -889,6 +957,7 @@ READ_ACTIONS = frozenset(
 )
 PREVIEW_ACTIONS = frozenset(
     {
+        *agent_zoo_spec.PREVIEWS,
         "workflow_preview",
         "exploration_preview",
         "exploration_compare",
@@ -899,6 +968,8 @@ PREVIEW_ACTIONS = frozenset(
 )
 PUBLICATION_ACTIONS = frozenset(
     {
+        *(agent_zoo_spec.NATIVE_TASKS - agent_zoo_spec.PREVIEWS),
+        "specialist_predict",
         "tissue_model_run",
         "cellpose_adopt",
         "model_run",
@@ -962,13 +1033,27 @@ def _execution_contract(name):
     }
 
 
-def operation_catalog():
+@cache
+def _discovery_models():
+    """Static public pins. No adapters or numerical libraries on startup."""
+    guide = files("loci_engine").joinpath("workbench_guide.json")
+    return json.loads(guide.read_text(encoding="utf-8"))["agent_models"]
+
+
+def operation_catalog(*, include_model_bindings=True):
+    """The static inventory omits checkpoint identities and their runtime imports."""
+    models = _discovery_models() if include_model_bindings else {}
     return {
         name: {
             **value,
             **(
                 {
                     "agent_execution": "read" if name in READ_ACTIONS else "task",
+                    **(
+                        {"agent_models": [model.copy() for model in models[name]]}
+                        if name in models
+                        else {}
+                    ),
                     **_execution_contract(name),
                 }
                 if name in ACTION_NAMES
@@ -997,7 +1082,7 @@ def action_guide(operation: str | None = None) -> dict[str, Any]:
                     else "saved-comparison-receipt"
                     if name == "exploration_compare"
                     else "saved-model-preview-receipt"
-                    if name in {"model_preview", "cellpose_preview"}
+                    if name in {"model_preview", "cellpose_preview", *agent_zoo_spec.PREVIEWS}
                     else "none"
                     if name in READ_ACTIONS or name in PREVIEW_ACTIONS
                     else "saved-wound-report"
@@ -1010,6 +1095,7 @@ def action_guide(operation: str | None = None) -> dict[str, Any]:
                     "explicit-action",
                     "all-response-disclosures",
                     "every-input-source-selection",
+                    *(["pinned-zoo-model-and-runtime"] if name in agent_zoo_spec.ACTIONS else []),
                     *(
                         ["pinned-saved-table-sha256"]
                         if name == "experiment_observations_get"

@@ -5,7 +5,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { selectResultSection, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile), root = path.resolve(import.meta.dirname,"../..");
@@ -36,8 +36,8 @@ async function selectResult(name) {
   assert.equal(selected.revision_hash,value.revision_hash);
   const kind=selected.schema==="loci.research-result/v2"?"indexed":"ordinary";
   if(kind==="ordinary") assert.equal(await page.getByRole("group",{name:"Result sections",exact:true})
-    .getByRole("button",{name:"Review",exact:true}).getAttribute("aria-pressed"),"true","New result selection must enter Review");
-  await selectResultSection(page,"Export",kind);
+    .getByRole("button",{name:"Details",exact:true}).getAttribute("aria-pressed"),"true","New result selection must enter Details");
+  await selectResultSection(page,"Export",kind,{bundle:false});
   await panel().waitFor();
   await panel().getByLabel("Data export result scope",{exact:true}).selectOption("current");
   await panel().getByLabel("Data export object scope",{exact:true}).selectOption("all");
@@ -50,7 +50,7 @@ async function workerMemory(){try{const ids=(await run("pgrep",["-f",path.join(b
 async function exported(name){const target=await destination(name),started=performance.now(),samples=[];let monitoring=true;const monitor=(async()=>{while(monitoring){samples.push({elapsed_ms:performance.now()-started,processes:await workerMemory()});await new Promise(resolve=>setTimeout(resolve,100));}})();try{await panel().getByRole("button",{name:"Export data package…",exact:true}).click();await panel().getByText(new RegExp("^Saved "+name+",")).waitFor({timeout:120000});await fs.access(path.join(target,"manifest.json"));packages[name]=target;return target;}finally{monitoring=false;await monitor;observations.exports??={};observations.exports[name]={elapsed_ms:performance.now()-started,worker_rss_samples:samples,peak_aggregate_worker_rss_kib:Math.max(0,...samples.map(sample=>sample.processes.reduce((sum,process)=>sum+process.rss_kib,0))),electron_process_metrics:await app.evaluate(({app})=>app.getAppMetrics())};}}
 async function oracle(mode,target){return JSON.parse((await run(python,[fixtureScript,"verify","--manifest",setup.manifest,"--mode",mode,"--package",target],{cwd:root,timeout:60000,maxBuffer:4*1024**2})).stdout);}
 async function readers(target){const py=await run(python,["-B",path.join(target,"read_data.py"),target],{cwd:root,timeout:60000,maxBuffer:4*1024**2});const r=await run("Rscript",[path.join(target,"read_data.R"),target],{cwd:root,timeout:60000,maxBuffer:4*1024**2});return {python:py.stdout,r:r.stdout};}
-async function launch(){app=await electron.launch({executablePath:executable,args:["--user-data-dir="+path.join(runRoot,"user-data")],cwd:path.join(root,"desktop"),timeout:120000});page=await app.firstWindow();if(process.env.LOCI_QA_BACKGROUND==="1")await app.evaluate(({app,BrowserWindow})=>{for(const win of BrowserWindow.getAllWindows()){win.setFocusable(false);win.blur();}app.hide();});await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setBounds({width:1440,height:940}));await app.evaluate(({dialog},study)=>{dialog.showOpenDialog=async(...args)=>args.at(-1)?.title==="Open research study"?{canceled:false,filePaths:[study]}:{canceled:true,filePaths:[]};dialog.showSaveDialog=async(...args)=>args.at(-1)?.title==="Export scientific data package"?{canceled:false,filePath:globalThis.scientificExportDestination}:{canceled:true};dialog.showMessageBox=async()=>({response:0,checkboxChecked:false});},setup.study_path);}
+async function launch(){app=await electron.launch({executablePath:executable,args:["--user-data-dir="+path.join(runRoot,"user-data")],cwd:path.join(root,"desktop"),timeout:120000});page=await app.firstWindow();if(process.env.LOCI_QA_BACKGROUND==="1")await app.evaluate(({app,BrowserWindow})=>{for(const win of BrowserWindow.getAllWindows()){win.setFocusable(false);win.blur();}app.hide();});await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setBounds({width:1440,height:940}));await app.evaluate(({dialog},study)=>{dialog.showOpenDialog=async(...args)=>args.at(-1)?.title==="Open research study"?{canceled:false,filePaths:[study]}:{canceled:true,filePaths:[]};dialog.showSaveDialog=async(...args)=>args.at(-1)?.title==="Export scientific data package"&&globalThis.scientificExportDestination?{canceled:false,filePath:globalThis.scientificExportDestination}:{canceled:true};dialog.showMessageBox=async()=>({response:0,checkboxChecked:false});},setup.study_path);}
 try{
   await launch();await page.getByRole("button",{name:"Open study",exact:true}).click();
   await waitForSnapshot(page,value=>Object.values(fixture.results).every(result=>value?.results?.some(item=>item.id===result.result_id)),"authored exact result revisions");
@@ -80,8 +80,8 @@ try{
   assert.deepEqual(JSON.parse(await panel().getByLabel("Exact prepared export bindings",{exact:true}).textContent()),exactPrepared);
   await retainedExportPanel.dispose();
   assertions.focus_layout_retains_mounted_exact_prepared_export=true;
-  await selectResultSection(page,"Review");
-  const review=page.getByRole("region",{name:"Review result",exact:true});
+  await selectResultSection(page,"Details");
+  const review=page.getByRole("region",{name:"Result details",exact:true});
   await review.getByRole("heading",{name:"Quantitative summary",exact:true}).waitFor();
   assert.equal(await panel().count(),0,"Review must not mount export configuration or its effects");
   assert.equal(await review.locator("details.research-preview-rows").evaluate(element=>element.open),false);
@@ -89,13 +89,17 @@ try{
     assert.equal(await review.getByText(name,{exact:true}).evaluate(element=>element.closest("details").open),false);
   const sourceIdentity=review.locator("details.research-result-details");
   assert.equal(await sourceIdentity.getByText(fixture.results.A.revision_hash,{exact:true}).count(),1);
-  await selectResultSection(page,"Export");
+  await selectResultSection(page,"Export","ordinary",{bundle:false});
   assert.equal(await panel().getByLabel("Data export result scope",{exact:true}).inputValue(),"current");
   assert.equal(await panel().getByLabel("Data export purpose",{exact:true}).inputValue(),"reviewed");
   assert.equal(await panel().getByRole("heading",{name:"Prepared scope",exact:true}).count(),0);
-  assert.equal(await panel().getByRole("button",{name:"Export data package…",exact:true}).isEnabled(),false);
-  await prepared();
+  // The initial preview has been discarded. Direct export must prepare the
+  // exact same revision again, even when the native destination is cancelled.
+  await panel().getByRole("button",{name:"Export data package…",exact:true}).click();
+  await panel().getByText("Destination selection cancelled. The preview is ready to export.",{exact:true}).waitFor();
+  await panel().getByRole("heading",{name:"Prepared scope",exact:true}).waitFor();
   assert.deepEqual(JSON.parse(await panel().getByLabel("Exact prepared export bindings",{exact:true}).textContent()),exactPrepared);
+  assert.equal((await fs.readdir(runRoot)).some(name=>name.startsWith(".loci-data-")),false);
   assertions.review_export_roundtrip_retains_draft_requires_fresh_exact_preview=true;
   await panel().getByRole("region",{name:/^Data preview for/}).first().scrollIntoViewIfNeeded();await shot("01b-reviewed-exact-table");
   const reviewed=await exported("reviewed-A"); observations.reviewed=await oracle("reviewedA",reviewed);observations.readers=await readers(reviewed);
@@ -105,8 +109,11 @@ try{
   await prepared();await shot("02-overlapping-groups-preview");
   observations.group_union=await oracle("A-groupunion",await exported("group-union"));
   assertions.reviewed_csv_and_complete_overlap=true;
-  await selectResult("B");await panel().getByRole("button",{name:"Preview data",exact:true}).click();
-  await panel().getByRole("alert").filter({hasText:"Review all selected revisions or choose provisional data."}).waitFor();await shot("03-pending-review-blocked");
+  await selectResult("B");
+  assert.equal(await panel().getByRole("button",{name:"Preview data",exact:true}).count(),0);
+  assert.equal(await panel().getByRole("button",{name:"Export data package…",exact:true}).count(),0);
+  await panel().getByText("Reviewed export requires researcher approval for each selected result.",{exact:true}).waitFor();
+  await shot("03-pending-review-blocked");
   await panel().getByRole("button",{name:"Use provisional data",exact:true}).click();
   assert.equal(await panel().getByLabel("Data export purpose",{exact:true}).inputValue(),"provisional");
   assert.deepEqual((await snapshot()).results.find(row=>row.id===fixture.results.B.result_id).review??null,observations.initial_review[fixture.results.B.result_id]);
@@ -151,9 +158,9 @@ try{
   await shot("04c-inspect-retains-study-groups-review");
   assertions.exact_inspect_study_group_draft_tab_return_and_no_review_bypass=true;
   await selectResult("C");await panel().getByLabel("Data export purpose",{exact:true}).selectOption("provisional");await prepared();
-  await panel().getByText("This scope contains zero objects. The package will retain its empty tables, schemas and provenance.",{exact:true}).waitFor();
+  await panel().getByText("This scope contains zero objects. Empty tables keep their schemas and provenance.",{exact:true}).waitFor();
   const empty=await exported("empty-data");const emptySchema=JSON.parse(await fs.readFile(path.join(empty,"schema.json"),"utf8"));assert.equal(emptySchema.tables["objects.csv"].row_count,0);await readers(empty);
-  await panel().getByText("This scope contains zero objects. The package will retain its empty tables, schemas and provenance.",{exact:true}).scrollIntoViewIfNeeded();await shot("05-zero-objects-export");assertions.empty_schema_package=true;
+  await panel().getByText("This scope contains zero objects. Empty tables keep their schemas and provenance.",{exact:true}).scrollIntoViewIfNeeded();await shot("05-zero-objects-export");assertions.empty_schema_package=true;
   await selectResult("D");
   for (const route of ["panel", "jobs"]) {
     await prepared(); const cancelledDestination=await destination("cancelled-large-"+route);
@@ -195,7 +202,17 @@ try{
   observations.post_publication_cancel={job_id:completedJob.id,state:lateCancellation.state,receipt_still_visible:true,manifest_unchanged:true};
   assertions.post_publication_cancel_preserves_success_and_receipt=true;
   // Native no-replace error then recovery, while retaining the existing package.
-  const priorManifest=await hash(path.join(large,"manifest.json"));await destination("large-600");await panel().getByRole("button",{name:"Export data package…",exact:true}).click();
+  const priorManifest=await hash(path.join(large,"manifest.json"));
+  assert.equal(await panel().getByRole("button",{name:"Preview data",exact:true}).count(),0);
+  assert.equal(await panel().getByRole("heading",{name:"Exported scope",exact:true}).count(),0);
+  const verifyFiles=panel().getByText("Saved files & verification",{exact:true});
+  await verifyFiles.click();
+  await panel().getByRole("heading",{name:"Exported scope",exact:true}).waitFor();
+  await panel().getByText(priorManifest,{exact:true}).waitFor();
+  await verifyFiles.click();
+  assertions.compact_receipt_expands_to_verified_manifest=true;
+  await destination("large-600");
+  await panel().getByRole("button",{name:"Export again…",exact:true}).click();
   const destinationError=panel().getByRole("alert").filter({hasText:/absent|overwrite|already exists/});
   await destinationError.waitFor();await destinationError.scrollIntoViewIfNeeded();
   assert.equal(/invoking remote|loci-research/.test(await destinationError.innerText()),false);
@@ -209,7 +226,7 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   const settings = await openSettings(app, page);
   await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-  await settings.dialog.getByLabel("Application theme", { exact: true }).selectOption("paper");
+  await selectSettingsTheme(settings, "paper");
   await closeSettings(settings, "Close settings");
   await page.waitForFunction(() => document.documentElement.dataset.theme === "paper");
   await shot("09-laptop-paper");await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setBounds({width:1600,height:1000}));await shot("10-large-paper");

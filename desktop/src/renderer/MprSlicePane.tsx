@@ -156,7 +156,8 @@ export function MprSlicePane({ payload, values, plane, crosshair, transfers, exp
     </div>
     <footer className="mpr-pane-footer" aria-label={`${plane.label} sampling`}>
       <span title={`Raw data uses linear interpolation at display level ${payload.level}`}>Raw: linear, L{payload.level}</span>
-      {labels && <span title="Label IDs use nearest native sampling">Labels: native</span>}
+      {labels && labelStyle?.visible && labelStyle.opacity > 0 && (!labelStyle.selected_only || selectedLabel !== null) &&
+        <span title="Label IDs use nearest native sampling">Labels: native</span>}
     </footer>
   </section>;
 }

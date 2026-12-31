@@ -36,7 +36,7 @@ def sha(file):
 def generated_server(bundle, worker):
     config = bundle / "codex-workspace/.codex/config.toml"
     policy = (bundle / "agent-policy.json").resolve(strict=True)
-    servers = tomllib.loads(config.read_text())["mcp_servers"]
+    servers = tomllib.loads(config.read_text(encoding="utf-8"))["mcp_servers"]
     digest = sha(policy)
     assert set(servers) == {"loci-research-" + digest[:12]}
     server = next(iter(servers.values()))
@@ -78,6 +78,73 @@ def denied(response, *reasons):
     assert not any(c in prefix for c in ("/", "\\", "\n")), "Unexpected denial detail"
 
 
+async def verify_table_only(
+    session, policy, bundle, policy_sha, digest, original, other
+):
+    assert policy["schema"] == "loci.agent-policy/v10"
+    assert policy["delegation"]["result_scope"] == "saved-table"
+    assert policy["delegation"]["client_id"] == "codex"
+    assert policy["actions"] == [ACTION] and policy["export"] is None
+    for key in (
+        "sources",
+        "recipes",
+        "model_packages",
+        "runtimes",
+        "remote_grants",
+        "experimental_recipes",
+    ):
+        assert policy[key] == []
+    assert not (bundle / "approved-request.json").exists()
+    assert digest in (bundle / "codex-workspace/AGENTS.md").read_text(encoding="utf-8")
+    ops = ["inspect_action", "validate_action"]
+    assert policy["operations"] == ops and policy["disclosures"] == ["measurements"]
+    names = {"catalog", *ops}
+    tools = await session.list_tools()
+    assert not tools.next_cursor
+    assert sorted(t.name for t in tools.tools) == sorted(names)
+    resources = await session.list_resources()
+    templates = await session.list_resource_templates()
+    assert not resources.resources and not resources.next_cursor
+    assert not templates.resource_templates and not templates.next_cursor
+    catalog = public_value(await session.call_tool("catalog", {}))
+    assert (
+        catalog["dataset_contents_included"] is False and catalog["operation"] == ACTION
+    )
+    assert sorted(t["name"] for t in catalog["tools"]) == sorted(names)
+    assert catalog["policy"] == {
+        "sha256": policy_sha,
+        "saved_table_sha256": digest,
+        "disclosures": ["measurements"],
+        "operations": ops,
+    }
+    request = {"operation": ACTION, "request": {"table_id": original, "limit": 1}}
+    ok = public_value(await session.call_tool("validate_action", request))
+    assert ok["authorized"] is True and "rows" not in ok
+    denials = 0
+    for tool in ops:
+        for operation, payload in (
+            (ACTION, {"table_id": other}),
+            ("experiment_observations_list", {}),
+            ("model_list", {}),
+        ):
+            arguments = {"operation": operation, "request": payload}
+            denied(await session.call_tool(tool, arguments), REFUSAL)
+            denials += 1
+    for tool in ("source_image", "submit_action", "export_result"):
+        denied(
+            await session.call_tool(tool, {}), "Only saved record reads are granted."
+        )
+        denials += 1
+    return {
+        "tools": sorted(names),
+        "no_resources": True,
+        "no_templates": True,
+        "denials": denials,
+        "policy_schema": policy["schema"],
+        "validated_without_rows": True,
+    }
+
+
 async def verify(args):
     server, policy, record = generated_server(args.bundle, args.worker)
     native = load(args.output / "table-original.json")
@@ -112,10 +179,26 @@ async def verify(args):
 
         digest = load(args.output / "plot-original.json")["report_hash"]
         assert digest[:32] == original and policy["saved_table_sha256"] == digest
-        assert (
-            policy["schema"] == "loci.agent-policy/v9" and ACTION in policy["actions"]
-        )
-        assert original in (args.bundle / "codex-workspace/AGENTS.md").read_text()
+        if args.phase == "table-only":
+            record.update(
+                await verify_table_only(
+                    session,
+                    policy,
+                    args.bundle,
+                    record["policy_sha256"],
+                    digest,
+                    original,
+                    corrected["table_id"],
+                )
+            )
+        else:
+            assert (
+                policy["schema"] == "loci.agent-policy/v9"
+                and ACTION in policy["actions"]
+            )
+            assert original in (args.bundle / "codex-workspace/AGENTS.md").read_text(
+                encoding="utf-8"
+            )
         oracle_fields = load(args.output / "oracle-original.json")["fields"]
         expected = {
             (
@@ -194,7 +277,9 @@ async def verify(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("preflight", "default", "selected"))
+    parser.add_argument(
+        "phase", choices=("preflight", "default", "selected", "table-only")
+    )
     for name in ("output", "bundle", "worker"):
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()

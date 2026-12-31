@@ -15,7 +15,7 @@ import {
   isDirectExecution, isPathInside, modelQaEnvironment, resolvePackagedAppLayout, verifyWindowsClient,
 } from "../../scripts/packaged-qa-platform.mjs";
 import { parseDevelopmentBuildIdentity } from "../src/main/build-identity.ts";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { installAtlasPickers } from "./model-atlas-qa-helpers.mjs";
 import {
   close, dialogCalls, launch, plainDirectory, plainFile, projectRoot, requiredPath, sha256,
@@ -170,7 +170,7 @@ async function inspectLayouts(root, panel) {
   const setTheme = async theme => {
     const settings = await openSettings(app, page);
     await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-    await settings.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption(theme);
+    await selectSettingsTheme(settings, theme);
     await closeSettings(settings, "Close settings");
     await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme);
   };

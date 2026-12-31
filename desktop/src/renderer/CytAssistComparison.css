@@ -24,16 +24,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 12px 16px;
+  padding: 8px 16px;
   background: var(--graphite-900);
   border-bottom: 1px solid var(--line);
 }
 
+.cytassist-comparison-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .cytassist-comparison-heading h2 { margin: 0; font-size: var(--type-xl); }
-.cytassist-comparison-heading p { margin: 2px 0 0; font-size: var(--type-sm); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.cytassist-comparison-heading p { margin: 0; font-size: var(--type-sm); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .cytassist-comparison-heading button { display: inline-flex; gap: 6px; align-items: center; }
 
-.cytassist-comparison-body { display: grid; gap: 10px; padding: 12px 16px 16px; }
+.cytassist-comparison-body { display: grid; gap: 8px; padding: 8px 16px 16px; }
 
 .cytassist-comparison-controls {
   display: flex;
@@ -43,8 +44,8 @@
   font-size: var(--type-sm);
 }
 
-.cytassist-comparison-controls label { display: flex; align-items: center; gap: 6px; }
-.cytassist-comparison-controls input[type="range"] { width: 78px; }
+.cytassist-comparison-controls > label { display: flex; align-items: center; gap: 6px; }
+.cytassist-comparison-controls > label input[type="range"] { width: 78px; }
 
 .cytassist-comparison select,
 .cytassist-comparison-lookup input {
@@ -65,8 +66,8 @@
 
 .cytassist-comparison :is(button, summary) { min-height: 28px; }
 .cytassist-comparison summary { cursor: pointer; align-content: center; color: var(--ink-secondary); }
-.cytassist-comparison-selection { font-size: var(--type-sm); }
-.cytassist-comparison-selection[open] { display: grid; gap: 8px; }
+.cytassist-comparison-selection { margin-inline-start: auto; min-width: 0; }
+.cytassist-comparison-selection[open] { flex-basis: 100%; display: grid; gap: 8px; }
 .cytassist-comparison-selection .cytassist-row input { max-width: 370px; }
 
 .cytassist-comparison-grid-view {
@@ -89,8 +90,8 @@
 .cytassist-comparison-pane figcaption {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 9px;
+  align-items: center;
+  gap: 5px 9px;
   padding: 7px 10px;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
@@ -127,21 +128,52 @@
 .cytassist-comparison-counts dt { color: var(--ink-secondary); font-size: var(--type-xs); }
 .cytassist-comparison-counts dd { margin: 0; font-weight: 600; }
 
+.cytassist-colorbar {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(
+    90deg,
+    rgb(68, 1, 84) 0%,
+    rgb(59, 82, 139) 25%,
+    rgb(33, 145, 140) 50%,
+    rgb(94, 201, 98) 75%,
+    rgb(253, 231, 37) 100%
+  );
+}
+
+.cytassist-colorbar-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .cytassist-comparison-legend { display: grid; gap: 3px; }
 .cytassist-comparison-legend .cytassist-colorbar { height: 6px; }
-.cytassist-comparison-lookup { display: flex; gap: 6px; }
-.cytassist-comparison-lookup input { width: min(100%, 225px); }
+.cytassist-comparison-lookup {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.cytassist-comparison-lookup input { width: 22ch; min-height: 28px; }
 .cytassist-comparison-spot {
   display: flex;
+  flex-basis: 100%;
   flex-wrap: wrap;
+  align-content: center;
   align-items: baseline;
   gap: 3px 8px;
-  min-height: 1.25em;
+  /* Leave room for the normalized value so changing scale keeps both images still. */
+  min-height: calc(2lh + 3px);
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .cytassist-comparison-spot strong { color: var(--ink); }
+.cytassist-spot-normalized { flex-basis: 100%; }
 .cytassist-comparison-binding dl { display: grid; gap: 5px; margin: 0; }
 .cytassist-comparison-binding dt { color: var(--ink-secondary); }
 .cytassist-comparison-binding dd { margin: 0; overflow-wrap: anywhere; }

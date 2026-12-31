@@ -3,6 +3,62 @@ import { measureSpot } from "../../scripts/qa/cytassist_canvas.mjs";
 
 const camera = async (viewer) => JSON.parse(await viewer.getAttribute("data-camera"));
 
+async function verifyRegionSearch({ dialog, panes, expect, report, screenshot }) {
+  const [reference, target] = panes;
+  // Section 2 → 1. Independent CSC columns and entropy identity in
+  // engine/tests/test_cytassist_measured_regions.py. Both sections reuse this barcode.
+  assert.equal(reference.target.barcode, "GTAGACCTGTCAACCA-1");
+  const field = reference.pane.getByRole("textbox", { name: "Spot barcode for section-2", exact: true });
+  await field.fill(reference.target.barcode);
+  await field.press("Enter");
+  await dialog.getByRole("button", { name: "Find regions by expression" }).click();
+  const ranks = dialog.locator("button[data-region-distance]");
+  await ranks.first().waitFor();
+  await expect(ranks).toHaveCount(5);
+  const checkRegion = async ({ pane, viewer, expected }, barcode, library, umi) => {
+    const header = pane.locator("[data-region-center]");
+    await expect(header).toHaveAttribute("data-region-center", barcode);
+    await expect(header).toHaveAttribute("data-region-total", String(library));
+    await expect(header).toHaveAttribute("data-region-umi", String(umi));
+    await expect(viewer).toHaveAttribute("data-spot-region-selected-count", "7");
+    await expect(viewer).toHaveAttribute("data-spot-selected", barcode);
+    await expect(viewer).toHaveAttribute("data-prepared", "true");
+    const { x, y } = expected.positions[barcode];
+    const actual = await camera(viewer);
+    assert.ok(Math.abs(actual.x - x) < 1e-6 && Math.abs(actual.y - y) < 1e-6,
+      "The selected seven-spot region must center on the original section image");
+  };
+  const expected = [
+    ["CAGTTGCGACTTCTCG-1", 0.16638198187368122, 234869, 899],
+    ["CATCGGCCTGCATATC-1", 0.17221081680640724, 200407, 792],
+    ["TGGTGCCTAGCACGGC-1", 0.17482318674194783, 225249, 755],
+    ["ATAAGTACCACGAGTT-1", 0.18366873740938766, 216576, 635],
+    ["CTACCTTATCAACTGA-1", 0.1842566549464979, 203170, 602],
+  ];
+  for (const [index, [barcode, distance, library, umi]] of expected.entries()) {
+    const button = ranks.nth(index);
+    await expect(button).toHaveAttribute("data-region-center", barcode);
+    assert.ok(Math.abs(Number(await button.getAttribute("data-region-distance")) - distance) < 1e-12);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await checkRegion(reference, reference.target.barcode, 179919, 721);
+    await checkRegion(target, barcode, library, umi);
+  }
+  await screenshot("measured-regions");
+  await dialog.getByRole("button", { name: "Inspect counts" }).click();
+  const counts = dialog.getByRole("region", { name: "Region measurements" });
+  await expect(counts).toBeFocused();
+  const numbers = counts.locator('[data-region-feature="ENSMUSG00000070570"] td');
+  await expect(numbers.nth(0)).toHaveText("721");
+  await expect(numbers.nth(2)).toHaveText("602");
+  await screenshot("measured-region-counts");
+  await counts.getByRole("button", { name: "Back to images" }).click();
+  await expect(ranks.last()).toBeFocused();
+  await dialog.getByRole("button", { name: "Clear ranking" }).click();
+  await expect(counts).toHaveCount(0);
+  report.checks.push("Measured regions: section-2 to section-1 top five, JS distances, raw Slc17a7 and library totals, both image centers");
+}
+
 async function projectLandmark(viewer, target, diameter, dpr) {
   const canvas = viewer.locator("canvas");
   // ResizeObserver can update CSS layout one paint before the backing store.
@@ -73,6 +129,15 @@ export async function verifySplitCanvases({
     return { pane, viewer, nav, expected, target, max };
   }));
 
+  // A carried-in selection has a larger focus ring. Keep it off the landmark
+  // until the separate selection check so the diameter measures the spot.
+  if (await panes[0].viewer.getAttribute("data-spot-selected") === panes[0].target.barcode) {
+    const field = panes[0].pane.getByRole("textbox", { name: `Spot barcode for ${active.expected.section_id}`, exact: true });
+    await field.fill(active.expected.controls.excluded);
+    await field.press("Enter");
+    await expect(panes[0].viewer).not.toHaveAttribute("data-spot-selected", panes[0].target.barcode);
+  }
+
   const scale = dialog.getByRole("combobox", { name: "Comparison color scale", exact: true });
   await scale.selectOption("section");
   for (const item of panes) await expect(item.pane).toHaveAttribute("data-scale-max", String(item.max));
@@ -94,6 +159,11 @@ export async function verifySplitCanvases({
     await page.mouse.down();
     await page.mouse.move(box.left + box.width / 2, box.top + box.height / 2, { steps: 6 });
     await page.mouse.up();
+    // Switching from tile progress to image dimensions must not interrupt a pan.
+    const moved = await projectLandmark(viewer, target, expected.spot_diameter_hires_px, dpr);
+    assert.equal(moved.box.height, box.height, "The image should keep its height through a drag");
+    assert.ok(Math.hypot(moved.x - moved.box.width / 2, moved.y - moved.box.height / 2) <= 1,
+      "The landmark must follow the pointer to the canvas centre");
     await nav.getByRole("button", { name: "1:1", exact: true }).click();
     for (let click = 0; click < 4; click++) await nav.getByRole("button", { name: "Zoom in", exact: true }).click();
     assert.deepEqual(await camera(other), otherBefore, "Navigating one split canvas must leave the other camera in place");
@@ -139,6 +209,11 @@ export async function verifySplitCanvases({
         const readout = pane.locator(`[data-spot-barcode="${target.barcode}"]`);
         await expect(readout).toHaveAttribute("data-spot-state", "measured");
         await expect(readout).toHaveAttribute("data-spot-umi", String(target.umis[featureId]));
+        await expect(readout).toContainText(`${target.umis[featureId]} UMI`);
+        await expect(readout).toBeInViewport({ ratio: 0.99 });
+        const title = await dialog.locator(".cytassist-comparison-heading").boundingBox();
+        const value = await readout.boundingBox();
+        assert.ok(value.y >= title.y + title.height - 1, "The spot count must clear the sticky heading");
       }
     }
   }
@@ -154,16 +229,22 @@ export async function verifySplitCanvases({
       .toHaveAttribute("data-spot-umi", String(target.umis[featureId]));
   }
 
+  const imageBounds = () => Promise.all(panes.map(({ viewer }) => viewer.boundingBox()));
+  const beforeNormalization = await imageBounds();
   await dialog.getByRole("combobox", { name: "Comparison color transform" }).selectOption("per_10000");
   const maxima = panes.map(({ expected }) => Math.max(...Object.values(expected.positions)
     .map(row => row.library_umi ? 10000 * row.umis[featureId] / row.library_umi : 0)));
   for (const [index, { pane, target }] of panes.entries()) {
     const readout = pane.locator(`[data-spot-barcode="${target.barcode}"]`);
     await expect(readout).toHaveAttribute("data-spot-library-umi", String(target.library_umi));
+    await expect(readout).toBeInViewport({ ratio: 0.99 });
+    await expect(pane.locator(".cytassist-comparison-legend")).toBeInViewport({ ratio: 0.99 });
     await expect(readout).toHaveAttribute("data-normalized-value", String(10000 * target.umis[featureId] / target.library_umi));
     await expect(pane).toHaveAttribute("data-scale-max", String(Math.max(...maxima)));
     assert.ok(maxima[index] > 0);
   }
+  assert.deepEqual(await imageBounds(), beforeNormalization, "Normalization must not shift the tissue images");
+  await screenshot("split-selected");
   await scale.selectOption("section");
   for (const [index, { pane }] of panes.entries()) {
     await expect(pane).toHaveAttribute("data-scale-max", String(maxima[index]));
@@ -187,6 +268,7 @@ export async function verifySplitCanvases({
       .toContainText("center outside image");
   }
   await screenshot("split-inspected");
+  await verifyRegionSearch({ dialog, panes, expect, report, screenshot });
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import uuid
 
 import numpy as np
@@ -40,7 +41,7 @@ from .training_dataset import (
 from .training_files import identifier, load_json
 from .training_graph import create_session
 from .training_metrics import field_scores
-from .training_pixels import infer, normalize, pixel_hash
+from .training_pixels import MAX_TILE_WORKERS, infer, normalize, pixel_hash
 from .training_preview import layers
 from .workbench import result_summary, runtime_record
 
@@ -94,11 +95,13 @@ def tile_predictor(config, weights, *, check=None):
     return lambda x: session.run(["logits"], {"image": x})[0]
 
 
-def create_predictor(config, weights, *, check=None):
+def create_predictor(config, weights, *, check=None, concurrent_tiles=1):
+    if concurrent_tiles != 1 and config["architecture"] == CPSAM:
+        raise ValueError("The transfer encoder only supports one tile at a time")
     forward = tile_predictor(config, weights, check=check)
 
     def predict(image, check=None):
-        return infer(image, config, forward, check)
+        return infer(image, config, forward, check, concurrent_tiles=concurrent_tiles)
 
     return predict
 
@@ -120,19 +123,33 @@ def _context(wb, run_id):
     return run, data, receipt, weights
 
 
-def _require_inference_budget(config, shape, allowance, channels=0):
+def _inference_plan(config, shape, allowance, channels, *, parallel=False):
+    # Training device and batch size do not apply to the local CPU adapter.
+    # Reserve activations for every tile that can run concurrently, sharing
+    # the graph weights. Measurements are a separate, native-grid phase.
     pixels = math.prod(shape)
-    # Predictions always use the local CPU adapter, including for CUDA-trained
-    # weights. Reserve the encoder plus one tile, not a second device copy.
-    inference = budget({**config, "batch_size": 1, "device": "cpu"}, *shape, 1)[
-        "peak_estimate_bytes"
-    ]
-    needed = max(inference, pixels * (192 + 8 * channels))
-    if needed > allowance:
-        raise ValueError(
-            f"This preview needs an estimated {math.ceil(needed / 1024**2)} MiB. "
-            "Increase the inference allowance or select a smaller native region."
-        )
+    workers = 1
+    if parallel and config["architecture"] != CPSAM:
+        available = (os.cpu_count() or 1) - 1
+        # Match tiled_logits' quarter-patch overlap and final edge-aligned
+        # tile. Count in source pixels so a partial downsample block counts.
+        side = config["patch_size"] * config["downsample"]
+        stride = side * 3 // 4
+        tiles = math.prod(1 + math.ceil(max(0, n - side) / stride) for n in shape)
+        workers = max(1, min(MAX_TILE_WORKERS, available, tiles))
+    for count in range(workers, 0, -1):
+        inference = budget({**config, "batch_size": count, "device": "cpu"}, *shape, 1)
+        needed = max(inference["peak_estimate_bytes"], pixels * (192 + 8 * channels))
+        if needed <= allowance:
+            return needed, count
+    raise ValueError(
+        f"This preview needs an estimated {math.ceil(needed / 1024**2)} MiB. "
+        "Increase the inference allowance or select a smaller native region."
+    )
+
+
+def _require_inference_budget(config, shape, allowance, channels=0):
+    needed, _ = _inference_plan(config, shape, allowance, channels)
     return needed
 
 
@@ -318,17 +335,17 @@ def saved_review(project, request):
     return record
 
 
-def review_view(wb, request, *, detail=False):
-    exact_keys(request, {"review_id", "review_sha256", "field_id"}, "Compare a field")
-    record = saved_review(wb.project, request)
-    key = checked_id(request["field_id"])
+def _verified_field(wb, record, key):
+    """Replay a scored development field without relying on the display preview."""
     if key not in record["hashes"]:
         raise ValueError("Choose a field from this development comparison")
     run, data, receipt, weights = _context(wb, record["run_id"])
     if record["receipt_sha256"] != receipt["digest"] or run["digest"] != record["run_sha256"]:
         raise ValueError("Training results changed since comparison")
     config = comparison_config(run, record["request"])
-    row = next(r for r in data["split"]["rows"] if r["id"] == key)
+    row = next((r for r in data["split"]["rows"] if r["id"] == key), None)
+    if row is None or row["split"] not in {"train", "validation"}:
+        raise ValueError("Choose a field from this development comparison")
     score, (x, y, current, previous) = _field_score(
         wb,
         data,
@@ -341,6 +358,15 @@ def review_view(wb, request, *, detail=False):
         r for r in record["rows"] if r["id"] == key
     ):
         raise ValueError("Predictions changed since this comparison. Re-evaluate the model")
+    proof = digest([record["digest"], key, record["hashes"][key]])
+    return proof, score, (x, y, current, previous)
+
+
+def review_view(wb, request, *, detail=False):
+    exact_keys(request, {"review_id", "review_sha256", "field_id"}, "Compare a field")
+    record = saved_review(wb.project, request)
+    key = checked_id(request["field_id"])
+    proof, score, (x, y, current, previous) = _verified_field(wb, record, key)
     images, info = layers(wb, x, [current, y, previous], side=640, detail=detail)
     return {
         **info,
@@ -350,22 +376,26 @@ def review_view(wb, request, *, detail=False):
         "reference": images[2],
         "candidate": images[1],
         "baseline": images[3],
-        "inspection_sha256": digest([record["digest"], key, record["hashes"][key]]),
+        "inspection_sha256": proof,
     }
 
 
 def adopt(wb, request):
-    exact_keys(
-        request,
-        {"review_id", "review_sha256", "name", "field_id", "inspection_sha256", "adopt"},
-        "Adopt a model",
-    )
+    keys = {"review_id", "review_sha256", "name", "adopt"}
+    preview = {"field_id", "inspection_sha256"}
+    opened = bool(preview.intersection(request))
+    exact_keys(request, keys | preview if opened else keys, "Adopt a model")
     if request["adopt"] is not True:
         raise ValueError("Confirm adoption to add the model")
     name = display_name(request["name"])
     record = saved_review(wb.project, request)
-    view = review_view(wb, {k: request[k] for k in ("review_id", "review_sha256", "field_id")})
-    if view["inspection_sha256"] != request["inspection_sha256"]:
+    # Saving from the score table does not attest that a person opened a mask.
+    # Verify the first scored field in stable comparison order in that case.
+    if not record["rows"]:
+        raise ValueError("A saved model needs a scored development field")
+    field_id = checked_id(request["field_id"] if opened else record["rows"][0]["id"])
+    proof = _verified_field(wb, record, field_id)[0]
+    if opened and proof != request["inspection_sha256"]:
         raise ValueError("Inspect this exact development comparison before adoption")
     run, data, receipt, _ = _context(wb, record["run_id"])
     split = data["split"]
@@ -402,7 +432,8 @@ def adopt(wb, request):
             "card": card,
             "review_id": request["review_id"],
             "review_sha256": record["digest"],
-            "inspection_sha256": view["inspection_sha256"],
+            "inspection_sha256": proof if opened else None,
+            "verified_field": {"id": field_id, "sha256": proof},
             "created_at": timestamp(),
             "origin": "study",
         }
@@ -418,8 +449,9 @@ def adopt(wb, request):
 
 
 def prediction(wb, request, *, job_id=None, guard=None, detail=False):
-    """Repeating the user's exact preview is the only route to a measured result."""
+    """Measure once on explicit request, or reproduce an exact optional preview."""
     save = job_id is not None
+    direct = save and request.get("measure_now") is True
 
     def check():
         if save:
@@ -428,7 +460,8 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
             guard()
 
     check()
-    exact_keys(request, APPLY | ({"preview_sha256"} if save else set()), "Cell model inference")
+    binding = {"measure_now"} if direct else {"preview_sha256"}
+    exact_keys(request, APPLY | binding if save else APPLY, "Cell model inference")
     model, weights, _ = runs.verified_model(wb.project, request["model_id"])
     card = model["card"]
     config = card["config"]
@@ -439,8 +472,8 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
     selection = wb.selection(src, request["selection"])
     declarations = wb.channel_metadata(src)
     channels = measurement_channels(request["measurement_channels"], len(declarations["channels"]))
-    needed = _require_inference_budget(
-        config, (selection["height"], selection["width"]), limit, len(channels)
+    needed, workers = _inference_plan(
+        config, (selection["height"], selection["width"]), limit, len(channels), parallel=True
     )
     image, geometry, identity = scalar_input(wb, src, selection, check=check)
     if identity["source_sha256"] != request["source_sha256"]:
@@ -450,7 +483,7 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
     from .training_holdout import preview_hash
 
     expected = preview_hash(wb, model, identity)
-    labels = create_predictor(config, weights, check=check)(image, check)
+    labels = create_predictor(config, weights, check=check, concurrent_tiles=workers)(image, check)
     label_hash = pixel_hash(labels)
     if expected is not None and expected != label_hash:
         raise ValueError("The prediction differs from this field's frozen evaluation")
@@ -469,7 +502,7 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
         basis = "derived-rgb-intensity"
     measurements = measure_objects(labels, geometry, raw, working_bytes=limit)
     metadata = {
-        "schema": PREVIEW_SCHEMA,
+        "schema": "loci.private-model-prediction/v1" if direct else PREVIEW_SCHEMA,
         "model_id": model["id"],
         "weights_sha256": card["weights_sha256"],
         "model_sha256": model["digest"],
@@ -488,14 +521,14 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
         "measurements_sha256": digest(measurements),
         "working_bytes": limit,
     }
-    preview_sha = digest(metadata)
+    prediction_sha = digest(metadata)
     if not save:
         if preview_hash(wb, model, identity) != expected:
             raise ValueError("The field's test assignment changed during prediction")
         images, info = layers(wb, image, [labels], side=864, detail=detail)
         return {
             **info,
-            "preview_sha256": preview_sha,
+            "preview_sha256": prediction_sha,
             "objects": len(measurements),
             "basis": basis,
             "image": images[0],
@@ -504,7 +537,7 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
             "estimated_bytes": needed,
             "labels_sha256": label_hash,
         }
-    if request["preview_sha256"] != preview_sha:
+    if not direct and request["preview_sha256"] != prediction_sha:
         raise ValueError("Prediction differs from the preview. Inspect it again before saving")
 
     def publish():
@@ -527,7 +560,10 @@ def prediction(wb, request, *, job_id=None, guard=None, detail=False):
             "dimensions": 2,
             "scientific_validation": "unvalidated-research-method",
         },
-        "cell_model": {**metadata, "preview_sha256": preview_sha},
+        "cell_model": {
+            **metadata,
+            ("prediction_sha256" if direct else "preview_sha256"): prediction_sha,
+        },
         "model": {"id": model["id"], "sha256": card["weights_sha256"]},
         "channel_metadata": declarations,
         "measurement_channels": channels,

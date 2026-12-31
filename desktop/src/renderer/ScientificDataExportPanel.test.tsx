@@ -18,7 +18,7 @@ const snapshot: ResearchSnapshot = {
 };
 const opaque = '  {"opaque_server_plan":true,"precision":"0.123456789012345678901"}\n';
 const receipt: ScientificExportReceipt = {
-  schema: "loci.scientific-data-package/v1", basename: "Synthetic.data", purpose: "reviewed", manifest_sha256: "1".repeat(64),
+  schema: "loci.data-export-receipt/v1", basename: "Synthetic.data", purpose: "reviewed", manifest_sha256: "1".repeat(64),
   result_count: 1, source_count: 1, selected_count: 2,
 };
 function preview(request: ScientificExportRequest, overrides: Partial<ScientificExportPreview["plan"]> = {}): ScientificExportPreview {
@@ -30,7 +30,7 @@ function preview(request: ScientificExportRequest, overrides: Partial<Scientific
     declared_replicate_count: 0, unassigned_source_count: 1, mixed_units: false, units: [],
     results: request.bindings.map((binding) => ({ result_id: binding.result_id, revision_hash: binding.revision_hash, source_id: binding.source_id,
       name: source.name, review_status: request.purpose === "provisional" ? "pending" : "reviewed", total_count: 2, selected_count: 2,
-      measurement_count: 4, group_count: 0, preview: [{ label: "9007199254740993", measure: "0.1234567890123456789012345", measure_unit: "µm²" }],
+      measurement_count: 4, group_count: 0, preview: [{ label: "9007199254740993", measure: "0.1234567890123456789012345", measure_unit: "µm²", status: "value" }],
     })), ...overrides,
   } };
 }
@@ -51,6 +51,7 @@ function deferred<T>() {
 const choose = (label: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name: label }), { target: { value } });
 const prepare = async () => {
   fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
+  await screen.findByText("Prepared scope");
   await waitFor(() => expect(screen.getByRole("button", { name: "Export data package…" })).toBeEnabled());
 };
 
@@ -64,7 +65,7 @@ describe("ScientificDataExportPanel", () => {
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" })).toBeVisible();
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" }).closest("[data-export-result-id]")).toHaveAttribute("data-export-result-id", result.id);
     expect(within(prepared).getByText("Threshold", { selector: ".scientific-data-export__method" }).closest("[data-export-result-id]")).toHaveAttribute("data-revision-hash", result.revision_hash);
-    expect(within(prepared).getByText("2 of 2 objects, 4 metric values, 0 groups")).toBeVisible();
+    expect(within(prepared).getByText("2 of 2 objects, 4 measurement rows, 0 groups")).toBeVisible();
     const summary = within(prepared).getByText("Technical identity", { selector: "summary" });
     summary.focus(); expect(summary).toHaveFocus(); fireEvent.click(summary);
     for (const identity of [result.id, result.revision_hash, source.id, source.sha256, result.created_at])
@@ -76,6 +77,15 @@ describe("ScientificDataExportPanel", () => {
     expect(bindings).toHaveTextContent(source.sha256);
     // Opaque numeric strings retain precision beyond JavaScript's number range.
     expect(screen.getByRole("cell", { name: "0.1234567890123456789012345" })).toBeVisible();
+  });
+  it("distinguishes processed images from empty object results in the study chooser", () => {
+    const image = { ...other, kind: "processed", method_label: "Image processing", object_count: 0 };
+    const empty = { ...result, object_count: 0 };
+    render(<ScientificDataExportPanel api={api()} snapshot={{ ...snapshot, results: [empty, image] }} result={empty} />);
+    choose("Data export result scope", "study");
+    const choices = within(screen.getByRole("group", { name: "Exact result revisions" }));
+    expect(choices.getByRole("checkbox", { name: /No object table/ })).toBeDisabled();
+    expect(choices.getByRole("checkbox", { name: /0 objects/ })).toBeEnabled();
   });
   it("distinguishes duplicate source/method labels and retains each exact result identity", () => {
     const duplicate = { ...other, method_label: result.method_label, created_at: "2026-10-22T01:02:03Z" };
@@ -163,14 +173,76 @@ describe("ScientificDataExportPanel", () => {
     expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].bindings.map((binding) => binding.revision_hash)).toEqual([sibling.revision_hash]);
   });
 
+  it.each(["new", "pending", "reviewed"])("exports a %s whole table in one action without creating a review", async (state) => {
+    const current: ResearchResult = { ...result, review: state === "new" ? undefined : { disposition: state } };
+    const purpose = state === "reviewed" ? "reviewed" : "provisional";
+    const bridge = api({ exportDataPackage: vi.fn().mockResolvedValue({ ...receipt, purpose }) });
+    render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [current] }} result={current} />);
+    expect(screen.getByLabelText("Data export purpose")).toHaveValue(purpose);
+    const save = screen.getByRole("button", { name: "Export data package…" });
+    expect(save).toBeEnabled();
+    expect(bridge.planDataExport).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    await screen.findByText("Saved Synthetic.data, 1 result, 1 source, 2 objects.");
+    expect(bridge.planDataExport).toHaveBeenCalledExactlyOnceWith({ purpose, bindings: [{
+      result_id: current.id, source_id: source.id, source_sha256: source.sha256, revision_hash: current.revision_hash,
+      subset: "all", group_ids: [],
+    }] }, expect.any(String));
+    expect(bridge.exportDataPackage).toHaveBeenCalledExactlyOnceWith(opaque, expect.any(String));
+    expect(bridge.reviewResult).not.toHaveBeenCalled();
+  });
+
+  it.each(["row", "total", "review", "actor"])("stops before the picker when the prepared %s no longer matches", async (change) => {
+    const bridge = api({ planDataExport: vi.fn().mockImplementation(async (request) => {
+      const value = preview(request);
+      if (change === "row") value.plan.results[0].selected_count = 1;
+      if (change === "total") value.plan.total_count = 3;
+      if (change === "review") value.plan.results[0].review_status = "excluded";
+      if (change === "actor") value.plan.results[0].review_actor = "agent";
+      return value;
+    }) });
+    render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
+    fireEvent.click(screen.getByRole("button", { name: "Export data package…" }));
+    await screen.findByText(/object count or review status changed/);
+    expect(bridge.exportDataPackage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
+  });
+
+  it.each(["cancel", "scope"])("drops direct export after a late preview on %s", async (change) => {
+    const planning = deferred<ScientificExportPreview>();
+    const bridge = api({ planDataExport: vi.fn().mockReturnValue(planning.promise) });
+    render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
+    fireEvent.click(screen.getByRole("button", { name: "Export data package…" }));
+    const [request, key] = vi.mocked(bridge.planDataExport!).mock.calls[0];
+    if (change === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel data export" }));
+    else choose("Data export result scope", "study");
+    await act(async () => { planning.resolve(preview(request)); });
+    expect(bridge.cancelDataExport).toHaveBeenCalledWith(key);
+    expect(bridge.exportDataPackage).not.toHaveBeenCalled();
+    expect(screen.queryByText("Prepared scope")).toBeNull();
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
+  });
+
+  it("keeps agent triage separate from approval and requires an explicit provisional preview", () => {
+    const triaged: ResearchResult = { ...result, review: { disposition: "reviewed", actor: "agent" } };
+    render(<ScientificDataExportPanel api={api()} snapshot={{ ...snapshot, results: [triaged] }} result={triaged} />);
+    expect(screen.getByLabelText("Data export purpose")).toHaveValue("reviewed");
+    expect(screen.queryByRole("button", { name: "Export data package…" })).toBeNull();
+    choose("Data export purpose", "provisional");
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview data" })).toBeEnabled();
+  });
+
   it("binds the current revision and source exactly and exports only its opaque prepared plan", async () => {
     const bridge = api(), onSnapshot = vi.fn();
     render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} onSnapshot={onSnapshot} />);
     expect(screen.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("reviewed");
     expect(screen.getByRole("combobox", { name: "Data export result scope" })).toHaveValue("current");
     const exportButton = screen.getByRole("button", { name: "Export data package…" });
-    expect(exportButton).toBeDisabled(); fireEvent.click(exportButton); expect(bridge.exportDataPackage).not.toHaveBeenCalled();
+    expect(exportButton).toBeEnabled();
     await prepare();
+    expect(bridge.exportDataPackage).not.toHaveBeenCalled();
     const request: ScientificExportRequest = { purpose: "reviewed", bindings: [{ result_id: result.id, revision_hash: result.revision_hash,
       source_id: source.id, source_sha256: source.sha256, subset: "all", group_ids: [] }] };
     expect(bridge.planDataExport).toHaveBeenCalledWith(request, expect.stringMatching(/^scientific-export:[0-9a-f-]{36}$/));
@@ -178,14 +250,95 @@ describe("ScientificDataExportPanel", () => {
     expect(screen.getByRole("cell", { name: "9007199254740993" })).toBeVisible();
     expect(screen.getByRole("cell", { name: "0.1234567890123456789012345" })).toBeVisible();
     expect(screen.getByRole("cell", { name: "µm²" })).toBeVisible();
-    for (const label of ["Results", "Sources", "Objects in revisions", "Objects to export", "Metric values", "Groups", "Group memberships", "Declared condition/replicate groups", "Sources without a declared replicate"]) {
+    for (const label of ["Results", "Sources", "Objects in revisions", "Objects to export", "Measurement rows", "Groups", "Group memberships", "Declared condition/replicate groups", "Sources without a declared replicate"]) {
       expect(screen.getByText(label, { selector: "dt" })).toBeVisible();
     }
     fireEvent.click(exportButton);
-    await screen.findByText("Saved Synthetic.data, 1 results, 1 sources, 2 objects.");
+    await screen.findByText("Saved Synthetic.data, 1 result, 1 source, 2 objects.");
+    expect(screen.queryByRole("button", { name: "Preview data" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Export again…" })).not.toHaveClass("btn-primary");
+    expect(screen.getByText(/Assign biological replicates/)).toBeVisible();
+    expect(screen.getByText("Exported scope")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Saved files & verification"));
+    expect(screen.getByText("Objects exported")).toBeVisible();
+    expect(screen.getByText(receipt.manifest_sha256)).toBeVisible();
+    expect(screen.getByRole("cell", { name: "0.1234567890123456789012345" })).toBeVisible();
     expect(bridge.exportDataPackage).toHaveBeenCalledWith(opaque, expect.stringMatching(/^scientific-export:/));
     expect(vi.mocked(bridge.exportDataPackage!).mock.calls[0][1]).not.toBe(vi.mocked(bridge.planDataExport!).mock.calls[0][1]);
     await waitFor(() => expect(onSnapshot).toHaveBeenCalledWith(snapshot));
+  });
+
+  it("exports the same plan with a fresh key and clears the earlier receipt on picker cancellation", async () => {
+    const send = vi.fn().mockResolvedValueOnce(receipt).mockResolvedValueOnce(null);
+    const bridge = api({ exportDataPackage: send });
+    render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
+    await prepare();
+    fireEvent.click(screen.getByRole("button", { name: "Export data package…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Export again…" }));
+    expect(await screen.findByText(/Destination selection cancelled/)).toBeVisible();
+    expect(screen.queryByText("Saved files & verification")).toBeNull();
+    expect(screen.queryByText(receipt.manifest_sha256)).toBeNull();
+    expect(screen.getByText("Prepared scope")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeEnabled();
+    expect(bridge.planDataExport).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls.map(([plan]) => plan)).toEqual([opaque, opaque]);
+    expect(send.mock.calls[0][1]).not.toBe(send.mock.calls[1][1]);
+  });
+
+  it("keeps the study draft when switching from an unrelated selection to the current chart", async () => {
+    const bridge = api();
+    const view = render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
+    choose("Data export result scope", "study");
+    view.rerender(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={other} />);
+    expect(screen.getByText("The current result is outside this selection.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Use current result" }));
+    await prepare();
+    expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].bindings.map(binding => binding.result_id)).toEqual([other.id]);
+    choose("Data export result scope", "study");
+    const choices = within(screen.getByRole("group", { name: "Exact result revisions" }));
+    expect(choices.getAllByRole("checkbox")[0]).toBeChecked();
+    expect(choices.getAllByRole("checkbox")[1]).not.toBeChecked();
+  });
+
+  it("distinguishes agent triage from researcher signoff and exposes a provisional path", async () => {
+    const triage = { ...result, review: { disposition: "reviewed", actor: "agent" as const } };
+    const bridge = api({ planDataExport: vi.fn().mockImplementation(async request => {
+      const value = preview(request);
+      value.plan.results[0].review_status = "reviewed";
+      return value;
+    }) });
+    render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [triage] }} result={triage} />);
+    expect(screen.getByText(/triaged by agent/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Preview data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export data package…" })).toBeNull();
+    expect(bridge.planDataExport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use provisional data" }));
+    await prepare();
+    expect(screen.getByRole("heading", { name: "Sample image, triaged by agent" })).toBeVisible();
+    expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].purpose).toBe("provisional");
+    expect(bridge.reviewResult).not.toHaveBeenCalled();
+  });
+
+  it("refuses an inconsistent saved receipt without telling the user to repeat a write", async () => {
+    const bridge = api({ exportDataPackage: vi.fn().mockResolvedValue({ ...receipt, selected_count: 5 }) });
+    render(<ScientificDataExportPanel api={bridge} snapshot={snapshot} result={result} />);
+    await prepare();
+    fireEvent.click(screen.getByRole("button", { name: "Export data package…" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check the destination before retrying");
+    expect(screen.queryByText(/^Saved Synthetic/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
+  });
+
+  it("disables report rows and leaves a genuine zero-object table selectable", () => {
+    const report = { ...result, kind: "annotation-reference", object_count: 0 };
+    render(<ScientificDataExportPanel api={api()} snapshot={{ ...snapshot, results: [report, { ...other, object_count: 0 }] }} result={report} />);
+    expect(screen.getByRole("button", { name: "Preview data" })).toBeDisabled();
+    choose("Data export result scope", "study");
+    const choices = within(screen.getByRole("group", { name: "Exact result revisions" })).getAllByRole("checkbox");
+    if (choices[0].hasAttribute("checked")) fireEvent.click(choices[0]);
+    expect(choices[0]).toBeDisabled();
+    fireEvent.click(choices[1]);
+    expect(screen.getByRole("button", { name: "Preview data" })).toBeEnabled();
   });
 
   it("uses explicit study revision checkboxes and never substitutes a newer revision", async () => {
@@ -231,18 +384,31 @@ describe("ScientificDataExportPanel", () => {
     fireEvent.click(first); expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
   });
 
-  it.each(["pending", "excluded"])("requires reviewed revisions by default and preserves %s status in provisional exports", async (disposition) => {
+  it.each(["pending", "excluded"])("honours an explicit reviewed-only scope and preserves %s status in provisional exports", async (disposition) => {
     const unreviewed = { ...result, review: { disposition } };
     const bridge = api({ planDataExport: vi.fn().mockImplementation(async (request) => {
       const value = preview(request); value.plan.results[0].review_status = disposition; return value;
     }) });
-    render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [unreviewed] }} result={unreviewed} />);
-    fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Review all selected revisions or choose provisional data.");
+    const inspect = vi.fn();
+    render(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [unreviewed] }} result={unreviewed} onSelectResult={inspect} />);
+    expect(screen.getByLabelText("Data export purpose")).toHaveValue(disposition === "pending" ? "provisional" : "reviewed");
+    choose("Data export purpose", "reviewed");
+    fireEvent.click(screen.getByRole("button", { name: /^Inspect unreviewed result:/ }));
+    expect(inspect).toHaveBeenCalledWith(unreviewed, "review");
+    expect(bridge.reviewResult).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Preview data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export data package…" })).toBeNull();
+    const inspectFirst = screen.getByRole("button", { name: /^Inspect unreviewed result:/ });
+    const provisional = screen.getByRole("button", { name: "Use provisional data" });
+    expect(inspectFirst.compareDocumentPosition(provisional) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const action of [inspectFirst, provisional]) {
+      expect(action).toHaveAccessibleDescription("Reviewed export requires researcher approval for each selected result.");
+    }
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(bridge.planDataExport).not.toHaveBeenCalled();
     choose("Data export purpose", "provisional"); await prepare();
     expect(vi.mocked(bridge.planDataExport!).mock.calls[0][0].purpose).toBe("provisional");
-    expect(screen.getByText("Pending and excluded review statuses are preserved. Export does not approve a result.")).toBeVisible();
+    expect(screen.getByText("Export keeps the recorded review status.")).toBeVisible();
     expect(screen.getByRole("heading", { name: `Sample image, ${disposition}` })).toBeVisible();
   });
 
@@ -258,6 +424,12 @@ describe("ScientificDataExportPanel", () => {
     if (change === "revision") view.rerender(<ScientificDataExportPanel api={bridge} snapshot={{ ...snapshot, results: [{ ...result, revision_hash: "6".repeat(64) }] }} result={result} />);
     if (["purpose", "review", "sample"].includes(change)) {
       expect(screen.getByText("Export settings or review status changed. Preview again.")).toBeVisible();
+    }
+    if (change === "review") {
+      expect(screen.queryByRole("button", { name: "Export data package…" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Preview data" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Use provisional data" }));
+      expect(screen.getByRole("button", { name: "Preview data" })).toBeEnabled();
     }
     expect(screen.getByRole("button", { name: "Export data package…" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Export data package…" })); expect(bridge.exportDataPackage).not.toHaveBeenCalled();
@@ -287,10 +459,17 @@ describe("ScientificDataExportPanel", () => {
     expect(onSelectResult).toHaveBeenCalledWith(pendingOther);
 
     fireEvent.click(within(choices).getAllByRole("checkbox")[1]);
-    fireEvent.click(screen.getByRole("button", { name: "Preview data" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Review all selected revisions or choose provisional data.");
+    expect(screen.queryByRole("button", { name: "Preview data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export data package…" })).toBeNull();
+    const inspectFirst = screen.getByRole("button", { name: /^Inspect unreviewed result:/ });
+    const provisional = screen.getByRole("button", { name: "Use provisional data" });
+    expect(inspectFirst.compareDocumentPosition(provisional) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const action of [inspectFirst, provisional]) {
+      expect(action).toHaveAccessibleDescription("Reviewed export requires researcher approval for each selected result.");
+    }
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Inspect unreviewed result: Sample image, Watershed" }));
-    expect(onSelectResult).toHaveBeenLastCalledWith(pendingOther);
+    expect(onSelectResult).toHaveBeenLastCalledWith(pendingOther, "review");
 
     fireEvent.click(screen.getByRole("button", { name: "Use provisional data" }));
     expect(screen.getByRole("combobox", { name: "Data export purpose" })).toHaveValue("provisional");
@@ -351,7 +530,7 @@ describe("ScientificDataExportPanel", () => {
     expect(screen.getByRole("progressbar", { name: "Scientific data export progress" })).toHaveAttribute("value", "0.25");
     expect(bridge.cancelDataExport).not.toHaveBeenCalled();
     await act(async () => publication.resolve(receipt));
-    await screen.findByText("Saved Synthetic.data, 1 results, 1 sources, 2 objects.");
+    await screen.findByText("Saved Synthetic.data, 1 result, 1 source, 2 objects.");
   });
 
   it("shows progress only for this exact export job and keeps a preview after picker cancellation", async () => {

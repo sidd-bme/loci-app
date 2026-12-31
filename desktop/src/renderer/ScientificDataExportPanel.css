@@ -2,6 +2,23 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.result-review-panel .scientific-data-export.research-panel {
+  padding-inline: 0;
+  padding-block: var(--space-3);
+}
+.result-review-panel .reviewed-bundle {
+  margin-block: var(--space-3);
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-3);
+}
+.reviewed-bundle > h3 { margin-block-start: 0; }
+.reviewed-bundle[open] > summary { margin-block-end: var(--space-2); }
+.scientific-data-export.research-panel > label {
+  grid-template-columns: 7ch minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  margin-block: var(--space-2);
+}
 .scientific-data-export > h3 { margin-top: 0; color: var(--ink); }
 .scientific-data-export h4 {
   margin: 16px 0 8px;
@@ -14,13 +31,12 @@
 .scientific-data-export__technical-fields { margin-block: 8px; }
 .scientific-data-export__technical-fields dt { color: var(--ink-secondary); font-size: var(--type-sm); }
 .scientific-data-export__technical-fields dd { margin: 2px 0 10px; overflow-wrap: anywhere; user-select: text; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
-.scientific-data-export__technical pre { max-width: 100%; max-height: 280px; overflow: auto; padding: 8px; background: var(--graphite-925); font-size: var(--type-xs); scrollbar-color: var(--line-strong) transparent; }
+.scientific-data-export__technical pre { max-width: 100%; max-height: 280px; overflow: auto; padding: 8px; background: var(--graphite-925); font-size: var(--type-xs); }
 .scientific-data-export__choice-identity { margin: 0 0 0 22px; }
 .scientific-data-export__method { color: var(--ink-secondary); margin-block: 4px 8px; }
 .scientific-data-export .scientific-data-export__choices {
   max-height: 260px;
   overflow: auto;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .scientific-data-export legend { max-inline-size: 100%; overflow-wrap: anywhere; }
 .scientific-data-export__choice-row {
@@ -61,6 +77,17 @@
   min-height: 28px;
   padding: 3px 10px;
 }
+.scientific-data-export .scientific-data-export__saved {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block: var(--space-3) var(--space-2);
+  font-weight: 550;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.scientific-data-export__saved svg { flex: none; margin-top: 2px; color: var(--mineral); }
 .scientific-data-export__preview { margin-top: 16px; border-top: 1px solid var(--line); }
 .scientific-data-export__counts { margin: 8px 0; font-size: var(--type-sm); }
 .scientific-data-export__counts > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
@@ -69,10 +96,13 @@
 .scientific-data-export .scientific-data-export__caution { color: var(--warning); }
 .scientific-data-export .scientific-data-export__notice { color: var(--ink); }
 .scientific-data-export [role="alert"] { color: var(--error); }
-.scientific-data-export__table { max-width: 100%; overflow: auto; scrollbar-color: var(--line-strong) transparent; }
+.scientific-data-export__table { max-width: 100%; overflow: auto; }
 .scientific-data-export table { width: 100%; border-collapse: collapse; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .scientific-data-export caption { color: var(--ink-secondary); text-align: left; padding-block: 8px; }
-.scientific-data-export th, .scientific-data-export td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+.scientific-data-export th, .scientific-data-export td { border-bottom: 1px solid var(--line); padding: 6px 5px; text-align: left; white-space: nowrap; overflow-wrap: normal; vertical-align: top; }
+.scientific-data-export :is(td, th):nth-child(-n+2) { text-align: right; }
+.scientific-data-export :is(td, th):first-child { padding-inline-start: 0; }
+.scientific-data-export :is(td, th):last-child { padding-inline-end: 0; }
 .scientific-data-export th { color: var(--ink-secondary); font-weight: 600; }
 .scientific-data-export td { color: var(--ink); }
 .scientific-data-export progress { width: 100%; accent-color: var(--mineral); }

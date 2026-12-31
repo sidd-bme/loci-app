@@ -12,6 +12,7 @@ import math
 import sys
 import uuid
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from fractions import Fraction
 from typing import Any
 
@@ -20,6 +21,7 @@ from .research_population import _bound, _objects
 from .research_project import (
     SHA_PATTERN,
     ResearchProject,
+    SourceLocatorUnavailable,
     canonical_json,
     checked_id,
     checked_text,
@@ -331,13 +333,26 @@ def _result_objects(result, *, project=None):
     return objects, metrics
 
 
+class _MissingGroupSource(FileNotFoundError):
+    """Only source lookup can mark a group offline, never a missing result artifact."""
+
+
+def _group_source(project, source_id):
+    try:
+        return project.source(source_id, verify=True)
+    except FileNotFoundError:
+        raise _MissingGroupSource(
+            "Registered source is unavailable. Relink an exact copy."
+        ) from None
+
+
 def _context(project, request):
     result_id = checked_id(request.get("result_id"))
     revision = _sha(request.get("revision_hash"), "Population gate result revision")
     result = project.result(result_id)
     if result["revision_hash"] != revision:
         raise ValueError("Population group requires the exact result revision")
-    source = project.source(result["source_id"], verify=True)
+    source = _group_source(project, result["source_id"])
     if source["sha256"] != result["source_sha256"]:
         raise ValueError("Population result source identity is stale")
     binding = {
@@ -354,7 +369,7 @@ def _context(project, request):
 def _assert_current(project, binding):
     if (
         project.result(binding["result_id"])["revision_hash"] != binding["revision_hash"]
-        or project.source(binding["source_id"], verify=True)["sha256"] != binding["source_sha256"]
+        or _group_source(project, binding["source_id"])["sha256"] != binding["source_sha256"]
     ):
         raise ValueError("Population group source or result changed during evaluation")
 
@@ -562,17 +577,8 @@ def validate_group_document(document, sources, results, documents):
     _reproduce(document, indexed, context, {}, set())
 
 
-def _is_source_unavailable(exc: BaseException) -> bool:
-    if isinstance(exc, (FileNotFoundError, OSError)):
-        return True
-    if isinstance(exc, ValueError):
-        message = str(exc)
-        if "unavailable after interchange" in message or "relink an exact local copy" in message:
-            return True
-    return False
-
-
-def _reader(project, documents):
+def _group_readers(project, documents):
+    """Return the checked reader and a reproduction step for bulk list verification."""
     contexts, cache = {}, {}
 
     def context(binding):
@@ -581,15 +587,20 @@ def _reader(project, documents):
             contexts[key] = _context(project, binding)
         return contexts[key]
 
-    def read(group_id):
+    def reproduce(group_id):
         document = documents.get(checked_id(group_id))
         if document is None:
             raise ValueError("Population group is not part of this study")
         receipt = _reproduce(document, documents, context, cache, set())
-        _assert_current(project, {key: receipt[key] for key in BINDING_KEYS})
         return document, receipt, context({key: receipt[key] for key in BINDING_KEYS})
 
-    return read
+    def read(group_id):
+        document, receipt, current = reproduce(group_id)
+        _, _, binding = current
+        _assert_current(project, binding)
+        return document, receipt, current
+
+    return read, reproduce
 
 
 def _save(project, name, definition, receipt, publication_guard):
@@ -673,7 +684,7 @@ def dispatch_group(
             publication_guard,
         )
     documents = _documents(project)
-    read = _reader(project, documents)
+    read, reproduce = _group_readers(project, documents)
     if operation in {"population_group_get", "population_group_export"}:
         exact_keys(
             request,
@@ -707,16 +718,16 @@ def dispatch_group(
             if "revision_hash" in request and result["revision_hash"] != request["revision_hash"]:
                 raise ValueError("Population group list requires the exact result revision")
         groups = []
+        bindings = {}
         for document in documents.values():
             receipt = document["data"]["receipt"]
             if any(receipt[key] != request[key] for key in bound & set(request)):
                 continue
             source_available = True
             try:
-                document, receipt, _ = read(document["id"])
-            except Exception as exc:
-                if not _is_source_unavailable(exc):
-                    raise
+                document, receipt, (_, _, binding) = reproduce(document["id"])
+                bindings[binding["result_id"], binding["revision_hash"]] = binding
+            except (SourceLocatorUnavailable, _MissingGroupSource):
                 source_available = False
             groups.append(
                 {
@@ -731,6 +742,18 @@ def dispatch_group(
                     "source_available": source_available,
                 }
             )
+        # Reproduce every membership, then check each exact revision once at
+        # the end of this request. A move during the last gate affects earlier
+        # rows too. Changed bytes and missing measurement artifacts still fail.
+        offline = set()
+        for key, binding in bindings.items():
+            try:
+                _assert_current(project, binding)
+            except (SourceLocatorUnavailable, _MissingGroupSource):
+                offline.add(key)
+        for group in groups:
+            if (group["result_id"], group["revision_hash"]) in offline:
+                group["source_available"] = False
         return {"schema": "loci.population-group-list/v1", "groups": groups}
     if operation == "population_gate_apply":
         exact_keys(request, bound | {"group_id", "name"}, operation)
@@ -741,11 +764,9 @@ def dispatch_group(
         definition = document["data"]["definition"]
         if definition["kind"] != "gate":
             raise ValueError("Only a reusable gate definition can be applied to another result")
-        try:
+        # Reuse only the rule. Membership is evaluated on the verified target below.
+        with suppress(SourceLocatorUnavailable, _MissingGroupSource):
             read(group_id)
-        except Exception as exc:
-            if not _is_source_unavailable(exc):
-                raise
         objects, metrics, binding = _context(project, request)
         receipt = _evaluate(objects, metrics, definition["gate"], binding)
         return _save(project, request.get("name"), definition, receipt, publication_guard)

@@ -65,11 +65,11 @@ it("separates missing files, observed zero lengths and other uses without offeri
   const api = { getStudyStorage: vi.fn().mockResolvedValue(complete) };
   render(<StudyStoragePanel api={api} projectId={fixture.project_id} active />);
   expect(await screen.findByText("1 of 3 files")).toBeVisible();
-  expect(screen.getByText("Missing · 1 file").parentElement).toHaveTextContent("1 KiB declared");
-  const different = screen.getByText("Size differs · 1 file").parentElement;
+  expect(screen.getByText("Missing (1 file)").parentElement).toHaveTextContent("1 KiB declared");
+  const different = screen.getByText("Size differs (1 file)").parentElement;
   expect(different).toHaveTextContent("1,536 bytes declared");
   expect(different).toHaveTextContent("0 bytes observed");
-  expect(screen.getByText("Outside saved results · 1 file").parentElement).toHaveTextContent("512 B observed");
+  expect(screen.getByText("Outside saved results (1 file)").parentElement).toHaveTextContent("512 B observed");
   expect(screen.getByText(/1 file shared across results/)).toHaveTextContent(/File contents were not checked/);
   expect(screen.getByText(/Keep these files in place/)).toBeVisible();
   expect(screen.queryByText(/orphan|unused|delete|reclaim/i)).not.toBeInTheDocument();
@@ -102,7 +102,7 @@ it("shows a name and length match without suggesting content verification", asyn
   expect(await screen.findByText("Matching names and sizes")).toBeVisible();
   expect(screen.getByText("1 of 1 file")).toBeVisible();
   expect(screen.getByText(/File contents were not checked/)).toBeVisible();
-  expect(screen.queryByText(/Missing ·|Size differs|Outside saved results|verified/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Missing \(|Size differs|Outside saved results|verified/i)).not.toBeInTheDocument();
 });
 
 it("describes an empty study without claiming a successful file check", async () => {
@@ -165,9 +165,9 @@ it("displays cell model training totals and subcategories without double-countin
   expect(trainingRow).not.toBeNull();
   const row = within(trainingRow!);
   expect(row.getByTitle("2,048 bytes")).toHaveTextContent("2 KiB");
-  expect(trainingRow).toHaveTextContent("Retained model weights · 1.5 KiB");
-  expect(trainingRow).toHaveTextContent("Checkpoints · 384 B");
-  expect(trainingRow).toHaveTextContent("Working and other files · 128 B");
+  expect(trainingRow).toHaveTextContent("Retained model weights (1.5 KiB)");
+  expect(trainingRow).toHaveTextContent("Checkpoints (384 B)");
+  expect(trainingRow).toHaveTextContent("Working and other files (128 B)");
   expect(row.getByTitle("1,536 bytes")).toBeVisible();
   expect(row.getByTitle("384 bytes")).toBeVisible();
   expect(row.getByTitle("128 bytes")).toBeVisible();

@@ -155,15 +155,15 @@ async function savedView(source, c, z, expectedTone = null) {
     return saved;
   }, "one selected C mapping saved with the current Z");
 }
-async function canvas(source, expected = null) {
+async function canvas(source, expected = null, owner = page) {
   const selector = `.image-viewport[data-viewer-source="${source.id}"]`;
-  await page.waitForFunction(({ selector, expected }) => {
+  await owner.waitForFunction(({ selector, expected }) => {
     const viewport = document.querySelector(selector), image = viewport?.querySelector("canvas");
     if (viewport?.dataset.prepared !== "true" || !image?.width || !image.height) return false;
     const centre = image.getContext("2d").getImageData(Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1).data;
     return expected === null || expected.every((value, index) => Math.abs(value - centre[index]) <= 1);
   }, { selector, expected }, { timeout: 60_000 });
-  return page.locator(`${selector} canvas`).first().evaluate(async image => {
+  return owner.locator(`${selector} canvas`).first().evaluate(async image => {
     const data = image.getContext("2d").getImageData(0, 0, image.width, image.height).data;
     const offset = (Math.floor(image.height / 2) * image.width + Math.floor(image.width / 2)) * 4;
     const dominance = [0, 0, 0];
@@ -351,6 +351,39 @@ try {
     await capture(source === synthetic ? "cold-synthetic-c1-z2" : "cold-authorized-source-c1-z-mid");
   }
   report.cold_reopen = cold;
+
+  stage = "detached logical channel and exact tone";
+  await choose(synthetic);
+  const detached = app.waitForEvent("window");
+  await page.getByRole("button", { name: "Detach image", exact: true }).click();
+  const viewer = await detached;
+  viewer.on("pageerror", error => errors.push(error.message));
+  const controls = page.getByRole("region", { name: /^Controls for / });
+  const channel = controls.getByRole("combobox", { name: / image channel$/i });
+  assert.equal(await channel.inputValue(), "1");
+  assert.equal(await controls.getByRole("combobox", { name: / projection$/i }).count(), 0);
+  const detachedCanvas = await canvas(synthetic, [0, reference.centre_canvas_codes[2], 0], viewer);
+  const z = controls.getByRole("spinbutton", { name: / Z$/ });
+  await z.fill("");
+  assert.equal(await z.getAttribute("aria-invalid"), "true");
+  await z.press("Escape");
+  assert.equal(await z.inputValue(), "3");
+  const gamma = controls.getByRole("textbox", { name: "RGB gamma" });
+  await gamma.fill("2"); await gamma.press("Enter");
+  const adjustedCanvas = await canvas(synthetic, adjusted, viewer);
+  await channel.selectOption("0");
+  const otherCanvas = await canvas(synthetic, [adjusted[1], 0, 0], viewer);
+  await controls.getByText("Source plane Z 3, T 1, C 1", { exact: true }).waitFor();
+  await controls.getByRole("img", { name: / RGB tone histogram$/ }).waitFor();
+  assert.equal(await gamma.inputValue(), "2");
+  const { presentation } = await viewer.evaluate(() => window.lociImageWindows.presentation());
+  assert.equal(presentation.selection.c, 0);
+  assert.equal(presentation.selection.z, 2);
+  assert.deepEqual(presentation.channels.map(({ channel, gamma }) => [channel, gamma]), [[0, 2]]);
+  report.stages.push({ stage, detachedCanvas, adjustedCanvas, otherCanvas, selection: presentation.selection });
+  await capture("detached-channel-switch");
+  await page.getByRole("button", { name: "Return to workspace", exact: true }).click();
+  await savedView(synthetic, 1, 2, { low: 0, high: 65535, gamma: 1 });
   await noUiError();
   assert.deepEqual(errors, []); assert.deepEqual(consoleErrors, []); assert.deepEqual(network, []);
 } catch (error) {

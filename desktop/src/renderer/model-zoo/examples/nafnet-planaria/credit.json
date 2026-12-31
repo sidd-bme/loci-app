@@ -1,0 +1,137 @@
+{
+  "modelId": "nafnet-planaria",
+  "modelVersion": "NAFNet-GAN Planaria Spinning-Disk Denoiser · BioImage.IO determined-cricket v0",
+  "kind": "prediction",
+  "subject": "Planarian fluorescence in a single spinning-disk section",
+  "attribution": "Martin Weigert, Uwe Schmidt, Tobias Boothe and colleagues. AI4Life-MDC25-Planaria (2025), with Vera Galinova, based on the CARE data. Loci cropped and pseudocoloured one section and rendered the estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15615592",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15615592/files/Archive.zip/content",
+  "publicationUrl": "https://doi.org/10.1038/s41592-018-0216-7",
+  "displayTransform": "Both views show the same 320 × 320 crop of section 19 (zero-based), with a shared violet-to-amber scale from 320 to 990 in source units.",
+  "predictionOrigin": "Loci ran NAFNet-GAN on one CPU thread. Loci processed this crop alone. A different crop can change the result. This field comes from the challenge training collection and differs from the published 64 × 64 test patch.",
+  "imageLabel": "Noisy input",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "Guillermo Rey-Paniagua, Dariusz Lachowski and Arrate Muñoz-Barrutia list CC BY-NC 4.0 in the v0 model descriptor. The README marks the package licence as provisional. No weights are included.",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/determined-cricket/files/rdf.yaml?version=v0",
+  "modelDescriptorSha256": "1ab503678ff93693315d0548ae20825dd0d33ed31202a6986e4354d086d15a15",
+  "modelDocumentationUrl": "https://hypha.aicell.io/bioimage-io/artifacts/determined-cricket/files/README.md?version=v0",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/determined-cricket/files/weights-torchscript.pt?version=v0",
+  "modelWeightsSha256": "18eb15a0209fb9c6a9d06e9ce9cb7d0f797955409f7418f63856239778dea1df",
+  "modelWeightsBytes": 29754086,
+  "modelPublicationUrl": "https://doi.org/10.1109/ISBI61048.2026.11515733",
+  "sourceCreators": [
+    "Weigert, Martin",
+    "Schmidt, Uwe",
+    "Boothe, Tobias",
+    "Müller, Andreas",
+    "Dibrov, Alexandr",
+    "Jain, Akanksha",
+    "Wilhelm, Benjamin",
+    "Schmidt, Deborah",
+    "Broaddus, Coleman",
+    "Culley, Siân",
+    "Rocha-Martins, Mauricio",
+    "Segovia-Miranda, Fabián",
+    "Norden, Caren",
+    "Henriques, Ricardo",
+    "Zerial, Marino",
+    "Solimena, Michele",
+    "Rink, Jochen",
+    "Tomancak, Pavel",
+    "Royer, Loic",
+    "Jug, Florian",
+    "Myers, Eugene W."
+  ],
+  "sourceFiles": {
+    "1042.tif": "d762af2f7ad924ca577e3926dc59fd09b2b6c19ccb8924c0d1451d210697629f"
+  },
+  "sourceMember": "large_crops/noisy/1042.tif",
+  "sourceMemberCrc32": "d553a683",
+  "selection": {
+    "sourceTIFFAxes": "CYX",
+    "sourceShape": [
+      38,
+      1024,
+      1024
+    ],
+    "page": 19,
+    "dtype": "uint16",
+    "z": 19,
+    "axisEvidence": "The TIFF labels the leading axis C. The challenge describes a 3D stack. Loci selected one page as Z without combining any pages.",
+    "challengeUrl": "https://ai4life-mdc25.grand-challenge.org/leaderboard-1/"
+  },
+  "cropYXHW": [
+    480,
+    140,
+    320,
+    320
+  ],
+  "planeSha256": "4a2a867792752c33b66447d388889f50e1ef467a97a3b607b84269eedb14e02a",
+  "inputSha256": "5c0a3b27b11d69c44dcff2f6bfe0dc856611cb91f5be62018590e5514fad8878",
+  "predictionFloat32YXSha256": "cb3d40fdc098b787a703689bf67c850d7de11a9b0ee7b705018d4d203914bafd",
+  "estimateAtSourceMaximum": 0,
+  "arrayHashBasis": "C-order YX plane and crop in the supplied TIFF dtype, then the estimate as little-endian float32.",
+  "inference": {
+    "method": "loci_engine.zoo_nafnet.predict",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_nafnet.py": "557b6b9a82c13df4a4c2252e24378951cf745a7b8f908354c9966a3615b203a8",
+      "zoo_nafnet_graph.py": "2b23172f0060cf5d2668ee7764b6defc5ccca89179ec66ae250e182e65d4009a"
+    }
+  },
+  "reproduction": "scripts/qa/zoo_nafnet_gallery.py",
+  "displayEncoding": "Shared piecewise-linear interpolation between [intensity, R, G, B] stops. Round to nearest 8-bit sRGB with ties to even. Neither view clips at the display limits. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the native estimate.",
+  "displayIntensityRGB": [
+    [320, 0, 0, 0],
+    [380, 7, 4, 15],
+    [412, 22, 14, 38],
+    [450, 51, 23, 66],
+    [490, 86, 37, 86],
+    [531, 150, 60, 94],
+    [580, 222, 111, 96],
+    [663, 251, 197, 113],
+    [730, 254, 238, 192],
+    [990, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      350.0,
+      957.0
+    ],
+    "estimate": [
+      350.0,
+      750.331787109375
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "abf9fd98fa70b15779b1c932e7dda5fa346c6ca1de0192c77a56d28c0e1ebf0b",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "c326cc6930dc9ea181ef1130d1fbcfd96393f88a07a29af6120b119b8b64dc4c",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "c326cc6930dc9ea181ef1130d1fbcfd96393f88a07a29af6120b119b8b64dc4c",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    }
+  }
+}

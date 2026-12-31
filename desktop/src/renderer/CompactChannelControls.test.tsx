@@ -49,6 +49,8 @@ describe("compact channel display", () => {
     const changeWidth = (width: number) => act(() => resize([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver));
     changeWidth(400);
     expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(summary).toHaveTextContent("C1 + C3");
+    expect(summary).toHaveAttribute("title", "Showing C1 Nuclei, C3 Reference");
     fireEvent.click(summary);
     expect(summary.closest("details")).toHaveAttribute("open");
     changeWidth(350);
@@ -57,6 +59,18 @@ describe("compact channel display", () => {
     expect(summary.closest("details")).not.toHaveAttribute("open");
     expect(view.onChannels).not.toHaveBeenCalled();
   });
+  it("keeps the displayed channels distinct from the last channel edited", () => {
+    mount(); openEditor("Marker");
+    const summary = screen.getByText("Display channels").closest("summary")!;
+    fireEvent.click(summary);
+    expect(summary).toHaveTextContent("C1 + C3");
+    fireEvent.click(summary);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Reference visible" }));
+    fireEvent.click(summary);
+    expect(summary).toHaveTextContent("C1");
+    expect(summary).not.toHaveTextContent(/C[23]/);
+  });
+
   it("shows channel chips before editing and opens tone controls without publishing a change", () => {
     const view = mount();
     expect(screen.queryByLabelText("Nuclei low")).not.toBeInTheDocument();

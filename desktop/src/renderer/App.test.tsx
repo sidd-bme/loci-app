@@ -569,8 +569,6 @@ function mockApi(overrides: Partial<LociDesktopApi> = {}): LociDesktopApi {
     onQuitProjectSaveCancelled: vi.fn().mockReturnValue(() => undefined),
     updateSessionState: vi.fn(),
     requestQuit: vi.fn(),
-    getWindowPresentation: vi.fn().mockResolvedValue({ fullscreen: false, maximized: false }),
-    onWindowPresentationChanged: vi.fn().mockReturnValue(() => undefined),
     platform: "darwin",
     ...overrides,
   };
@@ -824,7 +822,7 @@ describe("Loci renderer", () => {
     act(() => request());
     expect(screen.getByRole("dialog", { name: "Settings" })).toBe(dialog);
     expect(dpi).toHaveValue("invalid");
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
     fireEvent.keyDown(opener, { key: ",", metaKey: true });
@@ -922,7 +920,7 @@ describe("Loci renderer", () => {
     fireEvent.click(preprocess.getByRole("button", { name: "Gaussian blur" }));
     const sigma = preprocess.getByLabelText("Step 1 sigma");
     fireEvent.change(sigma, { target: { value: "" } });
-    expect(preprocess.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(preprocess.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
 
     await act(async () => { fireEvent.click(detach); });
     expect(screen.getByRole("heading", { name: "Image controls" })).toBeVisible();
@@ -939,7 +937,7 @@ describe("Loci renderer", () => {
     expect(within(workbench.querySelector("header")!).getByLabelText("Active image")).toHaveTextContent(a.name);
     expect(within(pane).getByLabelText("Step 1 sigma")).toBe(sigma);
     expect(sigma).toHaveValue("");
-    expect(within(pane).getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(within(pane).getByRole("button", { name: "Preview recipe" })).toBeDisabled();
     expect(research.getSnapshot).toHaveBeenCalledTimes(3);
     expect(research.execute).not.toHaveBeenCalledWith("preview_recipe", expect.anything());
     selectAppWorkbenchTool(workbench, "Annotate", "Draw & measure");
@@ -2076,7 +2074,8 @@ describe("Loci renderer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeVisible();
-    fireEvent.change(screen.getByRole("combobox", { name: "Application theme" }), { target: { value: theme } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Application theme" }))
+      .getByRole("radio", { name: theme === "black" ? "Black" : "Midnight" }));
     fireEvent.click(screen.getByRole("radio", { name: /Large/i }));
     expect(document.documentElement).toHaveAttribute("data-density", "compact");
     fireEvent.click(screen.getByRole("radio", { name: "Comfortable" }));

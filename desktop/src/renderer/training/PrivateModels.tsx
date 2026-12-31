@@ -64,7 +64,7 @@ export function PrivateModels(props: Props) {
           <select value={modelId} disabled={!!pending} onChange={e => { setChoice(undefined); setModelId(e.currentTarget.value); }}>
             {!model && <option value={modelId}>Choose a model</option>}
             {[...library.models].reverse().map(m => <option value={m.id} key={m.id}>
-              {m.card.name} · {when(m.created_at)} · {m.id.slice(0,6)}
+              {m.card.name}, {when(m.created_at)} ({m.id.slice(0,6)})
             </option>)}
           </select>
         </label>}
@@ -119,10 +119,10 @@ function ModelInfo({ card, desk }: { card: Card; desk: Desk }) {
   return <>
     <h3>{card.name}</h3>
     {cfg.architecture === "cpsam_neck" ? <>
-      <p>Cellpose-SAM adaptation · experimental</p>
+      <p>Cellpose-SAM adaptation (experimental)</p>
       <p>Requires the original April 2025 checkpoint from Model Zoo. Loci combines its fixed encoder with this model’s fitted layers for each prediction.</p>
       <OriginalWeights desk={desk} />
-    </> : <p>{modelNames[cfg.architecture]} residual U-Net · {card.parent_sha256 ? "Fine-tuned" : "Trained from scratch"}</p>}
+    </> : <p>{modelNames[cfg.architecture]} residual U-Net ({card.parent_sha256 ? "fine-tuned" : "trained from scratch"})</p>}
     <ScopeNote teacher={card.teacher_fields} exploratory={card.exploratory} />
     <Info values={[
       ["Training fields", card.train_fields],["Validation fields",card.validation_fields],
@@ -186,10 +186,11 @@ function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & {
     }, setPreview);
   }
   function save() {
-    if (!preview || !valid || busy || saved) return;
+    if (!valid || busy || saved || !desk.library.local_inference) return;
     const key = jobKey("save");
-    desk.run("Rechecking masks and measurements…", async () => {
-      const data = await request<ResultReply>(desk.api, "save", { ...args, preview_sha256: preview.preview_sha256 }, key);
+    const binding = preview ? { preview_sha256: preview.preview_sha256 } : { measure_now: true };
+    desk.run(preview ? "Verifying the preview…" : "Segmenting and measuring cells…", async () => {
+      const data = await request<ResultReply>(desk.api, "save", { ...args, ...binding }, key);
       if (data.result?.source_id !== args.source_id || !isDigest(data.result.revision_hash) || !isId(data.result.id))
         throw new Error("Verify the saved result in this study before continuing.");
       setSaved(true);
@@ -205,7 +206,7 @@ function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & {
           if (whole !== !!i) { setWhole(!!i); setPreview(undefined); setSaved(false); }
         }}>{label}</button>)}
     </div>}
-    <p>{width} × {height} px at X {x}, Y {y} · Z {z + 1} · T {t + 1} · {rgb ? "RGB intensity" : "Channel " + (c + 1)}.
+    <p>{width} × {height} px at X {x}, Y {y}, Z {z + 1}, T {t + 1}, {rgb ? "RGB intensity" : "Channel " + (c + 1)}.
       Check the cell scale and acquisition conditions against this model.</p>
     <fieldset className="cs-form" disabled={busy || !desk.library.local_inference}>
       {rgb ? <p>RGB is converted to a single derived intensity. No individual color is treated as a biological measurement.</p> :
@@ -221,21 +222,23 @@ function ApplyModel({ desk, model, source, selection, rgb, onResult }: Props & {
         </details>}
       {adaptation && <p>{tiles.toLocaleString()} {tiles === 1 ? "patch" : "overlapping patches"} on the CPU.
         {tiles > 4 && " For a faster preview, start with a smaller region."}
-        {" "}Saving repeats the prediction to verify your preview.
         {limit < 4096 && <>{" "}<button className="cs-inline" onClick={() => {
           setLimit(4096); setPreview(undefined); setSaved(false);
         }}>Set 4 GiB working limit</button></>}</p>}
       <div className="cs-actions">
         <Numeric label="Working memory limit (MiB)" value={limit} min={1} max={8192}
           change={v => { setLimit(v); setPreview(undefined); setSaved(false); }} />
-        <button disabled={!valid} className={preview ? undefined : "cs-primary"} onClick={predict}>Preview cells</button>
+        <button disabled={!valid || saved} onClick={predict}>Preview cells</button>
+        {!preview && <button className="cs-primary" disabled={!valid || saved} onClick={save}>
+          {saved ? "Saved in study" : "Segment & measure"}
+        </button>}
       </div>
     </fieldset>
     {preview && <>
       <ImageSwitch key={preview.preview_sha256} api={desk.api} detail={preview.detail} title={source.name} layers={[["Image",preview.image],["Prediction",preview.overlay]]} />
-      <p>{preview.objects.toLocaleString()} objects · {bytes(preview.estimated_bytes)} estimated working memory.
-        The preview is scaled for display. Saving verifies the same full-resolution labels and measured values.</p>
-      <button className="cs-primary" disabled={busy || saved || !valid} onClick={save}>
+      <p>{preview.objects.toLocaleString()} objects, {bytes(preview.estimated_bytes)} estimated working memory.
+        Saving repeats the prediction and checks the full-resolution masks and measurements.</p>
+      <button className="cs-primary" disabled={busy || saved || !valid || !desk.library.local_inference} onClick={save}>
         {saved ? "Saved in study" : "Save masks and measurements"}
       </button>
     </>}
@@ -246,21 +249,20 @@ function HeldOut({ desk, active, model }: { desk: Desk; active: boolean; model: 
   const { api } = desk;
   const [test, setTest] = useState<FinalTest>();
   const [failure, setFailure] = useState("");
-  const [consent, setConsent] = useState(false);
   const [cycle, reload] = useState(0);
   const evaluating = desk.pending?.key?.startsWith("training-evaluate:");
   useEffect(() => {
     if (!active || evaluating) return;
     let live = true;
-    setFailure(""); setConsent(false); setTest(undefined);
+    setFailure(""); setTest(undefined);
     request<FinalTest>(api, "holdout", identity(model)).then(data => {
       if (live) setTest(data);
     }).catch(e => { if (live) setFailure(prettyError(e)); });
     return () => { live = false; };
   }, [api, active, model.id, model.card.weights_sha256, evaluating, cycle]);
   function evaluate() {
-    if (!consent || !test || !isDigest(test.choice_sha256)) return;
-    setConsent(false);
+    if (desk.pending || !desk.library.local_inference || !test ||
+        !["ready", "locked"].includes(test.state) || !isDigest(test.choice_sha256)) return;
     const key = jobKey("evaluate");
     desk.run("Evaluating the frozen choice…", () => request(api, "evaluate", {
       ...identity(model), choice_sha256: test.choice_sha256, freeze: true,
@@ -270,16 +272,17 @@ function HeldOut({ desk, active, model }: { desk: Desk; active: boolean; model: 
   if (!test || test.state === "unavailable") return null;
   if (test.state === "locked_elsewhere") return <p className="cs-advisory">Another model already holds the final test for overlapping data in this study.</p>;
   return <details className="cs-final">
-    <summary>Held-out test · {test.state === "complete" ? "Results" : test.state === "locked" ? "Choice frozen" : "Sealed"}</summary>
+    <summary>Held-out test ({test.state === "complete" ? "results" : test.state === "locked" ? "choice frozen" : "sealed"})</summary>
     <p>{test.fields} reviewed fields in {test.groups} acquisition groups. Baseline {test.baseline && baselines[test.baseline]}. {test.note}</p>
     {test.evaluation ? <>
-      <p>Evaluated {when(test.evaluation.evaluated_at)} · {test.evaluation.digest.slice(0,12)}</p>
+      <p>Evaluated {when(test.evaluation.evaluated_at)} ({test.evaluation.digest.slice(0,12)})</p>
       <ScoreReview desk={desk} rows={test.evaluation.rows} baseline={baselines[test.baseline!]} />
     </> : <>
-      <p className="cs-advisory">The choice locks before any test field is opened. Even after interruption, only this model and comparison can be used with this test set in this study.</p>
-      <label className="cs-check"><input type="checkbox" checked={consent} disabled={!!desk.pending}
-        onChange={e => setConsent(e.target.checked)} /> I have finished selecting the model and settings.</label>
-      <button disabled={!consent || !!desk.pending || !desk.library.local_inference} onClick={evaluate}>
+      {test.state === "ready" && <p className="cs-advisory">
+        This locks the model and settings for these test fields, even if the run stops.
+      </p>}
+      <button disabled={!!desk.pending || !desk.library.local_inference ||
+        !["ready", "locked"].includes(test.state) || !isDigest(test.choice_sha256)} onClick={evaluate}>
         {test.state === "locked" ? "Retry frozen evaluation" : "Freeze choice and evaluate"}
       </button>
     </>}

@@ -14,12 +14,10 @@
  * Run with --preflight and without the display preload for headless validation.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { startSdk } from "./assistant-sdk.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { _electron as electron } from "playwright";
 
@@ -39,69 +37,6 @@ const setupTitle = "Create private MCP access bundle";
 const clientId = "Loci study QA SDK";
 const json = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
 const hashText = (text) => createHash("sha256").update(text).digest("hex");
-
-// Reuse the same official Python SDK controller as agent-sessions.qa.mjs. The
-// caller verifies the exact generated command and arguments before spawning it.
-function startSdk(python, helper, worker, policy, name = clientId, modelHome) {
-  const child = spawn(python, [helper, "serve", worker, policy, "--client-name", name, ...(modelHome ? ["--model-home", modelHome] : [])],
-    { stdio: ["pipe", "pipe", "pipe"] });
-  let diagnostic = "";
-  child.stderr.setEncoding("utf8").on("data", (text) => { diagnostic = (diagnostic + text).slice(-4096); });
-  child.stdin.on("error", () => {}); // A write callback or the close event reports a dead controller.
-  const exited = once(child, "close");
-  exited.catch(() => {});
-  const responses = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  let nextId = 0;
-  let pending = false;
-  async function read() {
-    const signal = AbortSignal.timeout(30_000);
-    const result = await Promise.race([
-      responses.next(),
-      once(signal, "abort").then(() => { throw new Error("MCP controller response timed out"); }),
-      exited.then(() => { throw new Error(`MCP controller exited before returning a response: ${diagnostic}`); }),
-    ]);
-    assert.equal(result.done, false, "MCP controller ended its response stream");
-    return JSON.parse(result.value);
-  }
-  async function request(message) {
-    assert.equal(pending, false, "Drive only one outstanding SDK request at a time");
-    pending = true;
-    try {
-      const id = ++nextId;
-      await new Promise((resolve, reject) => child.stdin.write(JSON.stringify({ id, ...message }) + "\n",
-        (error) => error ? reject(error) : resolve()));
-      const response = await read();
-      assert.equal(response.id, id, "MCP controller response did not match its command");
-      assert.ok(!response.controller_error, response.message ?? response.controller_error);
-      return response;
-    } finally {
-      pending = false;
-    }
-  }
-  return {
-    read,
-    request,
-    async callResponse(name, args = {}, expectedError = false) {
-      const response = await request({ action: "call", name, arguments: args });
-      assert.equal(response.is_error, expectedError, `Unexpected MCP response for ${name}: ${JSON.stringify(response.content).slice(0, 4096)}`);
-      return response;
-    },
-    async call(name, args = {}) {
-      const response = await this.callResponse(name, args);
-      assert.ok(response.structured_content, `Missing structured response: ${name}`);
-      return response.structured_content;
-    },
-    async close() {
-      // EOF also cancels a call waiting for approval. The SDK reaps its worker.
-      child.stdin.end();
-      const [code] = await Promise.race([exited, once(AbortSignal.timeout(10_000), "abort").then(() => {
-        child.kill();
-        throw new Error("MCP controller failed to close");
-      })]);
-      assert.equal(code, 0, "MCP controller shutdown failed");
-    },
-  };
-}
 
 async function preflight() {
   assert.equal(process.platform, "darwin", "This journey requires a macOS Loci package");
@@ -146,12 +81,12 @@ async function preflight() {
   const [{ stdout }, actualHash, ...hashes] = await Promise.all([
     run(python, ["-c", "from importlib.metadata import version; from mcp.client.stdio import stdio_client; print(version('mcp'))"], { timeout: 15_000 }),
     sha256(fixture), ...[executable, asar, worker, identityFile, helper, loader, import.meta.filename,
-      path.join(import.meta.dirname, "live-assistant-comparison.qa.mjs"), ...(cellpose ? [path.join(import.meta.dirname, "live-assistant-cellpose.qa.mjs"), cellpose.verifier] : []),
+      path.join(import.meta.dirname, "assistant-sdk.mjs"), path.join(import.meta.dirname, "live-assistant-comparison.qa.mjs"), ...(cellpose ? [path.join(import.meta.dirname, "live-assistant-cellpose.qa.mjs"), cellpose.verifier] : []),
       ...(codexHost ? [codexHost, path.join(import.meta.dirname, "live-assistant-codex-host.qa.mjs")] : []),
       ...(requestCellposeSetup ? [path.join(import.meta.dirname, "live-assistant-model-setup.qa.mjs")] : [])].map(sha256),
   ]);
   assert.equal(actualHash, expectedHash, "Public fixture differs from the pin");
-  const build = Object.fromEntries(["executable", "asar", "worker", "identity", "sdk_helper", "display_loader", "journey", "comparison_driver", ...(cellpose ? ["cellpose_driver", "numerical_verifier"] : []),
+  const build = Object.fromEntries(["executable", "asar", "worker", "identity", "sdk_helper", "display_loader", "journey", "sdk_transport", "comparison_driver", ...(cellpose ? ["cellpose_driver", "numerical_verifier"] : []),
     ...(codexHost ? ["codex_cli", "codex_host_driver"] : []), ...(requestCellposeSetup ? ["cellpose_setup_driver"] : [])]
     .map((name, index) => [`${name}_sha256`, hashes[index]]));
   return { python, worker, executable, helper, loader, fixture, fixtureName: path.basename(fixture),
@@ -451,6 +386,7 @@ async function journey(config) {
     const policySha = await sha256(policyPath);
     assert.equal(policy.schema, config.cellpose ? "loci.agent-policy/v8" : "loci.agent-policy/v5");
     assert.equal(policy.permission_mode, "ask_approval");
+    await setup.getByText("Ask for approval", { exact: true }).waitFor();
     assert.equal(policy.delegation.client_id, config.assistant);
     for (const name of ["submit_recipe", "result", "review_history", "agent_task_read", "agent_task_write"])
       assert.ok(policy.operations.includes(name), `Analyze grant omitted ${name}`);
@@ -479,10 +415,21 @@ async function journey(config) {
     assert.ok(prompt.includes(serverId) && prompt.includes(policySha) && prompt.includes(source.id));
     const readme = await fs.readFile(path.join(access, "README.txt"), "utf8");
     assert.ok(readme.includes(prompt), "The prompt must match the selected host's instructions");
+    // Capture the renderer's exact write without replacing the operator's clipboard on Sidecar.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        value: async value => { window.qaCopiedPrompt = value; }, configurable: true,
+      });
+    });
     await setup.getByRole("button", { name: "Copy prompt", exact: true }).click();
     await setup.getByRole("button", { name: "Prompt copied", exact: true }).waitFor();
-    // Read only the newly copied prompt. Record a hash, never raw clipboard text.
-    assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), prompt, "Copied prompt differs from the displayed prompt");
+    assert.equal(await page.evaluate(() => {
+      const value = window.qaCopiedPrompt;
+      delete window.qaCopiedPrompt;
+      delete navigator.clipboard.writeText;
+      return value;
+    }), prompt, "Copied prompt differs from the displayed prompt");
+    receipt.prompt_capture = "renderer write intercepted in the isolated QA window";
     receipt.grant = { policy_sha256: policySha, config_sha256: await sha256(configFile), server_id: serverId,
       prompt_sha256: hashText(prompt), permission_mode: policy.permission_mode, operations: policy.operations };
     await setup.getByRole("button", { name: "Check connection", exact: true }).click();
@@ -759,6 +706,14 @@ async function journey(config) {
     assert.equal(approval.policy_sha256, policySha);
     assert.deepEqual(pending.jobs, [], "Job started before execution approval");
     const approve = drawer.getByRole("button", { name: "Approve submit_recipe", exact: true });
+    const pendingCard = drawer.getByLabel("Pending approval for submit_recipe", { exact: true });
+    const { width, height, x, y, level } = request.selection;
+    await pendingCard.getByText("Run analysis recipe", { exact: true }).waitFor();
+    await pendingCard.getByText(`${width} × ${height} px at x ${x}, y ${y}, level ${level}`, { exact: true }).waitFor();
+    await pendingCard.getByText("Connected components", { exact: true }).waitFor();
+    const foreground = request.recipe.segmentation.polarity === "dark" ? "Below threshold" : "Above threshold";
+    await pendingCard.getByText(foreground, { exact: true }).waitFor();
+    assert.equal(await pendingCard.locator("dt", { hasText: /^Threshold$/ }).evaluate(dt => dt.nextElementSibling.innerText), String(config.threshold));
     await approve.scrollIntoViewIfNeeded();
     await checkpoint("04-pending-execution-approval");
     await approve.click();
@@ -838,7 +793,7 @@ async function journey(config) {
     await page.waitForFunction((id) => document.querySelector(`.research-sources [data-result-id="${id}"]`)
       ?.getAttribute("aria-pressed") === "true", evidenceResult.id);
     if (!comparison) await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await checkpoint("07-exact-result-review");
     if (comparison) {
       stage = "inspect-saved-disagreements";

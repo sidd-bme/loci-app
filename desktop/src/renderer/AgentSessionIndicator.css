@@ -13,8 +13,8 @@
   border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--ink-muted);
-  font-size: var(--type-xs);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   max-width: min(380px, 40vw);

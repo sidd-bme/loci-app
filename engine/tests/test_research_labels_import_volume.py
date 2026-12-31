@@ -328,7 +328,7 @@ def test_volume_combined_budget_before_decode(volume, monkeypatch, tmp_path):
         )
     wb = volume[0]
     source = wb.import_native(str(source_path))
-    with pytest.raises(ValueError, match="Combined.*bounds"):
+    with pytest.raises(ValueError, match="Combined.*bounds.*at least 2 MiB.*memory allowance"):
         create_import_grant(
             wb,
             str(file),

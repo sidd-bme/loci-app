@@ -11,6 +11,30 @@ if (!root) throw new Error("Loci renderer root was not found.");
 const reactRoot = createRoot(root);
 async function startRenderer(): Promise<void> {
   // The main process chooses the role from the native sender; URL parameters cannot grant it.
+  const presentation = window.lociPresentation;
+  if (presentation) {
+    const { PresentationWindow } = await import("./PresentationWindow");
+    reactRoot.render(<StrictMode><PresentationWindow api={presentation} /></StrictMode>);
+    return;
+  }
+  const instrument = window.lociInstrument;
+  if (instrument) {
+    const { InstrumentWorkspace } = await import("./instrument/InstrumentWorkspace");
+    reactRoot.render(<StrictMode><InstrumentWorkspace api={instrument} /></StrictMode>);
+    return;
+  }
+  const cytometry = window.lociCytometry;
+  if (cytometry) {
+    const { CytometryWorkspace } = await import("./CytometryWorkspace");
+    reactRoot.render(<StrictMode><CytometryWorkspace api={cytometry} /></StrictMode>);
+    return;
+  }
+  const molecular = window.lociMolecular;
+  if (molecular) {
+    const { MolecularWorkspace } = await import("./MolecularWorkspace");
+    reactRoot.render(<StrictMode><MolecularWorkspace api={molecular} /></StrictMode>);
+    return;
+  }
   const display = window.lociDisplayInspector;
   if (display) {
     const { DetachedDisplayInspector } = await import("./DetachedDisplayInspector");

@@ -1,3 +1,4 @@
+import { Slider } from "./Slider";
 import { ChevronDown, Eye, EyeOff, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ResearchSource } from "../shared/research-contracts";
@@ -7,6 +8,7 @@ import "./CompactChannelControls.css";
 
 export type CompactChannelControlsProps = {
   source: ResearchSource;
+  inInspector?: boolean;
   channels: ViewerChannel[];
   onChannels: (channels: ViewerChannel[]) => void;
   disabled?: boolean;
@@ -61,15 +63,19 @@ function DisplayRange({ channel, label, rgb, maximum, disabled, onRange }: {
   </div>;
 }
 
-function ChannelControls({ source, channels, onChannels, disabled = false, onOpenDisplay, onAuto, onSourceChannel }: CompactChannelControlsProps) {
+function ChannelControls({ source, inInspector, channels, onChannels, disabled = false, onOpenDisplay, onAuto, onSourceChannel }: CompactChannelControlsProps) {
   const rgb = source.metadata.sample_semantics === "RGB" || source.metadata.sample_semantics === "RGBA";
   const rgbMaximum = source.metadata.channel_dtypes?.[channels[0]?.channel ?? 0] === "uint16" ? 65535 : 255;
   const rgbChannelCount = source.metadata.dimensions?.c ?? 1;
   const [selected, setSelected] = useState(channels[0]?.channel);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(inInspector));
   const editorId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   const [solo, setSolo] = useState<{ channel: number; visibility: Map<number, boolean> } | null>(null);
+  // Other controls can change visibility too, including the comparison pane's View menu.
+  useLayoutEffect(() => {
+    if (solo && channels.some(item => item.visible !== (item.channel === solo.channel))) setSolo(null);
+  }, [channels, solo]);
   const disclosure = useRef<HTMLDetailsElement>(null);
   const [expanded, setExpanded] = useState(true);
   const disclosureChosen = useRef(false);
@@ -89,6 +95,12 @@ function ChannelControls({ source, channels, onChannels, disabled = false, onOpe
   const labelFor = (channel: ViewerChannel) => rgb ? "RGB components"
     : source.metadata.channel_names?.[channel.channel]?.trim() || `Channel ${channel.channel + 1}`;
   const label = active ? labelFor(active) : "Channel";
+  const visible = channels.filter(item => item.visible && (item.opacity ?? 1) > 0);
+  const channelIds = visible.map(item => `C${item.channel + 1}`);
+  const display = rgb ? (rgbChannelCount > 1 && active ? `RGB C${active.channel + 1}` : "RGB")
+    : !visible.length ? "None" : channelIds.length > 3
+      ? `${channelIds.slice(0, 2).join(" + ")} + ${visible.length - 2} more` : channelIds.join(" + ");
+  const shown = rgb ? display : visible.map((item, i) => `${channelIds[i]} ${labelFor(item)}`).join(", ");
   const update = (changes: Partial<ViewerChannel>) => {
     if (!active || disabled) return;
     onChannels(channels.map((item) => item.channel === active.channel ? { ...item, ...changes } : item));
@@ -104,24 +116,7 @@ function ChannelControls({ source, channels, onChannels, disabled = false, onOpe
       onChannels(channels.map((item) => ({ ...item, visible: item.channel === active.channel })));
     }
   };
-  return <details className="compact-channel-controls" open={expanded} ref={disclosure}
-    onKeyDown={(event) => {
-      if (event.key === "Escape" && disclosure.current?.open) {
-        event.preventDefault(); event.stopPropagation();
-        if (editing) {
-          setEditing(false);
-          opener.current?.focus();
-          return;
-        }
-        disclosureChosen.current = true;
-        setExpanded(false);
-        disclosure.current.querySelector("summary")?.focus();
-      }
-    }}>
-    <summary title="Expand or collapse display controls" onClick={(event) => {
-      event.preventDefault(); disclosureChosen.current = true; setExpanded((value) => !value);
-    }}><SlidersHorizontal size={14} aria-hidden="true" /><span className="compact-channel-heading">{rgb ? "Image tone" : "Display channels"}</span><ChevronDown size={13} aria-hidden="true" /></summary>
-    <div className="compact-channel-body" role="group" aria-label="Channel display controls">
+  const body = <div className="compact-channel-body" role="group" aria-label="Channel display controls">
       {!channels.length ? <span className="compact-channel-empty">No display channels</span> : <>
         <div className="compact-channel-chips" role="group" aria-label={rgb ? "Image tone settings" : "Channel visibility"}>
           {(rgb && active ? [active] : channels).map((channel) => {
@@ -167,7 +162,7 @@ function ChannelControls({ source, channels, onChannels, disabled = false, onOpe
             <label>LUT colour<input type="color" aria-label={`${label} color`} value={active.color} disabled={disabled}
               onChange={(event) => update({ color: event.target.value })} /></label>
             <label className="compact-channel-opacity">Opacity
-              <input type="range" aria-label={`${label} opacity`} min={0} max={1} step={0.01} value={active.opacity ?? 1}
+              <Slider aria-label={`${label} opacity`} min={0} max={1} step={0.01} value={active.opacity ?? 1}
                 disabled={disabled} onChange={(event) => update({ opacity: Number(event.target.value) })} />
               <output>{Math.round((active.opacity ?? 1) * 100)}%</output>
             </label>
@@ -179,6 +174,31 @@ function ChannelControls({ source, channels, onChannels, disabled = false, onOpe
           {onOpenDisplay && <button type="button" disabled={disabled} onClick={onOpenDisplay}>Full display options</button>}
         </div>}
       </>}
-    </div>
+    </div>;
+  if (inInspector) return <div className="compact-channel-controls">{body}</div>;
+  return <details className="compact-channel-controls" open={expanded} ref={disclosure}
+    onKeyDown={(event) => {
+      if (event.key === "Escape" && disclosure.current?.open) {
+        event.preventDefault(); event.stopPropagation();
+        if (editing) {
+          setEditing(false);
+          opener.current?.focus();
+          return;
+        }
+        disclosureChosen.current = true;
+        setExpanded(false);
+        disclosure.current.querySelector("summary")?.focus();
+      }
+    }}>
+    <summary title={expanded ? "Collapse display controls" : shown ? `Showing ${shown}` : "No channels visible"}
+      onClick={(event) => {
+      event.preventDefault(); disclosureChosen.current = true; setExpanded((value) => !value);
+    }}>
+      <SlidersHorizontal size={14} aria-hidden="true" />
+      <span className="compact-channel-heading">{rgb ? "Image tone" : "Display channels"}</span>
+      {!expanded && <span className="compact-channel-visible">{display}</span>}
+      <ChevronDown size={13} aria-hidden="true" />
+    </summary>
+    {body}
   </details>;
 }

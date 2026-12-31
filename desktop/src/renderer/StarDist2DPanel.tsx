@@ -136,12 +136,15 @@ export function StarDist2DPanel({
       return;
     }
     const task = activeTask.current;
-    if (!task) return;
+    if (!task || cancelling) return;
+    const current = () => alive.current && activeTask.current === task;
+    setError("");
     setCancelling(true);
     try {
       for (let attempt = 0; attempt < 10; attempt++) {
-        if (!activeTask.current || activeTask.current.key !== task.key) return;
+        if (!current()) return;
         const snapshot = await api.getSnapshot();
+        if (!current()) return;
         const job = snapshot?.jobs.find(
           (item) => item.request_key === task.key && item.operation === task.operation,
         );
@@ -153,9 +156,11 @@ export function StarDist2DPanel({
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
+      throw new Error("The job is still being submitted. Try Cancel again.");
     } catch (e) {
-      if (alive.current) {
-        setError(e instanceof Error ? e.message : "Could not cancel StarDist 2D job.");
+      if (current()) {
+        setCancelling(false);
+        setError(e instanceof Error ? e.message : "Could not cancel StarDist 2D job. Try Cancel again.");
       }
     }
   };
@@ -190,6 +195,7 @@ export function StarDist2DPanel({
         const status = await (alternate ? api.setupStarDist2D?.(part, modelId) : api.setupStarDist2D?.(part));
         if (alive.current && status) applySetup(checkedStarDist2DStatus(status, modelId));
       }
+      if (alive.current && activeTask.current) setError("");
     } catch (e) {
       if (alive.current) {
         setError(e instanceof Error ? e.message : "StarDist 2D could not finish.");
@@ -382,18 +388,22 @@ export function StarDist2DPanel({
             </label>
           </div>
           {canPilotCrop && (
-            <label>
+            <label className="research-check">
               <input
                 type="checkbox"
                 checked={pilotOnly}
                 disabled={locked}
                 onChange={(e) => { setPreview(null); setPilotOnly(e.target.checked); }}
-              />{" "}
-              Preview bounded centered {STARDIST2D_PILOT_EDGE} × {STARDIST2D_PILOT_EDGE} pilot crop
+              />
+              <span>Preview the central {STARDIST2D_PILOT_EDGE} × {STARDIST2D_PILOT_EDGE} px crop</span>
             </label>
           )}
           {typeof fullTarget === "string" && <p role="status">{fullTarget}</p>}
           <p id={inputDescriptionId}>Use a plane from the nuclear fluorescence channel.</p>
+          {(pending === "preview" || pending === "run") && !cancelling && (
+            <p role="status">The first CPU run can take several minutes, even for a crop.
+              {pending === "preview" && " Preview does not save a label layer."}</p>
+          )}
           <div className="research-actions">
             <button
               type="button"

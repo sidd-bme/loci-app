@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { createHash, webcrypto } from "node:crypto";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -11,7 +12,7 @@ import type { ResearchResult, ResearchSource } from "../shared/research-contract
 import { MicrosamPanel } from "./MicrosamPanel";
 import type { SegmentationPreviewJobs } from "./SegmentationPreview";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const baseSource: ResearchSource = {
   id: "a".repeat(32), sha256: "b".repeat(64), source_kind: "native", name: "Original",
@@ -128,6 +129,9 @@ it("switches between Tiny, Base and Large with file-specific labels, deliberate 
     "micro-sam-vit-t-lm": false,
     "micro-sam-vit-b-lm": true,
     "micro-sam-vit-l-lm": false,
+    "micro-sam-vit-t-em-organelles": false,
+    "micro-sam-vit-b-em-organelles": false,
+    "micro-sam-vit-l-em-organelles": false,
   };
   const setupCalls: Array<{ id: MicrosamId; mode: "download" | "weights" }> = [];
   const onRun = vi.fn(async (request: MicrosamRequest) => makeResult(request));
@@ -251,6 +255,26 @@ it("switches between Tiny, Base and Large with file-specific labels, deliberate 
     expect.objectContaining({ model_id: "micro-sam-vit-l-lm" }),
     expect.any(String),
   );
+  fireEvent.change(screen.getByRole("combobox", { name: "Microscopy" }), { target: { value: "em" } });
+  expect(within(group()).getByRole("radio", { name: "Large" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByText(/one boundary pixel/i)).toBeNull();
+  expect(screen.queryByText("Open standalone TIFF handoff")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open saved mask" })).toBeNull();
+  await screen.findByRole("button", { name: "Download checkpoint (1.25 GB)" });
+  expect(screen.getByText(/EM organelles · humorous-crab v3/)).toBeVisible();
+  expect(setupCalls).toHaveLength(2);
+  fireEvent.click(within(group()).getByRole("radio", { name: "Base" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Download checkpoint (375 MB)" }));
+  expect(setupCalls[2]).toEqual({ id: "micro-sam-vit-b-em-organelles", mode: "download" });
+  await screen.findByText("ViT-B electron microscopy checkpoint (vit_b.pt) ready.");
+  fireEvent.click(screen.getByRole("button", { name: "Run box prompt" }));
+  await screen.findByRole("button", { name: "Open saved mask" });
+  expect(onRun).toHaveBeenLastCalledWith(expect.objectContaining({
+    model_id: "micro-sam-vit-b-em-organelles", box_xyxy: baseBox,
+  }), expect.any(String));
+  fireEvent.change(screen.getByRole("combobox", { name: "Microscopy" }), { target: { value: "lm" } });
+  await screen.findByText("Light microscopy checkpoint ready.");
+  expect(screen.getByRole("button", { name: "Open standalone TIFF handoff" })).toBeVisible();
 });
 
 it("supports keyboard navigation and preserves focus across keyed model remounts", async () => {
@@ -533,4 +557,78 @@ it("keeps status stable when parent passes fresh bound closures on box updates",
   rerender(<MicrosamPanel {...makeProps([10, 12, 31, 37])} />);
   expect(screen.getByText("ViT-T light microscopy checkpoint (vit_t.pt) ready.")).toBeVisible();
   expect(getStatusSpy).toHaveBeenCalledTimes(1);
+});
+
+it("compares two deliberate previews on the same native box, switches layers and saves the active digest", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  const layer = vi.fn();
+  let changed = false;
+  const onRun = vi.fn(async (request: MicrosamRequest) => {
+    const result = makeResult(request);
+    result.microsam!.mask_sha256 = request.expected_mask_sha256!;
+    return result;
+  });
+  const run: SegmentationPreviewJobs["run"] = vi.fn(async (_, value, key) => {
+    const request = value as MicrosamRequest;
+    const output = makePreviewReply(request, key);
+    const data = Buffer.alloc(64 * 48);
+    data[changed ? 3 : 0] = data[1] = 1;
+    if (request.model_id) data[2] = 1;
+    const packed = Buffer.alloc(data.length / 8);
+    packed[0] = (request.model_id ? 6 : 2) + (changed ? 8 : 1);
+    return { ...output, mask_yx_lsb: packed.toString("base64"),
+      receipt: { ...output.receipt, shape_yx: [48, 64], axes: "YX", source_sha256: "4".repeat(64),
+        mask_sha256: createHash("sha256").update(data).digest("hex"), foreground_pixels: request.model_id ? 3 : 2,
+        prompt: { xyxy: request.box_xyxy, kind: "box", frame: "zero-based native pixel centres" } } };
+  });
+  function Subject({ box }: { box: MicrosamBox }) {
+    const [modelId, setId] = useState<MicrosamId>(MICROSAM_ID);
+    return <MicrosamPanel source={baseSource} selection={baseSelection} box={box} drawing={false} busy={false}
+      modelId={modelId} onModelChange={setId} onMaskLayer={layer}
+      getStatus={async () => ({ model_id: modelId, ready: true, runtime_ready: true, model_ready: true })}
+      setup={vi.fn()} cancelDownload={vi.fn()} onBox={vi.fn()} onDraw={vi.fn()} previewJobs={{ run, cancel: vi.fn() }}
+      onRun={onRun} onCancel={vi.fn()} onOpen={vi.fn()} onHandoff={vi.fn()} />;
+  }
+  const { rerender } = render(<Subject box={baseBox} />);
+  const preview = async () => {
+    const button = screen.getByRole("button", { name: "Preview segmentation" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  };
+  await preview();
+  fireEvent.click(await screen.findByRole("button", { name: "Pin Base for comparison" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Tiny" }));
+  expect(screen.queryByRole("region", { name: "Segmentation preview" })).toBeNull();
+  expect(screen.getByText(/Base pinned/)).toBeInTheDocument();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(layer).toHaveBeenLastCalledWith(null);
+  await preview();
+  const comparison = within(await screen.findByRole("region", { name: "Mask comparison" }));
+  expect(comparison.getByText("1 pixel differs")).toBeVisible();
+  const masks = layer.mock.calls.at(-1)![0];
+  expect(masks.reference.model).toBe(MICROSAM_ID);
+  expect(masks.current.model).toBe("micro-sam-vit-t-lm");
+  fireEvent.click(comparison.getByRole("button", { name: "Image" }));
+  expect(layer).toHaveBeenLastCalledWith(null);
+  fireEvent.click(comparison.getByRole("button", { name: "Base" }));
+  expect(layer).toHaveBeenLastCalledWith({ current: masks.reference, reference: null, solo: "reference" });
+  fireEvent.click(screen.getByRole("button", { name: "Save Tiny mask" }));
+  expect(onRun).toHaveBeenCalledWith(expect.objectContaining({
+    model_id: "micro-sam-vit-t-lm", expected_mask_sha256: masks.current.digest,
+  }), expect.any(String));
+  expect(await screen.findByRole("button", { name: "Open saved mask" })).toBeEnabled();
+  fireEvent.click(comparison.getByRole("button", { name: "Unpin Base" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pin Tiny for comparison" }));
+  changed = true;
+  await preview();
+  expect(await screen.findByRole("button", { name: "Pin Tiny for comparison" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open saved mask" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pin Tiny for comparison" }));
+  rerender(<Subject box={[8, 12, 32, 42]} />);
+  expect(layer).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByText(/pinned/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open saved mask" })).toBeNull();
+  rerender(<Subject box={baseBox} />);
+  expect(screen.queryByRole("region", { name: "Mask comparison" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Segmentation preview" })).toBeNull();
 });

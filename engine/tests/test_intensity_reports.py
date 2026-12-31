@@ -21,6 +21,8 @@ from test_experiment_intensity import study as study  # noqa: F401
 import loci_engine.experiment_intensity as intensity
 import loci_engine.research_intensity_export as export
 from loci_engine.intensity_export_readers import PYTHON_READER, R_READER
+from loci_engine.research_cli import execute as cli_execute
+from loci_engine.research_cli import parser
 from loci_engine.research_intensity_reports import execute, load
 from loci_engine.research_interchange import export_project, import_project
 from loci_engine.research_project import ResearchProject, canonical_json
@@ -272,6 +274,46 @@ def test_corrupt_native_report_rejected_against_retained_measurements(study, coh
         ResearchProject(project.root)
     with pytest.raises(ValueError):
         export_project(project, project.root.parent / "corrupt.zip")
+
+
+def test_local_cli_saves_preview_without_reencoding_and_limits_other_requests(study, tmp_path):
+    project, add, _ = study
+    preview = execute(project, "intensity_preview", request([add([-1.125, 0, 3])]))
+    response = tmp_path / "preview.json"
+    # Whitespace outside the snapshot exercises a large envelope without changing a value.
+    response.write_text(" " * 1024**2 + json.dumps(preview))
+    args = ["--request", f"@{response}"]
+    command = ["execute", "--project", str(project.root)]
+    with pytest.raises(ValueError, match="at most 1 MiB"):
+        cli_execute(parser().parse_args([*command, "intensity_preview", *args]))
+    result = cli_execute(parser().parse_args([*command, "intensity_save", *args]))
+    assert canonical_json(result["report"]) == preview["report_json"]
+
+
+def test_local_cli_exports_exact_historical_comparison_without_overwriting(saved, tmp_path):
+    project, results, _, snapshot = saved
+    sample(project, results[0], condition="Changed", replicate="R-new")
+    target = tmp_path / "Saved comparison"
+    args = parser().parse_args(
+        [
+            "export-intensity-report",
+            "--project",
+            str(project.root),
+            "--report-id",
+            snapshot["report_id"],
+            "--destination",
+            str(target),
+        ]
+    )
+    receipt = cli_execute(args)
+    assert receipt["report_hash"] == snapshot["report"]["report_hash"]
+    provenance = json.loads((target / "provenance.json").read_text())
+    assert not provenance["current_input_status_at_export"]["current"]
+    before = {file.name: file.read_bytes() for file in target.iterdir()}
+    with pytest.raises(ValueError, match="never overwritten"):
+        cli_execute(args)
+    assert {file.name: file.read_bytes() for file in target.iterdir()} == before
+    assert not project.documents("intensity_export_grant")
 
 
 def test_object_package_exact_readers_and_independent_oracle(saved, tmp_path, reader):

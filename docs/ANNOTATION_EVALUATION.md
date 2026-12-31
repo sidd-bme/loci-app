@@ -85,15 +85,33 @@ annotation_evaluation_run({
 })
 annotation_evaluation_get({
   result_id, revision_hash,
-  table?, threshold_index?, offset?, limit?
+  table?, threshold_index?, offset?, limit?, role?, label?
 })
 ```
 
 `table` defaults to `summary`. Instance table names are `matches`,
-`unmatched_reference` and `unmatched_prediction`; their pages contain at most 100
-rows. `threshold_index` is zero-based. Match rows retain original reference and
-prediction IDs, intersection/union counts and IoU. Summary queries omit large
-match tables, replacing each table with its row count.
+`changed_matches`, `unmatched_reference` and `unmatched_prediction`. Each page
+contains at most 100 rows. `threshold_index` is zero-based. Match rows retain
+original reference and prediction IDs, intersection and union counts, and IoU.
+Summary queries replace tables with counts, including `changed_matches_count`.
+
+`changed_matches` selects matched pairs with unequal footprints at that
+threshold. It orders them by decreasing `union_pixels - intersection_pixels`,
+then increasing reference and prediction IDs. This counts pixels belonging to
+just one member of **this pair**. A pixel reassigned between two objects can
+occur in both pairs. Never sum this column to estimate whole-image foreground
+change. The view is computed after verification and leaves the saved agreement,
+matching, revision and full `matches` order intact.
+
+For `table="locate"` supply `role` and the original `label` to find an occupied
+pixel near that object's centroid. In the desktop or the owner's local CLI
+(`loci --json execute`), add both `paired_label` and `threshold_index`
+to inspect a verified pair. Its optional
+map uses YX row-major membership on the original grid (0 neither, 1 prediction
+only, 2 reference only, 3 both), with origin relative to the agreed crop.
+If either dimension exceeds 256 pixels the map is null and both source
+overlays and exact counts remain available. Agent grants allow the changed
+rows and ordinary location queries only. They exclude the membership map.
 
 Agents use the existing action guide/validation, durable submit, job status,
 inspection and result/review/export tools. A granted source alone does not grant

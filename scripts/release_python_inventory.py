@@ -27,7 +27,7 @@ from packaging.utils import canonicalize_name
 ROOT_DISTRIBUTION = "loci-engine"
 # Full profile in build-engine.sh and build-engine.ps1. Test tools and the
 # PyInstaller bootloader are accounted for separately.
-RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell")
+RUNTIME_EXTRAS = ("cellpose", "onnx", "livecell", "cytometry")
 EMBEDDED_BUILD_DISTRIBUTIONS = ("pyinstaller",)
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice")
 SUPPLEMENTAL_PREFIXES = ("authors", "patents", "thirdpartynotices")

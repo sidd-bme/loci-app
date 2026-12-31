@@ -1,0 +1,117 @@
+{
+  "modelId": "nafnet-poisson-gaussian",
+  "modelVersion": "NAFNet-GAN Poisson-Gaussian Microscopy Denoiser · BioImage.IO lucky-boar v0",
+  "kind": "prediction",
+  "subject": "Two-photon fluorescence and the NAFNet-GAN estimate",
+  "attribution": "Yide Zhang, Yinhao Zhu, Evan Nichols, Qingfei Wang, Siyuan Zhang, Cody Smith and Scott Howard. AI4Life-MDC25-FMD (2025), with Vera Galinova. Loci pseudocoloured the supplied noisy image and rendered the estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15761900",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15761900/files/Archive.zip/content",
+  "publicationUrl": "https://doi.org/10.1109/CVPR.2019.01198",
+  "displayTransform": "Both views show all 512 × 512 native pixels of the supplied L2 field on one teal scale from 0 to 255. Colour is for display only.",
+  "predictionOrigin": "Loci ran NAFNet-GAN on one CPU thread. The published test field comes from the challenge training collection. FMD uses averaging to create noise levels. Treat the supplied image as the noisy input and check fine detail against the source.",
+  "imageLabel": "Noisy input",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "Guillermo Rey-Paniagua, Dariusz Lachowski and Arrate Muñoz-Barrutia list CC BY-NC 4.0 in the v0 model descriptor. The README marks the package licence as provisional. No weights are included.",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/lucky-boar/files/rdf.yaml?version=v0",
+  "modelDescriptorSha256": "833fb3b22e3daa02a5a33f00b52ef2de2e1bbb3379dbfc96ca195c038d6e4d4e",
+  "modelDocumentationUrl": "https://hypha.aicell.io/bioimage-io/artifacts/lucky-boar/files/README.md?version=v0",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/lucky-boar/files/weights-torchscript.pt?version=v0",
+  "modelWeightsSha256": "085befb2c2a9812a6b6225934cc267b9c0c588ba755059212d6923fabe5baba3",
+  "modelWeightsBytes": 29754022,
+  "modelPublicationUrl": "https://doi.org/10.1109/ISBI61048.2026.11515733",
+  "sourceCreators": [
+    "Zhang, Yide",
+    "Zhu, Yinhao",
+    "Nichols, Evan",
+    "Wang, Qingfei",
+    "Zhang, Siyuan",
+    "Smith, Cody",
+    "Howard, Scott"
+  ],
+  "sourceFiles": {
+    "TP_G_L2_522_15.tif": "4c2605ce2b10b6337194c2dbb77f6a480da5e5a5505ebf8c95ee84307e933318"
+  },
+  "sourceMember": "noisy/TP_G_L2_522_15.tif",
+  "sourceMemberCrc32": "b6931ce6",
+  "selection": {
+    "sourceTIFFAxes": "YX",
+    "sourceShape": [
+      512,
+      512
+    ],
+    "page": 0,
+    "dtype": "uint8"
+  },
+  "cropYXHW": [
+    0,
+    0,
+    512,
+    512
+  ],
+  "planeSha256": "d43fce3c896c3be78aa7b7d3fa6b63b3243ead7e2918e065a50c9cdcc25c7c55",
+  "inputSha256": "d43fce3c896c3be78aa7b7d3fa6b63b3243ead7e2918e065a50c9cdcc25c7c55",
+  "predictionFloat32YXSha256": "1a8337c39fe76522ee364d64ad337b56e54371e853eaab3715c5d9989ad9a3f1",
+  "estimateAtSourceMaximum": 0,
+  "arrayHashBasis": "C-order YX plane and crop in the supplied TIFF dtype, then the estimate as little-endian float32.",
+  "inference": {
+    "method": "loci_engine.zoo_nafnet.predict",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_nafnet.py": "557b6b9a82c13df4a4c2252e24378951cf745a7b8f908354c9966a3615b203a8",
+      "zoo_nafnet_graph.py": "2b23172f0060cf5d2668ee7764b6defc5ccca89179ec66ae250e182e65d4009a"
+    }
+  },
+  "reproduction": "scripts/qa/zoo_nafnet_gallery.py",
+  "displayEncoding": "Shared piecewise-linear interpolation between [intensity, R, G, B] stops. Round to nearest 8-bit sRGB with ties to even. Neither view clips at the display limits. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the native estimate.",
+  "displayIntensityRGB": [
+    [0, 0, 0, 0],
+    [10, 2, 4, 8],
+    [30, 7, 29, 39],
+    [55, 27, 94, 103],
+    [90, 71, 180, 169],
+    [125, 167, 226, 203],
+    [164, 221, 245, 221],
+    [255, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      4.0,
+      255.0
+    ],
+    "estimate": [
+      5.609757900238037,
+      253.91372680664062
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "b195b1c82862583891fd6c8ca9ae4d55dea60beda41ce66d9e5f726618496a37",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "a4fb7f900938bfb8d127bd4753b8601679ffec52b3992d8f0c2e9b24e1c32e8d",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "a4fb7f900938bfb8d127bd4753b8601679ffec52b3992d8f0c2e9b24e1c32e8d",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    }
+  }
+}

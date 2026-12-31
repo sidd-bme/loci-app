@@ -130,6 +130,9 @@ test("captures real Git revision/tree/dirty state, excludes private metadata, an
     fs.writeFileSync(path.join(root, 'source.txt'), 'committed fixture');
     fs.writeFileSync(path.join(root, '.gitignore'), 'ignored.txt\\n');
     git('add', 'source.txt', '.gitignore'); git('commit', '-m', 'Synthetic build fixture');
+    const unpackedSource = path.join(root, 'unpacked-source');
+    fs.mkdirSync(unpackedSource);
+    assert.throws(() => captureDevelopmentBuildIdentity(unpackedSource, config, '0.2.0'), /checkout root/);
     const clean = captureDevelopmentBuildIdentity(root, config, '0.2.0');
     assert.equal(clean.sourceRevision, git('rev-parse', 'HEAD'));
     assert.equal(clean.sourceTree, git('rev-parse', 'HEAD^{tree}'));

@@ -1436,7 +1436,7 @@ def _export_split_png(
     figure: _FigureOptions,
     legend: tuple[dict[str, Any], ...],
 ) -> dict[str, Any]:
-    plane_view = prepare_viewer_scalar_planes(session, view)
+    plane_view = prepare_viewer_scalar_planes(session, view, use_cache=False)
     rendered = plane_view.rendering
     if rendered["source_sha256"] != source["sha256"]:
         raise ValueError("Rendered export lost source identity")

@@ -536,7 +536,7 @@ def _run_windows_predict(
         raise ValueError("The verified MindGrab process could not complete inference")
 
 
-def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Path:
+def _predict(executable: Path, scratch: Path, image: Path, *, check=None, limits=None) -> Path:
     output = scratch / "prediction.nii.gz"
     command = [
         str(executable),
@@ -550,8 +550,23 @@ def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Pat
         str(image),
     ]
     if os.name == "nt":
-        _run_windows_predict(executable, scratch, command, check=check)
+        _run_windows_predict(
+            executable,
+            scratch,
+            command,
+            check=check,
+            job_factory=limits.windows_job if limits is not None else None,
+        )
         return output
+    if limits is not None:
+        # Recheck the private copy after input preparation, immediately before spawn.
+        spec = MACOS_RUNTIME
+        if (
+            executable != scratch / spec.binary_name
+            or executable.lstat().st_nlink != 1
+            or _hash_local_file(executable) != (spec.binary_sha256, spec.binary_size)
+        ):
+            raise ValueError("MindGrab embedded executable changed before inference")
     deadline = time.monotonic() + 600
     try:
         process = subprocess.Popen(
@@ -568,6 +583,8 @@ def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Pat
         while True:
             if check is not None:
                 check()
+            if limits is not None:
+                limits.check_child(process)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ValueError("MindGrab exceeded its ten-minute CPU limit")
@@ -578,6 +595,8 @@ def _predict(executable: Path, scratch: Path, image: Path, *, check=None) -> Pat
                 continue
         if code != 0:
             raise ValueError("The verified MindGrab process could not complete inference")
+        if limits is not None:
+            limits.check_peak()
     finally:
         if process.poll() is None:
             process.kill()
@@ -667,7 +686,7 @@ def _publish_windows(target, expected_parent_stat, outputs, records, verify_sour
         stage.publish(records, _rename_noreplace, None)
 
 
-def _predict_native(source, runtime_archive, scratch, *, check=None):
+def _predict_native(source, runtime_archive, scratch, *, check=None, limits=None):
     executable = _runtime(Path(runtime_archive), scratch)
     volume, raw_sha256, spatial_fields = _snapshot(source, scratch)
     # A newly written, canonical header supplies only verified image geometry to the runtime.
@@ -675,7 +694,10 @@ def _predict_native(source, runtime_archive, scratch, *, check=None):
     export_medical(input_image, volume.array, volume.geometry, max_decoded_bytes=MAX_BYTES)
     if check is not None:
         check()
-    output = _predict(executable, scratch, input_image, **({"check": check} if check else {}))
+    options = {"check": check} if check else {}
+    if limits is not None:
+        options["limits"] = limits
+    output = _predict(executable, scratch, input_image, **options)
     mask = _mask(output, volume)
     return volume, mask, raw_sha256, spatial_fields
 
@@ -697,12 +719,14 @@ def preview_source(project, request):
     return source
 
 
-def preview(workbench, request, archive, check):
+def preview(workbench, request, archive, check, *, limits=None):
     from .render import _display_float, _preview_rgb, png_data_url, render_overlay_rgb
 
     source, spec = _preview_source_checked(workbench.project, request)
     with _scratch_dir("loci-mindgrab-preview-") as scratch:
-        volume, mask, raw_hash, _ = _predict_native(source, archive, scratch, check=check)
+        volume, mask, raw_hash, _ = _predict_native(
+            source, archive, scratch, check=check, limits=limits
+        )
         _, after_spec = _preview_source_checked(workbench.project, request)
         if after_spec != spec:
             raise ValueError("MindGrab runtime platform changed during preview")

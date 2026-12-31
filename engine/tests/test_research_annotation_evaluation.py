@@ -371,6 +371,107 @@ def test_uncalibrated_multiz_reference_preserves_distinct_raw_and_planar_frames(
         wb.close()
 
 
+def test_changed_matches_are_ranked_threshold_bound_and_native(scene, monkeypatch):
+    wb, source, parent, reference, request = scene
+    high = 4_000_000_000
+    pred = wb.project.load_array(parent["arrays"]["labels"]).copy()
+    ref = wb.project.load_array(reference["arrays"]["labels"]).copy()
+    # A two-pixel addition, two one-pixel differences tied by reference ID,
+    # and one identical footprint whose label number changed.
+    ref[:2, 2] = 29
+    ref[3, 3] = 0
+    pred[2, :3] = 9
+    ref[2, :2] = 6
+    pred[2, 5], ref[2, 5] = 8, 99
+
+    def save(record, labels):
+        return wb.project.save_result(
+            source_id=source["id"],
+            kind=record["kind"],
+            arrays={"image": wb.project.load_array(record["arrays"]["image"]), "labels": labels},
+            provenance=record["provenance"],
+        )
+
+    result = execute_annotation_evaluation(
+        wb, {**request, **_binding(save(parent, pred)), "reference": _binding(save(reference, ref))}
+    )
+    scores = result["annotation_evaluation"]["metrics"]["instances"]["scores"]
+    assert [(s["matches_count"], s["changed_matches_count"]) for s in scores] == [(4, 3), (2, 1)]
+    saved = wb.project.result(result["result"]["id"])
+    original = saved["provenance"]["annotation_evaluation"]["metrics"]["instances"]["scores"][0]
+    assert "changed_matches_count" not in original
+    bound = _binding(saved)
+    monkeypatch.setattr(wb, "_session", lambda *_: pytest.fail("pair query decoded the source"))
+    query = {**bound, "table": "changed_matches"}
+    ranked = report_get(wb, {**query, "limit": 2})
+    assert ranked["total"] == 3
+    assert [r["reference_label"] for r in ranked["rows"]] == [29, 6]
+    assert report_get(wb, {**query, "offset": 2})["rows"][0]["reference_label"] == 13
+    strict = report_get(wb, {**query, "threshold_index": 1})
+    assert strict["total"] == 1 and strict["rows"][0]["prediction_label"] == 7
+    assert report_get(wb, {**bound, "table": "matches"})["rows"] == original["matches"]
+    locate = {
+        **bound,
+        "table": "locate",
+        "threshold_index": 0,
+        "role": "prediction",
+        "label": high,
+        "paired_label": 29,
+    }
+    found = report_get(wb, locate)
+    assert found["pixel_count"] == 4
+    assert found["pair"] == {
+        **ranked["rows"][0],
+        "iou_threshold": 0.5,
+        "shape": [2, 3],
+        "bbox_start": [0, 0],
+        "membership": "332332",
+    }
+    reverse = report_get(wb, {**locate, "role": "reference", "label": 29, "paired_label": high})
+    assert reverse["pair"] == found["pair"] and reverse["pixel_count"] == 6
+    inset = report_get(wb, {**locate, "label": 7, "paired_label": 13})["pair"]
+    assert inset["bbox_start"] == [3, 3] and inset["membership"] == "1333"
+    for invalid in (
+        {"threshold_index": 1},
+        {"paired_label": 13},
+        {"paired_label": True},
+        {"threshold_index": None},
+        {"revision_hash": "0" * 64},
+    ):
+        with pytest.raises(ValueError):
+            report_get(wb, {**locate, **invalid})
+    with pytest.raises(ValueError, match="location parameters"):
+        report_get(wb, {**query, "paired_label": 29})
+
+
+def test_pair_preview_never_crops_or_downsamples_disconnected_masks():
+    from loci_engine.research_annotation_evaluation import _pair_detail
+
+    labels = np.zeros((2, 257), dtype=np.uint32)
+    labels[1, [0, 256]] = 42
+    ref = labels.copy()
+    ref[1, 0] = 0
+    pair = _pair_detail(
+        {"labels": labels, "reference_labels": ref},
+        [
+            {
+                "iou_threshold": 0.5,
+                "matches": [
+                    {
+                        "prediction_label": 42,
+                        "reference_label": 42,
+                        "intersection_pixels": 1,
+                        "union_pixels": 2,
+                        "iou": 0.5,
+                    }
+                ],
+            }
+        ],
+        {"threshold_index": 0, "role": "prediction", "label": 42, "paired_label": 42},
+    )
+    assert pair["shape"] == [1, 257] and pair["membership"] is None
+
+
 def test_locate_returns_exact_crop_and_calibrated_coordinates_cold(scene, monkeypatch):
     wb, source, parent, reference, request = scene
     # Add a concave/U-shaped unmatched prediction object and an unmatched frozen reference
@@ -937,6 +1038,8 @@ def test_mcp_action_registry_locate_authorizes_both_parents_and_enforces_memory_
     operation = "annotation_evaluation_get"
     schema = REQUESTS[operation]["properties"]
     assert "locate" in schema["table"]["enum"]
+    assert "changed_matches" in schema["table"]["enum"]
+    assert "paired_label" not in schema
     assert schema["role"]["enum"] == ["prediction", "reference"]
     assert "label" in schema
 
@@ -1039,10 +1142,19 @@ def test_mcp_action_registry_locate_authorizes_both_parents_and_enforces_memory_
         with pytest.raises(ValueError, match="does not belong"):
             inspect_action(agent, wb, operation, {**loc_pred, "label": 2})
 
+        changed = {**_binding(agreement), "table": "changed_matches"}
+        assert agent.inspect_action(operation, changed)["rows"] == []
+
         def unexpected_array(*args, **kwargs):
             pytest.fail("Refused MCP locate decoded retained arrays")
 
         monkeypatch.setattr(wb.project, "load_array", unexpected_array)
+        with pytest.raises(ValueError):
+            inspect_action(
+                agent, wb, operation, {**loc_pred, "paired_label": 1, "threshold_index": 0}
+            )
+        with pytest.raises(PermissionError, match="measurement channels exceed the grant"):
+            inspect_action(reference_only, wb, operation, changed)
         with pytest.raises(ValueError, match="role and label"):
             inspect_action(agent, wb, operation, {**_binding(agreement), "table": "locate"})
         with pytest.raises(ValueError, match="only role and label"):

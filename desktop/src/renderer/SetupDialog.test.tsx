@@ -43,6 +43,7 @@ function openSetup(options: {
   };
   const unsubscribe = vi.fn();
   const api = {
+    preferences: vi.fn<SetupApi["preferences"]>().mockResolvedValue({ entry: snapshot.entry, saved: snapshot.saved }),
     read: vi.fn<SetupApi["read"]>().mockResolvedValue(snapshot),
     save: vi.fn<SetupApi["save"]>(async choice => choice),
     runtime: vi.fn<SetupApi["runtime"]>().mockResolvedValue({ ...snapshot.runtime, installed: true, enabled: true }),

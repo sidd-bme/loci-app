@@ -110,6 +110,38 @@ describe("context help", () => {
     expect(button).not.toHaveAttribute("aria-describedby");
   });
 
+  it("does not open a new explanation under a stationary pointer when a tool changes", async () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<><button key="2d" title="Explore volume">3D volume</button><ContextHelp /></>);
+    const spot = { clientX: 94, clientY: 41 };
+    const start = screen.getByRole("button");
+    const halfPixel = { clientX: spot.clientX + 0.5, clientY: spot.clientY + 0.5 };
+    fireEvent.pointerDown(start, halfPixel);
+    await act(async () => rerender(<><button key="3d" title="Return to the source plane">2D image</button><ContextHelp /></>));
+    const next = screen.getByRole("button");
+    expect(start).toHaveAttribute("title", "Explore volume");
+    expect(start).not.toHaveAttribute("data-loci-help");
+    fireEvent.pointerOver(next, halfPixel);
+    fireEvent.mouseOver(next, spot);
+    fireEvent.mouseMove(next, spot);
+    act(() => vi.advanceTimersByTime(700));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseOut(next, { relatedTarget: document.body, clientX: 12 });
+    fireEvent.mouseOver(next, spot);
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Return to the source plane");
+  });
+
+  it("restores only native titles when contextual help is unmounted", () => {
+    const controls = <><span title="Area">A</span><span data-loci-help="Mean">B</span></>;
+    const { rerender } = render(<main>{controls}<ContextHelp /></main>);
+    expect(screen.getByText("A")).not.toHaveAttribute("title");
+    rerender(<main>{controls}</main>);
+    expect(screen.getByText("A")).toHaveAttribute("title", "Area");
+    expect(screen.getByText("B")).toHaveAttribute("data-loci-help", "Mean");
+    expect(screen.getByText("B")).not.toHaveAttribute("title");
+  });
+
   it("keeps hover help readable over the tooltip and cancels a pending hover on exit", () => {
     vi.useFakeTimers();
     render(<><button title="Secondary explanation">Action</button><ContextHelp /></>);
@@ -144,7 +176,7 @@ describe("context help", () => {
     const tip = screen.getByRole("tooltip"), surface = tip.parentElement!;
     vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 180, 36));
     expect(getComputedStyle(tip).pointerEvents).toBe("none");
-    expect(getComputedStyle(screen.getByRole("button", { name: "Close tip" })).pointerEvents).toBe("auto");
+    expect(surface.querySelector("button, a, [tabindex]")).toBeNull();
 
     const inside = { clientX: 64, clientY: 54 };
     fireEvent.pointerOut(owner, { ...inside, relatedTarget: summary });
@@ -191,14 +223,34 @@ describe("context help", () => {
   });
 });
 
-it("dismisses a tip using its visible close control", () => {
+it("keeps hover guidance passive and dismisses it without another tab stop", () => {
   vi.useFakeTimers();
-  render(<><button title="Fit explanation">Fit</button><ContextHelp /></>);
-  const owner = screen.getByRole("button", { name: "Fit" });
-  fireEvent.pointerOver(owner); act(() => vi.advanceTimersByTime(500));
-  fireEvent.click(screen.getByRole("button", { name: "Close tip" }));
+  render(<><button title="Fit the full image">Fit</button><ContextHelp /></>);
+  const owner = screen.getByRole("button");
+  fireEvent.pointerOver(owner);
+  act(() => vi.advanceTimersByTime(500));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Fit the full image");
+  expect(screen.getAllByRole("button")).toEqual([owner]);
+  fireEvent.pointerOut(owner, { relatedTarget: document.body });
+  act(() => vi.advanceTimersByTime(80));
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(owner).not.toHaveAttribute("aria-describedby");
+});
+
+it("skips repeated labels and keeps names for icons and truncated rows", () => {
+  vi.useFakeTimers();
+  render(<><button title="Fit">Fit</button><button aria-label="Fit image" title="Fit image"><svg /></button>
+    <button title="Image.tiff"><span>Image.tiff</span></button><ContextHelp /></>);
+  const [fit, icon, image] = screen.getAllByRole("button");
+  Object.defineProperty(image.firstElementChild!, "scrollWidth", { value: 200 });
+  fireEvent.focusIn(fit);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.focusIn(icon);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Fit image");
+  fireEvent.focusIn(image);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Image.tiff");
+  fireEvent.focusIn(fit);
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 describe("sanitizeRendererError and ResearchError", () => {
@@ -209,7 +261,7 @@ describe("sanitizeRendererError and ResearchError", () => {
     expect(sanitized).not.toContain("selected source");
     expect(sanitized).not.toContain("experiment/specimen.tif");
 
-    const volumesRaw = "Could not load /Volumes/TestDrive/Laboratory Data/specimen_01.ome.tiff: file corrupted";
+    const volumesRaw = "Could not load /Volumes/Example/Laboratory Data/specimen_01.ome.tiff: file corrupted";
     const sanitizedVolumes = sanitizeRendererError(volumesRaw);
     expect(sanitizedVolumes).toBe("Could not load [local path redacted]: file corrupted");
     expect(sanitizedVolumes).not.toContain("selected source");
@@ -301,6 +353,34 @@ describe("sanitizeRendererError and ResearchError", () => {
     }
   });
 
+  it("names the required JPEG-XR runtime only on Mac and keeps the original diagnostic", () => {
+    const error = "The selected Java runtime cannot decode JPEG-XR with this reader. Choose a compatible Java runtime, or convert with a trusted external reader.";
+    try {
+      vi.stubGlobal("loci", { platform: "darwin" });
+      const { rerender } = render(<ResearchError error={error} onDismiss={vi.fn()} />);
+      expect(screen.getByText(/x86-64 Java for JPEG-XR/)).toBeVisible();
+      fireEvent.click(screen.getByText("Details"));
+      expect(screen.getByText(error)).toBeVisible();
+      vi.stubGlobal("loci", { platform: "win32" });
+      rerender(<ResearchError error={error} onDismiss={vi.fn()} />);
+      expect(screen.queryByText(/x86-64/)).toBeNull();
+      expect(screen.getByText(error)).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers details only when they add context and preserves the OME-Zarr recovery advice", () => {
+    const { rerender } = render(<ResearchError error="Choose an image first." onDismiss={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose an image first.");
+    expect(screen.queryByText("Details")).not.toBeInTheDocument();
+    const changed = "The OME-Zarr store changed after this session was opened. Changes include the macOS .DS_Store entry. Verify the original folder before reopening. Use a read-only copy to prevent further changes.";
+    rerender(<ResearchError error={changed} onDismiss={vi.fn()} />);
+    expect(screen.getByText(/OME-Zarr folder changed, including macOS metadata/)).toBeVisible();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByRole("alert")).toHaveTextContent(changed);
+  });
+
   it("renders ResearchError with alert role, redacted details, and responsive dismiss control", () => {
     const onDismiss = vi.fn();
     render(
@@ -331,6 +411,14 @@ describe("sanitizeRendererError and ResearchError", () => {
       />
     );
     expect(screen.getByText("This source has changed. Reopen an intact copy to continue.")).toBeInTheDocument();
+
+    rerender(
+      <ResearchError
+        error="The source does not match the expected full SHA-256 fingerprint."
+        onDismiss={() => {}}
+      />
+    );
+    expect(screen.getByText("The image does not match the saved fingerprint. Choose an exact copy of the original.")).toBeVisible();
 
     rerender(
       <ResearchError

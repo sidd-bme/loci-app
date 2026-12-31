@@ -27,6 +27,14 @@ FIELDS = (
     ("Reference-triple", "Reference", "R1", [6, 12, 18]),
     ("Reference-unassigned", "Reference", None, [91]),
 )
+EXTRA_FIELDS = (
+    ("Reference-second", "Reference", "R2", [10]),
+    ("Comparison-second", "Comparison", "C8", [8]),
+    ("Reference-third", "Reference", "R3", [4]),
+    ("Comparison-third", "Comparison", "C9", [20]),
+    ("Reference-fourth", "Reference", "R4", [5]),
+    ("Comparison-fourth", "Comparison", "C10", [2, 8]),
+)
 
 
 def write_field(path, levels):
@@ -58,7 +66,7 @@ def write_field(path, levels):
     return values
 
 
-def prepare(output, cli_path):
+def prepare(output, cli_path, *, multi_pair=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     study = output / f"{STUDY_TITLE}.loci-study"
@@ -79,7 +87,7 @@ def prepare(output, cli_path):
     writer.writerow(
         ["source_id", "study", "sample", "condition", "biological_replicate", "plate", "well"]
     )
-    for name, condition, replicate, levels in FIELDS:
+    for name, condition, replicate, levels in FIELDS + (EXTRA_FIELDS if multi_pair else ()):
         path = output / (name + ".ome.tif")
         values = write_field(path, levels)
         (source,) = [s for s in cli("import", str(path))["sources"] if s["name"] == path.name]
@@ -217,6 +225,23 @@ def prepare(output, cli_path):
         )
     oracle["difference"] = oracle["comparison_mean"] - oracle["reference_mean"]
     assert (oracle["reference_mean"], oracle["comparison_mean"], oracle["difference"]) == (6, 4, -2)
+    if multi_pair:
+        # Fixed declaration and hand-computed answers, independent of the comparison API.
+        oracle["figure_pairs"] = [
+            {
+                "reference_replicate": r,
+                "comparison_replicate": c,
+                "reference_mean": a,
+                "comparison_mean": b,
+                "difference": delta,
+            }
+            for r, c, a, b, delta in [
+                ("R1", "C7", 6, 4, -2),
+                ("R2", "C8", 10, 8, -2),
+                ("R3", "C9", 4, 20, 16),
+                ("R4", "C10", 5, 5, 0),
+            ]
+        ]
     (output / "oracle.json").write_text(json.dumps(oracle, indent=2, allow_nan=False) + "\n")
     print(output / "oracle.json")
 
@@ -231,5 +256,8 @@ if __name__ == "__main__":
         type=Path,
         help="Packaged loci CLI (default uses this interpreter's loci_engine.cli)",
     )
+    parser.add_argument(
+        "--multi-pair", action="store_true", help="Add a tie, a rise and a zero change"
+    )
     args = parser.parse_args()
-    prepare(args.output, args.cli)
+    prepare(args.output, args.cli, multi_pair=args.multi_pair)

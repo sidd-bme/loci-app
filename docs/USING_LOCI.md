@@ -1,10 +1,6 @@
 # Using Loci
 
-This guide covers [Windows build 116](INSTALLATION.md#windows-x64-beta-5-unsigned), the [Mac Preview (build 99)](INSTALLATION.md#mac-preview-build-99) and current source. The recommended Mac beta and the earlier Windows alpha (build 96) predate the expanded Model Zoo. Check the [release record](RELEASE_STATUS.md) for your build.
-
-**Windows build 116 and current source** include update checks, detached histograms and levels, 3D contact tables, box corrections, paged result lists, 3D sampling estimates and saved-file comparison. These features postdate the Mac downloads.
-
-Loci is a local-first workbench for inspecting scientific images and creating traceable derived results. Original image files stay untouched on disk; display settings, annotations, analysis results, reviews, and exports are stored as separate derived records. Loci does not identify stains or fluorophores from visual appearance, diagnose a sample, or establish biological or clinical validity.
+Loci brings microscopy, tissue sections, 3D volumes and experimental data into one desktop workbench. Explore images, measure cells, track changes over time and compare fields across a study. Your original images stay in place.
 
 > **Core boundaries:** Panning or zooming never crops an analysis. Adjusting display ranges, colour maps, or projections never alters raw pixels or completed measurements. Every derived result stays bound to its exact source fingerprint, geometry, settings, and review state.
 
@@ -19,10 +15,11 @@ Loci is a local-first workbench for inspecting scientific images and creating tr
 ### Where to go for common tasks
 
 - **New to Loci?** Run the offline synthetic walkthrough in [First study with synthetic shapes](#first-study-with-synthetic-shapes), or orient yourself in [Read the workspace](#read-the-workspace).
+- **Opening instrument data?** [Compare instrument readings](#compare-instrument-readings) and reopen a saved comparison.
 - **Opening or converting images?** [Choose an input route](#choose-an-input-route) before importing. [Save and recover a study](#save-studies-and-recover-sessions) when you want to keep the derived work.
 - **Inspecting 2D channels, histograms, or 3D volumes?** See [View images and set display](#view-images-and-set-display), [Use histograms deliberately](#use-histograms-deliberately), and [Inspect scalar volumes and MPR](#inspect-scalar-volumes-and-mpr).
 - **Drawing ROIs, running segmentation, or quantifying assays?** See [Annotate and define analysis scope](#annotate-and-define-analysis-scope) and [Run practical analysis workflows](#run-practical-analysis-workflows).
-- **Reviewing, batching, or exporting data and figures?** See [Review, batch, and export results](#review-batch-and-export-results) and [Export rendered figures](#export-rendered-figures).
+- **Comparing fields or sharing results?** [Run a batch](#run-a-batch-across-images), [compare fields](#organize-studies-compare-intensity-and-export-batches), [export measurements](#find-and-export-results) or [save a figure](#export-rendered-figures).
 - **Automating with workflows, assistants, or the CLI?** See [Compose and reuse workflows](#compose-and-reuse-workflows), [Work with external agents](#work-with-external-agents), and [Terminal workflows](#terminal-workflows).
 
 This manual is bundled offline inside Loci. Open it anytime with `F1`, **Help → User guide**, or **Settings → User guide → Open user guide**. Use the search bar (`/` or `⌘F` / `Ctrl+F`) to find tools, shortcuts, or concepts; Back/Forward, Contents, and Previous/Next keep your place.
@@ -36,6 +33,9 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 - [Start, save, and return](#start-save-and-return)
 - [Choose an input route](#choose-an-input-route)
 - [First study with synthetic shapes](#first-study-with-synthetic-shapes)
+- [Compare instrument readings](#compare-instrument-readings)
+- [Inspect amplification and melting traces](#inspect-amplification-and-melting-traces)
+- [Inspect a plate and compare wells](#inspect-a-plate-and-compare-wells)
 - [Read the workspace](#read-the-workspace)
 
 **View & display**
@@ -51,9 +51,9 @@ Use the [capability matrix](CAPABILITY_MATRIX.md#which-application-can-i-get) to
 - [Inspect spatial gene expression](#inspect-spatial-gene-expression)
 - [Medical, temporal, and registration work](#medical-temporal-and-registration-work)
 
-**Review & export**
+**Results & export**
 
-- [Review, batch, and export results](#review-batch-and-export-results)
+- [Find and export results](#find-and-export-results)
 - [Export rendered figures](#export-rendered-figures)
 
 **Settings & automation**
@@ -80,9 +80,11 @@ Modular setup is available in development builds that include it. Existing insta
 
 ### Choose an input route
 
+- **Open instrument data** for a [summary, spectrum or matching pair](#compare-instrument-readings) or a [plate export](#inspect-a-plate-and-compare-wells).
 - **Open images** for supported PNG/JPEG, TIFF/OME-TIFF/BigTIFF, modern HDF5 IMS, Aperio SVS, Hamamatsu NDPI and scalar NIfTI/NRRD. Use **Open OME-Zarr store** for a local OME-NGFF 0.4 / Zarr v2 store, or **Open DICOM series** for a supported conventional CT or MR series. Check the [reader matrix](CAPABILITY_MATRIX.md#source-and-pixel-contracts) for series, codecs, dimensionality and platform evidence.
+- **Open images** for one [Leica LIF or Zeiss CZI acquisition](#browse-a-microscope-acquisition) or a supported [Leica emission scan](#inspect-a-leica-emission-scan).
 - **Convert image format → Vendor file** for a standalone scalar CZI, ND2 or LIF with a supported Bio-Formats and Java setup. For linked VSI/ETS or a format variant outside the listed routes, use a reader that can open the complete acquisition and export OME-TIFF. Keep any original companion files with the acquisition. [Vendor conversion steps](#convert-vendor-files-bio-formats)
-- **Convert image format → Study image** when another tool needs a copy of a linked scalar series as OME-TIFF or OME-Zarr. For labels and measurements, use **Results → Review & export**. For display colours, projections and scale bars, use **View → Image & channels → Export rendered image**. [Study image conversion](#convert-study-images-to-ome-tiff-or-ome-zarr) · [Reviewed results](#review-batch-and-export-results) · [Rendered figures](#export-rendered-figures)
+- Choose **Convert image format → Study image** to [copy a linked scalar series](#convert-study-images-to-ome-tiff-or-ome-zarr) as OME-TIFF or OME-Zarr. Use **Results → Details & export** for [labels and measurements](#find-and-export-results). To keep display colours, projections and scale bars, [export a rendered image](#export-rendered-figures) in **View → Image & channels**.
 
 After opening, check the intended series, T/C/Z selection and declared pixel or
 voxel spacing in **Images** and **Image & channels** before defining an
@@ -94,11 +96,12 @@ decode, a smaller region does not lower that initial requirement.
 
 ### Open images, folders, and stores
 
-1. Choose **Open images** (`⌘O` / `Ctrl+O`) or drag local items onto the opening window.
+1. Under **Open data** on the opening screen, choose **Open images** (`⌘O` / `Ctrl+O`) or drag local items onto the window. Inside an open study, use **Add images…** in the header (`⌘O` / `Ctrl+O`) or drag items onto the workspace.
    - A **single dropped item** can be a supported image, an ordinary image folder, an OME-Zarr store, a `.loci-study` directory, or a legacy `.loci-project` file.
-   - A **multi-item drop** accepts supported image files only.
+   - Drop instrument exports separately from images. Loci checks a single CSV, TSV or TXT file or a pair from one run.
+   - A **multi-image drop** accepts supported image files only.
    - Loci validates the entire selection before modifying the study, so an invalid or unsafe item never leaves a partial import.
-2. For nested directories, use **Open folder** (`⌘⇧O` / `Ctrl+Shift+O`) from the opening screen, header **File** menu, or native **File** menu. Existing published `_loci` bundles are excluded automatically.
+2. For nested directories, use **Open folder** (`⌘⇧O` / `Ctrl+Shift+O`) from the opening screen, header **File** menu, or native **File** menu. Existing published `_loci` bundles are excluded automatically. For a volume stack, choose **Open image in 3D…** directly from **Open data** or the header **File** menu.
 3. For specialized formats, expand **More sources** on the opening screen or open the header **File** menu:
    - **DICOM series** (**File → Open DICOM series**): choose one conventional CT or MR series explicitly. DICOM files inside an ordinary folder are not assembled silently across acquisitions.
    - **OME-Zarr store** (**File → Open OME-Zarr store**): open a local OME-NGFF 0.4 Zarr v2 directory store.
@@ -115,11 +118,15 @@ After a successful image import, the next image picker opens in the same directo
 
 Opening a valid source creates a managed local session that autosaves derived work as you go. The header reads **Records autosaved** in a managed session and **Records saved locally** in a named study. To recover an unfinished annotation after closing Loci, choose **Keep draft locally**.
 
-- **Save a named study:** Choose **Save study…** in the header, **File → Save as study…** in the header menu, or native **File → Save study…** (`⌘S` / `Ctrl+S`). Loci writes a `.loci-study` snapshot without copying or altering original source files.
+- **Save a named study:** Choose the **Save study** button in the header, **File → Save as study…** in the header menu, or native **File → Save study…** (`⌘S` / `Ctrl+S`). Loci writes a `.loci-study` snapshot without copying or altering original source files, and resumes the exact selected object measurement in the saved copy when source bindings match.
 - **Keep originals accessible:** Reopening a study can require the original source files to remain reachable.
-- **Reopen recent work:** Use **Recent work** on the opening screen or **File → Recent work** to return to saved studies and recoverable managed sessions. Its **Updated** timestamp reflects Loci session activity (open, save, or reopen), not image acquisition time.
+- **Reopen recent work** from the opening screen or **File → Recent work**. The time shows the last session activity in Loci. If a drive is disconnected, use **Locate study** to find the saved folder. **Open earlier local copy** appears when Loci has a separate autosaved copy. It can lack changes made since the original save. Check the results and use **Save study** to keep the copy in a new location.
 - **Relink a moved source:** If a study or source file has moved, follow the recovery prompt or choose **Relink exact source** in the unavailable-source banner. Relinking checks the original source identity and rejects a different file at a familiar path.
 - **Discard a managed session:** Discarding affects only Loci's derived session state and offers immediate **Undo**; it never deletes source images.
+
+If **Recent work** cannot be read, restore access to the application data folder and choose **Retry Recent work**. If a recent study has moved or its database is unavailable, you can reopen it after restoring the folder. Loci keeps the previous study selected until the requested study opens successfully.
+
+If **Save as study…** runs out of disk space, free space or choose another drive and retry. If the worker stops before confirming the save, the original stays open. Check the destination first. Use **Open study** to inspect an existing copy, or retry the save if there is no copy.
 
 ### Convert study images to OME-TIFF or OME-Zarr
 
@@ -139,7 +146,99 @@ Conversion exports the full-resolution native T, C, and Z planes with no resampl
 
 Loci reopens the output and checks every pixel before publishing both files together. Choose a new destination on a fixed local NTFS drive on Windows x64 or a local filesystem such as APFS on Mac. Loci needs to publish the completed folder in one step without overwriting existing files. Keep the original for vendor headers, other pyramid levels, and future analysis. Display edits and study results stay in the study.
 
-RGB and indexed-colour images, whole slides, and medical series have separate export workflows. To export segmentation labels from a result, use **Results → Review & export**. The [capability matrix](CAPABILITY_MATRIX.md) lists the supported operations for each source type.
+RGB and indexed-colour images, whole slides, and medical series have separate export workflows. To export segmentation labels from a result, use **Results → Details & export**. The [capability matrix](CAPABILITY_MATRIX.md) lists the supported operations for each source type.
+
+### Browse a microscope acquisition
+
+Choose **Open images** or drop one supported LIF or CZI onto Loci. You can
+inspect the fields before starting a study. Select a thumbnail or enter a
+series number. Change channel, Z or frame to inspect an individual plane.
+The cursor shows the zero-based coordinates and value of the sampled pixel.
+A preview can skip fine structures. Click a feature or choose **Pixel detail**
+to inspect up to 160 × 160 original pixels. Click the small overview to move
+the crop, or focus it and use the arrow keys. Hold Shift for single-pixel steps
+and press Enter to centre it. If the detail is faint, select **Local contrast**
+to set white from the brightest pixel in the visible crop or comparable pair.
+The display range updates as you move. Pixel readings stay unchanged.
+Open the series for quantitative measurements.
+
+**Compare series** holds the first field beside a second. Select other fields
+on the left to change the second view. The previews share channel, Z and frame
+indices where available. Fields of the same pixel type share a displayed
+range from zero to the larger sampled maximum. This helps spot changes in
+signal but cannot account for different labels, gain, exposure or pixel size.
+Thumbnails always use their own range. When both fields have XY calibration,
+**Match physical scale** shows the same distance at the same size. Move each
+detail independently to compare features in different parts of the fields.
+This does not register the images.
+
+**Open series** adds just the chosen field. The first open uses the selected
+plane. An existing study view keeps its saved settings. Open the same file
+again to add another field. Keep the original file available for both.
+
+The native reader handles packed 8- and 16-bit Leica LIF v2 planes and
+single-file Zeiss CZI scenes with unsigned 8- or
+16-bit values. A CZI can contain raw, Zstd0, Zstd1 or supported LZW data.
+Adjacent CZI tiles must cover the field exactly once. Leica tiles remain
+individual fields. For other layouts, including overlapping mosaics, try
+[Vendor file](#convert-vendor-files-bio-formats).
+
+From the local CLI, list the series first. Use the one-based series number
+to import a selected field into an existing study.
+
+```sh
+loci acquisition field.lif --json
+loci import --project "$PWD/survey.loci-study" --series 3 field.lif --json
+```
+
+### Inspect a Leica emission scan
+
+From the start screen, choose **Open images** and select one
+[compatible Leica LIF scan](VENDOR_CONVERSION.md#leica-emission-scans).
+You can also search for **Leica** in a study and choose **Open vendor file**.
+The first view shows the band with the highest mean across the field.
+
+Move across the trace to see each band. Click to keep one selected or use
+the arrow keys. Drag a box on the image to measure that area across the
+scan. **Area coordinates** lets you enter an exact rectangle from the top
+left, starting at zero. The band stays selected when you change the area.
+
+Choose **Compare regions** to see A and B together. Select the strongest
+detector interval in either row to inspect the corresponding image. If a
+separate area represents background in both regions, choose **Background**,
+draw it outside A and B, then switch between **Raw** and **Minus background**.
+Loci subtracts the background mean for each band and keeps negative values.
+If several bands share the maximum, choose **Next** to inspect each one.
+
+**Copy table** copies every band as tab-separated values with its detector
+interval, raw mean, sum, minimum, maximum and count at the digital ceiling.
+Each row includes the file fingerprint, rectangle and pixel count. Copy
+before closing if you need the readings later. Preview measurements are
+temporary. Overlapping bands share wavelengths, so adding their readings
+can count the same wavelength range twice.
+
+### Separate two reference signals
+
+In **Compare regions**, choose two separate areas A and B that represent
+the spectra you want to compare. Choose a third area for the shared
+**Background**. On a supported scan with at least three bands, choose
+**Unmix field**. The fit always subtracts background, even when you were
+viewing the raw traces.
+
+- **A + B** shows the fitted contributions in cyan and amber. Select **A**
+  or **B** to compare the maps in greyscale on the same scale.
+- Drag a rectangle to compare its measured and fitted spectra. **RMS error**
+  shows where the two references explain the signal poorly. Select
+  **Inspect largest error** to see the original band with the largest
+  root mean square error in that area. Red pixels on maps were excluded
+  because at least one band reached the digital ceiling.
+- **Export maps** saves full-field TIFFs and the selected area's spectra
+  together. Choose an unused ZIP filename. Use **Edit references** to
+  return to the original regions or save the comparison TSV.
+
+A and B show relative contributions in detector counts.
+Two mixed regions can fit a field well without identifying the dyes.
+For that question use independently verified controls with matching settings.
 
 ### Convert vendor files (Bio-Formats)
 
@@ -150,6 +249,8 @@ For standalone proprietary vendor microscopy files (`.czi`, `.lif`, or `.nd2`), 
 3. Inspect the series dimensions, channels, and spacing, then choose **Whole series**, **Selected C/Z/T range**, or **Single plane**. C/Z/T ranges in the UI are zero-based and **inclusive** on both endpoints. Optional **Crop XY** applies one source-pixel rectangle across all selected planes.
 4. Review the output preview and **Resource limits** (Java heap, timeout, and output cap up to **1 GiB**; stacks are capped at **4,096 planes**, and each plane is capped at 512 MiB).
 5. Choose a new destination folder outside the study. Loci writes `image.ome.tif` and `provenance.json`, verifies the decoded scalar pixels against the pinned Bio-Formats reader, and imports the converted result as a derived study image (retained under **Study conversions**).
+
+If a CZI opens on Mac but conversion reports **JPEG-XR**, the decoder in this Bio-Formats package needs x86-64 Java. Choose the image again and select a compatible x86-64 JDK. On Apple silicon this requires Rosetta. You can also convert the required series to OME-TIFF with a trusted reader and check the axes and calibration after opening it.
 
 For exact JAR hashes, JVM codec notes, and CLI/Python details, see [vendor conversion](VENDOR_CONVERSION.md) and the [capability matrix](CAPABILITY_MATRIX.md).
 
@@ -162,9 +263,8 @@ Use the built-in synthetic fixture to practice inspection, segmentation, label c
 ### Walkthrough steps
 
 1. **Create the study:** Choose **Try a synthetic example** on the opening screen.
-2. **Confirm the analysis region:** Open **View → Image & channels → Analysis region** and confirm `X = 0`, `Y = 0`, `Width = 256`, `Height = 256` on the first scalar channel and single Z/time plane at native level 0. Researcher-facing summaries display these as Channel 1, Z 1, and T 1; recorded API indices are zero-based (`0`).
-3. **Run a classical recipe:** Open **Analyze → Segment & measure**, choose **Whole image**, then select **Classical methods**, **Components**, **Threshold** `50`, **Above threshold**, and **Minimum object area** `1`. Leave preprocessing empty and border exclusion off, then choose **Run recipe**.
-4. **Check the expected objects:** Inspect the object table and label overlay. Expect 3 objects:
+2. **Run a classical recipe:** Open **Analyze → Segment & measure**, confirm **Whole image** (256 × 256 px, Channel 1, Z 1, T 1 at native level 0; exact zero-based bounds are also in **View → Image & channels → Analysis region**), then choose **Segment with → Classical methods**, **Components**, **Threshold** `50`, **Above threshold**, and **Minimum object area** `1`. Confirm **Raw measurement channels** includes `1: Synthetic scalar intensity`, leave preprocessing empty and **Exclude border objects** unchecked, then choose **Run recipe**.
+3. **Check the expected objects:** Open **Results → Statistics & objects** (the default **Results** view for object results, or use the **Statistics & objects** button below the recipe) to inspect the linked table, plots, and label overlay. Expect 3 objects:
 
    | Object | Pixel count | Calibrated area | Mean scalar intensity |
    | --- | --- | --- | --- |
@@ -172,34 +272,34 @@ Use the built-in synthetic fixture to practice inspection, segmentation, label c
    | Object 2 | 768 px | 192 µm² | 150 |
    | Object 3 | 512 px | 128 µm² | 200 |
 
-5. **Practice label correction:** Open **Annotate → Edit labels & ROIs** and delete label 1 to create a two-object revision. Test **Undo revision** and **Redo revision** to see how parent and child revisions remain distinct.
-6. **Review and export:** Open **Results → Review & export → Review**, inspect the exact revision yourself, choose **Mark reviewed**, and then choose **Export → Export result**.
-7. **Save and reopen:** Choose **Save study…** in the header and reopen it through **Recent work** or **Open study**. Original pixels stay untouched, and every new correction requires its own review.
+4. **Export a table.** Expand **Expected example results** to compare the reference values with your measurements. Choose **Export table**, keep **Provisional data** and choose **Export data package…**. The original result keeps its status.
+5. **Try a correction.** In **Annotate → Edit labels & ROIs**, delete label 1. Toggle **Undo revision** and **Redo revision** to compare the three-object parent with the two-object revision. The table you exported still describes the three objects.
+6. **Save and reopen.** Choose **Save study** in the header or **File → Save as study…**. Reopen through **Recent work** or **Open study**. To include corrected labels in a reviewed bundle, inspect the new revision and follow [Save the full result bundle](#inspect-provenance-review-and-export-one-result).
 
-The synthetic source file stays in a separate app-owned directory if its managed session is discarded. Because **Save study…** preserves the source binding without copying source bytes, keep a copy of the source if you move the study or remove the app profile.
+The synthetic source file stays in a separate app-owned directory if its managed session is discarded. Because **Save as study…** preserves the source binding without copying source bytes, keep a copy of the source if you move the study or remove the app profile.
 
-For independent fixture geometry, coordinate conventions, and provenance, see the [first-study reference](workflows/FIRST_STUDY.md). In current source, the optional **Practice: inspect, measure and export** panel in the inspector links directly to these steps and keeps expected values inside a disclosure; it never configures, runs, or reviews work automatically. See the [release record](https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md) for downloadable availability.
+For independent fixture geometry, coordinate conventions, and provenance, see the [first-study reference](workflows/FIRST_STUDY.md). The **Measure three rectangles** guide shows the example settings beside the analysis controls. It leaves input choices, execution and review to you.
 
 ## Read the workspace
 
 ### Layout and navigation
 
 - **Left rail — Images, then Layers & results:** Switch between **Folder tree** for nested imports and **Flat list** for a plain list. **Find images or folders** filters by relative path; **Reveal current image** clears the search and expands ancestors. The header path breadcrumb shows relative location without exposing the host filesystem prefix. Use arrow keys to move through the tree, `Enter` to open an image, and `Space` to select images. In **Study & batch → Batch**, selecting a folder includes its descendant images—check the selected count before running.
-- **Layers & results:** Select **Original image** to inspect the raw source display, or select a specific result row to inspect that exact derived revision. Rows display method names, object counts, and review states, adding creation-time or sequence labels when similar results need disambiguation. Open **Review & export → Review → Technical identity** for the full result ID and revision hash.
+- **Layers & results:** Select **Original image** to inspect the raw source display, or select a specific result row to inspect that exact derived revision. Rows display method names, object counts, and review states, adding creation-time or sequence labels when similar results need disambiguation. Open **Results → Details & export → Details → Technical identity** for the full result ID and revision hash.
 - **Centre stage:** Displays the 2D image, A/B comparison, or 3D/MPR volume viewport.
 - The **right inspector** remembers the last tool you used in each group. Open the tool name in **Analyze** to see six groups of methods together. Move between sections with the left and right arrows, then press `Enter` to choose a tool. The browser closes as soon as you choose, leaving the image and the controls you need.
 - **System usage** sits at the right end of the bottom bar on Mac and Windows. Hover over the three small bars to see CPU, memory and disk use, or click to keep the readings open. With the button focused, press `Enter` to open it and `Esc` to close it. CPU and memory cover the whole computer. Disk shows used and total space on the drive that holds Loci’s local app data. If you save a study on another drive, check free space there separately. A dash means a reading is pending or unavailable.
 
 ### Workspace tools at a glance
 
-In **View → Image & channels**, the shortcut beside **Image info** follows what you have open. Use **Draw & measure** on a single plane, **Track over time** on a time series, or **Review & export** on a selected result. Each opens the tool and leaves the next step to you. Choosing **Open as** gives you the actions for that presentation instead. All four tool groups stay available.
+In **View → Image & channels**, the shortcut beside **Image info** follows what you have open: **Draw & measure** on a single plane, **Track over time** on a time series, **Statistics & objects** on a selected object result, or **Details & export** on other selected results. Each opens the tool and leaves the next step to you. Choosing **Open as** gives you the actions for that presentation instead. Opening **Results** (`⌘4` / `Ctrl+4`) leads with **Statistics & objects** when an object result is selected, and otherwise opens **Details & export**. All four tool groups stay available.
 
 | Group | Primary tools | Additional & advanced routes |
 | --- | --- | --- |
 | **View** (`⌘1`) | **Image & channels** | *Import & conversion:* **Convert image format** |
 | **Annotate** (`⌘2`) | **Draw & measure**, **Epidermal thickness**, **Edit labels & ROIs** | — |
-| **Analyze** (`⌘3`) | **Segment & measure** (including **Model Zoo**), **Preprocess**, **Workflow builder**, **Use a model**, **Epidermis model**, **Fluorescence & field assay**, **Nuclear & cell shape**, **Track over time**, **Wound closure**, **Register & resample** | *Connections:* **Connect an assistant**, **Remote compute** |
-| **Results** (`⌘4`) | **Review & export**, **Spatial donor density**, **Statistics & objects**, **Study & batch** | *Portable results:* **Import & share results** |
+| **Analyze** (`⌘3`) | **Segment & measure** (with **Model Zoo…** and **Reusable methods → Train & adapt…**), **Preprocess**, **Workflow builder**, **Use a model**, **Epidermis model**, **Fluorescence & field assay**, **Nuclear & cell shape**, **Track over time**, **Wound closure**, **Register & resample** | *Connections:* **Connect an assistant**, **Remote compute** |
+| **Results** (`⌘4`) | **Statistics & objects**, **Details & export**, **Spatial donor density**, **Study & batch** | *Portable results:* **Import & share results** |
 
 ### Find a method or return to a result
 
@@ -254,7 +354,7 @@ At **1:1**, one source X pixel spans one physical display pixel while respecting
 
 The status readout names the active sampling mode. Display sampling affects the image display only: categorical label overlays always use nearest-pixel sampling, and all measurements use raw source values.
 
-The navigation toolbar docks above or below the image, and the scale bar keeps its own space outside source pixels. Large images display a bounded overview first and stream finer tiles progressively; the optional navigator shows the full extent and current viewport.
+The navigation strip docks above or below the image (combining dimensions, sampling readout, and scale bar on one bottom strip in single-image view, while keeping the scale bar outside source pixels). Large images display a bounded overview first and stream finer tiles progressively; the optional navigator shows the full extent and current viewport.
 
 ### Z stacks, time series, and loading controls
 
@@ -268,16 +368,35 @@ The Z and Time sliders stay accessible inside **Annotate** for plane-by-plane dr
 
 ### Scalar channels, RGB, and medical windows
 
-Above a scalar image, expand **Display channels** to toggle channel visibility with the eye icon, or click a channel name to adjust its range, gamma, LUT colour, opacity, or **Solo** view. RGB sources show **Image tone** instead. Choose **Full display options** to open histograms inside **View → Image & channels**. Analysis channel selection remains independent inside each analysis tool. Exact native 2D result labels can overlay the source display; non-matching grids open in the result viewer.
+Use the eye beside each scalar channel above the image to change visibility.
+Choose the channel name to adjust its range, gamma, colour, opacity or **Solo**
+state. When space is limited, open **Display channels**. **Full display
+options** takes you to **View → Image & channels**.
 
-Inside **View → Image & channels**, expand any scalar channel to adjust visibility, **Colour**, **Low**, **High**, **Gamma**, and **Opacity**:
+- **Auto** fits the channel limits to a sample across the selected T and Z
+  plane. **Auto range** acts on one scalar channel. Panning, zooming and
+  selecting an analysis region leave this sample unchanged.
+- **Undo Auto** restores the previous limits. Manual edits to the limits
+  replace the automatic setting.
+- Press and hold **Hold for default levels** with the pointer, Space or Enter
+  to compare the default range and gamma. The same channels, colours and
+  opacity stay in place. Release to restore the working view.
+- **Reset display** restores the full source defaults.
+- **Window & Level** expresses a scalar range as width and midpoint. It is
+  available for declared medical sources or **Open as → Medical research**.
+  It changes the display only.
 
-- **Auto / Auto range:** Calculates stable channel limits from a full-plane sample of the selected source, T frame, and Z plane—never from a Z projection or the current camera crop.
-- **Reset display:** Restores acquisition/default display settings.
-- **Hold to show default display:** Temporarily compares your adjusted display against the baseline while held (pointer or Space key).
-- **Window & Level:** Shown for declared medical sources or when **Open as → Medical research** is chosen. Window (width) and Level (midpoint) express the same display-range mapping in medical conventions without applying a diagnostic preset or modifying stored pixels.
+Interleaved RGB and RGBA images share one **Image tone** curve. Adjust
+**Black point**, **White point** and **Gamma**. A valid embedded ICC profile
+is applied once to the display copy. R, G and B are stored colour components.
+Use the original scalar acquisition for separate biological channels.
 
-An interleaved RGB or RGBA file is treated as a colour image: Loci applies a valid embedded ICC profile once to the display copy and exposes one shared **Image tone** curve (**Black point**, **White point**, **Gamma**). RGB components are display samples, not biological channels.
+RGB **Auto** uses one shared range and caps the linear contrast increase at
+2×. It ignores fully transparent pixels. If the sample has no visible pixels
+or all three trimmed ranges are flat, it keeps the full input range. The
+clipping count reports sampled visible pixels outside the proposed range in
+at least one component. Check the image and histogram before exporting.
+Saved views preserve the resolved settings.
 
 For scalar sources with at least three channels, **Image info → RGB plane mapping** lets you assign three distinct scalar planes to display Red, Green, and Blue. Choose **Apply RGB mapping** for an explicit visual composite and **Restore source composite** to revert. Analysis continues to read the original scalar channels.
 
@@ -295,19 +414,23 @@ Select an image in **Images**, choose **Layers & results → Original image**, t
 
 Use the detached inspector for scalar channel visibility, colour, display range, gamma and opacity, or for RGB tone. Z, time and scalar projections appear when the source supports them. Applied edits update the image immediately and save with its usual display settings. Press `Enter` or leave a numeric field to apply a valid edit. Widen the window to place colour and opacity beside the range fields. Select **Dock** or close the window to return to the workspace, where you can use histograms, copy colours across images or set the analysis region.
 
-Selecting a different image or entering **Compare A/B** closes the Display window. In comparison, choose **Single image** in the inspector or toggle **Compare A/B** above the canvas. Then select the original image you want to adjust and choose **Detach Display** again.
+Selecting a different image or entering **Compare A/B** closes the Display window. In comparison, choose **Exit A/B** above the canvas, then select the original image you want to adjust and choose **Detach Display** again.
 
 ### Batch channel colours and A/B comparison
 
 - **Copy colours to images…** appears beside **Auto** in **View → Image & channels**. Check the reference image and select the channels that should supply colours. Choose a palette by colour or edit the swatches and hex values. Filter the targets and deselect images you want to keep unchanged. Select **Preview** to compare old and new colours. Use **Review** to inspect skipped images, unmatched channels or a fallback from names to indices. If channel order varies, check the names before applying. Index matching uses channel positions. Changing the selection invalidates the preview. Applying clears any RGB plane mapping on changed displays. Raw values and reviews stay intact. **Undo colors** restores prior colours.
-- **Side-by-side comparison:** With two or more images loaded, select **Compare A/B** in the canvas toolbar. Assign independent sources, T/Z planes, and channels to **Pane A** and **Pane B**. **Match display (A → B)** copies compatible display ranges and colours from A to B for visual comparison only (it does not standardize physical intensity). **Link pan/zoom** activates only when both panes share the same source identity and coordinate grid; matching pixel dimensions alone do not establish correspondence.
+- **Side-by-side comparison:** With two or more images loaded (or two views of one image), select **Compare A/B** in the canvas toolbar (**Exit A/B** returns to single-image view). Assign independent sources, T/Z planes, and channels to **Pane A** and **Pane B**; choose **Adjust display** (or open **View → Image & channels**) to make temporary per-pane display adjustments. **Match display (A → B)** copies compatible display ranges and colours from A to B for visual comparison only (it does not standardize physical intensity). **Link pan and zoom** activates only when both panes share the same source identity and coordinate grid. Matching pixel dimensions alone do not establish correspondence.
+- In **Present view**, the header reports pan and zoom linking separately from a display match. The match label appears after copying settings and clears when either display changes. Look under A and B for differences in gamma, range, lookup table (LUT) colour or opacity.
 
 ### Independent image windows
 
-Select a source and choose **Detach image** on the image toolbar to open an independent viewer window. When the image stage is hidden, the same action appears beside **Layers & results**. The main window becomes **Image controls**. You can open up to two viewers, including two views of the same source. To open a second viewer, pick an image under **Open source in a new view** and click **Open selected source**.
+Choose between a **read-only live presentation** and **editable detached image windows**, depending on whether you want a mirror for viewing or separate interactive canvases:
+
+- **Read-only live presentation (`Present` / `End presentation`):** Click **Present** on the 2D image toolbar (or beside **Layers & results** when the image stage is hidden) to mirror the current 2D image, A/B comparison, or verified mask-pair difference view in a bounded read-only companion window. When a second display is connected, the presentation opens there; on a single display it opens in a separate resizable window. In A/B comparisons, pane captions note when contrast, gamma, or opacity differs between A and B. Choose **Pin view** (**Pinned**) in the presentation window to hold a frame while adjusting the workspace, then unpin to resume following. Press `Escape` or choose **End presentation** to close it. Presentation windows are display-only and never alter source pixels or study state.
+- **Editable detached views (`Detach image` / `Other display`):** Select a source and choose **Detach image** on the image toolbar (or beside **Layers & results** when the image stage is hidden) to open an independent interactive viewer window while the main window becomes **Image controls**. You can open up to two editable viewers, including two views of the same source. To open a second viewer, pick an image under **Open source in a new view** and click **Open selected source**.
 
 With an extended desktop, choose **Other display** (the monitor icon beside
-**Detach image**) to fill the other screen with the source image. The controls
+**Detach image**) to fill the other screen with an editable source view. The controls
 stay on this screen. This works with a Mac and an iPad in extended Sidecar
 mode. With several eligible screens Loci uses the largest other work area.
 You can still drag a viewer to a particular screen.
@@ -323,7 +446,8 @@ live viewers, preserving their pins and unsaved drawings. Detaching from the
 workbench starts a new source view. Result overlays, 3D camera orientation
 and focus crops stay in the workspace.
 
-**Histogram & levels** follows the target shown in **Image controls**. Pin A to adjust
+**Image controls** places display settings, **Histogram & levels**, and **Annotations**
+together for the active target shown next to **Following focus** or **Pinned target**. Pin A to adjust
 its contrast while looking at B. Choose a channel, move the black and white
 points or type exact values and press Enter. **Fit sample** uses the sampled
 extrema. **Trim 1–99%** uses binned percentiles. **Log counts** changes only
@@ -339,18 +463,30 @@ and the other viewer’s display settings intact.
 - **What carries over.** The first viewer opens in navigation mode with the current channel colours, ranges, gamma, visibility, opacity (0 transparent to 1 opaque), selected plane or projection, 2D camera and supported 3D mode, quality and transfer settings. Finish or discard an active label correction draft and resolve any display-save error before detaching.
 - **Which viewer receives edits.** Check the view letter and image name next to **Following focus** or **Pinned target**. **Image controls** follows the last focused viewer. Use **Pin this target** to keep controlling A while inspecting B, and **Follow focused view** to resume switching with focus. Display and Z/T edits apply to that view, and supported 3D controls stay in sync with it. You can move each viewer across monitors by its title bar or use native full screen (`Escape` exits).
 - **Return to editing.** Click **Return to workspace** in **Image controls** or use **Window → Return to workspace** to close both viewers. Closing the last viewer also returns you to the workspace. Loci refreshes saved annotations and results and reselects the last control target’s source if it is still available. To resume a workspace drawing draft on A after returning to B, select A and go back to its original Z/T plane and drawing tool. Returning with the same source selected also keeps unfinished numeric edits in **Analyze → Preprocess**. Use the workspace for segmentation, label correction and full analysis.
-- **What saves.** Workspace drafts stay in the current session. Draw separately in each detached viewer and choose **Save annotation** to commit that drawing to the study. If a revision conflict occurs, Loci preserves the unsaved drawing and offers **Reload annotations**. Window positions, per-view display settings and the pinned target save in the local layout. After reopening the study, choose **Restore image windows** to load that layout. Saving a new study copy closes detached viewers. If an image renderer stops, **Reopen** starts a fresh view with the committed annotations.
+- **What saves.** Workspace drafts stay in the current session. Draw separately in each detached viewer and choose **Save annotation** to commit that drawing to the study. If a revision conflict occurs, Loci preserves the unsaved drawing and offers **Reload annotations**. Window positions, per-view display settings and the pinned target save in the local layout. After reopening the study, choose **Restore image windows** to load that layout. Saving a new study copy closes detached viewers. If an image renderer stops, detached views stay offline during crash recovery until you choose **Reopen** to start a fresh view with the committed annotations.
 
 ## Use histograms deliberately
 
-Open **Histogram & levels** inside **Image tone** or any expanded scalar channel in **View → Image & channels**.
+Open **Histogram & levels** in **Image tone** or an expanded scalar channel.
+From **Results → Statistics & objects** with an image and no result selected,
+the histogram shortcut opens this section for the active channel.
+Closing unused histograms pauses their sampling.
 
-- **Sampling basis:** A 2D scalar histogram is a deterministic full-plane sample of native scalar values at the selected T and Z plane. An RGB histogram samples stored RGB component values before ICC display conversion. Neither follows camera pan/zoom, and both remain bound to the selected plane even when a Maximum or Mean Z projection is displayed. The caption below the plot reports exact sample count, T, Z, and pyramid level.
-- **Adjusting range:** Drag the black and white handles or edit the numeric **Low** and **High** fields.
-- **Trim 1–99%:** Sets Low and High to the sampled 1st and 99th percentile bin edges. This is a binned display approximation: values outside the interval clip in screen rendering and rendered figures while source pixels and analysis measurements stay unchanged. The readout below the plot reports the clipped sample-bin percentage.
-- **Log counts:** Changes only the vertical display scale of the histogram bars.
+Read the sample count, T, Z and pyramid level below the plot. A maximum or
+mean projection still uses the selected Z plane for this histogram and for
+Auto. The histogram samples across the plane independently of the camera.
+Scalar values use native units. RGB histograms show the stored components
+before ICC conversion, including fully transparent samples.
 
-> **Not a quantitative assay:** Use the histogram to choose a documented display window and spot acquisition saturation—never as proof of sample comparability or a reason to alter raw pixels. When comparing images visually, set identical display bounds deliberately and retain figure display provenance.
+- Drag the range handles or edit the limits by number.
+- **Fit sample** uses the lowest and highest sampled RGB values.
+- **Trim 1–99%** uses approximate percentile bin edges. The readout estimates
+  clipping from the histogram bins. **Log counts** changes the height scale
+  of the bars.
+- For comparisons between images, deliberately match the display limits and
+  retain the exported settings. Independently fitted ranges can make weak
+  background look as bright as signal. Display clipping affects rendered
+  figures. Raw measurements stay unchanged.
 
 ## Inspect scalar volumes and MPR
 
@@ -362,9 +498,11 @@ choose **XY slice** to step through its sampled planes. **Hide preview** leaves
 the file opening. The full workspace uses the verified source for measurements,
 annotations and exports.
 
-For a newly registered scalar microscopy stack without a saved view, Loci starts
-in **MIP** (maximum intensity). This includes IMS, OME-TIFF and OME-Zarr.
-Use **Mode** to change the rendering. For an image
+New NIfTI volumes start in **MIP** (maximum intensity projection). The same
+applies when you use **Open image in 3D…** with a new scalar microscopy stack
+such as IMS, OME-TIFF or OME-Zarr. MIP shows the brightest sample along each
+viewing ray. Use the linked slices to see depth or choose **Mode** to change
+the rendering. Saved scenes retain their display settings. For an image
 already open, choose **3D volume** above the canvas. Choose **2D image** to return
 to the source plane. The 3D workspace requires at least two Z planes, up to four
 visible scalar channels and compatible orthogonal geometry. A source that supports
@@ -383,7 +521,7 @@ other windows and total process or GPU memory.
 - **Volume and MPR.** In **Volume**, choose **Blend** for opacity compositing or **Normal Shading** to light the volume. **MIP**, **Average** and **MinIP** project the brightest, mean and darkest sampled intensities along each ray, respectively. **MPR** shows intersecting source-grid planes. X, Y and Z follow the acquisition axes, including for oblique data.
 - **Orient the 3D pane.** Click **XY**, **XZ** or **YZ** in its header to face that acquisition plane. XY places +X to the right and +Y down. XZ and YZ place +X and +Y to the right, respectively, with +Z up. These buttons follow the source affine, including oblique and reflected axes in a patient frame. Snapping keeps the camera pivot, zoom and linked source indices. **Reset camera** restores the fitted pose for the active **Whole** or **Focus** extent.
 - **Navigate the 3D pane.** Drag with the primary mouse button or a pressed trackpad to orbit. Right-drag or `Shift`-drag to pan. Use a wheel, two-finger vertical scroll, pinch or `Ctrl`-drag to zoom. With the 3D canvas focused, arrow keys orbit in **Volume**. In **MPR**, arrows step the source X/Y indices and Page Up/Down steps Z. In either mode, `Shift` plus an arrow pans, `+`/`-` zooms, and `R` resets the active camera.
-- **Rendering & detail** opens the settings panel. Use **Source crosshair** to set level-zero X, Y and Z and read the physical coordinates and unit. Adjust volume **Quality**, set a **Clip** axis and position, or use **Detail at crosshair** to request a 32-, 64- or 96-voxel cube or a 256 × 256 × 64 XYZ field. Once loaded, select **Whole** or **Focus** below the panes. The status line reports the focus sampling. Moving outside the focus region returns to **Whole**. The **Controls & sampling** guide describes raw linear resampling, nearest-native label overlays and bounded 3D label surfaces. Press Escape to close settings and return focus to the toolbar.
+- **Volume** (docked in the **View** inspector beside the 3D specimen, or **Rendering & detail** in the viewport toolbar when the inspector is hidden or on another tab) opens the settings panel. Use **Source crosshair** to set level-zero X, Y and Z and read the physical coordinates and unit. Adjust volume **Quality**, set a **Clip** axis and position, or use **Detail at crosshair** to request a 32-, 64- or 96-voxel cube or a 256 × 256 × 64 XYZ field. Once loaded, select **Whole** or **Focus** below the panes. The status line reports the focus sampling. Moving outside the focus region returns to **Whole**. The **Controls & sampling** guide describes raw linear resampling, nearest-native label overlays and bounded 3D label surfaces. Press Escape to close settings and return focus to the toolbar.
 
 For a retained dense 3D label grid over 32 MiB, open the source in 3D, select its result, move the crosshair inside the result and choose **Detail at crosshair**. Loci reads exact level-zero labels where that detail field intersects the result at the selected time. On smaller grids, **Inspect labels in detail region** switches between the crop and the complete grid. The bounds are inclusive source X, Y and Z indices. Click an object in a slice to select its original ID. **Locate object** moves to its first matching voxel in crop ZYX order. Objects crossing a crop face retain their IDs. Background has ID zero.
 
@@ -448,7 +586,7 @@ component. Click a channel name to open one shared editor. Use Left and Right
 on a channel heading to switch, Home and End to jump, or Escape to collapse.
 **Grid details** reveals the context and focus bounds. Expand a volume channel to change colour, **Low**, **High**, **Gamma**, opacity, visibility, or **Reset channel**. Its histogram is a deterministic sample of the whole-volume context at the current T and display level—it stays stable when toggling **Whole** and **Focus**. **Trim 1–99%** remains binned display clipping only.
 
-Choose **Rendering & detail → Export PNG…** to save a `.loci-figure` directory atomically (`image.png` and `manifest.json`).
+Choose **Volume → Export PNG…** (or **Rendering & detail → Export PNG…** when the inspector is hidden) to save a `.loci-figure` directory atomically (`image.png` and `manifest.json`).
 
 > **3D figure export scope:** **Export PNG…** captures only the 3D pane at its current screen resolution (the three separate slice panes are excluded; hide labels to export a raw-volume figure). The manifest records source binding, payload fingerprints, representation, camera, transfer functions, shading, clipping, MPR indices/grids when applicable, Loci and VTK software identities, and PNG SHA-256. It intentionally omits scale bars under perspective and contains no original-value pixel arrays.
 
@@ -466,13 +604,125 @@ Open **Annotate → Draw & measure** to draw points, lines, rectangles, polygons
 
 Annotation export/import follows the strict schema in [annotation interchange](ANNOTATION_INTERCHANGE.md). For comparing frozen drawn references or saved masks on identical grids, see [annotation agreement](ANNOTATION_EVALUATION.md).
 
+### Compare saved masks
+
+Choose **Compare masks** under **Layers & results** when two saved masks share
+the same image grid. You can also open **Annotate → Draw & measure** and
+scroll to **Annotation agreement**. Choose the two saved revisions and
+describe the reference and its coverage. For two imported masks, A is the
+first selection and B is the comparison reference. Neither is automatically
+a human annotation.
+
+Choose **Object instances** to compare individual objects. Choose
+**Foreground region** for overlap alone. After **Compare saved annotations**,
+open **Show me the differences**. Unmatched objects come first when present.
+**Changed masks** lists matched pairs with different pixels, largest difference
+first. **Matched** includes identical footprints even when their IDs differ.
+A different IoU threshold can change the pairing.
+
+To find a change in a measurement, choose **Matched** and set **Rank by**
+to **|Δ| Raw mean**, **|Δ| Integrated sum** or **|Δ| Area**. Expand **Compare
+measurements and labels** for the table. The table and the image share one
+threshold, order and channel. Paging through the table leaves the current
+object in view. You can also open the table on its own and choose **Matched
+pairs**. Choose a shared raw channel for the intensity measures. With no
+compatible channel, compare pixels or area.
+The largest absolute differences come first. The signed difference for two
+imported masks is A minus B. Ties use differing pixel count, then the original
+IDs in B and A. Undefined differences come last. Select either label to see
+the pair on the image. A large change identifies a measurement to inspect.
+
+Switch overlays to see the original labels on the image. In the pair preview,
+blue belongs only to the first mask, amber only to the second and grey to
+both. The counts are in native pixels. The preview covers the full pair or
+is omitted if it exceeds 256 pixels on either axis. For whole-image changes
+use **Foreground overlap**. A pixel reassigned between objects can contribute
+to two pair differences without changing the foreground.
+
 ### Declare analysis scope
 
-Before running processing, segmentation, models, puncta tools, or measurements, confirm your input extent using **View → Image & channels → Analysis region** or the right-hand **Analysis scope** card:
+Before running processing, segmentation, models, puncta tools, or measurements, confirm your input extent using the shared **Analysis scope** control (shown in **Analyze → Segment & measure**, **Analyze → Preprocess**, and **Analyze → Fluorescence & field assay**) or **View → Image & channels → Analysis region**:
 
-- Set **X**, **Y**, **Width**, **Height**, **Analysis channel**, **Start Z**, **Depth** (**One plane** or **Z range** with exclusive **Stop Z**), and **Time** as needed.
-- Use **Draw region** to sketch the yellow analysis rectangle directly on the canvas, or **Whole image** to cover the full plane.
+- Switch between **Whole image** and **Region**. Choosing **Region** starts rectangle drawing on the canvas (drag to define the yellow analysis rectangle; right-drag still pans; **Cancel drawing** or `Escape` keeps the previous scope; **Redraw** adjusts an active region).
+- When a saved result on the source has a different crop or plane, choose **Use result region** to copy its native bounds, Z and time. Your analysis channel and recipe stay unchanged.
+- In **View → Image & channels → Analysis region**, enter exact numeric **X**, **Y**, **Width**, **Height**, **Analysis channel**, **Start Z**, **Depth** (**One plane** or **Z range** with exclusive **Stop Z**), and **Time** as needed.
 - In **Analysis region**, `X`, `Y`, `C`, `Z`, and `T` are **zero-based** and `Stop Z` is **exclusive** (for example, `Start Z = 0` and `Stop Z = 10` covers 10 planes, displayed as Z 1–10 in summaries).
+
+### Inspect bright spots through a stack
+
+Choose **Analyze → Detected points → Z stack** for a native, scalar image.
+Choose the time, channel, XY region and range of planes. Check the calibration
+before setting the Gaussian width (sigma). The smallest supported sigma spans
+half a voxel on every axis. Pixel units treat each plane step as one pixel.
+For an anisotropic stack, use a file with verified Z and XY spacing.
+
+1. Choose **Preview spots**. Move the cutoff on the graph to see how the
+   count changes. A peak must exceed both the raw intensity cutoff and the
+   filter response cutoff. The plot shows log count against response.
+   A dense field shows only the strongest peaks. Reduce the region or
+   number of planes to inspect weaker ones.
+2. Choose a row to center the original plane or select a ring in the image.
+   With a row focused, use ↑ and ↓ to step between peaks. Open **Intensity
+   through Z** to inspect the original pixels. If several peaks share one
+   XY coordinate, their count appears in place of that label. Check whether
+   the column stays bright across planes before interpreting those peaks.
+3. Enter a control or assumption and save. Choose **Review and export**
+   to record a decision on that revision. In a reopened study, select
+   **Inspect spots on source** from the result to revisit the same points.
+
+The count describes local maxima in a filtered image. It cannot establish
+molecular identity or abundance. The result bundle includes
+`puncta-peaks.csv` with zero-based source indices. The plane picker and
+table display Z starting at 1. Raw values come from the original voxel.
+
+### Compare two spot detections
+
+To check how a setting affects the result, open a saved Z stack detection.
+Choose **New detection**, change one setting and save the second result.
+Keep the source, time, channel and XYZ region fixed. Choose your baseline in
+**Saved detections**, then **Compare detections…** and select detection B.
+
+- Start with a radius of zero for the same voxel. A larger radius uses the
+  recorded XYZ spacing. Two peaks pair only if each has exactly one candidate
+  within or on that radius. A crowded peak stays separate even if one
+  candidate is closer. Widening the radius can make an exact pair crowded.
+- Choose a number under A or B to see the original plane. Use ← and → to
+  switch sides and ↑ and ↓ to move between rows. The ring follows the active
+  side on the displayed plane. Spot numbers belong to one detection.
+- Open the settings above the counts to check both methods. Check unmatched
+  peaks and **Intensity through Z** before interpreting differences. A nearby
+  pair does not establish a shared molecular identity.
+- Review each detection. **Return to comparison** restores both choices and
+  the radius. Choose **Compare** again to check the new review state. With
+  both reviewed, **Export comparison…** saves every row, including rows
+  outside the current filter, both sets of settings and the review histories.
+  [Replay the comparison](CLI.md#compare-saved-spot-detections) from the study.
+
+### Count spots by object
+
+Choose **Analyze → Detected points → Z stack** and open the saved detection
+you want to count. Choose **Count by object…**. Loci offers saved labels
+on that source, channel, time and XY region. On a whole field, choose
+**Add XY labels…** or **Add 3D labels…** to check a label TIFF. If labels
+are already available, look under **Add different labels**.
+
+- **Count by footprint** uses the label at X and Y on one reference plane
+  for every depth. A spot above a cell can overlap its footprint.
+- **Count in 3D** uses the label at the peak's exact X, Y and Z. The volume
+  must span the same Z range. Check that the boundary fits the original
+  image before interpreting a count.
+
+Select an object to see its boundary and step through the peaks with ↑ and ↓.
+**All counts** or Esc returns to the list. Check **No spots** for objects
+with zero peaks and **outside** for peaks on background. These cover different
+questions. Type an exact object ID to find it across groups. The Z control
+starts at 1. The exported indices start at 0.
+
+Review both the spots and the labels. **Return to counts** restores the pair.
+**Export counts…** includes all objects and all retained peaks, even when
+a filter is active. Background has object ID 0 in the peak table. Counts
+describe detected maxima, and neither the spot identity nor the correctness of
+a segmentation follows from the number. [Repeat a count from the study](CLI.md#count-spots-by-object).
 
 ### Edit segmentation labels
 
@@ -492,14 +742,16 @@ Distance is computed as calibrated Euclidean length (`sqrt((dx * pixel_size_x)^2
 
 ### Classical segmentation, memory budgets, and remote compute
 
-1. Select the source, set display for comfortable viewing, and confirm **Analysis scope**.
-2. Open **Analyze → Segment & measure → Classical methods**.
-3. Choose **Segmentation input** by recorded channel name and numbered index (adjacent T/Z scope uses one-based labels; submitted API indices stay zero-based) and pick **Raw measurement channel** independently. **Display channel** and **Solo** remain presentation-only and never infer stains or fluorophores.
-4. Set threshold, **Components** or **Watershed**, foreground polarity, minimum object area, optional watershed split height, and border exclusion, then choose **Run recipe**. Analysis reads declared raw source data rather than rendered tone curves.
+1. Select the source, set display for comfortable viewing, and confirm **Analysis scope** (**Whole image** or **Region**).
+2. Open **Analyze → Segment & measure** and choose **Segment with → Classical methods**.
+3. Choose the numbered **Segmentation input**. In **Raw measurement channels**, select 1–32 channels to measure. **Select all** includes every channel when the acquisition has 3–32 available channels and the recipe is compatible. A **Gate** tag marks a channel used by a marker rule. The viewer shows channels, Z planes and time points starting at 1. API indices start at 0. Display colours, visibility and **Solo** leave analysis inputs unchanged.
+4. Choose **Components** or **Watershed**. Enter a fixed threshold or select **Otsu** to calculate one from the processed intensities in each analysis region. This setting affects segmentation. **Auto** in Display changes only the view. Set foreground polarity, minimum object size and border exclusion. For Watershed, set the split height. Select **Run recipe**.
+5. Check the table for per-channel means. Use **Left** and **Right** to read across a focused row, **Enter** to compare channel statistics and **Space** to select the object. If only part of the table is shown, open **Statistics & objects** for the full population. Use **Details & export** to save the data.
+
+To try a crop first, expand **Compare settings on regions**. Draw a region up to 512 × 512 pixels, or open **Region & plane** to enter its size and upper-left X and Y starting at 0. This comparison uses bright connected components on the raw channel. **Preview setting 1** only previews. Compare three settings on the current region, or add up to three regions on one plane. Select a count to see its labels. **Measure region** adds a result. **Use settings** replaces the current recipe and region. See [exploration and groups](EXPLORATION_AND_GROUPS.md).
 
 - **Working memory.** The **Recipe memory allowance** defaults to 512 MiB. Recipe resources estimates the current selection without running it. Loci Adaptive Watershed and both Cellpose profiles share the normal 256 MiB to 8 GiB choices with recipes. Imported ONNX models have their own **Working memory** setting.
 - **Larger local jobs.** On Macs and Windows PCs with more RAM, Cellpose and the [epidermis tissue model](TISSUE_MODELS.md) offer larger allowances. Open **About this limit** to refresh the free RAM reading. Options above 8 GiB leave at least 2 GiB or 10% of installed RAM for other work, whichever is larger. An allowance is a maximum, not an allocation. A higher value can allow a larger Cellpose field to run. It does not change the model, resolution, GPU memory or per-plane read limits. Remote jobs, agents, corrections and exports retain their own budgets. A saved result records the chosen allowance.
-- **Explore before committing:** Choose **Try settings on regions** to compare bounded classical previews across representative ROIs without saving results; adopting a preview creates an unreviewed result. See [exploration and groups](EXPLORATION_AND_GROUPS.md).
 - **Run locally or remotely.** In **Run on**, choose this computer or a saved target for supported classical and Cellpose runs. Check the transfer before submitting. Even a cropped region may send the whole source file. A run authorizes the displayed transfer, execution, retrieval and attachment. Job Center keeps progress across disconnects and reopens. Cancellation blocks attachment while Loci waits for the scheduler to confirm.
 
 ### Set up a Linux worker for HPC or a cloud VM
@@ -519,7 +771,7 @@ After the synthetic check passes, choose the saved target under **Run on** or in
 
 ### Train and adapt cell models
 
-Choose **Analyze → Train & adapt…** in a study with saved 2D cell masks. This workspace is for experimental research. See the [training guide](TRAIN_AND_ADAPT.md) for coverage, permissions, resource planning, recovery and model exchange.
+Choose **Analyze → Segment & measure → Reusable methods → Train & adapt…** (or search `Train & adapt` with `⌘K` / `Ctrl+K`) in a study with saved 2D cell masks. This workspace is for experimental research. See the [training guide](TRAIN_AND_ADAPT.md) for coverage, permissions, resource planning, recovery and model exchange.
 
 1. In **Examples**, check the labels against the whole field. Mark predicted masks as **Machine labels**. Keep related fields from one acquisition together and reserve separate groups for validation and testing.
 2. Freeze the set and choose **Train**. Fit a compact or large Loci network, fine-tune a compatible parent or [adapt the original Cellpose-SAM readout](TRAIN_AND_ADAPT.md#adapt-the-cellpose-sam-readout) for private research. Local training requires the optional Torch worker. An installed model for inference may have no compatible training method.
@@ -528,7 +780,7 @@ Choose **Analyze → Train & adapt…** in a study with saved 2D cell masks. Thi
 
 ### Brightfield and phase contrast
 
-**Windows build 116 and current source.** Choose **Analyze → Segment & measure → Transmitted light** for an experimental CPU method that needs no weights. Work on one level-zero 2D region. Use a field containing background and a few representative cells, then check harder fields with the same counting rule. The existing Loci Adaptive Watershed method is unchanged.
+Choose **Analyze → Segment & measure → Transmitted light** for an experimental CPU method that needs no weights. Work on one level-zero 2D region. Use a field containing background and a few representative cells, then check harder fields with the same counting rule. The existing Loci Adaptive Watershed method is unchanged.
 
 1. Choose the acquisition modality from your records and the cell interior polarity relative to the surrounding medium. Choose a scalar input channel. For RGB images Loci explicitly uses derived intensity for both detection and measurement.
 2. Enter the expected diameter in native pixels (6–256), or use physical units when the in-plane spacing is calibrated and equal on both axes. Open **Preview → Measure diameter** and mark two opposite edges of a typical cell. You can also focus the image, move with the arrow keys and mark with Enter. Shift moves ten pixels.
@@ -545,29 +797,39 @@ For a large field, increase the processing allowance or choose a smaller crop. A
 ### Loci Adaptive Watershed, Model Zoo, and provisioned models
 
 - **Built-in baseline** (**Loci Adaptive Watershed**): Runs on one 2D plane using the selected scalar channel or RGB-derived grayscale. Its editable, resettable default profile uses Auto image mode and polarity, expected diameter `34 px`, minimum area `80 px`, sensitivity `0`, smoothing `1.2 px`, touching-object splitting enabled, and border exclusion disabled. It normalizes the selected plane at the 1st and 99th percentiles while measuring original scalar intensities (independent of display range). Defaults are starting recommendations, not cell-type inference or assay validation. For supported 3D segmentation, use **Classical methods**.
-- **Provisioned models** (**Analyze → Use a model**): Runs explicitly provisioned ONNX model packages with recorded runtime identity, working-memory bounds, and reference-tensor checks; see [model package format](MODEL_PACKAGE_FORMAT.md).
+- **Provisioned models** (**Analyze → Use a model**): Runs explicitly provisioned ONNX model packages with recorded runtime identity, **Local import memory** / **Working memory** bounds, **Package requirements**, and reference-tensor checks. When no package is installed in the study yet, choose **Browse Model Zoo…**, **Import model package…**, the inline BioImage.IO **Install for this study** control, or **Open Segment & measure** for built-in methods. Once selected, map each **Model input**, verify **Scale**, select 1–32 **Raw measurement channels**, and choose **Preview model overlay** before **Save preview as result**; see [model package format](MODEL_PACKAGE_FORMAT.md).
 - **Standalone μSAM interchange:** Select a full native level-0 plane or Z range in one original scalar channel, then open **Analyze → Segment & measure → Import existing labels → μSAM (standalone)** to export the raw TIFF handoff. After running μSAM externally, preview the returned label TIFF on the exact same source and confirm import to measure the raw channel and create an unreviewed result. See [external labels](EXTERNAL_LABELS.md).
-- **Additional specialist tools:** **Analyze → Preprocess** builds an ordered preprocessing preview (see [Preprocessing pipeline](#preprocessing-pipeline)); **Analyze → Epidermis model** supports explicit managed PUMA H&E tissue preview and adoption ([tissue models](TISSUE_MODELS.md)); **Analyze → Nuclear & cell shape** and **Analyze → Wound closure** compute shape and scratch-assay metrics on exact saved masks ([assay measurements](ASSAY_MEASUREMENTS.md)). Controlled reusable method packages follow [controlled methods](CONTROLLED_METHODS.md).
+- **Additional specialist tools:** **Analyze → Preprocess** lets you [preview filters and save a processed image](#preprocessing-pipeline); **Analyze → Epidermis model** supports explicit managed PUMA H&E tissue preview and adoption ([tissue models](TISSUE_MODELS.md)); **Analyze → Nuclear & cell shape** and **Analyze → Wound closure** compute shape and scratch-assay metrics on exact saved masks ([assay measurements](ASSAY_MEASUREMENTS.md)). Controlled reusable method packages follow [controlled methods](CONTROLLED_METHODS.md).
 
 ### Preprocessing pipeline
 
-Open **Analyze → Preprocess** to assemble and preview an ordered scalar preprocessing sequence without altering source pixels or publishing a result:
+Open **Analyze → Preprocess**. The original image stays unchanged.
 
-1. **Analysis scope:** Switch between **Whole image** and **Region** (choosing **Region** enters rectangle drawing on the image with **Cancel drawing** to leave the current scope unchanged, and **Redraw** once a crop is active). The subdued summary reports actual crop dimensions, plane count, and Z/T position when the source has multiple planes or timepoints.
-2. **Processing pipeline:** Choose **Add processing step** to pick from **Smoothing** (**Gaussian blur**, **Median filter**), **Background & intensity** (**Background subtraction**, **Subtract constant**), or **Morphology** (**Morphological opening**, **Morphological closing**). Steps run in their numbered order (`01`, `02`, …). Select a step to edit its parameter inline in verified units (`µm` only when calibrated, `px` for uncalibrated native levels, `unit unverified` when calibration is incomplete, or `source intensity` / `step N intensity` for constant subtraction), optionally toggle **Clip negative values to zero** on supported subtraction or flat-field steps, reorder steps with **Up** / **Down**, or remove individual steps. Unfinished or invalid numeric drafts remain visible and block preview/execution across collapse or reordering until corrected, reverted with `Escape`, removed, or restored.
-3. **Preview and memory:** Choose **Preview selected crop** below the pipeline to inspect the ordered recipe on the declared scope, and expand **Memory** below it when you need to inspect the working-memory estimate or adjust the allowance.
+1. Choose **Whole image** or draw a **Region**. Check the dimensions, channel, Z and time. **Redraw** replaces a region. **Cancel drawing** keeps the previous one.
+2. Check **Recipe input**. It sets the channel for preprocessing and classical segmentation. **Raw measurement channels** stay separate.
+3. Choose **Add processing step**. Try **Gaussian blur**, enter a width and choose **Preview recipe**. A stack preview shows the middle plane. **Show source** returns to the original. Expand **Memory** to check the estimate.
+4. Choose **Keep processed image** in the docked panel to save the selected region or stack locally. This saves a separate image without counting objects. Your segmentation settings stay in place.
 
-To work beside the image or on a second monitor, choose **Detach Preprocess** in the 2D workbench. Select **Region** in the floating panel and draw the rectangle on the main image. **Preview selected crop** displays the result on that canvas. Changing the recipe or crop clears its preview. Choose **Show source** to inspect the original view. Select **Dock** to return the pipeline and any unfinished edits to the sidebar.
+Select **Image processing** in **Layers & results** to see the filtered image. **Results → Details & export** shows its dimensions, data type and filters. Choose **Original image** to return.
+
+**Adjust the filters**
+
+- Steps run in order. Choose **Up** or **Down** to reorder them. Smoothing includes Gaussian and median filters. You can also subtract background or a constant, or apply morphological opening or closing.
+- Check the units beside each value. Calibrated lengths use µm. Uncalibrated native levels use px. Incomplete calibration shows **unit unverified**. A constant uses the source intensity or the intensity after the preceding step.
+- **Clip negative values to zero** is optional for supported subtraction and flat-field steps. Correct an unfinished value or press **Escape** to restore it before previewing or running.
+- For a single RGB plane, choose **Weighted RGB intensity** to derive a 0–1 intensity from opaque stored colour components. The display profile has no effect on this value.
+
+**Use another display**
+
+Choose **Original image** in 2D and then **Detach Preprocess**. Choose **Region** in the detached window and draw on the image. Changing the input, pipeline or region clears the preview. **Dock** brings the steps and unfinished edits back to the sidebar.
 
 ### Model Zoo
 
-Choose **Model Zoo** on the welcome screen or **File → Model Zoo…** in a study. **Runs in Loci** lists 15 model families. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
+Choose **Model Zoo** on the welcome screen, **File → Model Zoo…** in a study, or **Model Zoo…** in **Analyze → Segment & measure**. **Runs in Loci** groups related checkpoints. Search by specimen or switch to **List view** to compare individual profiles. **Import results** opens existing Mesmer tissue labels or an N2V2 restoration.
 
-The [beta 3 Mac download](RELEASE_STATUS.md) has 11 in-app profiles and four external workflows. The [Windows x64 beta](INSTALLATION.md#windows-x64-beta-5-unsigned) has 15 in-app profiles and two import workflows.
+Open an example and drag the divider to inspect the prediction. **Compare with** shows a second checkpoint on the same image and keeps your selected model on the right. Browsing and comparing work offline. Use **List view → File size** to sort by model file size.
 
-Open an example and drag the divider to inspect the prediction. **Compare with** shows a second checkpoint on the same image and keeps your selected model on the right. Browsing and comparing work offline. Use **List view → File size** to sort by model file size. The image credit identifies the source, licence and processing.
-
-Check the input, terms and **Memory & storage**. Choose **Download model** or **Set up model and runtime**. You can close the gallery and keep working. The progress button at the top returns you to the download. Open **On this computer** to check storage or [import your own model](MODEL_LIBRARY.md#bring-your-own-model).
+Check the input, terms and **Memory & storage**. Choose **Download model**, **Set up model and runtime**, or **Set up runtime** (when weights are already installed). You can close the gallery and keep working. The progress button at the top returns you to the download. Open **On this computer** to check storage or [import your own model](MODEL_LIBRARY.md#bring-your-own-model).
 
 | Profile | What you can use in Loci |
 | --- | --- |
@@ -578,9 +840,9 @@ Check the input, terms and **Memory & storage**. Choose **Download model** or **
 | **BioImage.IO 2D Nuclei Boundary ONNX** | Choose **Install for this study** to download the weights and reference tensors (111.2 MiB). Loci checks the files and reproduces the reference output on your CPU. Open **Use a model** to preview a fluorescence image and inspect the nuclei before running. The installed package works offline. You can also import a compatible local package. [Model package format](MODEL_PACKAGE_FORMAT.md) |
 | **PUMA tissue nnU-Net (fold 4)** | Download or import the publisher’s `checkpoints.zip`, or supply the verified fold-4 weights and conversion receipt. Confirm the H&E preparation and compare the predicted epidermis with the original tissue. [Tissue model](TISSUE_MODELS.md) |
 
-See the [full directory](MODEL_LIBRARY.md#inspect-an-example) for all 17 profiles, their inputs, checkpoint identities and publications. Check predictions on your own specimen before recording a review.
+For more options, see [choosing a model](MODEL_LIBRARY.md#choose-a-model) and the [workflow table](MODEL_LIBRARY.md#workflow-and-platform-coverage). Open **Analyze → Image models** to compare cell profiles or score a marker using a saved mask. Select a cell in the table to locate it on the image.
 
-After any segmentation run, select the new result under **Layers & results**, inspect objects and measurements, correct labels if needed, then open **Results → Review & export** to inspect the exact revision and choose **Mark reviewed** before **Export result**. Human review records an assessment of that immutable revision—not an automatic claim of accuracy.
+After any segmentation run, open **Results → Statistics & objects** to inspect linked objects, charts, and measurements, correct labels if needed, then open **Results → Details & export → Details** to inspect the exact revision and choose **Mark reviewed** before **Export → Export result** (or **Export scientific data** for CSV tables). Human review records an assessment of that immutable revision—not an automatic claim of accuracy.
 
 ### Compare µSAM masks on one object
 
@@ -594,21 +856,43 @@ After any segmentation run, select the new result under **Layers & results**, in
    | Large | ViT-L | `vit_l.pt` | 1.25 GB |
 
    These are file sizes. Runtime memory is additional. A larger file does not guarantee a better boundary. One publisher test of Large differed by one boundary pixel from both local implementations. The DAPI comparison shown in Loci matched the local independent replay for all three sizes. Neither test establishes biological accuracy.
-3. Draw one box on the full native plane or enter its inclusive XYXY coordinates in zero-based pixels. Preview the mask. Use the size buttons or arrow keys to try another checkpoint on the same box. Previous previews are cleared. Preview again before deciding which boundary to keep. If the object is missed, adjust the box or change method.
-4. **Run box prompt** saves a new result with the model, box, native mask and raw measurements. **Open saved mask** to inspect or correct it. Repeat for another size to retain both revisions. The original result and measurements can be read without downloading the model again.
+3. Draw around one object on the original plane or enter its inclusive XYXY bounds in zero-based pixels. Choose **Focus box**, then **Preview segmentation**. If the viewer shows a projection, return to the indicated Z plane first.
+4. Choose **Pin for comparison**. Select another size and preview it on the same box. **Both** marks pixels unique to the pinned mask in orange, pixels unique to the selected size in teal and shared pixels in pale grey. Switch between either size and **Image** to see the original without changing the zoom. The counts cover the entire plane, including any mask pixels outside the box.
+5. **Save Base mask**, for example, saves Base even if you are viewing the pinned mask. Loci runs the selected model again and checks the result against the preview before saving. **Run box prompt** skips preview and saves directly. **Open saved mask** to inspect or correct the result. To keep both masks, save each separately. A pin lasts only while comparing the same box in this panel.
+
+Each saved result retains its model, box, native mask and raw measurements. You can revisit the result offline without installing the model again.
 
 Repeated prompts can reuse one encoded image in the open study. Each request still verifies the source and checkpoint. Switching plane or model requires a new encoding. The assistant can look up these choices in the model guide. Box submission and installation are manual actions.
 
-### Repeating a prepared workflow across images
+### Run a batch across images
 
-- **Visual workflow graph:** Open **Analyze → Workflow builder** to chain preprocessing, segmentation, raw measurements, and population gates alongside the image canvas, then run saved definitions across compatible sources. See [visual workflows](WORKFLOWS.md).
-- **Batch execution:** Open **Results → Study & batch**. For a classical recipe, name it and choose **Save validated recipe** after validation, select target images, and use **Preview** where available. For Adaptive Watershed or a Cellpose profile, configure the exact method in **Analyze** first so the batch freezes its profile, settings, measurement channels, and 2D scope.
-- Choose **Run selected sources sequentially** (or on a selected remote target). Loci validates each source and creates durable jobs before execution. **Stop batch** cancels the current item and leaves remaining work queued; **Resume batch** continues queued or interrupted jobs; **Retry failed or cancelled** is a separate action. Completed jobs are never silently duplicated. Use **Open result** on each row to inspect and review before batch export.
+1. Open **Results → Study & batch → Batch**. Check the method, channel, plane, time and region. Choose **Edit in Analyze** to make changes.
+2. Select images or folders with matching channel assignments. Run RGB and scalar images separately.
+3. For classical segmentation, choose **Preview** to see a temporary count beside one image. Zero means the method found no objects. A missing count means the count is unavailable. Previewing leaves both the selection and saved results unchanged.
+4. Choose **Run batch**. A remote run names its destination. Loci checks the inputs and saves the jobs before processing the list. Choose **Open result** to see the exact image and revision.
+
+**Save the method**
+
+- Name a classical recipe and choose **Save recipe**. A processing-only recipe saves an image without counting objects. To measure objects next time, choose **Add segmentation**.
+- For Adaptive Watershed and Cellpose, set the profile, measurement channels and 2D region in **Analyze** first.
+- Combine filters, segmentation, raw measurements and gates in [Workflow builder](WORKFLOWS.md).
+
+**Continue a local batch**
+
+**Stop batch** cancels the current item. **Resume batch** continues queued or interrupted jobs. **Retry failed or cancelled** skips completed jobs. Use **Batch history** to return to an earlier queue.
+
+If local jobs are queued or running, **File → Save as study…** opens **Job Center** at a pending job. Finish or cancel those jobs before saving a copy.
 
 ### Histology RGB and scalar fluorescence
 
 - **Histology RGB:** Choose **Open as → Histology** to surface **Annotate tissue** and **Choose analysis**. Under **Analyze → Declared stain separation**, declare either the **H&E** or **H-DAB** basis, select the derived stain coordinate, threshold, minimum object area, Components or Watershed, and optional split height. Use **Preview declared stain** before **Run declared stain**. An optional object rule requires an explicit rule name, coordinate, statistic, threshold, and control/evidence note; it records a measurement rule, never an automatic biological classification. For classical RGB analysis, select **Weighted RGB intensity** explicitly under **Intensity input** (a documented 0–1 derivation, not biological channel separation).
 - **Scalar fluorescence:** Choose **Open as → Fluorescence**, adjust display channels in **View**, set your scalar analysis channel and scope, and open **Quantify channels** (**Analyze → Fluorescence & field assay**) or another scalar route. Keep measurement channels explicit rather than inferring fluorophores from display colours.
+
+### Fluorescence measurements
+
+Open **Analyze → Fluorescence & field assay**. Select an image measurement (puncta, colocalisation or a field assay) or an object measurement (cell compartments, perinuclear enrichment or tissue distances). Choose **All measurements** in the method menu to return to the list.
+
+The channel list shows saved names and any different original names. **Edit channel identities** records a name, marker, fluorophore and the basis for a declaration. Measurements use saved identities. Unfinished edits stay with this image while you switch methods. Save them before switching images.
 
 ### Fluorescence field assay (signal per nucleus)
 
@@ -623,9 +907,413 @@ Open **Analyze → Fluorescence & field assay → Field assay** for two-channel 
 
 > **Assay interpretation:** Signal per nucleus is a field-level proxy, not per-cell membrane intensity or absolute receptor abundance. Background subtraction does not establish a positivity cutoff or remove all nonspecific signal. Document controls, acquisition comparability, independent replicates, and normalization references in your study protocol.
 
+### Compare instrument readings
+
+Choose **Open instrument data** on the welcome screen or **File → Open
+data…** inside a study. A full Data Analysis window opens beside the
+workbench. You can also drop files onto the welcome screen. An image is
+optional.
+
+1. Select a NanoDrop One nucleic-acid summary (CSV or TSV), a 10 mm
+   absorbance spectrum (TSV) or both exports from one run. The summary
+   shows reported results. A spectrum adds a chart and individual samples
+   in the wavelength table. A wide matrix or a renamed spreadsheet needs a
+   supported export from the instrument.
+2. Search by sample name, time or reading number. Choose **Compare with…**
+   to overlay a second trace. The reading numbers distinguish repeated
+   names. Drag over a range to zoom, double-click to fit, or use **Fit**.
+   Select a point and step with the arrow keys. Hold Shift for ten points.
+   The lower strip shows the selected reading minus the comparison at
+   wavelengths where both recorded a value. Use the range summary to find
+   the largest shifts. Gaps stay blank.
+3. Open **Table** to see values at the selected reading’s wavelengths.
+   A missing value means the instrument left the cell empty. An absent
+   wavelength has no row on the comparison grid. The comparison can have
+   additional wavelengths in its own table. **Source** shows original file
+   identities, reported cells and any exported wavelength calibration.
+4. Choose **Keep in study** to link the original files, then **Save study
+   as…** to choose a location. **Save view** updates the saved reading,
+   comparison, cursor and zoom. **Restore saved view** discards temporary
+   changes to that selection. In an image study choose **Data Analysis**
+   in the header to return to your runs. Adding an image to the same study
+   makes no claim about which sample it came from.
+5. Choose **Export…** for a ZIP of the saved selection. It includes the full
+   selected readings, source lines, interpretation notes and checksums.
+   A plottable spectrum includes an editable SVG and a 300 dpi PNG of the
+   saved range. CSV flags identify the visible range and exact cursor.
+   Sample names, times, paths, free-text results and raw files stay out.
+   Check the remaining data and source hashes before sharing.
+6. Choose **Reopen export…** from the saved run to reproduce an earlier
+   view using the linked originals. **Restore saved view** returns to your
+   current selection. Exact replay requires a compatible reader and figure
+   renderer. Keep the original ZIP unchanged if you edit a figure.
+
+**Why do the ratios differ?** Loci uses the exact 260 nm point and a positive
+280 or 230 nm denominator. The instrument can report a ratio using more
+precision than the exported trace. Open **How the ratios were calculated**
+to see the values and source lines. No second baseline adjustment is
+applied. The 10 mm basis describes the reported absorbance. It cannot
+establish the physical path length or blank used. A ratio alone cannot
+identify contamination or decide which samples to exclude.
+
+**If files move**, use **Relink…** or **Relink files…** and choose the
+unchanged original or both files of the pair. Portable studies omit private
+locations. Loci pairs exports only when names and timestamps including
+seconds match uniquely, and overlapping reported numbers agree. Open
+files separately if those checks fail. A changed export belongs in a new
+run.
+
+See [instrument commands](CLI.md#replay-an-instrument-comparison) for an
+independent checksum check.
+
+### Compare two flow cytometry samples
+
+Choose **File → Open FCS…** and select the event files together. Check the
+detectors, compensation and axis scales before drawing a gate. Select a
+population, switch to **Histogram**, then **Apply to matching samples**.
+With two matching samples, both plots share one horizontal scale.
+
+Point at a plot or focus it and use the arrow keys. Loci shows each sample's
+own bin edges and event count at the same position. Bar area represents the
+percentage of that population. A gap outside a sample's range differs from
+a measured bin with zero events. **Home** and **End** go to the first and
+last bins of the focused sample. **Escape** clears the readout.
+
+Check the gate on each acquisition and its controls. Use **Export CSV…** for
+the numbers or **Export JSON…** to reopen the gates. The reader accepts one event list per file, up to 128 MiB,
+64 channels, two million events and 16 million values.
+
+### Inspect a plate and compare wells
+
+Use **Open instrument data** to open a single export. Loci currently
+recognizes these specific layouts in private Mac development.
+
+| File | What to look for |
+| --- | --- |
+| Gen5 3.x tab-delimited kinetic absorbance | 96 wells with Layout, a time-by-well table and Results |
+| Kaleido 2.0 CSV_PLATE | One ABS mono endpoint |
+| EnSight with Kaleido 3.0 CSV_PLATE | One fluorescence intensity endpoint |
+| SparkControl V2.3 CSV | Full 96-well absorbance or top fluorescence endpoints with manual gain, in file order |
+
+Kaleido requires a complete labelled 96- or 384-well grid and a matching
+empty Platemap grid. If the header reverses the dimensions, check **Source**.
+Loci uses the two matching labelled grids and flags the discrepancy.
+Conflicting labels stop the import.
+
+1. Select a well or use the arrow keys and press Return. Read its printed
+   value, source line and column under **Well**. A dashed empty well means
+   missing, stripes mean overflow and zero is a measured value.
+2. Shift-click a second well or choose it under **Compare**. A matching
+   well ID is a shortcut. Check the layout before treating wells as
+   replicates. **Table** shows the selected time series or the endpoint
+   measurements for the plate.
+3. For kinetics, step through recorded rounds or play them in sequence.
+   The colour scale stays fixed across the run. The trace uses elapsed
+   seconds. Select a point or drag over a time range, then use **Show all
+   times** to return. Check any timing warning before interpreting a trend.
+4. Choose **Keep in study**, then **Save study as…** to choose a folder.
+   **Save view** updates the selected wells, time and zoom. The link depends
+   on the unchanged original. **Reopen export…** checks a ZIP against it.
+
+**Export plate…** includes every recorded well and round in
+`measurements.csv`. It draws `plate.svg` for the selected round and, where
+possible, exports the selected kinetic traces as SVG and PNG. Zoom limits
+the trace figure only. Check the ZIP before sharing it. Well addresses,
+signals, times, source positions and fingerprints remain. The original
+file, well IDs, acquisition dates and vendor fit results stay out.
+
+Reported concentrations, slopes and layout values are shown as supplied.
+Loci neither fits the curve nor subtracts a blank. Verify any blank,
+instrument processing and units against the original run.
+
+### Analyse an endpoint assay
+
+Choose **Assay** for a supported endpoint signal. Enter roles and levels
+from your plate layout. Check the blanks, then compare a linear fit with
+one vote per retained standard well against one vote per concentration
+level. An uneven number of wells can move the fit. Inspect the control
+wells and any out-of-range values before interpreting a specimen.
+Shift-click the opposite corner to assign a block of wells. For standards,
+enter one level for the block or a space-separated list across each row.
+
+To see an image from the same well, save the assay, select the specimen
+and choose **Find images in study**. Confirm the study, physical plate
+and specimen code before choosing **Show field**. Several fields from one
+well still represent one well.
+
+### Measure a plate interval
+
+Which well changed the most, and which had the highest average signal?
+Open the [Gen5 example](BUILDING.md#check-a-public-plate-study).
+In **Interval**, select **From** 150 s and **To** 900 s. The shaded part of
+the trace covers six recorded rounds. Drag to zoom independently. To
+change the measured interval to the visible times, choose **Measure**
+with the displayed bounds.
+
+- In **All wells**, sort by **Change**. Select H3, then sort by
+  **Time mean** and Shift-click H2. H3 rose slightly more (0.449 vs
+  0.448). H2 had the higher time mean (0.3712 vs 0.3709).
+- Return to **Plate** to see both traces. Select an underlined start
+  or end reading to find the original line and column. A link beside
+  a gap leads to the first affected round. **Clear** removes the
+  interval while retaining the rest of the view.
+- Save the view to keep those bounds. **Export plate…** adds
+  `interval.csv` for every well, including any left out of groups.
+  The map still shows the cursor time. Reopen the ZIP against the
+  original file to reproduce the results.
+
+Change is last minus first. Area sums the average of each pair of
+adjacent readings multiplied by its duration in seconds. The time
+mean divides that area by total duration. This straight-line estimate
+uses the recorded times even when cadence varies. Check the timing
+warning. Loci cannot detect a missing row solely from an uneven gap
+and adds no readings at programmed times. A missing or overflow cell
+withholds area and time mean. Change requires two numeric ends.
+There is no blank correction or fit in this calculation.
+
+```sh
+loci instrument inspect kinetic.txt --well H3 --compare-well H2 --interval 150 900
+```
+
+Both bounds must match recorded seconds. Use the same option with
+`add`, `read` or `pin`. Use `--clear-interval` with `read` to preview
+without the interval or with `pin` to remove it. A CLI read reports
+interval results only for the selected wells. In the saved view
+`interval` holds the inclusive round indices starting at zero.
+
+### Follow a well across signals
+
+In a SparkControl plate, select a well and Shift-click a second one.
+Under **Well**, choose a row in the signal list to see the plate for that
+reading. The selector above the map does the same thing. The addresses,
+groups and omissions stay in place. The colours rescale for each signal.
+Check **Signal range** and the settings under **Source** before comparing
+numbers.
+
+A well can read zero at one gain and overflow at another. For example,
+in the [public calibration plate](BUILDING.md#check-a-multi-signal-plate),
+A1 reads 36911 at gain 60 and overflows at gain 70. At gain 70, A12
+reads 20 at 7456 ms. These times belong to each signal separately.
+The signals are endpoints. Loci does not combine gains or infer a time
+course or concentration.
+
+Choose **Save view** to keep the selected signal. **Export plate…** includes
+all 96 wells of that signal, with the original per-well times, settings
+and source locations. Switch signals and save again for a second export.
+Use **Reopen export…** to inspect the earlier one.
+
+### Compare well groups
+
+Open **Groups** on a plate. Select wells on the map or use the button
+to start with the selected well and its comparison. To add a rectangle,
+select one corner and Shift-click the opposite corner. With the keyboard,
+move with the arrows, press Return and use Shift-Return at the far corner.
+A well can belong to only one group. Check the plate layout before
+combining readings.
+
+To see how much a single well changes the result, uncheck it in the list.
+**All** keeps the original membership. **Kept** shows the remaining wells
+at every recorded round. Check the box again to include the well. Clicking
+a well on the map removes it from the group entirely. Select its address
+in the list to see the printed value and the exact line and column.
+
+**Read** counts numeric values. The mean requires a complete set.
+An empty or over-range well leaves a gap. Sample SD also needs at least
+two values. These summaries describe wells. Determine the independent
+experimental units from your study design before drawing conclusions.
+
+With both groups selected, open **Group means** to choose the subtraction order.
+**Group 1 − Group 2** subtracts the Group 2 mean from the Group 1 mean.
+The map keeps the original values. Check the **Difference** row at the
+same time point for **All** and **Kept**. A group button showing **2/3**
+means two of three wells are kept. If either mean is missing, the difference
+has a gap. Hover over a number for the full value. Loci subtracts before
+rounding the displayed numbers.
+
+When the sign changes, select the well in the notice to see its reading.
+On the example plate at 150 s, leaving out C3 changes the difference
+from +0.000667 to −0.0005. The reading was 0.143 on line 50, column 29.
+The well IDs in the list also differ. A3 and B3 show STD10 and C3 shows
+SPL7. Check the plate layout and study design before combining wells.
+Neither the sign change nor the IDs establish a reason to exclude C3.
+
+Choose **Save view** before exporting. The ZIP adds `groups.csv` with
+addresses, counts, means and sample SD. The group traces use the kept
+wells when there are omissions. A signed comparison also adds
+`difference.csv` and, for a time course, a separate plot of the differences.
+The original readings stay in `measurements.csv`. **Reopen export…**
+lets you check an earlier comparison. **Restore saved view** returns to
+the current one.
+
+### Inspect amplification and melting traces
+
+Choose **Open instrument data**. Open an RDML 1.3 run, a single RDES
+v1 TSV, or two RDES tables from the same run. Loci matches the well, sample, target, dye and
+type fields, even when the rows are in a different order. Check **Source**
+before relying on a pair. Two plates can share the same labels. RDES has
+no shared acquisition ID.
+
+1. Find a well, sample, target or control code. **Wells** shows recorded
+   positions. A gap has no record. A cross marks a failed Cq calculation
+   and a dash marks an empty result. An exclamation mark flags an RDML
+   exclusion. For a multiplex well choose the target.
+2. Shift-click a second well or use **Compare with…**. Switch between
+   **Amplification** and **Melting** to follow both reactions. The new axis
+   starts without a cursor or zoom. Fluorescence stays on the exported scale.
+3. Pick a point or enter an exact cycle or temperature. Use **Table** to see
+   the original numbers. A reported Cq or Tm can fall between recorded
+   points. For example, the consortium’s RDES F5 reports 81.800 °C.
+   The closest recorded temperatures on either side are 81.6 and 82 °C.
+   The plotted points are measurements. Loci does not fit a curve or
+   calculate a new call.
+4. **Keep in study** links the originals. **Save view** records the active
+   trace, selection, cursor and zoom. Export includes the selected cycle
+   or temperature series in full, the corresponding calls and available
+   figures. Other traces, sample names, targets, dyes and paths stay out
+   of the ZIP. Keep the receipt to verify it with **Reopen export…**.
+
+RDES accepts UTF-8 tables with positions A1 through P24, increasing
+axes, nonnegative plain decimal values and up to one record per target in
+each well. Distinct targets in a well require distinct dyes. A blank reading
+leaves a gap. Zero is measured. A failed Cq is distinct from an empty call.
+Multiple reported Tm values retain their order. For a missing or conflicting
+reaction in a pair, inspect each file separately.
+
+For two compatible RDES curves, inspect the difference at a measured
+cycle or temperature. Only matching target and dye traces support the
+difference strip. Loci leaves missing values blank and preserves reported
+calls. A trace difference alone cannot establish a change in expression.
+
+### Compare reported calls with the original run
+
+Select an **RDML** file with one **RDES** trace. Loci checks the reaction
+labels and every recorded position and value on that trace. If any differ,
+open each file separately. Matching measurements alone cannot establish
+that two files came from the same acquisition.
+
+Choose **calls differ** to visit the next discrepancy. Choose
+**excluded in RDML** to inspect a flagged reaction. **Reaction** shows
+what each file reports. For example, both public files show 561.83 at
+cycle 12 in F5. The reported Cq is 24.4 in RDML and 27.136 in RDES.
+The files alone do not establish which result to use.
+
+- A Cq of −1 means unavailable in RDML and failed in RDES. A missing
+  reaction Tm stays empty even if the target definition lists a temperature.
+- **Excluded in RDML** stays visible even with a numerical result.
+  The marker applies to that target in that well. Keep the original for
+  the reason. The ZIP records the flag and leaves out free text.
+- **Source** identifies the linked originals. Compare the RDML reaction
+  ID, target record and point with the RDES line and column for the call.
+  Positions start at one. Switching trace keeps the reactions selected.
+  The RDES comparison appears only on its matching trace.
+
+Use one zipped RDML 1.3 experiment and run with a 96 or 384 well layout,
+one sample type per sample and the same recorded positions for each
+reaction. Each reported call needs its corresponding trace. Digital
+partitions and target-specific sample type overrides are unsupported.
+
+### Ask about a saved reading or well
+
+Save your study and the current view. Choose **Assistant access…** in
+**Data Analysis**. Check the reading numbers or well addresses. Access
+lasts one hour. Each bundle grants one choice.
+
+- **Selected wells…** shares the chosen readings, even outside the zoom.
+  It keeps the groups and omissions private.
+- **Group comparison…** appears after you save a difference between groups.
+  It shares both groups, including readings you left out, their source
+  positions and the results at just the displayed time or endpoint.
+  Ask which wells changed the sign and check the answer against the original.
+- **Assay results…** appears after you save an endpoint assay. It shares all
+  assigned wells, including omitted readings, roles, levels, source positions,
+  the fit and per-well results. Codes and specimen summaries stay private.
+  The other choices exclude assay results.
+
+Keep the access folder private. See [connect and revoke](AGENT_ACCESS.md#share-selected-instrument-readings).
+
+### Explore molecular data
+
+Choose **Open molecular data** from the welcome screen, **File → Open molecular data** in a study, or **Molecular data** in Spatial expression. Move or resize the window beside the study. Both windows remain usable. **Study** or **Workbench** brings the main window forward. **Open file** changes the molecular file and cancelling keeps the current selection. Opening a file leaves the originals untouched. Save a boundary comparison or [Visium HD region](#compare-visium-hd-bin-sizes) before closing to keep it. Switching studies clears linked data. A field opened from disk can still be exported separately. **Source and interpretation** shows the original file’s SHA-256 fingerprint.
+
+To go from the image to the table, inspect a measured spot under **Spatial expression** and choose **Find in molecular data**. Choose an H5AD file if prompted. Loci locates that section, gene ID and observation, keeping the matrix you selected. If the marker is missing from that matrix, choose another matrix and try again. Reused barcodes require a unique library and section match. A barcode alone cannot link the rows.
+
+**AnnData**. Open a sparse `.h5ad`. Choose a feature by name or ID and select the matrix. Check the feature ID below the search box when names repeat. If the current ID is missing in another matrix, choose a feature there or switch back. Loci pauses the comparison until the ID is resolved. Values retain the file’s units. Confirm preprocessing with the file creator before interpreting `X`, a layer or `raw/X` as counts.
+
+- Filter by sample. When supplied, the plot shows components one and two of PCA, UMAP, t-SNE or diffusion coordinates. Drag a rectangle to restrict the summary and the list. Click an observation to find its point. Search narrows the list only. Each row contributes one observation to the median, including zeros. Multiple observations in a sample do not establish independent replication.
+- To compare with tissue, first [register the section](#inspect-spatial-gene-expression) in the same study. Choose **Link tissue**. In a narrow window, use **Tissue** and **Plot & summary** to switch the view beside the table. The selection carries over. The embedding’s **File range** covers every observation for the selected feature and matrix, even when filtering by sample. The tissue legend shows the range of registered raw UMIs for this section. Compare the numbers in the selected row. The two colour scales can differ. Click a tissue spot or a row to compare the two. Clear **Raw UMI spots** to inspect the underlying image. Switch to **No image** to return to all samples.
+- Use **Show in study** on a linked observation to open its section, feature and barcode in Spatial expression. The main image shows the original assay count. You can return to the open embedding without losing the selection. After registering another section, use **Refresh tissue links**. Finish any pending image edits before changing sources. Save the spatial view separately if you want to keep it.
+- The join uses the exact feature ID, `obs.library_id` and `obs.barcode` (otherwise the unique observation index). Supply `obs.section_id` if one library occurs in multiple registered sections. Sample IDs (`obs.sample_id` or `obs.sample`) and section IDs must agree when present. Each linked barcode must identify one measured spot. Keep repeated names distinct with unique `var.gene_ids` or a unique feature index. Confirm the acquisition identity yourself.
+- This profile reads up to 12,000 observations, 32,768 features, 16 sparse CSR/CSC matrices with up to 32 million entries each, and 512 MiB per file. Choose a smaller self-contained AnnData file for larger studies.
+
+**Xenium**. Open an intact small Xenium Onboard Analysis 3.0 output ZIP with its original cell masks, transcript Zarr, feature matrix and DAPI focus image. Choose a gene, then a cell. The header totals cover the selected gene across the file. Dots show the displayed crop. Choose **This cell only** to isolate the assignments or **Hide dots** to inspect the boundary. Select a dot or step through detections to inspect the transcript ID, coordinates in micrometres, quality and assignment.
+
+Choose **Compare counts** and search for a second gene. Click either gene heading to rank cells by its assigned counts. Choose **View** beside the second count to see its dots on the same original cell. Sorting leaves the displayed gene unchanged. The header totals and dots always refer to the first feature.
+
+In a narrow window, choose **Cells** or **Detections** beside the image. Selecting a dot opens **Detections**. Switch back to **Cells** to compare counts without losing the selected transcript.
+
+Select a dot assigned to a neighbouring cell and choose **Show cell**. Loci keeps the same transcript selected, highlights its original cell and clears a cell search only if it hides that cell. Unassigned detections have no cell to open.
+
+The count includes assigned detections at Q ≥ 20. **Show below Q20** adds context without altering counts. The cyan boundary follows the original mask. Loci checks the assignments against the matrix. The image is contrast-stretched per crop and cells may be partial.
+
+This read-only profile handles up to 256 cells, 50,000 detections and a 128 MiB ZIP. The image and mask must share a grid of at most 24 million pixels, with neither dimension exceeding 12,000 pixels. Use the full-section workflow below to propose a boundary change. See the [example data and format checks](CYTASSIST_RESOURCES.md#molecular-cross-check) or [read the same values from the terminal](CLI.md#inspect-molecular-data).
+
+### Compare Visium HD bin sizes
+
+Open **Molecular data** and select a Space Ranger 3.0 Visium HD
+`feature_slice.h5` with a microscope image. Loci shows the registered
+grayscale image on the capture grid. The original file stays untouched.
+
+1. Enter a gene symbol or ID and select a match. The whole-section
+   overlay shows 16 µm bins. Use the eye to check the image underneath.
+2. Click to center the rectangle, drag a new one or choose **Edit bounds**.
+   The bounds use 2 µm squares from the upper left, starting at zero.
+   X increases to the right and Y down. Select up to 512 squares per side.
+3. To compare a second region, choose **Pin region** and move the
+   rectangle. Check the tissue bin counts beside the raw totals. **Swap**
+   exchanges the two locations. Saving and exporting apply to the current
+   region B. The pin lasts until you unpin, change genes or close the file.
+4. Choose **Inspect region**. Select 2, 8 or 16 µm and click a bin.
+   Switch rows to inspect the same location at another size. Arrow keys move
+   by a bin. The legend rescales for the view. Use the displayed numbers
+   for comparisons.
+5. If a total changes, choose a line under **Changes from 2 µm**.
+   Step through the contributing squares, largest counts first.
+   **Back to bins** returns to the same location. **Whole section**
+   lets you reposition the region.
+6. **Save in study** keeps this gene, image crop, tissue mask and counts.
+   Reopen from **Review saved fields**. **Counts CSV** writes a row per size.
+   **SpatialData** writes the underlying images and measurements to a new
+   `.zarr` folder. Open that folder or its top-level `zarr.json` file to
+   inspect it offline. **Check original** verifies the original H5 even
+   after a move.
+
+A tissue bin includes any square on tissue and contributes all its counts
+if the center of its captured area lies in the rectangle. Larger bins can
+straddle tissue and region edges. A zero records a measured absence of UMIs
+for that target. A dash indicates no eligible tissue bins. The scales are
+three views of one section. Bins do not identify cells.
+
+See the [worked example](RESEARCHER_WALKTHROUGH.md#why-do-the-totals-change-with-bin-size),
+[CLI commands](CLI.md#compare-a-visium-hd-region) and
+[exchange limits](CYTASSIST_RESOURCES.md#visium-hd-regions-and-spatialdata).
+
+### Review a cell boundary
+
+Use a supported full [Xenium Prime section](CYTASSIST_RESOURCES.md#full-section-and-boundary-comparison). To keep the comparison with a study, create or open the study first. You can also start from **Molecular data** on the welcome screen and save a separate JSON file.
+
+1. Open the intact output ZIP. In the DAPI overview, click near the cell or search for its ID. Check the crosshair and choose **Open field**. Select a focus channel and search for a marker. The field is 208 × 208 native pixels. The scale bar uses the recorded calibration.
+2. Choose a complete cell. A partial cell may extend outside the crop. **Centre field on cell** can bring it into view. Turn off **Outlines** to inspect the image. The displayed intensity range changes with the crop and channel.
+3. Choose **Add** or **Erase** and paint along the edge. **Restore** puts pixels back with their original owner. A neighbour stays protected unless you select **Allow transfers from complete cells**. Use **Undo stroke** or **Redo stroke** to step through edits. With the image focused, arrows move one pixel, Shift and an arrow move ten, and Space applies the active tool. If you scroll the brush out of view, the first press of Space brings it back. Press again to paint.
+4. Choose **Compare counts**. Loci remembers the feature and focus channel used at this step. Switch between **Original** and **Proposed**. Open **Detections** to trace a move by marker or transcript ID. Open **Counts** and select each affected cell to see its outline and marker count. Return to the edited cell to paint. Inspect **Field totals and exclusions**. At Q ≥ 20, assigned plus outside must stay constant. A transfer may change both cells without changing the field total. Detections below Q20 remain visible in the movement history and contribute to neither count.
+5. Add a brief reason and choose **Save in study** or **Save JSON**. Loci rechecks the original file before saving. Each saved proposal starts from the vendor labels. A higher count alone cannot establish that the new edge is more accurate.
+
+Use **Review saved fields** in a study with no open image or **File → Open molecular data** to reopen a comparison. A self-contained comparison contains all four focus crops, both masks, detected molecules, coordinates, IDs and the note. Treat it as research data. Reopening recalculates assignments from the saved pixels. **Verify with original ZIP** also checks the full section and reconstructs the field.
+
+A portable study includes the saved fields only after confirmation. It leaves out the whole Xenium ZIP and private assistant grants. A recipient can use **Export JSON** to produce the same comparison for the [CLI](CLI.md#inspect-molecular-data). Optional [assistant access](AGENT_ACCESS.md#share-one-fields-counts) is limited to counts.
+
 ### Inspect spatial gene expression
 
-Open the section’s `tissue_hires_image.png` in the study. Under **Analyze → Spatial expression → Import section**, enter its Space Ranger version, library ID, section and sample. Choose the matching `spatial` folder and filtered feature-barcode H5 matrix. The current profile supports 10x Visium CytAssist FFPE Gene Expression with Space Ranger 2. The operator identifies files from the same acquisition. Loci checks their fingerprints, matrix identity, barcodes and image geometry. [Space Ranger outputs and QA fixtures](BUILDING.md#verify-cytassist-spatial-expression-and-saved-cells-access)
+Open the section’s `tissue_hires_image.png` in the study. Under **Analyze → Spatial expression → Import section**, enter its Space Ranger version, library ID, section and sample. Choose the matching `spatial` folder and filtered feature-barcode H5 matrix. The current profile supports 10x Visium CytAssist FFPE Gene Expression with Space Ranger 2. The operator identifies files from the same acquisition. Loci checks their fingerprints, matrix identity, barcodes and image geometry. [Coordinate reference](CYTASSIST_RESOURCES.md#coordinates-and-expression-units)
 
 Search by gene symbol or load a feature ID. Click a spot or enter its barcode to read the original integer UMI count. A measured zero means the feature was present in the filtered assay and had zero counts at that spot. An excluded position has no filtered-assay measurement. A missing feature, unknown barcode or disconnected original is reported separately.
 
@@ -635,17 +1323,16 @@ Choose **UMI per 10,000 spot GEX UMIs** for a descriptive linear overlay in the 
 
 The factor of 10,000 sets a reporting unit. The display uses the library-size scaling step without a logarithm, pseudocount or imputation. Spatial library size can reflect cell density and tissue region as well as technical variation. The two section views support descriptive inspection only. [Counting and normalization references](CYTASSIST_RESOURCES.md#coordinates-and-expression-units)
 
-To measure a tissue region, use **Annotate regions** to draw and save a rectangle or polygon on the section's H&E image. Return to **Spatial expression**, reload the regions and select the annotation and gene. Loci includes spots whose centres lie inside or on the boundary. The summary gives the raw UMI sum, measured positive and zero spot counts, and excluded positions separately. **Export region counts…** saves the observations with their section, feature, coordinate mapping and annotation revision.
+### Review a tissue count after redrawing its boundary
 
-Choose **Save spatial view** to keep the selected section, comparison, feature, spot and display settings with the study. Reopen **Spatial expression** to return to that selection. Keep the original image, matrix, positions and scale factors available locally. **Save study as** makes a linked copy.
+1. Choose a gene, then **Region counts → Draw region**. Save a rectangle or polygon on the H&E image. Use **Back to counts** and select the region. Spot centres inside or on the boundary contribute to the count. The totals separate positive measurements, measured zeros and excluded positions.
+2. Choose **Save count & view**. Loci keeps the original boundary, feature ID, section, spot membership and raw values. Reopen **Spatial expression → Review saved count** or select an earlier entry under **Saved count**. Keep the four registered originals available for verification.
+3. Choose **Draw comparison region**, draw and save the revised outline, then use **Back to counts → Compare with**. Pick the new region explicitly. The dashed line shows the saved boundary and the solid line shows the current one. Choose **Entered** or **Left** and click a barcode to locate a position on the tissue. The plus and minus marks indicate a change in membership. The same section and feature supply both raw sums, even when the colours use a normalized scale.
+4. Open **Comparison summary** to select the aggregate text. **Export saved count** writes the original observation rows and provenance. To keep the revised count as well, choose **Save as new count**. Both remain available when the current drawing or bookmark changes.
 
-If one registered section’s acquisition folder moves, select the section under **Spatial expression** and choose **Preview moved acquisition folder**. Select the acquisition root containing the filtered H5 and a `spatial` subfolder containing the hires PNG, positions CSV and scale-factors JSON. A flat folder containing the four files also works. Matching uses the original SHA-256 for each role and accepts renamed files with the same extension. The preview shows each role as matched, changed, missing or unreadable. All four originals must match before **Apply spatial relink** is available. Apply verifies the files again and updates the private locations together. The saved view and spot counts stay tied to the same section and image identities. If a file changes after preview or another operation updates the registered locations, preview the folder again. The acquisition folder must be outside the study.
+**Save spatial view** keeps the selected section, comparison, feature, spot and display settings. A comparison against a live drawing is temporary. **Save study as** preserves external links and copies managed originals. [Moving a study with its originals](CYTASSIST_RESOURCES.md#taking-registered-sections-to-another-computer)
 
-In **Annotate**, save a rectangle or simple polygon on the section's registered H&E image. Return to **Analyze → Spatial expression**, load a feature, and select the annotation under **Tissue region counts**. A spot is included when its centre in hires-image pixels lies inside the region or on its boundary. The card reports positive, measured-zero and excluded positions separately, plus the total raw UMI count and the number of positions outside the region. An empty region and a feature missing from the matrix have distinct states.
-
-Use **Export region counts** to save JSON for the exact annotation revision, feature and section, including the spot rows and source hashes. Editing the annotations requires selecting the current region again before export. These counts describe the selected capture spots and supply no cell counts or physical-area calibration.
-
-The profile supports up to 32,768 features, 6,000 capture positions and 32 million stored sparse entries, subject to the file, chunk and buffer limits. **Cancel CytAssist import** requests rollback while the import is pending. If publication has already committed, Loci reports the completed import. Switching features or sections cancels superseded reads. [Detailed limits and cancellation](CYTASSIST_RESOURCES.md)
+If one registered section’s acquisition folder moves, select the section under **Spatial expression** and choose **Preview moved acquisition folder**. Select the acquisition root containing the filtered H5 and a `spatial` subfolder containing the hires PNG, positions CSV and scale-factors JSON. A flat folder containing the four files also works. Matching uses the original SHA-256 for each role and accepts renamed files with the same extension. The preview shows each role as matched, changed, missing or unreadable. All four originals must match before **Apply spatial relink** is available. Apply verifies the files again and updates the private locations together. The saved view and spot counts stay tied to the same section and image identities.
 
 ## Medical, temporal, and registration work
 
@@ -661,13 +1348,33 @@ To inspect a published or locally generated OrganoidTracker v1 graph, choose **A
 
 To find nuclear centers in a calibrated 3D organoid movie, open **Model Zoo → OrganoidTracker 2.0 → Detect nuclear positions**. Select the nuclear channel, time point and region, then choose **Preview positions**. Inspect the marked section and choose **Save positions** to keep the coordinates and original fluorescence at each center. After reopening, choose **Open saved positions** and select a row to return to that nucleus. [Model setup and supported sampling](MODEL_LIBRARY.md#organoidtracker-20)
 
-Select the target Time frame in **Image & channels** and create or select exact timed result revisions. Open **Analyze → Track over time** to link objects across timepoints and review ambiguous associations before publishing. Tracking records preserve selected timepoints and settings; repeated frames, planes, patches, or objects do not become independent biological samples simply by being numerous. See [assay measurements](ASSAY_MEASUREMENTS.md).
+Select the target Time frame in **Image & channels** and create or select exact timed result revisions. Open **Analyze → Track over time** (or select a saved tracking result in **Layers & results** to open it directly) to inspect verified distance/speed units, link objects across timepoints (including **Speed over elapsed time** with an optional **Distance cap**), and review ambiguous associations before publishing. Tracking records preserve selected timepoints and settings; repeated frames, planes, patches, or objects do not become independent biological samples simply by being numerous. See [assay measurements](ASSAY_MEASUREMENTS.md).
+
+In **Migration measurements**, select a track in a saved 2D series to see the matching object on the image. Step through observations with the arrow buttons, drag the slider or choose **Play observations**. Playback waits for each image to load. Use elapsed time in the table to judge how quickly a cell moved.
+
+To compare area around an event, choose an observed frame under **Time zero for track**. The table shows seconds from that event alongside the original frame and elapsed time. Gaps stay missing. **Clear time zero** removes the comparison.
+
+Expand **Radial intensity over time** to compare the centre of a tracked
+object with a surrounding ring. Choose the signal channel, width and number
+of rings. Click a frame in the table to see its mask and all ring means.
+Distances use the saved calibration, or pixels if the movie has no physical
+scale. The image marks the sampled centre in cream and the selected ring
+in teal. Missing observations stay blank.
+
+To measure movement of the same object, expand **Particle motion** and
+choose **Measure motion**. **Steps by frame** takes you from a jump back
+to the image. **MSD by lag** groups squared displacements by elapsed time.
+When frame intervals vary, **Scheduled frames** also shows the duration
+range. Check the number of pairs and any gaps before comparing lags.
+Distances use the saved calibration or pixels. If tracking used registration,
+motion includes those shifts. **Export motion** saves steps, lags and tracking
+history for a reviewed track.
 
 ### Register and resample
 
 Open **Analyze → Register & resample** when an explicit transform or resampling grid is required. Inspect source geometry and compatibility first. Registration and resampling create explicit derived state with recorded transforms and grids—they never silently replace an original source or establish biological correspondence. See [registration](REGISTRATION.md).
 
-## Review, batch, and export results
+## Find and export results
 
 ### Find an earlier result
 
@@ -682,24 +1389,50 @@ Search reads saved metadata. It does not inspect the values in a measurement tab
 
 ### Inspect provenance, review, and export one result
 
-For sources with more than 50 results, use **Previous** and **Next** in **Layers & results** or **Review & export**. The newest page opens by default, and selecting an exact revision brings its page into view. Open the selected result to verify its object table or image data. Open a saved annotation agreement to retrieve metrics for that exact revision. If an artifact is missing or corrupt, the history entry can still be visible and the relevant detail read reports the failure. [Saved result history](RESULT_HISTORY.md)
+Open **Results → Details & export**. If needed, choose a saved revision under **Results on this image**. Large indexed results have a dedicated inspector and export workspace.
 
-Open **Results → Review & export** to inspect ordinary results in **Review**:
+**Export a table for analysis**
 
-- **Quantitative summaries:** Pooled mean and range require homogeneous metric fields, declared measurement kinds, and compatible units across rows. Mixed units (such as µm and pixels), mixed kinds (area vs. volume), or declared-versus-unspecified metadata withhold pooled statistics with an explicit explanation while keeping individual rows, selection, and review/export controls usable. Non-finite or missing values are excluded rather than treated as zero (with exclusions disclosed), missing units are labelled unspecified, and partial preview coverage is stated clearly (use **Statistics & objects** for the full population).
-- **Analysis details & CLI replay:** Expand **Analysis details** to inspect method, segmentation/measurement channels, measurement basis, region, recorded settings, parent steps, and **Technical record**. Use **Copy analysis request** to copy the verified request, or **Copy CLI recipe JSON** (available on eligible original native 2D CPU Components results) with the inline **Run from CLI** instructions to replay in a saved study via the `loci` CLI. Expand **Technical identity** for the full result ID and revision hash.
-- **Review authority:** Choose **Mark reviewed** only after human assessment of that exact revision. Review history distinguishes researcher decisions from explicitly delegated agent reviews (with reason and coverage); a researcher can supersede an agent decision while retaining the prior event, and any label edit creates a new unreviewed revision. Review is an assessment record, not independent validation.
-- **Exporting scientific data:** Under **Export**, choose **Export result** to write the scientific package (arrays, labels where applicable, measurements, method/provenance records, review state, and integrity hashes—distinct from a rendered picture). Use **Export scientific data** for interoperable tables and Python/R reader scripts; editable export choices persist across panel navigation, while reopening the panel requires a fresh preview. Large indexed results use their dedicated inspector and export workspace. See [scientific data packages](SCIENTIFIC_DATA_EXPORT.md).
+1. In **Export**, open **Export scientific data**. Choose **Current result** or **Choose study results**, then **All objects** or **Named groups**. Plot filters and zoom leave the CSV scope unchanged.
+2. For a new measurement, choose **Export data package…** and a new destination. Loci checks the entire current table before opening the picker. You can choose **Preview data** to see example rows first. Multiple revisions, saved groups, excluded results and agent-triaged results require a separate preview.
+3. **Provisional data** preserves the recorded status. **Reviewed data** requires a researcher decision on every selected revision. The package includes `objects.csv`, `measurements.csv` and Python and R readers. Choices persist across tab switches.
+4. After saving, check the destination and object count. **Saved files & verification** shows the manifest hash, exact revisions and example rows. **Export again…** uses the same prepared scope at a new destination. See [scientific data packages](SCIENTIFIC_DATA_EXPORT.md).
+
+**Check a result or reproduce a run**
+
+- In **Details → Preview rows**, expand a row with the arrow on the right to compare channel values side by side. The same table appears below **Segment & measure**. **Enter** toggles statistics without moving the image. **Space** selects the focused object. Use **↑** and **↓** to move between objects and **Esc** to close the statistics.
+- Loci only pools complete tables with compatible measurement kinds and units. Missing or non-finite entries are excluded and reported. Missing units are labelled unspecified.
+- **Analysis details** shows the method, channels, measurement basis, region, settings, parent steps and **Technical record**. **Technical identity** shows the source, result ID and full revision hash.
+- Use **Copy analysis request** for the verified request. For eligible original native 2D CPU Components results, **Copy CLI recipe JSON** and follow **Run from CLI** to replay the recipe in a saved study.
+
+**Save the full result bundle**
+
+Open **Export → Result bundle**. After assessing this revision, choose **Mark reviewed** if needed. Object results also offer this action in **Details**. Choose **Export result** to save the arrays, applicable labels and measurements, methods, history and integrity hashes. A processed microscopy image includes the filtered pixels in `image.ome.tif` and `image.npy`.
+
+**Review history** preserves human decisions and agent triage, including reasons and coverage. Agent triage alone cannot authorize reviewed export. Editing labels creates a new unreviewed revision. A review records an assessment and does not establish independent validation.
 
 ### Explore object populations and spatial density
 
-- **Statistics & objects** (**Results → Statistics & objects**): Explore the full object population with linked tables, charts, and canvas selection. **Go to object label** jumps to an exact label in the current filtered order; **Previous object**, **Next object**, and table arrow keys step across pages without moving the image camera until you choose **Locate selected object**. See [object populations](OBJECT_POPULATIONS.md).
+- **Statistics & objects** opens first under **Results** for a selected
+  object result. Choose X and Y measurements. Select a point to see its
+  label and **Locate** to find it on the image. Use **Add range** and
+  **Apply filter** to narrow the population. **Object table** jumps to the
+  rows. **Go to object label** finds a label in the current filtered order.
+  **Previous object**, **Next object** and arrow keys cross page boundaries.
+- In **Relationship**, open **Axes, gates & groups** to switch either axis
+  to log10 or draw a gate. A log axis omits nonpositive values and reports
+  their count. Select a point to copy an exact boundary value. Applying or
+  combining groups shows the new membership on the image.
+  **Export figure** preserves the axis scales.
+  Choose the full range or the current view. **Export data** saves tables
+  for all objects or explicit groups. It does not use chart zoom or filters
+  to choose rows. See [object populations](OBJECT_POPULATIONS.md).
 - **External labels and correction effects:** Adopt verified external label masks onto a native source plane ([external labels](EXTERNAL_LABELS.md)), then from a corrected revision choose **Show experiment effect** to compare direct parent and child revisions using the existing object-size endpoint and assigned biological replicates ([correction effects](CORRECTION_EFFECTS.md)).
 - **Spatial donor density** (**Results → Spatial donor density**): Pool exact tissue-distance band results within declared donors and compare conditions while retaining counts, sampled areas, and exclusions. See [tissue distance bands](SPATIAL_DISTANCE_BANDS.md) and [spatial donor density](SPATIAL_DONOR_DENSITY.md).
 
 ### Organize studies, compare intensity, and export batches
 
-Open **Results → Study & batch** for **Samples**, **Cells**, **Intensity**, **Batch**, **Storage** and, when available, **Corrections**. **Focus study** expands the workspace. **Show image** brings the canvas back alongside it.
+Open **Results → Study & batch → Summary** to compare counts and means across images. Select one measured result per image and choose **Summarize**. Click an image name to inspect its exact result. Pending measurements stay provisional. **Export tables…** carries the selection into the data export. **Focus study** expands the workspace. **Show image** brings the canvas back alongside it.
 
 In **Cells**, select one reviewed segmentation per sample-assigned field. Choose
 the stored raw channel mean and compartment, identify the shared channel and
@@ -708,22 +1441,48 @@ table keeps these choices and the original result revisions. This version
 accepts up to 100 fields and 50,000 objects from dense results. A recorded zero,
 an explicit null and a measurement absent from an object have distinct entries.
 
-Choose **Locate in image** to inspect a row on its source overlay. Selecting an
+Select the object number in a row to inspect its outline on the source image. Selecting an
 object in the image locates its row, even on a different page. Label numbers can
 repeat between fields. Each row carries its own source, result revision and
 label. After correcting a mask, review the new revision and create another
 table to compare it with the saved observations.
 
-- **Samples:** Search image or sample names in **Sources & samples**, filter by condition, replicate, or metadata/result state, expand a source's **Results** to **Inspect result** (with **Technical result identity**), or choose **Edit metadata**. Missing required metadata and an optional unassigned replicate are tracked separately; neither implies automatic readiness.
-- **Intensity:** Compare saved raw mean intensities while preserving image and biological replicate grouping. Long decimals with an **≈** disclosure open via pointer or keyboard to show the exact stored spelling; calculations and exports always keep full precision. See [sample sheets and intensity](EXPERIMENT_INTENSITY.md).
-- **Provisional review package** (**Batch**): Select exact revisions, name the package, and choose **Export review package**. Supported whole native `uint8` RGB planes up to 16 megapixels write `counts.csv`, a provenance manifest, and native-resolution boundary-outline PNGs preserving relative paths (source pixels outside recoloured boundaries stay untouched). Pending results may be included without marking them reviewed. Choose a filesystem supporting atomic no-replace publication (such as APFS; exFAT on macOS is unsupported).
-- **Reviewed batch & portable exports** (**Batch**): After every intended result is reviewed, export reviewed bundles, reviewed bundles plus a summary CSV, or **Summary CSV only** (count CSV and manifest without image/label bundles). Loci validates exact revisions and destination names before writing. Portable study export (**Results → Import & share results**) retains derived records while omitting private source paths; source-dependent work after import requires exact local relinking.
+- **Samples:** Search image or sample names in **Sources & samples**, filter by condition, replicate, or **Status** (**Missing metadata**, **Unassigned replicate**, **Has unreviewed results**, **Agent-triaged (needs signoff)**, or **No results**), expand a source's **Results** to **Inspect result** (with **Technical result identity**), or choose **Edit metadata**. Missing required metadata and an optional unassigned replicate are tracked separately; neither implies automatic readiness.
+- **Intensity:** Compare saved raw mean intensities while preserving image and biological replicate grouping (including optional **Grid scope policy → Per-field focal plane (Z) or ROI crop** when calibration, scale, time, channel, and method match, plus **Within-replicate sensitivity & field balance**). Long decimals with an **≈** disclosure open via pointer or keyboard to show the exact stored spelling; calculations and exports always keep full precision. See [sample sheets and intensity](EXPERIMENT_INTENSITY.md).
+- In **Summary**, when several methods are available, **Select by method…** adds matching results across images. If the same method has several revisions for an image, choose one yourself. Existing choices stay selected. **Edit selection** keeps the results you chose. If an image has no sample record, Loci shows image-level results only. With sample records, Loci averages object measurements within images, then image means within declared biological replicates. Condition means and sample SD use these replicate means. A missing replicate assignment never contributes to a condition estimate. An empty field has zero objects and no mean. Excluded results stay out of the estimates.
+- Under **Images with outlines**, select the exact revisions, enter a **Folder name** and choose **Export counts & outlines…**. Supported whole native `uint8` RGB planes up to 16 megapixels write `counts.csv`, a provenance manifest, and native-resolution boundary-outline PNGs preserving relative paths (source pixels outside recoloured boundaries stay untouched). Pending results may be included without marking them reviewed. Choose a filesystem supporting atomic no-replace publication (such as APFS; exFAT on macOS is unsupported).
+- Under **Reviewed result bundles**, choose whether to save the bundles, summary CSV or both. Batch execution stays bound to the batch-eligible method configured in **Analyze** (choose **Back to Analyze** if a single-image method such as Transmitted light is active). After every intended result has researcher **Mark reviewed**, choose **Export selected reviewed results** with **Reviewed bundles and summary CSV**, **Reviewed bundles only**, or **Summary CSV only** (count CSV and manifest without image/label bundles). Loci validates exact revisions and destination names before writing. Portable study export (**Results → Import & share results**) retains derived records while omitting private source paths; source-dependent work after import requires exact local relinking.
 
 In **Intensity** and **Export scientific data → Choose study results**, large
 lists show 50 revisions per page. Selections persist across pages. Duplicate
 names are numbered across the entire list. If an exact revision becomes
 unavailable, restore it or choose **Clear unavailable revisions** and check
 your selection before continuing.
+
+### Inspect a column from Python or R
+
+Under **Results → Statistics & objects**, choose **Python or R column**.
+Download the template for a measured 2D result. Fill the final column,
+leave missing scores blank and keep every object. Choose **Link CSV…** to
+locate a value on the original image. A new mask revision requires a new
+template. This view lasts until you unlink or leave it. Keep the CSV to
+link it again after reopening.
+
+Keep the first seven columns as text, including the object labels. Name
+the final column after the measurement, such as **Mean signal**. In R,
+use `colClasses = "character"` when reading the template and
+`row.names = FALSE` when writing it. In pandas, read with `dtype=str` and
+write with `index=False`. Row order can change.
+
+### Compare paired replicates
+
+Under **Study → Cells**, choose a saved cell table and **Paired conditions**.
+Choose the reference and comparison conditions, then match replicates using
+your experimental records. Describe the pairing and select **Preview
+comparison**. Inspect any unmatched replicates. Save the comparison and
+select a point to see both values and the difference for that pair. Use
+**Export paired figure…** for an editable SVG. Each complete pair contributes
+one difference to the mean, regardless of its cell count.
 
 ### Inspect study storage
 
@@ -749,6 +1508,8 @@ The equivalent local command is `loci storage --project "/absolute/path/to/study
 
 Open **View → Image & channels → Export rendered image** to export the current visual display (selected plane or Z projection, channel appearance, and display provenance). Rendered figures never export original pixel values or annotation overlays.
 
+With a verified 2D result over the source, **Auto**, the histogram and rendered export use the visible plane. Choose **Result region at source resolution** for its exact crop on the native grid. Changing Z, time or projection returns to the working image. To adopt the result's bounds for a measurement, choose **Use result region** in Analyze.
+
 | Format | Available extent | Output meaning |
 | --- | --- | --- |
 | **8-bit PNG** | **Whole image** (up to 1024 px) or **Analysis region** (source pixels, up to 2048 × 2048 px) | Rendered 8-bit RGB display image with rendering provenance |
@@ -764,10 +1525,12 @@ Open **View → Image & channels → Export rendered image** to export the curre
 
 ### Open Settings and configure preferences
 
-Open **Settings** from the header or the application menu, or press `⌘,` on macOS (`Ctrl+,` on Windows). Settings opens as an overlay over the current workbench. Choose a category in the sidebar or use **Search settings** to jump directly to a control; **Back** and **Forward** revisit categories. Use **Done**, the close button, or `Escape` to return to the workspace (`Escape` clears an active search first).
+Pause over an image row, tool list or Settings category for half a second to see its details. Move to another item in the same group to read its tip immediately. Keyboard focus also shows guidance. Move away, scroll, activate a control or press `Escape` to dismiss a tip.
+
+Open **Settings** from the header or the application menu, or press `⌘,` on macOS (`Ctrl+,` on Windows). Settings opens as an overlay over the current workbench. Choose a category in the sidebar or use **Search settings** to jump directly to a control. The arrows revisit categories. Select a theme in its preview grid. Use **Close settings** or `Escape` to return to the workspace (`Escape` clears an active search first).
 
 - **Appearance:** Choose from eight themes—**Graphite** (default), **Black** (pure black application ground and 2D image surround with neutral gray controls), **Midnight**, **Paper**, **Aurora**, **Ember**, **Lagoon**, and **FIJI**—plus interface font, control density, text size, and motion preference. Appearance persists locally across workspaces without altering source intensities, channel colours, or figure exports.
-- **Viewing & help:** Toggle the viewer scale bar (shown only when usable calibration exists), overview navigator, and contextual guidance tips (which also offer **Close tip** and `Escape` dismissal).
+- **Viewing & help:** Toggle the viewer **Scale bar** (shown only when usable calibration exists), **Overview navigator**, and **Control hints** (under **On-screen help**).
 - **Saving & export:** Configure default rendered-figure DPI (`72–1200`) and review the boundaries between rendered figures, derived results, and recoverable sessions.
 - **External agents** shows the current study, grants, recent activity and any recorded expiry. Choose **Check connection** to read the local session record. This check sends no images and does not verify a provider account. Use **Open study permissions** to set up or change access in the Agent panel. Check whether a grant lets the client share previews with its provider. Following the agent changes the view only.
 - **Compute** shows this computer and saved targets. Expand a target to review its resources. **Check runtime** can create private working directories over SSH. It neither transfers an image nor submits a job. A successful check does not establish queue access or available GPU memory.
@@ -784,7 +1547,7 @@ this feature and need a manual download to get it.
 manages this installation. That button opens the Store’s downloads and
 updates page. Store installations follow the Store’s automatic update settings
 and your administrator’s policy. A test or organization package needs updates
-from its provider. The Windows beta uses a separate per-user installer.
+from its provider. The current Windows alpha uses a separate installer.
 
 For direct downloads, choose one of these channels.
 
@@ -820,11 +1583,9 @@ for the check. You can keep working offline.
 
 ## Work with external agents
 
-For [Cellpose with an assistant](AGENT_ACCESS.md#find-cells-in-one-channel-and-measure-another), grant one checkpoint, the region, plane and inference channel. Add raw measurement channels separately. Inspect the proposed mask in Loci before approving it for saving. Record scientific review separately on the resulting revision.
+Open **Analyze → Connect an assistant**. Choose **Assistant client** (**Codex**, **Antigravity**, **Claude Desktop**, or **Web chat (file handoff)** for saving the current image and display settings without a live MCP connection), then choose **Access level** (**Custom permissions**, **Saved Cells table only**, **Inspect**, **Analyze**, or **Full study**). Set **Session permissions** (**By access level**, **Confirm changes in Loci**, **Allow granted changes**, or **Read only**) and, when delegated or saved-table access is selected, **Access expires** (**When revoked**, **After 24 hours**, or **After 7 days**). Check the effective scope summary and **Source and scope** (**Technical record** lists API coordinates, hashes, and resulting tool scope), expand **Customize permissions** to narrow grants or disclosures, then choose **Grant selected access** and select a new destination folder.
 
-Open **Analyze → Connect an assistant**. To share just one saved snapshot, use [Saved Cells table only](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant). Other grants remain active until you revoke them. Your assistant provider may retain information already received.
-
-For access to images, choose **Inspect**, **Analyze**, or **Full study**, then expand **Customize permissions** to narrow scope before choosing **Grant selected access** and selecting a destination folder. Configure and start the generated local connection in your external assistant host. A prepared bundle is not an active session; the bottom status indicator reports live connection state. Source access, image disclosure, corrections, compute, review, and export always remain explicit grants.
+Follow the connection card to connect your host (**Open in Codex** when available, **Copy workspace path**, **Copy prompt**, **View first prompt**, **Show setup folder**, or **Copy terminal command**) and choose **Check connection** after starting a session. A prepared bundle is not an active session; the bottom status indicator reports live connection state. Source access, image disclosure, corrections, compute, review, and export always remain explicit grants.
 
 ### Follow work and edit a plan
 
@@ -840,7 +1601,7 @@ Open any source, result, workflow, or job link to inspect the exact recorded tar
 
 An **Agent assessment** records the agent's observations, stated limitations, and evidence links; it never substitutes for scientific result review. Choose **Review result** to inspect and record your decision on that exact revision. If underlying evidence changes, the assessment stays in history with a warning.
 
-**Full study** pins the sources present at grant time (excluding later imports) and can delegate approval of exact revisions and exports to new names in the chosen folder. Delegated approvals display **Reviewed by agent** with stated reason, coverage, and authority. Marking the result reviewed in Loci records your researcher decision while retaining the prior agent event; any label correction creates a new unreviewed revision. Inspect review history before exporting. See [agent access](AGENT_ACCESS.md) for supported operations, setup, and revocation.
+**Full study** pins the sources present at grant time (excluding later imports) and can allow agent triage and exports to new names in the chosen folder. Delegated agent decisions display **Reviewed by agent** (**Triaged by agent**) with stated reason, coverage, and authority, and do not satisfy researcher-reviewed publication. Marking the result reviewed in **Results → Details & export → Details** records your **Reviewed by researcher** decision while retaining the prior agent event; any label correction creates a new unreviewed revision. Inspect **Review history** before exporting. See [agent access](AGENT_ACCESS.md) for supported operations, setup, and revocation.
 
 ## Compose and reuse workflows
 
@@ -866,5 +1627,5 @@ Use the [Loci CLI](CLI.md) to create studies, register immutable sources, valida
   - `loci operation NAME` prints the exact invocation schema.
   - `loci examples` lists authored example requests.
   - `loci doctor` reports lightweight runtime diagnostics (it does not validate models or establish analysis readiness).
-- **Replay a desktop recipe:** For an eligible original native 2D CPU Components result, open **Results → Review & export → Review → Analysis details → Copy CLI recipe JSON**, save the copied request as `recipe.json`, save the study via **Save study…** if it is still a managed session, and run it against that `.loci-study` directory with a fresh retry key.
+- **Replay a desktop recipe:** For an eligible original native 2D CPU Components result, open **Results → Details & export → Details → Analysis details → Copy CLI recipe JSON**, save the copied request as `recipe.json`, save the study via **File → Save as study…** if it is still a managed session, and run it against that `.loci-study` directory with a fresh retry key.
 - **Output modes:** Interactive summaries preserve complete identities and numerical precision. Piped output defaults to JSON, `--json` explicitly emits full machine receipts, and `--plain` / `--no-motion` produce control-free output. The welcome animation and optional `loci logo --animate` are strictly bounded. See the [CLI guide](CLI.md) for study paths, object queries, validation, retry keys, review/export gates, and shell completions.

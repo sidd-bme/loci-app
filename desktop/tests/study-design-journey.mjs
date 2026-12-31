@@ -19,7 +19,7 @@ export async function previewLegacy(page, state, sourceId) {
   const values = [sourceId, ...legacyColumns.slice(1).map(key => sample.data[key])];
   await editor.fill(csv([legacyColumns, values]));
   await sheet.getByRole("button", {name: "Preview sample sheet", exact: true}).click();
-  await sheet.getByRole("button", {name: "Apply to 1 images", exact: true}).waitFor();
+  await sheet.getByRole("button", {name: "Apply to 1 image", exact: true}).waitFor();
 }
 
 export async function assignDesign(page, state, sourceId) {
@@ -31,8 +31,8 @@ export async function assignDesign(page, state, sourceId) {
   await sheet.getByRole("button", {name: "Preview sample sheet", exact: true}).click();
   const changes = sheet.getByRole("region", {name: "Sample sheet before and after"});
   for (const text of ["Bio 1", "Tech 2", "0", "µg/mL"]) await changes.getByText(text, {exact: true}).waitFor();
-  await sheet.getByRole("button", {name: "Apply to 1 images", exact: true}).click();
-  await sheet.getByText("Applied sample metadata for 1 images.", {exact: true}).waitFor();
+  await sheet.getByRole("button", {name: "Apply to 1 image", exact: true}).click();
+  await sheet.getByText("Applied sample metadata for 1 image.", {exact: true}).waitFor();
 }
 
 export async function verifyReopenedDesign(page, sourceId) {

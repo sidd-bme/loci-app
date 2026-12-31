@@ -29,7 +29,16 @@ export type PreprocessEditorEdit =
   | { kind: "clip"; id: number; checked: boolean }
   | { kind: "move"; id: number; delta: -1 | 1 };
 
+export type PreprocessInput =
+  | { kind: "scalar"; names: string[]; hidden: boolean }
+  | { kind: "rgb"; converted: boolean };
+
+export type PreprocessInputEdit =
+  | { kind: "channel"; channel: number }
+  | { kind: "rgb-intensity"; enabled: boolean };
+
 export type PreprocessInspectorEdit = PreprocessEditorEdit
+  | (PreprocessInputEdit & { revision: number })
   | { kind: "preview" | "whole" | "draw" | "cancel-draw" | "restore-numbers"; revision: number };
 
 export type PreprocessInspectorSnapshot = {
@@ -41,6 +50,8 @@ export type PreprocessInspectorSnapshot = {
   drawing: boolean;
   revision: number;
   editor: PreprocessEditorView;
+  input: PreprocessInput;
+  inputDisabled: boolean;
   previewDisabled: boolean;
   restoreNumbers?: boolean;
 };

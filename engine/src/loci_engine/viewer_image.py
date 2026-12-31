@@ -4,7 +4,8 @@ The service consumes an already authorized, source-scoped image session.  It
 never accepts a filesystem path and never derives display ranges from the
 current pan or zoom crop.  Whole-source overviews use a compatible native
 pyramid level when one fits; otherwise they sample level zero through bounded
-512-pixel source tiles and may cache only the rendered, derived PNG.
+512 × 512 tiles or equal-budget strips of contiguous acquisition rows.
+Only rendered, derived PNGs are cached on disk.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import math
 import os
 import stat
 import tempfile
+import weakref
+from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
@@ -27,7 +30,6 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from .export import _fsync_directory
 from .native_image import (
     DEFAULT_NATIVE_READ_BUDGET_BYTES,
     NativeImageMetadata,
@@ -54,7 +56,56 @@ MAX_CACHE_PNG_BYTES = 32 * 1024 * 1024
 MAX_VIEWER_WORKING_BYTES = 256 * 1024 * 1024
 MAX_OVERVIEW_CACHE_BYTES = 256 * 1024 * 1024
 MAX_OVERVIEW_CACHE_FILES = 256
+MAX_OVERVIEW_RAW_CACHE_BYTES = 16 * 1024 * 1024
+MAX_OVERVIEW_RAW_CACHE_ENTRIES = 8
 MAX_HISTOGRAM_BINS = 256
+# Lossless PNG level 1 cuts interactive encode latency ~3-5x with exact pixel parity.
+PNG_COMPRESS_LEVEL = 1
+
+_SESSION_OVERVIEW_RAW_CACHE: weakref.WeakKeyDictionary[
+    Any, OrderedDict[tuple[Any, ...], np.ndarray]
+] = weakref.WeakKeyDictionary()
+
+
+def _session_raw_cache(session: Any) -> OrderedDict[tuple[Any, ...], np.ndarray] | None:
+    try:
+        cache = _SESSION_OVERVIEW_RAW_CACHE.get(session)
+        if cache is None:
+            cache = OrderedDict()
+            _SESSION_OVERVIEW_RAW_CACHE[session] = cache
+        return cache
+    except TypeError:
+        return None
+
+
+def _get_cached_raw_overview(session: Any, key: tuple[Any, ...]) -> np.ndarray | None:
+    cache = _session_raw_cache(session)
+    if cache is None or key not in cache:
+        return None
+    try:
+        _validate_cached_source(session)
+    except Exception:
+        cache.clear()
+        raise
+    cache.move_to_end(key)
+    return cache[key]
+
+
+def _put_cached_raw_overview(session: Any, key: tuple[Any, ...], array: np.ndarray) -> None:
+    cache = _session_raw_cache(session)
+    if cache is None or array.nbytes > MAX_OVERVIEW_RAW_CACHE_BYTES:
+        return
+    frozen = array if not array.flags.writeable else array.copy()
+    frozen.flags.writeable = False
+    cache.pop(key, None)
+    total = sum(entry.nbytes for entry in cache.values())
+    while cache and (
+        len(cache) >= MAX_OVERVIEW_RAW_CACHE_ENTRIES
+        or total + frozen.nbytes > MAX_OVERVIEW_RAW_CACHE_BYTES
+    ):
+        _, evicted = cache.popitem(last=False)
+        total -= evicted.nbytes
+    cache[key] = frozen
 
 
 class ViewerImageError(ValueError):
@@ -131,7 +182,9 @@ def _require_working_budget(
 
 def _png_bytes(array: np.ndarray) -> bytes:
     output = io.BytesIO()
-    Image.fromarray(array).save(output, format="PNG", optimize=False)
+    Image.fromarray(array).save(
+        output, format="PNG", optimize=False, compress_level=PNG_COMPRESS_LEVEL
+    )
     encoded = output.getvalue()
     if len(encoded) > MAX_CACHE_PNG_BYTES:
         raise ViewerImageError("The rendered PNG exceeds the bounded viewer payload limit.")
@@ -176,12 +229,17 @@ def _mapped_z_range(
 
 
 def _select_native_overview_level(
-    metadata: NativeImageMetadata, max_edge: int, *, exact_plane: bool = False
+    metadata: NativeImageMetadata,
+    max_edge: int,
+    *,
+    exact_plane: bool = False,
+    max_pixels: int | None = None,
 ) -> int | None:
     fitting = [
         level
         for level in metadata.levels[1:]
         if max(level.dimensions.x, level.dimensions.y) <= max_edge
+        and (max_pixels is None or level.dimensions.x * level.dimensions.y <= max_pixels)
         and (
             not exact_plane
             or (
@@ -311,7 +369,7 @@ def _read_plane_or_projection(
             z += count
         if cancellation_check is not None:
             cancellation_check()
-        session.verify_strict()
+        _validate_cached_source(session)
     else:
         read = session.read_region if read_region is None else read_region
         for z in range(z_start, z_stop):
@@ -370,13 +428,20 @@ def _sample_scalar_plane(
     x_indices = _indices(source.x, output_width)
     y_indices = _indices(source.y, output_height)
     result: np.ndarray | None = None
-    for y0 in range(0, source.y, SOURCE_TILE_EDGE):
-        height = min(SOURCE_TILE_EDGE, source.y - y0)
+    # In planar acquisitions a narrow tile would seek once for every row.
+    # Prefer one contiguous read per strip. Keep the tile pixel ceiling and
+    # address only strips containing at least one requested output row.
+    dx = dy = SOURCE_TILE_EDGE
+    if metadata.format in {"LIF", "CZI"} and dx < source.x <= dx * dy:
+        dx, dy = source.x, dx * dy // source.x
+    for block in np.unique(y_indices // dy):
+        y0 = int(block) * dy
+        height = min(dy, source.y - y0)
         output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
         if output_y.size == 0:
             continue
-        for x0 in range(0, source.x, SOURCE_TILE_EDGE):
-            width = min(SOURCE_TILE_EDGE, source.x - x0)
+        for x0 in range(0, source.x, dx):
+            width = min(dx, source.x - x0)
             output_x = np.flatnonzero((x_indices >= x0) & (x_indices < x0 + width))
             if output_x.size == 0:
                 continue
@@ -457,6 +522,31 @@ def _read_rgb_display(
     return _render_rgb(raw, metadata, embedded_icc=embedded_icc, display=display)
 
 
+def _overview_stored_rgb(session, metadata, t, c, z, width, height, cancellation_check):
+    """Use one raw sample for auto-window and display. WSI uses its own colour path."""
+    if cancellation_check is not None:
+        cancellation_check()
+    cacheable = not callable(getattr(session, "raw_region", None))
+    key = ("stored-rgb", metadata.sha256, "derived-cache", None, t, c, z, width, height)
+    if cacheable:
+        stored = _get_cached_raw_overview(session, key)
+        if stored is not None:
+            return stored
+    sample = _sample_stored_rgb_plane(
+        session,
+        metadata,
+        t=t,
+        c=c,
+        z=z,
+        output_width=width,
+        output_height=height,
+        cancellation_check=cancellation_check,
+    )
+    if cacheable:
+        _put_cached_raw_overview(session, key, sample)
+    return sample
+
+
 def _sample_rgb_plane(
     session: Any,
     metadata: NativeImageMetadata,
@@ -470,17 +560,22 @@ def _sample_rgb_plane(
     display: ResolvedChannelDisplay | None,
     cancellation_check: Callable[[], None] | None,
 ) -> np.ndarray:
+    # Keep unassociated source alpha, as native tiles and rendered exports do.
+    samples = 4 if metadata.sample_semantics == "RGBA" else 3
+    if not callable(getattr(session, "raw_region", None)):
+        stored = _overview_stored_rgb(
+            session, metadata, t, c, z, output_width, output_height, cancellation_check
+        )
+        if stored.shape != (output_height, output_width, samples):
+            raise ViewerImageError("The deterministic RGB overview sample has an invalid shape.")
+        rendered = _render_rgb(stored, metadata, embedded_icc=embedded_icc, display=display)
+        return _canvas_rgb(rendered)
     source = metadata.levels[0].dimensions
     x_indices = _indices(source.x, output_width)
     y_indices = _indices(source.y, output_height)
-    # Keep unassociated source alpha, as native tiles and rendered exports do.
-    samples = 4 if metadata.sample_semantics == "RGBA" else 3
     result = np.empty((output_height, output_width, samples), dtype=np.uint8)
     wrote = False
-    use_transaction = not callable(getattr(session, "raw_region", None))
-    with _session_reader(
-        session, cancellation_check, use_transaction=use_transaction
-    ) as read_region:
+    with _session_reader(session, cancellation_check, use_transaction=False) as read_region:
         for y0 in range(0, source.y, SOURCE_TILE_EDGE):
             height = min(SOURCE_TILE_EDGE, source.y - y0)
             output_y = np.flatnonzero((y_indices >= y0) & (y_indices < y0 + height))
@@ -613,8 +708,56 @@ def _revision(metadata: NativeImageMetadata, display: Any, basis: Any) -> str:
         "rgb_policy": asdict(metadata.rgb_color_policy) if metadata.rgb_color_policy else None,
         "rgb_canvas_quantization": "uint16-fixed-range-nearest-v1",
     }
+    # Several independently imaged fields can share a file, dimensions and contrast.
+    if metadata.series_count > 1:
+        value["selected_series"] = metadata.selected_series
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _rgb_auto_range(sample: np.ndarray) -> tuple[int, int, str, dict[str, int]]:
+    """Choose a single display window in stored units, before ICC conversion.
+
+    Keep all but at most one in a thousand values per component per tail.
+    Pooling R, G and B lets one component bear all of the clipping and can
+    manufacture contrast from the colour of a spatially uniform field.
+    """
+    maximum = int(np.iinfo(sample.dtype).max)
+    pixels = sample.reshape(-1, sample.shape[-1])
+    if pixels.shape[1] == 4:
+        pixels = pixels[pixels[:, 3] != 0]
+    count = len(pixels)
+    tail = count // 1000
+    stats = {"visible_samples": count, "tail_samples": tail, "clipped_pixels": 0}
+    if count == 0:
+        return 0, maximum, "auto-rgb-neutral", stats
+
+    components = [pixels[:, index] for index in range(3)]
+    bounds = []
+    for component in components:
+        # Exact ranks for both uint8 and uint16. Do not mutate the cached sample.
+        cumulative = np.bincount(component).cumsum()
+        first, last = cumulative.searchsorted([tail + 1, count - tail])
+        bounds.append((int(first), int(last)))
+    if all(first == last for first, last in bounds):
+        return 0, maximum, "auto-rgb-neutral", stats
+
+    low = min(first for first, _ in bounds)
+    high = max(last for _, last in bounds)
+    method = "auto-rgb-component-envelope"
+    # Limit contrast gain to 2x. Back off both offsets toward neutral in the
+    # same proportion so a nearly constant dark field stays dark.
+    min_span = (maximum + 1) // 2
+    if high - low < min_span:
+        low = round(low * (maximum - min_span) / (maximum - (high - low)))
+        high = low + min_span
+        method = "auto-rgb-bounded"
+    if tail:
+        clipped = np.zeros(count, dtype=bool)
+        for component in components:
+            clipped |= (component < low) | (component > high)
+        stats["clipped_pixels"] = int(np.count_nonzero(clipped))
+    return low, high, method, stats
 
 
 def viewer_defaults(
@@ -636,27 +779,32 @@ def viewer_defaults(
     samples: dict[int, np.ndarray] | None = None
     basis: dict[str, Any] = {"mode": "acquisition", "viewport_dependent": False}
     if auto:
+        width, height, level = _display_sample_grid(metadata)
+        basis = {
+            "mode": "auto",
+            "sample": (
+                "deterministic-native-pyramid-level"
+                if level is not None
+                else "deterministic-nearest-whole-source"
+            ),
+            "level": level if level is not None else 0,
+            "t": t,
+            "z": z,
+            "viewport_dependent": False,
+        }
         if metadata.sample_semantics != "none":
-            level = _select_native_overview_level(metadata, MAX_OVERVIEW_EDGE)
-            native_level = (
-                level is not None
-                and metadata.levels[level].dimensions.x * metadata.levels[level].dimensions.y
-                <= MAX_OVERVIEW_EDGE * MAX_OVERVIEW_EDGE
-            )
-            if native_level:
-                assert level is not None
-                dimensions = metadata.levels[level].dimensions
+            if level is not None:
                 sample = _read_stored_rgb(
                     session,
                     metadata,
                     NativeSelection(
                         x=0,
                         y=0,
-                        width=dimensions.x,
-                        height=dimensions.y,
+                        width=width,
+                        height=height,
                         t=t,
                         c=c,
-                        z=_mapped_z(z, metadata.dimensions.z, dimensions.z),
+                        z=z,
                         level=level,
                         series=metadata.selected_series,
                         expected_sha256=metadata.sha256,
@@ -664,57 +812,32 @@ def viewer_defaults(
                     cancellation_check=cancellation_check,
                 )
             else:
-                source = metadata.levels[0].dimensions
-                width, height = _scaled_shape(source.x, source.y, MAX_OVERVIEW_EDGE)
-                sample = _sample_stored_rgb_plane(
-                    session,
-                    metadata,
-                    t=t,
-                    c=c,
-                    z=z,
-                    output_width=width,
-                    output_height=height,
-                    cancellation_check=cancellation_check,
+                sample = _overview_stored_rgb(
+                    session, metadata, t, c, z, width, height, cancellation_check
                 )
-            rgb_components = sample[..., :3]
-            p1 = float(np.percentile(rgb_components, 1.0))
-            p99 = float(np.percentile(rgb_components, 99.0))
-            dtype_max = float(np.iinfo(sample.dtype).max) if sample.dtype.kind in "ui" else 255.0
-            if not (0.0 <= p1 < p99 <= dtype_max):
-                p1, p99 = 0.0, dtype_max
+            low, high, method, stats = _rgb_auto_range(sample)
+            basis.update(c=c, **stats)
             channels = [
                 {
                     "channel": c,
-                    "low": p1,
-                    "high": p99,
+                    "low": float(low),
+                    "high": float(high),
                     "gamma": 1.0,
                     "color": "#ffffff",
                     "opacity": 1.0,
                     "visible": True,
                 }
             ]
-            basis = {
-                "mode": "auto",
-                "sample": (
-                    "deterministic-native-pyramid-level"
-                    if native_level
-                    else "deterministic-nearest-whole-source"
-                ),
-                "level": level if native_level else 0,
-                "t": t,
-                "z": z,
-                "viewport_dependent": False,
-                "channels": [
-                    {
-                        "channel": c,
-                        "range": "auto-deterministic-coarse-level-percentiles",
-                        "gamma": "neutral-gamma-fallback",
-                        "color": "neutral-grayscale-fallback",
-                        "opacity": "opaque-fallback",
-                        "visibility": "first-channel-neutral-fallback",
-                    }
-                ],
-            }
+            basis["channels"] = [
+                {
+                    "channel": c,
+                    "range": method,
+                    "gamma": "neutral-gamma-fallback",
+                    "color": "neutral-grayscale-fallback",
+                    "opacity": "opaque-fallback",
+                    "visibility": "first-channel-neutral-fallback",
+                }
+            ]
             return {
                 "source_id": source_id,
                 "source_sha256": metadata.sha256,
@@ -725,65 +848,24 @@ def viewer_defaults(
                 if metadata.rgb_color_policy
                 else None,
             }
-        level = _select_native_overview_level(metadata, MAX_OVERVIEW_EDGE)
-        # Match the source inventory around the complete multichannel sample.
-        # The transaction still checks each individual region during its read.
-        reader = getattr(session, "region_reader", None)
-        if reader is not None and cancellation_check is not None:
+        if cancellation_check is not None:
             cancellation_check()
-        transaction = reader() if reader is not None else nullcontext(session.read_region)
-        with transaction as read_region:
-            if level is None:
-                source = metadata.levels[0].dimensions
-                width, height = _scaled_shape(source.x, source.y, MAX_OVERVIEW_EDGE)
-                samples = {
-                    channel: _sample_scalar_plane(
-                        session,
-                        metadata,
-                        channel=channel,
-                        t=t,
-                        z=z,
-                        z_stop=None,
-                        projection=None,
-                        output_width=width,
-                        output_height=height,
-                        cancellation_check=cancellation_check,
-                        read_region=read_region,
-                    )
-                    for channel in range(metadata.dimensions.c)
-                }
-                basis = {
-                    "mode": "auto",
-                    "sample": "deterministic-nearest-whole-source",
-                    "level": 0,
-                    "t": t,
-                    "z": z,
-                    "viewport_dependent": False,
-                }
-            else:
-                samples = {
-                    channel: _native_overview_scalar(
-                        session,
-                        metadata,
-                        channel=channel,
-                        level=level,
-                        t=t,
-                        z=z,
-                        z_stop=None,
-                        projection=None,
-                        cancellation_check=cancellation_check,
-                        read_region=read_region,
-                    )
-                    for channel in range(metadata.dimensions.c)
-                }
-                basis = {
-                    "mode": "auto",
-                    "sample": "deterministic-native-pyramid-level",
-                    "level": level,
-                    "t": t,
-                    "z": z,
-                    "viewport_dependent": False,
-                }
+        samples = _read_scalar_overview_arrays(
+            session,
+            metadata,
+            {
+                "t": t,
+                "z": z,
+                "z_stop": None,
+                "projection": None,
+                "level": level,
+                "preparation": "native-pyramid" if level is not None else "derived-cache",
+                "width": width,
+                "height": height,
+            },
+            range(metadata.dimensions.c),
+            cancellation_check=cancellation_check,
+        )
     try:
         resolved = resolve_display_defaults(
             metadata,
@@ -911,20 +993,29 @@ def _sample_stored_rgb_plane(
     return result
 
 
-def _histogram_shape(metadata: NativeImageMetadata, component_count: int) -> tuple[int, int]:
-    """Bound a whole-source sample across all components before any source read."""
-
-    if component_count < 1:
-        raise ViewerImageError("Histogram component count is invalid.")
-    maximum_pixels = min(MAX_OVERVIEW_EDGE**2, MAX_DISPLAY_SAMPLE_VALUES // component_count)
+def _display_sample_grid(metadata: NativeImageMetadata) -> tuple[int, int, int | None]:
+    """Auto and histograms sample the same whole XY plane within one total value budget."""
+    dims = metadata.dimensions
+    rgb = metadata.sample_semantics != "none"
+    component_count = dims.s if rgb else dims.c
+    if not 1 <= component_count <= MAX_DISPLAY_CHANNELS:
+        raise ViewerImageError("Display sample component count is outside the viewer limit.")
+    if rgb and component_count not in {3, 4}:
+        raise ViewerImageError("Stored RGB(A) metadata has an invalid component count.")
+    maximum_pixels = MAX_DISPLAY_SAMPLE_VALUES // component_count
     if maximum_pixels < 1:
-        raise ViewerImageError("Histogram component count exceeds the stable sample bound.")
-    source = metadata.levels[0].dimensions
-    width, height = _scaled_shape(source.x, source.y, MAX_OVERVIEW_EDGE)
-    if width * height <= maximum_pixels:
-        return width, height
-    scale = math.sqrt(maximum_pixels / (width * height))
-    return max(1, int(width * scale)), max(1, int(height * scale))
+        raise ViewerImageError("Display component count exceeds the stable sample bound.")
+    width, height = _scaled_shape(dims.x, dims.y, MAX_OVERVIEW_EDGE)
+    if width * height > maximum_pixels:
+        scale = math.sqrt(maximum_pixels / (width * height))
+        width, height = max(1, int(width * scale)), max(1, int(height * scale))
+    level = _select_native_overview_level(
+        metadata, MAX_OVERVIEW_EDGE, exact_plane=True, max_pixels=width * height
+    )
+    if level is not None:
+        plane = metadata.levels[level].dimensions
+        return plane.x, plane.y, level
+    return width, height, None
 
 
 def _histogram_record(
@@ -1006,11 +1097,7 @@ def viewer_histogram(
     component_count = (
         metadata.dimensions.c if metadata.sample_semantics == "none" else metadata.dimensions.s
     )
-    if not 1 <= component_count <= MAX_DISPLAY_CHANNELS:
-        raise ViewerImageError("Histogram component count is outside the viewer limit.")
-    if metadata.sample_semantics != "none" and component_count not in {3, 4}:
-        raise ViewerImageError("Stored RGB(A) metadata has an invalid component count.")
-    width, height = _histogram_shape(metadata, component_count)
+    width, height, level = _display_sample_grid(metadata)
     try:
         dtype_sizes = [np.dtype(dtype).itemsize for dtype in metadata.channel_dtypes]
     except TypeError as exc:
@@ -1019,15 +1106,7 @@ def viewer_histogram(
     estimated_working_bytes = width * height * component_count * (largest_dtype + 24) + bins * 32
     if estimated_working_bytes > MAX_VIEWER_WORKING_BYTES:
         raise ViewerImageError("The requested histogram exceeds the viewer working-memory budget.")
-    level = _select_native_overview_level(metadata, MAX_OVERVIEW_EDGE)
-    native_level = (
-        level is not None
-        and metadata.levels[level].dimensions.x * metadata.levels[level].dimensions.y
-        <= width * height
-    )
-    sampled_dimensions = metadata.levels[level].dimensions if native_level else None
-    sample_height = sampled_dimensions.y if sampled_dimensions is not None else height
-    sample_width = sampled_dimensions.x if sampled_dimensions is not None else width
+    native_level = level is not None
     records: list[dict[str, Any]] = []
     use_transaction = not (
         metadata.sample_semantics != "none" and callable(getattr(session, "raw_region", None))
@@ -1077,18 +1156,17 @@ def viewer_histogram(
         else:
             if native_level:
                 assert level is not None
-                dimensions = metadata.levels[level].dimensions
                 sample = _read_stored_rgb(
                     session,
                     metadata,
                     NativeSelection(
                         x=0,
                         y=0,
-                        width=dimensions.x,
-                        height=dimensions.y,
+                        width=width,
+                        height=height,
                         t=t,
                         c=c,
-                        z=_mapped_z(z, metadata.dimensions.z, dimensions.z),
+                        z=z,
                         level=level,
                         series=metadata.selected_series,
                         expected_sha256=metadata.sha256,
@@ -1131,9 +1209,9 @@ def viewer_histogram(
         "level": level if native_level else 0,
         "t": t,
         "z": z,
-        "shape": [sample_height, sample_width],
+        "shape": [height, width],
         **({"c": c} if metadata.sample_semantics != "none" else {}),
-        "sample_count_per_component": sample_height * sample_width,
+        "sample_count_per_component": height * width,
         "viewport_dependent": False,
     }
     return {
@@ -1380,16 +1458,23 @@ def _normal_tile(
         projection=projection,
     )
     if metadata.sample_semantics == "none":
-        arrays = _read_scalar_selection_arrays(
-            session,
-            metadata,
-            resolved_selection,
-            projection,
-            settings,
-            cancellation_check=cancellation_check,
-            transaction_reader=transaction_reader,
-        )
-        pixels = _render_scalar(arrays, settings)
+        active_settings = tuple(s for s in settings if s.visible and s.opacity > 0)
+        if not active_settings:
+            _validate_cached_source(session)
+            pixels = np.zeros(
+                (resolved_selection["height"], resolved_selection["width"], 3), dtype=np.uint8
+            )
+        else:
+            arrays = _read_scalar_selection_arrays(
+                session,
+                metadata,
+                resolved_selection,
+                projection,
+                active_settings,
+                cancellation_check=cancellation_check,
+                transaction_reader=transaction_reader,
+            )
+            pixels = _render_scalar(arrays, active_settings)
     else:
         active_c = resolved_selection["c"]
         if len(settings) != 1 or settings[0].channel != active_c or projection is not None:
@@ -1587,11 +1672,9 @@ def _publish_cached_png(root: str | Path | None, key: str, encoded: bytes) -> No
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(encoded)
             stream.flush()
-            os.fsync(stream.fileno())
         os.chmod(temporary, 0o600)
         os.replace(temporary, target)
         _enforce_cache_bound(directory, target)
-        _fsync_directory(directory, strict=True)
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -1676,51 +1759,72 @@ def _read_scalar_overview_arrays(
     session: Any,
     metadata: NativeImageMetadata,
     plan: Mapping[str, Any],
-    settings: Sequence[ResolvedChannelDisplay],
+    channels: Sequence[int],
     *,
     cancellation_check: Callable[[], None] | None,
+    use_cache: bool = True,
 ) -> dict[int, np.ndarray]:
+    if not channels:
+        _validate_cached_source(session)
+        return {}
     z = plan["z"]
     z_stop = plan["z_stop"]
+    level = plan["level"]
+    prep = plan["preparation"]
+    width = plan["width"]
+    height = plan["height"]
+    t = plan["t"]
+    projection = plan["projection"]
+    key_prefix = ("scalar", metadata.sha256, prep, level, t, z, z_stop, projection, width, height)
+    arrays: dict[int, np.ndarray] = {}
+    missing: list[int] = []
+    for channel in channels:
+        raw_key = (*key_prefix, channel)
+        hit = _get_cached_raw_overview(session, raw_key) if use_cache else None
+        if hit is not None:
+            arrays[channel] = hit
+        else:
+            missing.append(channel)
+    if not missing:
+        return arrays
     depth = (z_stop - z) if z_stop is not None else 1
-    use_transaction = plan["preparation"] == "derived-cache" or len(settings) > 1 or depth > 1
+    use_transaction = prep == "derived-cache" or len(missing) > 1 or depth > 1
     with _session_reader(
         session, cancellation_check, use_transaction=use_transaction
     ) as read_region:
-        if plan["preparation"] == "derived-cache":
-            return {
-                setting.channel: _sample_scalar_plane(
+        for channel in missing:
+            if prep == "derived-cache":
+                sampled = _sample_scalar_plane(
                     session,
                     metadata,
-                    channel=setting.channel,
-                    t=plan["t"],
+                    channel=channel,
+                    t=t,
                     z=z,
                     z_stop=z_stop,
-                    projection=plan["projection"],
-                    output_width=plan["width"],
-                    output_height=plan["height"],
+                    projection=projection,
+                    output_width=width,
+                    output_height=height,
                     cancellation_check=cancellation_check,
                     read_region=read_region,
                 )
-                for setting in settings
-            }
-        level = plan["level"]
-        assert level is not None
-        return {
-            setting.channel: _native_overview_scalar(
-                session,
-                metadata,
-                channel=setting.channel,
-                level=level,
-                t=plan["t"],
-                z=z,
-                z_stop=z_stop,
-                projection=plan["projection"],
-                cancellation_check=cancellation_check,
-                read_region=read_region,
-            )
-            for setting in settings
-        }
+            else:
+                assert level is not None
+                sampled = _native_overview_scalar(
+                    session,
+                    metadata,
+                    channel=channel,
+                    level=level,
+                    t=t,
+                    z=z,
+                    z_stop=z_stop,
+                    projection=projection,
+                    cancellation_check=cancellation_check,
+                    read_region=read_region,
+                )
+            raw_key = (*key_prefix, channel)
+            _put_cached_raw_overview(session, raw_key, sampled)
+            arrays[channel] = sampled
+    return arrays
 
 
 def _overview_tile(
@@ -1798,14 +1902,19 @@ def _overview_tile(
                     cancellation_check=cancellation_check,
                 )
         else:
-            arrays = _read_scalar_overview_arrays(
-                session,
-                metadata,
-                plan,
-                settings,
-                cancellation_check=cancellation_check,
-            )
-            pixels = _render_scalar(arrays, settings)
+            active_settings = tuple(s for s in settings if s.visible and s.opacity > 0)
+            if not active_settings:
+                _validate_cached_source(session)
+                pixels = np.zeros((height, width, 3), dtype=np.uint8)
+            else:
+                arrays = _read_scalar_overview_arrays(
+                    session,
+                    metadata,
+                    plan,
+                    [s.channel for s in active_settings],
+                    cancellation_check=cancellation_check,
+                )
+                pixels = _render_scalar(arrays, active_settings)
         pixels = _canvas_rgb(pixels)
         encoded = _png_bytes(pixels)
         if cancellation_check is not None:
@@ -1846,6 +1955,8 @@ class ScalarPlaneView:
 def prepare_viewer_scalar_planes(
     session: Any,
     request: Mapping[str, Any],
+    *,
+    use_cache: bool = True,
 ) -> ScalarPlaneView:
     """Resolve a split figure's viewer grid before reading its visible scalar planes."""
 
@@ -1892,8 +2003,9 @@ def prepare_viewer_scalar_planes(
                 session,
                 metadata,
                 plan,
-                visible_settings,
+                [s.channel for s in visible_settings],
                 cancellation_check=None,
+                use_cache=use_cache,
             ),
         )
     resolved_selection, projection = _normal_tile_plan(metadata, request, settings)

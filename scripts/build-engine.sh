@@ -42,8 +42,8 @@ trap 'rm -rf -- "$qa_root"' EXIT
 # Keep the developer verification tools available after a local bundle build.
 case "$profile" in
   full)
-    uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell
-    uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell)
+    uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell --extra cytometry
+    uv_run=(uv run --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell --extra cytometry)
     profile_args=(
       --collect-all bioimage_cpp --copy-metadata bioimage-cpp
       --copy-metadata cellpose --copy-metadata segment-anything
@@ -119,6 +119,7 @@ uv build --offline --wheel --out-dir "$qa_root/compute-engine"
   --add-data "$onnxruntime_root/ThirdPartyNotices.txt:onnxruntime" \
   --collect-all yaml \
   --collect-all roifile \
+  --copy-metadata flowio --copy-metadata flowutils \
   --copy-metadata scipy \
   --copy-metadata scikit-image \
   --copy-metadata h5py \

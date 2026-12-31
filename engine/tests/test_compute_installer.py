@@ -210,6 +210,19 @@ def test_offline_install_isolation_inventory_and_immutable_reuse(bundle):
     reused = {**receipt, "reused": True}
     assert _success(root) == _success(root, expected=expected) == reused
     assert before == {path: path.stat().st_mtime_ns for path in files}
+
+    # A queued read must bind the mode seen by the scanner to the descriptor it hashes.
+    mode = executable.stat().st_mode & 0o777
+    change_mode = VERIFY_SCRIPT.replace(
+        "    before = path.lstat() if scanned",
+        "    if scanned is not None and path.name == 'python':\n"
+        "        path.chmod(scanned.st_mode ^ 0o200)\n"
+        "    before = path.lstat() if scanned",
+    )
+    _reject(_run(root, expected=expected, script=change_mode))
+    assert executable.stat().st_mode & 0o777 == mode ^ 0o200
+    executable.chmod(mode)
+    assert _success(root, expected=expected) == reused
     _reject(_run(root, expected="a" * 64), "changed")
     changed = runtime / "new.py"
     changed.write_text("pass")
@@ -230,6 +243,17 @@ def test_offline_install_isolation_inventory_and_immutable_reuse(bundle):
     marker.write_text("{}")
     _reject(_run(root, expected=expected), "changed")
     assert marker.read_text() == "{}"
+
+
+def test_inventory_reader_failure_does_not_publish_a_partial_worker(bundle):
+    script = INSTALL_SCRIPT.replace(
+        "    before = path.lstat() if scanned",
+        "    if scanned is not None and path.name == 'pyvenv.cfg':\n"
+        "        raise Refusal('Inventory read interrupted.')\n"
+        "    before = path.lstat() if scanned",
+    )
+    _reject(_run(bundle, script=script), "Inventory read interrupted")
+    assert {path.name for path in bundle.iterdir()} == {"manifest.json", "wheels"}
 
 
 def test_refuse_unpinned_mismatched_incompatible_or_busy_before_writing(bundle):

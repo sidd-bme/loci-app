@@ -103,6 +103,72 @@ describe("Agent activity targets", () => {
 });
 
 describe("AgentActivityTimeline", () => {
+  it("shows the model for a matched job, keeping the technical operation in details", () => {
+    const operation = "specialist_predict", model_id = "gelgenie-universal-v1";
+    const job = { ...snapshot.jobs[0], operation, request: { task_request: { model_id } } };
+    const activity = event({ operation, kind: "operation_started", targets: [{
+      id: job.id, kind: "job", sha256: job.request_hash,
+    }] });
+    const modelSnapshot: ResearchSnapshot = { ...snapshot, jobs: [job], operations: {
+      [operation]: { summary: "Predict", mutates: true, agent_models: [{ id: model_id, sha256: "3".repeat(64) }] },
+    } };
+    const view = render(<AgentActivityTimeline snapshot={modelSnapshot} events={[activity]} approvals={[]} />);
+    const name = screen.getByText(/GelGenie/);
+    expect(name).toBeVisible();
+    expect(screen.getByText(operation)).not.toBeVisible();
+    view.rerender(<AgentActivityTimeline snapshot={{...modelSnapshot, jobs: [{ ...job, request_hash: "1".repeat(64) }]}}
+      events={[activity]} approvals={[]} />);
+    expect(screen.queryByText(/GelGenie/)).not.toBeInTheDocument();
+    expect(screen.getByText("Image prediction")).toBeVisible();
+  });
+  it("names the model on an exact agent submission and outcome with an ID-only job target", () => {
+    const operation = "specialist_predict", model_id = "phase-pancreatic-unet";
+    const owner = { session_id: wire.sessions[0].session_id, policy_sha256: wire.sessions[0].policy_sha256 };
+    const job = { ...snapshot.jobs[0], id: "1".repeat(32), owner, operation,
+      request: { task_request: { model_id } }, result_ids: [resultId] };
+    const target = { kind: "job" as const, id: job.id };
+    const submitted = event({ ...owner, operation, kind: "operation_submitted",
+      summary: "Submitted specialist_predict.", targets: [target, sourceTarget] });
+    const completed = event({ ...owner, operation, id: "completed", kind: "operation_completed",
+      summary: "Job 11111111 succeeded.", targets: [target, sourceTarget,
+        { kind: "result", id: resultId, revision_hash: revision, source_id: sourceId, source_sha256: sourceHash }] });
+    const modelSnapshot: ResearchSnapshot = { ...snapshot, jobs: [job], operations: {
+      [operation]: { summary: "Predict", mutates: true, agent_models: [{ id: model_id, sha256: "3".repeat(64) }] },
+    } };
+    const name = "Pancreatic phase contrast U-Net";
+    const view = render(<AgentActivityTimeline snapshot={modelSnapshot} events={[completed, submitted]} approvals={[]} />);
+    const submission = within(screen.getByText("Submitted").closest("li")!);
+    const outcome = within(screen.getByText("Completed").closest("li")!);
+    expect(submission.getByText(name)).toBeVisible();
+    expect(outcome.getByText(name)).toBeVisible();
+    expect(outcome.getByRole("button", { name: `Open result ${resultId}` })).toBeVisible();
+    expect(submission.getByRole("button", { name: `Open job ${job.id}` })).toBeVisible();
+    fireEvent.click(submission.getByText("Recorded activity"));
+    expect(submission.getByText(submitted.summary)).toBeVisible();
+    expect(submission.getByText(operation)).toBeVisible();
+
+    for (const conflict of [
+      { session_id: null }, { policy_sha256: "f".repeat(64) }, { session_id: "2".repeat(32) },
+      { kind: "operation_proposed" }, { actor: "human" }, { targets: [sourceTarget] },
+      { targets: [{ ...target, sha256: "0".repeat(64) }] },
+      { session_id: "2".repeat(32), targets: [{ ...target, sha256: job.request_hash }] },
+      { targets: [target, { ...target, id: "3".repeat(32) }] },
+    ]) {
+      view.rerender(<AgentActivityTimeline snapshot={modelSnapshot} events={[{ ...submitted, ...conflict }]} approvals={[]} />);
+      expect(screen.queryByText(name)).toBeNull();
+      expect(screen.getByText("Image prediction")).toBeVisible();
+    }
+    for (const jobs of [
+      [job, job], [{ ...job, owner: undefined }], [{ ...job, operation: "model_preview" }],
+      [{ ...job, request: { task_request: {} } }],
+    ]) {
+      view.rerender(<AgentActivityTimeline snapshot={{ ...modelSnapshot, jobs }} events={[submitted]} approvals={[]} />);
+      expect(screen.queryByText(name)).toBeNull();
+      expect(screen.getByText("Image prediction")).toBeVisible();
+    }
+    view.rerender(<AgentActivityTimeline snapshot={modelSnapshot} events={[submitted]} unavailable approvals={[]} />);
+    expect(screen.queryByText(name)).toBeNull();
+  });
   it("uses the initial detail preference but preserves manual collapse through refreshes", () => {
     const props = { events: [event()], approvals: [], snapshot };
     const view = render(<AgentActivityTimeline {...props} defaultExpanded />);
@@ -142,6 +208,55 @@ describe("AgentActivityTimeline", () => {
     fireEvent.click(screen.getByText("Request identity and parameters"));
     expect(screen.getByText(approval.request_hash)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+  });
+
+  it("distinguishes remote submission, retrieval and attachment and shows the exact allocation", () => {
+    const approval = { ...wire.approvals[0], operation: "remote_submit", source_id: sourceId, source_sha256: sourceHash,
+      targets: [sourceTarget], parameters_summary: {
+        remote: { alias: "cluster", scheduler: "pbspro", queue: "free", measurement_channels: [1, 2],
+          resources: { cpus: 1, memory_mb: 4096, wall_minutes: 5 } },
+        segmentation: { method: "components", threshold: 1000, polarity: "bright" },
+      } };
+    const { rerender } = render(<AgentApprovalDetails approval={approval} snapshot={snapshot} />);
+    expect(screen.getByText("cluster (PBSPRO, queue free)")).toBeVisible();
+    expect(screen.getByText("1 CPU, 4096 MiB for 5 min")).toBeVisible();
+    expect(screen.getByText("C 1, C 2")).toBeVisible();
+    expect(screen.getByText("Above threshold")).toBeVisible();
+    expect(screen.getByText(/Submits the staged task/)).toBeVisible();
+    rerender(<AgentApprovalDetails approval={{ ...approval, operation: "remote_retrieve" }} snapshot={snapshot} />);
+    expect(screen.getByText(/Downloads and verifies/)).toBeVisible();
+    rerender(<AgentApprovalDetails approval={{ ...approval, operation: "remote_attach" }} snapshot={snapshot} />);
+    expect(screen.getByText(/as unreviewed/)).toBeVisible();
+  });
+
+  it("shows the bound recipe and calibrated selection before approval without guessing missing parameters", () => {
+    const approval = { ...wire.approvals[0], operation: "submit_recipe", source_id: sourceId, source_sha256: sourceHash,
+      targets: [sourceTarget], parameters_summary: { segmentation: { method: "components", threshold: 0, polarity: "dark", min_size: 12.5 } } };
+    const calibrated = { ...snapshot, sources: [{ ...snapshot.sources[0], metadata: { geometry: { unit: "µm" } } }] };
+    const { rerender } = render(<AgentApprovalDetails approval={approval} snapshot={calibrated} />);
+    expect(screen.getByText("10 × 12 px at x 2, y 3, level 0")).toBeVisible();
+    expect(screen.getByText("C 1, Z 2, T 0")).toBeVisible();
+    expect(screen.getByText("Connected components")).toBeVisible();
+    expect(screen.getByText("Threshold").nextElementSibling).toHaveTextContent(/^0$/);
+    expect(screen.getByText("Below threshold")).toBeVisible();
+    expect(screen.getByText("12.5 µm²")).toBeVisible();
+    const otsu = { ...approval, parameters_summary: { segmentation: {
+      method: "watershed", threshold: "otsu", polarity: "bright", exclude_border: true,
+    } } };
+    rerender(<AgentApprovalDetails approval={otsu} snapshot={calibrated} />);
+    expect(screen.getByText("Above threshold")).toBeVisible();
+    expect(screen.getByText("Otsu")).toBeVisible();
+    expect(screen.getByText("Border objects").nextElementSibling).toHaveTextContent(/^Exclude$/);
+    const volume = { ...approval, targets: [{ ...sourceTarget, selection: { ...sourceTarget.selection!, z_stop: 6 } }],
+      parameters_summary: { segmentation: { threshold: "0", min_size: 0 } } };
+    rerender(<AgentApprovalDetails approval={volume} snapshot={calibrated} />);
+    expect(screen.getByText("C 1, Z 2 to 6 (exclusive), T 0")).toBeVisible();
+    expect(screen.getByText("0 µm³")).toBeVisible();
+    expect(screen.queryByText("Threshold")).toBeNull();
+    expect(screen.queryByText("Foreground")).toBeNull();
+    rerender(<AgentApprovalDetails approval={{ ...approval, source_sha256: "e".repeat(64) }} snapshot={calibrated} />);
+    expect(screen.queryByText("Region")).toBeNull();
+    expect(screen.queryByText("12.5 µm²")).toBeNull();
   });
 
   it("explains the single-request consequence and shows exact display revision and parameters", () => {

@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { canRemeasureScalarLabels } from "../shared/producer-capabilities";
 import { STANDARD_ALLOWANCE } from "../shared/recipe-resources";
+import { ValidatedNumberInput, useNumericValidity } from "./ValidatedNumberInput";
+import { displayMeasurementUnit } from "./measurement-unit";
+import { maskChoiceTitle } from "./result-title";
 import { sanitizeRendererError } from "./ContextHelp";
 import type {
   ResearchDesktopApi,
@@ -8,9 +12,13 @@ import type {
 
 export type Plane = "XY" | "XZ" | "YZ";
 export type Point = { u: number; v: number };
-export type CorrectionObjectTarget = { result_id: string; revision_hash: string; label: number };
+export type CorrectionObjectTarget = {
+  result_id: string; revision_hash: string; label: number;
+  picked?: Point & { plane: Plane; index: number };
+};
 type Seed3D = { x: number; y: number; z: number };
 export type CorrectionPreview =
+  | { kind: "pick"; savedSeeds: [] }
   | {
       kind: "brush";
       radiusU: number;
@@ -62,6 +70,18 @@ function smallestUnused(labels: number[]): number | null {
     candidate += 1;
   }
   return candidate <= MAX_LABEL ? candidate : null;
+}
+
+// Keep selected labels reachable when a filter hides their neighbours.
+function mergeCandidates(labels: number[], query: string, chosen: number[]): number[] {
+  if (labels.length <= 100) return labels;
+  const matches = new Set(chosen);
+  const prefix = query.trim();
+  for (const id of labels) {
+    if (String(id).startsWith(prefix)) matches.add(id);
+    if (matches.size === 100) break;
+  }
+  return [...matches];
 }
 
 function normalSize(shape: number[], plane: Plane): number {
@@ -137,6 +157,8 @@ export function ResearchCorrectionPanel({
   canUndo,
   canRedo,
   selectedObject,
+  onLabelChange,
+  currentPlane,
 }: {
   api: ResearchDesktopApi;
   result: ResearchResult | null;
@@ -161,17 +183,20 @@ export function ResearchCorrectionPanel({
   canUndo: boolean;
   canRedo: boolean;
   selectedObject?: CorrectionObjectTarget | null;
+  onLabelChange?: (label: number | null) => void;
+  currentPlane?: { plane: Plane; index: number };
 }): React.JSX.Element {
   const [info, setInfo] = useState<Info | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
   const [plane, setPlane] = useState<Plane>("XY");
   const [index, setIndex] = useState(0);
-  const [label, setLabel] = useState(1);
+  const [label, setLabel] = useState(0);
+  const [mergeFilter, setMergeFilter] = useState("");
   const [newLabel, setNewLabel] = useState(1);
   const [mergeLabels, setMergeLabels] = useState<number[]>([]);
   const [mergeTarget, setMergeTarget] = useState(1);
   const [radius, setRadius] = useState(1);
-  const [tool, setTool] = useState("paint");
+  const [tool, setTool] = useState("pick");
   const [boundary, setBoundary] = useState<Boundary | null>(null);
   const [boundaryLoading, setBoundaryLoading] = useState(false);
   const [boundaryError, setBoundaryError] = useState<string | null>(null);
@@ -187,11 +212,19 @@ export function ResearchCorrectionPanel({
   const [slabStart, setSlabStart] = useState(0);
   const [slabStop, setSlabStop] = useState(1);
   const [roiChannels, setRoiChannels] = useState<number[]>([0]);
+  const [remeasureChannels, setRemeasureChannels] = useState<number[]>([0]);
   const [mutationBusy, setMutationBusy] = useState(false);
   const [targetError, setTargetError] = useState<string | null>(null);
+  const requestedPlane = useRef(currentPlane);
+  requestedPlane.current = currentPlane;
   const requestedObject = useRef(selectedObject);
   requestedObject.current = selectedObject;
   const locked = busy || mutationBusy || Boolean(targetError);
+  const deletionScope = useId();
+  const { valid, setValidity } = useNumericValidity();
+  const commitLocked = locked || !valid;
+  // The engine limits a stroke to 512 voxels on either in-plane axis.
+  const radiusLimit = planeSpacing ? Math.min(1e12, 512 * Math.min(planeSpacing.u, planeSpacing.v)) : 1e12;
 
   useEffect(() => {
     let active = true;
@@ -204,11 +237,9 @@ export function ResearchCorrectionPanel({
     setSelectedVertex(0);
     setInfo(null);
     setInfoError(null);
-    setPlane("XY");
-    setIndex(0);
-    setSlabStart(0);
-    setSlabStop(1);
-    onViewChange("XY", 0);
+    setMergeLabels([]);
+    setMergeFilter("");
+    setLabel(0);
     if (!result) return () => void (active = false);
     void api
       .execute("correction_info", {
@@ -232,12 +263,23 @@ export function ResearchCorrectionPanel({
         const requested = requestedObject.current;
         const existing = requested
           ? requested.result_id === next.result_id && requested.revision_hash === next.revision_hash && next.label_ids.includes(requested.label) ? requested.label : 0
-          : next.label_ids[0] ?? 1;
+          : 0;
+        const view = requestedPlane.current;
+        const preservePlane = view && next.shape.length === 3 &&
+          Number.isInteger(view.index) && view.index >= 0 && view.index < normalSize(next.shape, view.plane);
+        const nextPlane = preservePlane ? view.plane : "XY";
+        const nextIndex = preservePlane ? view.index : 0;
+        setPlane(nextPlane);
+        setIndex(nextIndex);
+        setSlabStart(nextIndex);
+        setSlabStop(nextIndex + 1);
+        if (view?.plane !== nextPlane || view.index !== nextIndex) onViewChange(nextPlane, nextIndex);
         setInfo(next);
-        setTool(next.label_sha256 ? "paint" : "roi");
+        setTool(!next.label_sha256 ? "roi" : existing ? "paint" : next.label_ids.length ? "pick" : "add");
         setLabel(existing);
         setNewLabel(smallestUnused(next.label_ids) ?? 1);
-        setMergeLabels(next.label_ids.slice(0, 2));
+        const defaultChannels = next.measurement_channels.slice(0, 1).map((c) => c.index);
+        setRemeasureChannels(defaultChannels.length ? defaultChannels : [0]);
         setMergeTarget(existing);
         setRoiChannels(
           next.measurement_channels.length ? [next.measurement_channels[0].index] : [],
@@ -265,9 +307,17 @@ export function ResearchCorrectionPanel({
 
   // A population selection is an explicit target, not a request to reinitialize
   // correction drafts. Validate against the engine's complete exact-revision IDs.
-  useEffect(() => {
+  // Apply it before the picker becomes interactive so a late reset cannot
+  // discard a label chosen on the first frame.
+  useLayoutEffect(() => {
     setTargetError(null);
-    if (!selectedObject || !info) return;
+    if (!info) return;
+    if (!selectedObject) {
+      // Keep a partially typed ID editable. Clear a previous valid target when
+      // the image selection is cleared or a background pixel is picked.
+      setLabel((previous) => info.label_ids.includes(previous) ? 0 : previous);
+      return;
+    }
     if (selectedObject.result_id !== info.result_id || selectedObject.revision_hash !== info.revision_hash ||
         !Number.isSafeInteger(selectedObject.label) || !info.label_ids.includes(selectedObject.label)) {
       setTargetError("The selected object is absent from this exact correction revision. Return to Statistics & objects and select it again.");
@@ -276,6 +326,8 @@ export function ResearchCorrectionPanel({
     setLabel(selectedObject.label);
   }, [info, selectedObject?.result_id, selectedObject?.revision_hash, selectedObject?.label]);
 
+  const availableLabels = useMemo(() => new Set(info?.label_ids), [info?.label_ids]);
+  const selected = !targetError && availableLabels.has(label);
   const savedSeeds = useMemo(() => {
     if (splitMode === "2D")
       return seedPoints2D?.plane === plane && seedPoints2D.index === index
@@ -287,7 +339,7 @@ export function ResearchCorrectionPanel({
   }, [index, plane, seedPoints2D, seedPoints3D, splitMode]);
 
   useEffect(() => {
-    if (tool !== "vertex" || !result || !info || !viewReady) {
+    if (tool !== "vertex" || !result || !info || !selected || !viewReady) {
       setBoundary(null);
       setBoundaryError(null);
       setBoundaryLoading(false);
@@ -344,7 +396,7 @@ export function ResearchCorrectionPanel({
     return () => {
       active = false;
     };
-  }, [api, index, info, label, plane, result, setPoints, tool, viewReady]);
+  }, [api, index, info, label, plane, result, selected, setPoints, tool, viewReady]);
 
   const moveVertex = useCallback(
     (vertexIndex: number, point: Point) => {
@@ -362,9 +414,15 @@ export function ResearchCorrectionPanel({
     [boundary, info?.shape, locked, plane, setPoints],
   );
 
-  useEffect(() => {
-    if (!result || !info) {
+  // The canvas must already use the indicated action on the first visible frame.
+  useLayoutEffect(() => {
+    if (!result || !info || tool === "channels" || tool === "merge" ||
+        (tool === "vertex" && selected && !boundary) || targetError) {
       onPreviewChange(null);
+      return;
+    }
+    if (tool === "pick" || (!selected && tool !== "add" && tool !== "roi")) {
+      onPreviewChange({ kind: "pick", savedSeeds: [] });
       return;
     }
     if (tool === "paint" || tool === "erase")
@@ -389,6 +447,8 @@ export function ResearchCorrectionPanel({
   }, [
     boundary,
     info,
+    selected,
+    targetError,
     moveVertex,
     onPreviewChange,
     planeSpacing,
@@ -399,7 +459,7 @@ export function ResearchCorrectionPanel({
     tool,
   ]);
 
-  useEffect(() => () => onPreviewChange(null), [onPreviewChange]);
+  useLayoutEffect(() => () => onPreviewChange(null), [onPreviewChange]);
 
   if (!result)
     return (
@@ -420,7 +480,17 @@ export function ResearchCorrectionPanel({
       </div>
     );
 
-  const selected = !targetError && info.label_ids.includes(label);
+  const drawing = tool !== "pick" && tool !== "merge" && tool !== "channels" &&
+    (selected || tool === "add" || tool === "roi");
+  const targetsLabel = !["add", "merge", "roi", "channels"].includes(tool);
+  const selectLabel = (value: number) => {
+    if (label === value) return;
+    setLabel(value);
+    setPoints([]);
+    setSeedPoints2D(null);
+    setSeedPoints3D([]);
+    onLabelChange?.(availableLabels.has(value) ? value : null);
+  };
   const hasLabels = typeof info.label_sha256 === "string";
   const polygon = points.length >= 3;
   const movedVertices = boundary
@@ -440,7 +510,7 @@ export function ResearchCorrectionPanel({
     Number.isInteger(newLabel) &&
     newLabel >= 1 &&
     newLabel <= MAX_LABEL &&
-    !info.label_ids.includes(newLabel);
+    !availableLabels.has(newLabel);
   const mergeValid =
     mergeLabels.length >= 2 &&
     mergeLabels.length <= 32 &&
@@ -460,7 +530,7 @@ export function ResearchCorrectionPanel({
     onMutationBusyChange(value);
   };
   const mutate = async (work: () => Promise<void>) => {
-    if (locked) return;
+    if (commitLocked) return;
     setMutation(true);
     try {
       await work();
@@ -527,6 +597,7 @@ export function ResearchCorrectionPanel({
     if (child) await onResult(child.result, child.measurements);
   };
   const changePlane = (next: Plane) => {
+    if (next === plane) return;
     setPlane(next);
     setIndex(0);
     setSlabStart(0);
@@ -535,14 +606,15 @@ export function ResearchCorrectionPanel({
     if (splitMode === "2D") setSeedPoints2D(null);
     onViewChange(next, 0);
   };
-  const changeIndex = (value: number) => {
-    const next = Math.min(Math.max(0, Math.round(value)), planeLimit - 1);
+  const changeIndex = (next: number) => {
+    if (next === index) return true;
     setIndex(next);
     setSlabStart(next);
     setSlabStop(next + 1);
     setPoints([]);
     if (splitMode === "2D") setSeedPoints2D(null);
     onViewChange(plane, next);
+    return true;
   };
   const changeSplitMode = (next: "2D" | "3D") => {
     setSplitMode(next);
@@ -562,26 +634,26 @@ export function ResearchCorrectionPanel({
 
   return (
     <div className="research-panel research-correction">
-      <h2>Edit labels & ROIs</h2>
+      <strong className="correction-result" title={`${result.created_at}, revision ${result.revision_hash}`}>
+        {maskChoiceTitle(result)}
+      </strong>
       {targetError && <p role="alert">{targetError}</p>}
-      <p>
-        Choose a label, draw the edit, then apply it. Each edit creates a result for review.
-      </p>
+      <p>Edits save a new revision.</p>
       <div className="research-actions">
         <button
-          disabled={locked || !canUndo}
+          disabled={commitLocked || !canUndo}
           onClick={() => void mutate(onUndo)}
         >
           Undo revision
         </button>
         <button
-          disabled={locked || !canRedo}
+          disabled={commitLocked || !canRedo}
           onClick={() => void mutate(onRedo)}
         >
           Redo revision
         </button>
       </div>
-      <div className="research-grid">
+      {info.shape.length === 3 && <div className="research-grid">
         <label>
           Plane
           <select
@@ -591,42 +663,34 @@ export function ResearchCorrectionPanel({
             onChange={(event) => changePlane(event.target.value as Plane)}
           >
             <option>XY</option>
-            <option disabled={info.shape.length < 3}>XZ</option>
-            <option disabled={info.shape.length < 3}>YZ</option>
+            <option>XZ</option>
+            <option>YZ</option>
           </select>
         </label>
         <label>
           Plane index
-          <input
-            aria-label="Correction plane index"
-            type="number"
-            min="0"
-            max={planeLimit - 1}
-            value={index}
-            disabled={locked}
-            onChange={(event) => changeIndex(Number(event.target.value))}
-          />
+          <ValidatedNumberInput key={plane} label="Correction plane index" integer stepper commitOnChange
+            minimum={0} maximum={planeLimit - 1} value={index} disabled={locked}
+            onValidity={ok => setValidity("index", ok)} onValue={changeIndex} />
         </label>
-      </div>
-      <label>
-        Existing target label
-        <select
-          aria-label="Correction label"
-          value={selected ? label : ""}
-          disabled={locked || !info.label_ids.length}
-          onChange={(event) => setLabel(Number(event.target.value))}
-        >
-          {!info.label_ids.length && (
-            <option value="">No existing labels</option>
+      </div>}
+      {targetsLabel && info.label_ids.length > 0 && (
+        <label>
+          Label
+          {info.label_ids.length <= 1000 ? (
+            <select aria-label="Correction label" value={selected ? label : ""} disabled={locked || !viewReady}
+              onChange={(event) => selectLabel(Number(event.target.value))}>
+              <option value="">{targetError ? "Selected object unavailable" : "Choose a label"}</option>
+              {info.label_ids.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          ) : (
+            <input type="number" min={1} max={MAX_LABEL} step={1} aria-label="Correction label"
+              placeholder="Label ID" value={label || ""} disabled={locked || !viewReady}
+              onChange={(event) => selectLabel(Number(event.target.value))} />
           )}
-          {targetError && <option value="">Selected object unavailable</option>}
-          {info.label_ids.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </label>
+          {label !== 0 && !selected && !targetError && <span role="alert">No such label in this result.</span>}
+        </label>
+      )}
       <label>
         Tool
         <select
@@ -636,47 +700,47 @@ export function ResearchCorrectionPanel({
           onChange={(event) => {
             setTool(event.target.value);
             setPoints([]);
+            setMergeLabels([]);
+            setMergeFilter("");
           }}
         >
+            {hasLabels && <option value="pick" disabled={!info.label_ids.length}>Select on image</option>}
             <option value="paint" disabled={!hasLabels}>Paint brush</option>
             <option value="erase" disabled={!hasLabels}>Erase brush</option>
             <option value="add" disabled={!hasLabels}>Add polygon</option>
             <option value="replace" disabled={!hasLabels}>Replace boundary polygon</option>
             <option value="vertex" disabled={!hasLabels}>Move one boundary vertex</option>
             <option value="split" disabled={!hasLabels}>Seeded watershed split</option>
+            {info.label_ids.length > 1 && <option value="merge">Merge labels</option>}
+            {canRemeasureScalarLabels(result) && (
+              <option value="channels" disabled={!hasLabels || !info.measurement_channels.length}>
+                Measure raw channels
+              </option>
+            )}
           <option value="roi">Measure ROI</option>
         </select>
       </label>
+      {targetsLabel && !selected && !targetError && info.label_ids.length > 0 && (
+        <p>Click an object on the image or choose its label.</p>
+      )}
       {(tool === "paint" || tool === "erase") && (
         <label>
-          Physical brush radius ({planeSpacing?.unit ?? "declared unit"})
-          <input
-            aria-label="Physical brush radius"
-            type="number"
-            min="0.000001"
-            step="any"
-            value={radius}
-            disabled={locked}
-            onChange={(event) => setRadius(Number(event.target.value))}
-          />
+          Brush radius ({planeSpacing ? displayMeasurementUnit(planeSpacing.unit) : "declared unit"})
+          <ValidatedNumberInput label="Physical brush radius" value={radius} minimum={1e-12} maximum={radiusLimit}
+            disabled={locked} commitOnChange onValue={value => { setRadius(value); return true; }}
+            onValidity={ok => setValidity("radius", ok)} />
+          {radius > radiusLimit && <small role="alert">At this scale the maximum radius is {radiusLimit}.</small>}
         </label>
       )}
       {tool === "add" && (
         <label>
           New unused label ID
-          <input
-            aria-label="New unused label ID"
-            type="number"
-            min="1"
-            max={MAX_LABEL}
-            step="1"
-            value={newLabel}
-            disabled={locked}
-            onChange={(event) => setNewLabel(Number(event.target.value))}
-          />
+          <ValidatedNumberInput label="New unused label ID" integer stepper commitOnChange
+            minimum={1} maximum={MAX_LABEL} value={newLabel} disabled={locked}
+            onValidity={ok => setValidity("newLabel", ok)} onValue={value => { setNewLabel(value); return true; }} />
         </label>
       )}
-      {tool === "vertex" && (
+      {tool === "vertex" && selected && (
         <fieldset className="research-vertex-editor" disabled={locked}>
           <legend>Selected boundary vertex</legend>
           {boundaryLoading ? (
@@ -741,7 +805,7 @@ export function ResearchCorrectionPanel({
                 </button>
                 <button
                   className="vertex-commit-button"
-                  disabled={!viewReady || !vertexValid}
+                  disabled={!valid || !viewReady || !vertexValid}
                   onClick={() =>
                     void mutate(() =>
                       apply({
@@ -762,7 +826,7 @@ export function ResearchCorrectionPanel({
           ) : null}
         </fieldset>
       )}
-      <div className="research-actions">
+      {drawing && <div className="research-actions">
         <button
           disabled={locked || !points.length}
           onClick={() => setPoints([])}
@@ -770,18 +834,16 @@ export function ResearchCorrectionPanel({
           Clear drawn points
         </button>
         {(tool === "paint" || tool === "erase") && (
-          <button
-            disabled={
-              locked || !viewReady || !points.length || !selected || radius <= 0
-            }
+          <button className="research-primary"
+            disabled={commitLocked || !viewReady || !points.length || !selected || radius < 1e-12 || radius > radiusLimit}
             onClick={() => void mutate(() => apply(planeOperation("brush")))}
           >
             Commit brush
           </button>
         )}
         {tool === "add" && (
-          <button
-            disabled={locked || !hasLabels || !viewReady || !polygon || !newLabelValid}
+          <button className="research-primary"
+            disabled={commitLocked || !hasLabels || !viewReady || !polygon || !newLabelValid}
             onClick={() =>
               void mutate(() => apply(planeOperation("polygon_add")))
             }
@@ -790,8 +852,8 @@ export function ResearchCorrectionPanel({
           </button>
         )}
         {tool === "replace" && (
-          <button
-            disabled={locked || !viewReady || !polygon || !selected}
+          <button className="research-primary"
+            disabled={commitLocked || !viewReady || !polygon || !selected}
             onClick={() =>
               void mutate(() => apply(planeOperation("polygon_replace")))
             }
@@ -799,24 +861,32 @@ export function ResearchCorrectionPanel({
             Commit boundary polygon
           </button>
         )}
-      </div>
+      </div>}
 
-      <h3>Whole-label operations</h3>
-      <button
-        disabled={locked || !hasLabels || !selected}
-        onClick={() => void mutate(() => apply({ op: "delete", label }))}
-      >
-        Delete selected label
-      </button>
-      <fieldset disabled={locked || !hasLabels}>
+      {hasLabels && targetsLabel && <div className="correction-whole-label">
+        <button type="button" className="correction-delete"
+          disabled={commitLocked || !selected || !viewReady}
+          aria-describedby={selected ? deletionScope : undefined}
+          onClick={() => void mutate(() => apply({ op: "delete", label }))}
+        >
+          Delete selected label
+        </button>
+        {selected && <small id={deletionScope}>#{label}{info.shape.length === 3 ? " across all planes" : " in this mask"}</small>}
+      </div>}
+      {tool === "merge" && <fieldset disabled={locked || !hasLabels || !viewReady}>
         <legend>Merge labels</legend>
+        {info.label_ids.length > 100 && <label>
+          Find label
+          <input type="search" value={mergeFilter} onChange={(event) => setMergeFilter(event.target.value)} />
+        </label>}
         <div className="research-label-list">
-          {info.label_ids.map((value) => (
+          {mergeCandidates(info.label_ids, mergeFilter, mergeLabels).map((value) => (
             <label className="research-check" key={value}>
               <input
                 type="checkbox"
                 aria-label={`Merge label ${value}`}
                 checked={mergeLabels.includes(value)}
+                disabled={mergeLabels.length >= 32 && !mergeLabels.includes(value)}
                 onChange={(event) => {
                   const next = event.target.checked
                     ? [...mergeLabels, value]
@@ -829,6 +899,7 @@ export function ResearchCorrectionPanel({
             </label>
           ))}
         </div>
+        <p>{mergeLabels.length} selected of 32 maximum{info.label_ids.length > 100 ? ". Showing up to 100 matches." : ""}</p>
         <label>
           Retained merge label
           <select
@@ -847,7 +918,7 @@ export function ResearchCorrectionPanel({
           </select>
         </label>
         <button
-          disabled={!mergeValid}
+          className="research-primary" disabled={!valid || !mergeValid}
           onClick={() =>
             void mutate(() =>
               apply({
@@ -860,7 +931,7 @@ export function ResearchCorrectionPanel({
         >
           Merge selected labels
         </button>
-      </fieldset>
+      </fieldset>}
 
       {tool === "split" && (
         <fieldset disabled={locked}>
@@ -882,7 +953,7 @@ export function ResearchCorrectionPanel({
           </label>
           <div className="research-actions">
             <button
-              disabled={!points.length || seeds.length + points.length > 32}
+              disabled={!valid || !points.length || seeds.length + points.length > 32}
               onClick={addSeeds}
             >
               {splitMode === "3D" ? "Add drawn 3D seeds" : "Use drawn 2D seeds"}
@@ -897,7 +968,7 @@ export function ResearchCorrectionPanel({
               Clear saved seeds
             </button>
             <button
-              disabled={!viewReady || !selected || !splitValid}
+              className="research-primary" disabled={!valid || !viewReady || !selected || !splitValid}
               onClick={() =>
                 void mutate(() =>
                   apply(
@@ -930,6 +1001,60 @@ export function ResearchCorrectionPanel({
         </fieldset>
       )}
 
+      {tool === "channels" && canRemeasureScalarLabels(result) && (
+        <>
+          <h3>Measure raw scalar channels</h3>
+          <fieldset disabled={locked}>
+            <legend>Reporter channels (up to 32)</legend>
+            <div className="research-label-list">
+              {info.measurement_channels.slice(0, 32).map((channel) => (
+                <label className="research-check" key={channel.index}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Remeasure ${channel.name}`}
+                    checked={remeasureChannels.includes(channel.index)}
+                    onChange={(event) =>
+                      setRemeasureChannels((old) =>
+                        event.target.checked
+                          ? [...old, channel.index].sort((a, b) => a - b)
+                          : old.filter((value) => value !== channel.index),
+                      )
+                    }
+                  />
+                  {channel.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="research-derived-notice">
+            Reads only selected raw scalar channels on this exact saved label grid and saves a new
+            child revision without mutating the original mask.
+          </p>
+          <button
+            type="button"
+            className="research-primary" disabled={commitLocked || !remeasureChannels.length}
+            onClick={() =>
+              void mutate(async () => {
+                const output = await report(
+                  () =>
+                    api.execute("remeasure_labels", {
+                      result_id: result.id,
+                      revision_hash: result.revision_hash,
+                      measurement_channels: remeasureChannels,
+                    }),
+                  "Could not measure selected raw channels.",
+                );
+                if (!output) return;
+                const child = childFrom(output, result);
+                await onResult(child.result, child.measurements);
+              })
+            }
+          >
+            Measure selected channels
+          </button>
+        </>
+      )}
+
       {tool === "roi" && (
         <>
           <h3>Polygon ROI</h3>
@@ -942,32 +1067,20 @@ export function ResearchCorrectionPanel({
               onChange={(event) => setRoiId(event.target.value)}
             />
           </label>
-          <div className="research-grid">
+          {info.shape.length === 3 && <div className="research-grid">
             <label>
               Slab start
-              <input
-                aria-label="ROI slab start"
-                type="number"
-                min="0"
-                max={index}
-                value={slabStart}
-                disabled={locked}
-                onChange={(event) => setSlabStart(Number(event.target.value))}
-              />
+              <ValidatedNumberInput label="ROI slab start" integer stepper commitOnChange
+                minimum={0} maximum={index} value={slabStart} disabled={locked} restoreToken={index}
+                onValidity={ok => setValidity("slabStart", ok)} onValue={value => { setSlabStart(value); return true; }} />
             </label>
             <label>
               Slab stop exclusive
-              <input
-                aria-label="ROI slab stop"
-                type="number"
-                min={index + 1}
-                max={planeLimit}
-                value={slabStop}
-                disabled={locked}
-                onChange={(event) => setSlabStop(Number(event.target.value))}
-              />
+              <ValidatedNumberInput label="ROI slab stop" integer stepper commitOnChange
+                minimum={index + 1} maximum={planeLimit} value={slabStop} disabled={locked} restoreToken={index}
+                onValidity={ok => setValidity("slabStop", ok)} onValue={value => { setSlabStop(value); return true; }} />
             </label>
-          </div>
+          </div>}
           <fieldset disabled={locked}>
             <legend>Exact result measurement values (up to 16)</legend>
             <div className="research-label-list">
@@ -996,9 +1109,9 @@ export function ResearchCorrectionPanel({
               remain bound to these exact result values.
             </p>
           )}
-          <button
+          <button className="research-primary"
             disabled={
-              locked ||
+              commitLocked ||
               !viewReady ||
               !polygon ||
               !roiId.trim() ||
@@ -1012,7 +1125,9 @@ export function ResearchCorrectionPanel({
         </>
       )}
       {!viewReady && <p role="status">Loading selected plane…</p>}
-      <p>{!info.label_sha256 && "ROI measurements only; this result has no labels., "}{points.length} drawn points</p>
+      {drawing && (points.length > 0 || !info.label_sha256) && (
+        <p>{!info.label_sha256 && "ROI measurements only. This result has no labels. "}{points.length} drawn {points.length === 1 ? "point" : "points"}</p>
+      )}
       <details><summary>Technical record</summary>
         <p>Result <code style={{ overflowWrap: "anywhere" }}>{result.id}</code></p>
         <p>Revision <code style={{ overflowWrap: "anywhere" }}>{result.revision_hash}</code></p>

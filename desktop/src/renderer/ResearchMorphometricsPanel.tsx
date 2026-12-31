@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
-import { resultTitle } from "./result-title";
+import { maskChoiceTitle } from "./result-title";
 import { sanitizeRendererError } from "./ContextHelp";
 import "./ResearchMorphometricsPanel.css";
 
@@ -33,7 +33,7 @@ export function MorphometricsSummary({ result, onExplore, onReview }: {
       <p>{record.object_count} {record.object_count === 1 ? "object" : "objects"}, {record.index_axes === "YX" ? "2D pixel geometry" : "3D voxel geometry"}</p>
       {record.calibration_status === "uncalibrated-pixel-geometry" && <p role="note">Uncalibrated: lengths and areas use pixels. Physical comparisons require verified source calibration.</p>}
       <p>{record.index_axes === "YX" ? "Area, exposed-edge perimeter, circularity, eccentricity and elongation." : "Volume, exposed-face surface area and sphericity."} Undefined ratios remain missing with their recorded reasons. Objects touching the crop border remain flagged.</p>
-      <div className="morphometrics-actions"><button onClick={() => onExplore(result)}>Plot and inspect objects</button><button onClick={() => onReview(result)}>Review & export</button></div>
+      <div className="morphometrics-actions"><button onClick={() => onExplore(result)}>Plot and inspect objects</button><button onClick={() => onReview(result)}>Details & export</button></div>
       <details><summary>Measurement definitions</summary><dl>{Object.entries(record.rules).map(([key, value]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{value}</dd></div>)}</dl></details>
     </section>;
   } catch (error) { return <p role="alert">{sanitizeRendererError(error instanceof Error ? error.message : "Invalid shape measurement record.")}</p>; }
@@ -81,7 +81,7 @@ export function ResearchMorphometricsPanel({ api, snapshot, source, selectedResu
     <h2>Nuclear & cell shape</h2>
     <p>Add shape measurements to a saved 2D or 3D label mask. Original labels and raw intensity measurements are retained.</p>
     <label>Label result<select aria-label="Shape label result" value={parent ? chosen : ""} disabled={busy || pending || !active} onChange={(e) => { setChosen(e.target.value); setError(""); }}>
-      <option value="">Choose a saved label mask…</option>{candidates.map((r, i) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)}, Run {i + 1}, {r.geometry?.axes === "ZYX" ? "3D" : "2D"}, {r.revision_hash.slice(0, 8)}</option>)}
+      <option value="">Choose a saved label mask…</option>{candidates.map((r, i) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{maskChoiceTitle(r)}, Run {i + 1}, {r.geometry?.axes === "ZYX" ? "3D" : "2D"}, {r.revision_hash.slice(0, 8)}</option>)}
     </select></label>
     {!candidates.length && <p>Create or import an object-label result on this image first. Correct its masks before measuring shape.</p>}
     {parent && <p>{parent.object_count} {parent.object_count === 1 ? "object" : "objects"}, {parent.geometry?.unit === "pixel" ? "uncalibrated pixels" : `declared calibration in ${parent.geometry?.unit}`}</p>}

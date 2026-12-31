@@ -466,6 +466,8 @@ describe("preload research batch bridge", () => {
   });
 
   it("forwards optional workflow run binding without changing ordinary export calls", async () => {
+    await researchApi.exportWorkingLayers!("result", "revision");
+    expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:export-working-layers", "result", "revision");
     await researchApi.exportResult("result", "revision");
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:export", "result", "revision");
     await researchApi.exportResult("result", "revision", "run");
@@ -622,6 +624,15 @@ describe("preload research batch bridge", () => {
     expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:stardist-install-cancel");
     const plane = { source_id: "a".repeat(32), source_sha256: "b".repeat(64), series: 0, t: 0, c: 1, z: 0, width: 64, height: 128 };
     const previewId = "c".repeat(32), previewSha = "d".repeat(64);
+    for (const id of ["spotiflow-synth-3d", "spotiflow-smfish-3d"] as const) {
+      await researchApi.spotiflow3DStatus!(id);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow3d-status", id);
+      await researchApi.installSpotiflow3D!(id);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow3d-install", id);
+      await researchApi.cancelSpotiflow3DDownload!(id);
+      expect(electronMocks.invoke).toHaveBeenLastCalledWith("loci-research:spotiflow3d-cancel-download", id);
+    }
+    expect(() => researchApi.installSpotiflow3D!("/tmp/other.zip" as never)).toThrow(/registered/);
     for (const modelId of [undefined, "spotiflow-general", "spotiflow-synth-complex", "spotiflow-hybiss"] as const) {
       const selector = modelId === undefined ? [] : [modelId];
       await researchApi.spotiflowStatus!(modelId);

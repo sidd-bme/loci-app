@@ -205,7 +205,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-color: var(--line-strong) transparent;
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 
@@ -236,6 +235,7 @@
 
 .study-navigator-window .workbench-filename-suffix {
   flex: none;
+  white-space: pre;
 }
 
 .study-navigator-window .research-sources-list {
@@ -253,7 +253,6 @@
 }
 
 .study-navigator-window .source-browser .source-browser__leaf.active {
-  box-shadow: inset 2px 0 0 var(--mineral-bright);
   font-weight: 560;
 }
 

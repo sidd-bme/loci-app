@@ -22,6 +22,20 @@
   font-size: var(--type-sm);
 }
 
+.transmitted-light .tl-memory {
+  margin-block: var(--space-2);
+  font-size: var(--type-sm);
+}
+.transmitted-light .tl-memory summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+.transmitted-light .tl-memory summary > span {
+  float: right;
+  color: var(--ink-secondary);
+  margin-inline-start: var(--space-2);
+}
+
 .transmitted-light .recipe-resources {
   margin-block: var(--space-2) var(--space-3);
   padding: 0 0 var(--space-3);
@@ -95,6 +109,10 @@
   background: var(--image-stage-background);
 }
 
+.tl-viewport[data-zoom="fit"] {
+  overflow: hidden;
+}
+
 .tl-frame {
   position: relative;
   flex: none;
@@ -104,8 +122,14 @@
   cursor: crosshair;
 }
 
-.tl-frame[data-tool="pan"] { cursor: grab; }
-.tl-frame[data-tool="pan"]:active { cursor: grabbing; }
+.tl-frame[data-zoom="fit"] {
+  width: min(100cqw, calc(100cqh * var(--tl-width) / var(--tl-height)));
+  height: min(100cqh, calc(100cqw * var(--tl-height) / var(--tl-width)));
+}
+
+.tl-frame[data-tool="pan"] { cursor: default; }
+.tl-frame[data-zoom="native"][data-tool="pan"] { cursor: grab; }
+.tl-frame[data-zoom="native"][data-tool="pan"]:active { cursor: grabbing; }
 .tl-frame:focus-visible { outline-offset: -2px; }
 .tl-frame > :is(img, svg) {
   position: absolute;
@@ -115,6 +139,8 @@
   pointer-events: none;
 }
 
+.tl-frame > img { object-fit: fill; }
+.tl-frame[data-zoom="native"] > img { image-rendering: pixelated; }
 .tl-frame img[hidden] { display: none; }
 
 /* A one-pixel contour loses opacity when downsampled. Reinforce its alpha

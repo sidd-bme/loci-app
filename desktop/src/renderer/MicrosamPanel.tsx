@@ -1,10 +1,12 @@
 import { useZooSetupChange } from "./model-zoo/setup-change";
-import { LARGE_REPLAY_NOTE } from "../shared/microsam-zoo-family";
+import { LARGE_REPLAY_NOTE, MICROSAM_FAMILY, MICROSAM_OPTIONS } from "../shared/microsam-zoo-family";
 import "./MicrosamPanel.css";
+import { sameBox, type BoxMask, type BoxMaskLayer } from "./microsam-comparison";
+import { MicrosamMasks } from "./MicrosamMasks";
 import { SegmentationPreview, type SegmentationPreviewJobs } from "./SegmentationPreview";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
-  checkedMicrosamResult, isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, microsamPlane, validMicrosamBox,
+  checkedMicrosamResult, isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, microsamIsEM, microsamPlane, validMicrosamBox,
   type MicrosamBox, type MicrosamId, type MicrosamRequest, type MicrosamStatus,
 } from "../shared/microsam";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
@@ -22,7 +24,9 @@ interface Props {
   cancelDownload: () => Promise<boolean>;
   onBox: (box: MicrosamBox) => void;
   onDraw: () => void;
+  onFocusBox?: () => void;
   previewJobs?: SegmentationPreviewJobs;
+  onMaskLayer?: (layer: BoxMaskLayer | null) => void;
   onRun: (request: MicrosamRequest, key: string) => Promise<ResearchResult | null>;
   onCancel: (key: string) => Promise<void>;
   onOpen: (result: ResearchResult, request: MicrosamRequest) => Promise<void>;
@@ -30,11 +34,6 @@ interface Props {
 }
 
 const boxFields = ["X start", "Y start", "X end", "Y end"] as const;
-const modelOptions: readonly { id: MicrosamId; label: string }[] = [
-  { id: "micro-sam-vit-t-lm", label: "Tiny" },
-  { id: "micro-sam-vit-b-lm", label: "Base" },
-  { id: "micro-sam-vit-l-lm", label: "Large" },
-];
 
 let pendingRadioFocus: MicrosamId | null = null;
 
@@ -57,11 +56,13 @@ function matchesMicrosamStatus(value: unknown, expectedModelId: MicrosamId): val
 }
 
 export function MicrosamPanel({
-  previewJobs, source, selection, box, drawing, busy, modelId, onModelChange, getStatus, setup, cancelDownload,
-  onBox, onDraw, onRun, onCancel, onOpen, onHandoff,
+  previewJobs, onMaskLayer, source, selection, box, drawing, busy, modelId, onModelChange, getStatus, setup, cancelDownload,
+  onBox, onDraw, onFocusBox, onRun, onCancel, onOpen, onHandoff,
 }: Props) {
   const activeModelId: MicrosamId = isMicrosamId(modelId) ? modelId : MICROSAM_ID;
   const variant = MICROSAM_VARIANTS[activeModelId];
+  const em = microsamIsEM(activeModelId);
+  const modelOptions = MICROSAM_OPTIONS.filter(item => item.em === em);
   const channel = `Channel ${selection.c + 1}`;
   const channelName = source.metadata.channel_names?.[selection.c]?.trim();
   const sizeLabel = formatCheckpointSize(variant.sizeBytes);
@@ -76,6 +77,7 @@ export function MicrosamPanel({
   const [pending, setPending] = useState<"download" | "weights" | "run" | "open" | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [previewMask, setPreviewMask] = useState<BoxMask | null>(null);
   useZooSetupChange(activeModelId, pending !== null || previewing, () => setStatusAttempt(n => n + 1));
   const [saved, setSaved] = useState<{ modelId: MicrosamId; result: ResearchResult; request: MicrosamRequest } | null>(null);
   const active = useRef<{ key: string | null; modelId: MicrosamId; cancelled: boolean } | null>(null);
@@ -152,12 +154,16 @@ export function MicrosamPanel({
       ? { source_id: source.id, source_sha256: source.sha256, selection: plane, box_xyxy: box }
       : { source_id: source.id, source_sha256: source.sha256, selection: plane, box_xyxy: box, model_id: activeModelId }
     : null;
+  const boxKey = JSON.stringify([source.id, source.sha256, selection.c, selection.t, selection.z, selection.z_stop, selection.level, box]);
+  useLayoutEffect(() => { setPreviewMask(null); }, [boxKey, activeModelId]);
+  const mask = request && previewMask && previewMask.model === activeModelId && sameBox(previewMask.request, request)
+    ? previewMask : null;
   const displayed =
     saved &&
     request &&
     saved.modelId === activeModelId &&
     saved.result.microsam?.model === activeModelId &&
-    JSON.stringify(saved.request) === JSON.stringify(request)
+    (!mask || saved.result.microsam.mask_sha256 === mask.digest) && sameBox(saved.request, request)
       ? saved
       : null;
   const locked = busy || pending !== null;
@@ -197,7 +203,9 @@ export function MicrosamPanel({
     if (part === "open" && (!displayed || drawing)) return;
     if ((part === "download" || part === "weights") && drawing) return;
     const operationModelId = activeModelId;
-    const operationRequest = part === "run" ? request : part === "open" ? displayed?.request ?? null : null;
+    const operationRequest = part === "run"
+      ? request && mask ? { ...request, expected_mask_sha256: mask.digest } : request
+      : part === "open" ? displayed?.request ?? null : null;
     const operation = {
       key: part === "run" ? `microsam-run:${crypto.randomUUID()}` : null,
       modelId: operationModelId,
@@ -264,14 +272,24 @@ export function MicrosamPanel({
   }
 
   return <section className="research-panel microsam-panel" aria-label="µSAM box prompt">
-    <h2>µSAM box prompt</h2>
-    <p>Draw around one object on a native microscopy plane.</p>
-    <p>{source.name}, {channel}{channelName && channelName !== channel ? `, ${channelName}` : ""}
+    <h2 className="sr-only">µSAM box prompt</h2>
+    <p className="microsam-source">{source.name}, {channel}{channelName && channelName !== channel ? `, ${channelName}` : ""}
       {", "}Z {selection.z + 1}, T {selection.t + 1}</p>
 
     {typeof plane === "string" ? <p role="status">{plane}</p> : <>
       {onModelChange && (
         <div className="microsam-model-picker">
+          <label className="microsam-model-label">Microscopy
+            <select value={em ? "em" : "lm"} disabled={selectionLocked}
+              onChange={event => {
+                const nextEM = event.currentTarget.value === "em";
+                const next = MICROSAM_OPTIONS.find(item => item.em === nextEM && item.name === variant.name);
+                if (next) selectModel(next.id);
+              }}>
+              <option value="lm">Light microscopy</option>
+              <option value="em">Electron microscopy</option>
+            </select>
+          </label>
           <span className="microsam-model-label" id={modelLabelId}>Model size</span>
           <div
             className="microsam-model-segmented"
@@ -301,9 +319,7 @@ export function MicrosamPanel({
           </div>
           <p className="microsam-model-meta" id={modelDetailId}>
             <span>{variant.name}</span>
-            <span aria-hidden="true">·</span>
             <code>{variant.file}</code>
-            <span aria-hidden="true">·</span>
             <span>{sizeLabel}</span>
           </p>
           {activeModelId === "micro-sam-vit-l-lm" && (
@@ -314,20 +330,23 @@ export function MicrosamPanel({
         </div>
       )}
 
+      {em && <p className="microsam-model-note">
+        EM organelles · {MICROSAM_FAMILY[activeModelId].artifact} v3. Box one mitochondrion or nucleus on a single section.
+      </p>}
       {!onModelChange && activeModelId === "micro-sam-vit-l-lm" && (
         <p className="microsam-model-note">
           {LARGE_REPLAY_NOTE}
         </p>
       )}
 
-      <div role="status">
+      <div role="status" className="microsam-setup">
         {!activeStatus && !statusError && <p>Checking local {variant.name} setup…</p>}
         {activeStatus && !activeStatus.runtime_ready && <p>The verified µSAM CPU runtime is unavailable in this app.</p>}
         {activeStatus?.ready && (
           <p>
             {activeModelId === MICROSAM_ID
               ? "Light microscopy checkpoint ready."
-              : `${variant.name} light microscopy checkpoint (${variant.file}) ready.`}
+              : `${variant.name} ${em ? "electron" : "light"} microscopy checkpoint (${variant.file}) ready.`}
           </p>
         )}
         {pending === "download" && <p>Downloading and verifying {variant.file}…</p>}
@@ -352,9 +371,10 @@ export function MicrosamPanel({
         <button type="button" onClick={onDraw} disabled={actionLocked} aria-pressed={drawing}>
           {drawing ? "Cancel drawing" : "Draw box"}
         </button>
+        {onFocusBox && box && !drawing && <button type="button" onClick={onFocusBox} disabled={actionLocked}>Focus box</button>}
       </div>
-      <p>{box ? `XYXY [${box.join(", ")}], zero-based pixel centres`
-        : "Use the image or enter zero-based XYXY pixel-centre bounds."}</p>
+      {box && <p className="microsam-coordinates">{`XYXY [${box.join(", ")}], zero-based pixel centres`}</p>}
+      {!box && !drawing && <p>Draw around one object or enter its zero-based XYXY pixel coordinates.</p>}
       {drawing && <p role="status">Drag a rectangle around the object. Press Escape to cancel.</p>}
       <details><summary>Enter box coordinates</summary>
         <form key={box?.join(",") ?? "new"} onSubmit={e => {
@@ -368,6 +388,11 @@ export function MicrosamPanel({
           if (!validMicrosamBox(coordinates, plane)) {
             setError("Enter ordered start and end coordinates within the native plane.");
             return;
+          }
+          const editor = e.currentTarget.closest("details");
+          if (editor) {
+            editor.open = false;
+            editor.querySelector("summary")?.focus();
           }
           setError(""); setNotice(""); onBox(coordinates);
         }}>
@@ -383,7 +408,11 @@ export function MicrosamPanel({
 
       {previewJobs && request && (
         <SegmentationPreview
-          key={activeModelId}
+          key={boxKey + activeModelId}
+          onBoxMask={onMaskLayer ? next => {
+            setPreviewMask(next);
+            if (!next) setSaved(null);
+          } : undefined}
           jobs={previewJobs}
           model="microsam"
           request={request}
@@ -391,9 +420,11 @@ export function MicrosamPanel({
           onActiveChange={setPreviewing}
         />
       )}
+      {onMaskLayer && request && <MicrosamMasks key={boxKey + (em ? "em" : "lm")} mask={mask} selected={activeModelId}
+        onLayer={onMaskLayer} locked={actionLocked || drawing} />}
       <div className="research-actions">
         <button type="button" className="research-primary" disabled={actionLocked || drawing || !request || !activeStatus?.ready}
-          onClick={() => void perform("run")}>{pending === "run" ? "Running box prompt…" : "Run box prompt"}</button>
+          onClick={() => void perform("run")}>{pending === "run" ? "Running box prompt…" : mask ? `Save ${em ? "EM " : ""}${MICROSAM_FAMILY[activeModelId].label} mask` : "Run box prompt"}</button>
         {pending === "run" && <button type="button" disabled={cancelling} onClick={() => void cancel()}>
           {cancelling ? "Cancelling…" : "Cancel box prompt"}
         </button>}
@@ -404,6 +435,6 @@ export function MicrosamPanel({
       </div>}
     </>}
     {error && <p role="alert">{error}</p>}
-    <button type="button" disabled={actionLocked || drawing} onClick={onHandoff}>Open standalone TIFF handoff</button>
+    {!em && <button type="button" disabled={actionLocked || drawing} onClick={onHandoff}>Open standalone TIFF handoff</button>}
   </section>;
 }

@@ -48,6 +48,7 @@ const root = path.join(await fs.realpath(path.dirname(requestedRoot)), path.base
 await fs.mkdir(root, { mode: 0o700 }); // Existence is a failure. Never reuse another run or a user's profile.
 const profile = path.join(root, "profile"), registry = path.join(profile, "research-study.json");
 const verifiedPath = path.join(root, "Verified study.loci-study");
+const savedCopy = path.join(root, "Named example.loci-study");
 await fs.mkdir(profile, { mode: 0o700 });
 const receipt = { build: identity, harnessSha256: hash(await fs.readFile(import.meta.filename)), stages: [], displays: [],
   snapshots: {}, assertions: {}, started: new Date().toISOString(), status: "running" };
@@ -97,7 +98,7 @@ async function launch() {
   assert.equal(placement.display, placement.primary);
   receipt.displays.push({ display: placement.display, primary: placement.primary });
   await page.locator("main.image-first-empty, main.image-first-workbench").first().waitFor();
-  await app.evaluate(({ dialog }) => {
+  await app.evaluate(({ dialog }, savedCopy) => {
     globalThis.lociRecoveryTest = { open: null, save: null, unexpected: [] };
     for (const [method, kind, title] of [
       ["showOpenDialog", "open", "Open research study"], ["showSaveDialog", "save", "Create research study"],
@@ -106,7 +107,8 @@ async function launch() {
         const allowed = globalThis.lociRecoveryTest;
         const displayed = args.at(-1)?.title;
         const file = allowed[kind];
-        if (!file || title !== displayed) {
+        const expectedTitle = file === savedCopy && kind === "save" ? "Save research study as" : title;
+        if (!file || expectedTitle !== displayed) {
           allowed.unexpected.push({ kind, displayed });
           throw new Error("Unexpected native picker in recovery test");
         }
@@ -114,7 +116,7 @@ async function launch() {
         return kind === "open" ? { canceled: false, filePaths: [file] } : { canceled: false, filePath: file };
       };
     }
-  });
+  }, savedCopy);
 }
 async function pick(kind, file) {
   contained(root, file);
@@ -218,6 +220,33 @@ try {
   assert.equal((await statusOf(page)).sessionId, a.sessionId);
   await page.locator("main.image-first-workbench").waitFor();
   await mark("restored-synthetic-study-opened", page);
+
+  // Save an independent copy, quit, then simulate a disconnected volume.
+  await pick("save", savedCopy);
+  await page.getByRole("button", { name: "Save study", exact: true }).click();
+  await page.waitForFunction(async () => (await window.lociResearch.sessionState()).storage === "saved");
+  await stop();
+  const disconnected = path.join(root, "Moved example.loci-study");
+  const savedDb = path.join(savedCopy, "study.sqlite3");
+  await ownedFile(savedDb);
+  const fingerprint = hash(await bytes(savedDb));
+  assert.equal(await fs.realpath(savedCopy), savedCopy);
+  await assert.rejects(fs.lstat(disconnected), { code: "ENOENT" });
+  await fs.rename(savedCopy, disconnected);
+  await launch();
+  assert.equal((await statusOf(page)).canKeep, true);
+  const recovery = page.locator(".session-recovery");
+  await recovery.getByRole("button", { name: "Locate study" }).waitFor();
+  const copy = recovery.getByRole("button", { name: "Open earlier local copy", exact: true });
+  await copy.waitFor();
+  await mark("choose-location-or-earlier-copy", page);
+  await copy.press("Enter");
+  const earlier = await waitForSnapshot(page, s => s?.project?.project_id === synthetic.project.project_id, "earlier managed study");
+  assert.equal(earlier.sources[0].sha256, synthetic.sources[0].sha256);
+  assert.equal((await statusOf(page)).storage, "managed");
+  assert.equal(hash(await bytes(path.join(disconnected, "study.sqlite3"))), fingerprint);
+  await assert.rejects(fs.lstat(savedCopy), { code: "ENOENT" });
+  receipt.assertions.earlierCopyExplicitAndSavedDatabaseUnchanged = true;
   await pick("open", verifiedPath); await fileMenuAction(page, "Open study");
   const final = await waitForSnapshot(page, s => s?.project?.project_id === verified.project.project_id, "original verified study reopens");
   assert.equal(final.sources.length, 0);

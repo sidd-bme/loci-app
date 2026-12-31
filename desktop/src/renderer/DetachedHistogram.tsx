@@ -18,7 +18,8 @@ const formatValue = (value: number) => value.toLocaleString(undefined, { maximum
 /** The controller is keyed by the full native target. Keep its choice local to that view. */
 export function DetachedHistogram(props: HistogramProps) {
   const { label, source, channels, selection, mode, projection, rgbMaximum } = props;
-  const [index, setIndex] = useState(() => channels.find(channel => channel.visible)?.channel ?? 0);
+  const [scalarIndex, setScalarIndex] = useState(() => channels.find(channel => channel.visible)?.channel ?? 0);
+  const index = rgbMaximum === null ? scalarIndex : selection.c;
   const name = (c: number) => {
     const recorded = source.metadata.channel_names?.[c];
     return recorded ? `C${c + 1}  ${recorded}` : `Channel ${c + 1}`;
@@ -30,7 +31,7 @@ export function DetachedHistogram(props: HistogramProps) {
         <p>Source plane Z {selection.z + 1}, T {selection.t + 1}{rgbMaximum !== null && `, C ${selection.c + 1}`}</p>
       </div>
       {channels.length > 1 ? <select aria-label={`${label} histogram channel`} value={index}
-        onChange={event => setIndex(Number(event.target.value))}>
+        onChange={event => setScalarIndex(Number(event.target.value))}>
         {channels.map(channel => <option key={channel.channel} value={channel.channel}>
           {name(channel.channel)}{!channel.visible && " (hidden)"}
         </option>)}
@@ -85,7 +86,8 @@ function PlaneLevels({ api, active, label, source, channels, selection, index, r
   // Alpha is neither a colour component nor part of the shared RGB tone curve.
   const records = data.histograms.filter(record => rgb ? record.component < 3 : record.component === index)
     .sort((a, b) => a.component - b.component);
-  const channel = channels[index];
+  const channel = channels.find(item => item.channel === index);
+  if (!channel) return <p role="alert">No display settings for this image channel.</p>;
   const low = channel.low ?? 0;
   const high = channel.high ?? rgbMaximum ?? 1;
   const min = Math.min(...records.map(record => record.min));
@@ -113,7 +115,7 @@ function PlaneLevels({ api, active, label, source, channels, selection, index, r
     </div>
     <div className="detached-sample-summary">
       <span>Sample range <strong>{formatValue(min)} to {formatValue(max)}</strong></span>
-      <button type="button" disabled={min === max || low === min && high === max}
+      <button type="button" disabled={records.every(record => record.min === record.max) || low === min && high === max}
         title="Set the display range to the minimum and maximum sampled values."
         onClick={() => update(min, max)}>Fit sample</button>
     </div>

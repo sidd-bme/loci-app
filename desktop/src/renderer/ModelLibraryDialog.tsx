@@ -1,5 +1,7 @@
-import { isMicrosamId, MICROSAM_ID, type MicrosamId } from "../shared/microsam";
-import { MICROSAM_OPTIONS, microsamZooEntry } from "../shared/microsam-zoo-family";
+import { TileReveal } from "./model-zoo/TileReveal";
+import { tileGroup, tileLead } from "./model-zoo/tiles";
+import { isMicrosamId, MICROSAM_FAMILY_TITLE, MICROSAM_ID, microsamIsEM, type MicrosamId } from "../shared/microsam";
+import { MICROSAM_OPTIONS, microsamQueryChoice, microsamZooEntry } from "../shared/microsam-zoo-family";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -17,8 +19,9 @@ import {
   X,
 } from "lucide-react";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { SPOTIFLOW_MODELS, SPOTIFLOW_DEFAULT_ID, isSpotiflowId, type SpotiflowId } from "../shared/spotiflow";
-import { spotiflowZooEntry } from "../shared/spotiflow-zoo-family";
+import { SPOTIFLOW_DEFAULT_ID } from "../shared/spotiflow";
+import { isSpotiflow3D } from "../shared/spotiflow3d";
+import { SPOTIFLOW_FAMILY, isSpotiflowVariant, type SpotiflowVariant, spotiflowZooEntry } from "../shared/spotiflow-zoo-family";
 import { STAR_CHOICES, STAR_PAPER_ID, starDistZooEntry } from "../shared/stardist-zoo-family";
 import { STARDIST2D_DEFAULT_ID, STARDIST2D_MODELS, isStarDist2DId, type StarDist2DId } from "../shared/stardist2d";
 import ModelCapacity from "./model-zoo/ModelCapacity";
@@ -55,6 +58,7 @@ import ModelZooComparison from "./model-zoo/ModelZooComparison";
 import {
   countModelZooEntries,
   filterModelZooEntries,
+  normalizeModelZooQuery,
 } from "./model-zoo/search";
 import {
   NucleiModelInstallControl,
@@ -81,7 +85,7 @@ export interface ModelLibraryDialogProps extends ZooControls {
   /** Override the shared reason for each destination. Return null when available. */
   getWorkbenchRouteUnavailableReason?: (
     route: ModelLibraryWorkbenchRouteKind,
-    modelId: ModelLibraryId,
+    modelId: ModelLibrarySelectionId,
   ) => string | null;
   nucleiInstall?: NucleiModelInstallController | null;
   initialModelId?: ModelLibrarySelectionId;
@@ -205,6 +209,7 @@ function ImageReuseTerms({ example, onOpenLink }: {
   );
 }
 
+const TILE_ENTRIES = MODEL_LIBRARY_ENTRIES.filter(entry => tileLead(entry.id) === entry.id);
 const LAYOUT_KEY = "loci.model-zoo-layout.v1";
 const LAYOUTS = [
   { id: "grid", label: "Tile view", Icon: LayoutGrid },
@@ -226,7 +231,7 @@ function savedLayout(): CatalogLayout {
 function familyId(id: ModelLibrarySelectionId): ModelLibraryId {
   if (isMicrosamId(id)) return MICROSAM_ID;
   if (isStarDist2DId(id)) return STARDIST2D_DEFAULT_ID;
-  if (isSpotiflowId(id)) return SPOTIFLOW_DEFAULT_ID;
+  if (isSpotiflowVariant(id)) return SPOTIFLOW_DEFAULT_ID;
   return id === "cellpose-sam" ? "cellpose-sam-v2" : id;
 }
 
@@ -237,7 +242,7 @@ function cardFamily(entry: Readonly<ModelLibraryEntry>) {
     case STARDIST2D_DEFAULT_ID:
       return { title: "StarDist 2D · Fluorescence nuclei", sizes: STAR_CHOICES.map(item => STARDIST2D_MODELS[item.id].sizeBytes) };
     case SPOTIFLOW_DEFAULT_ID:
-      return { title: "Spotiflow · Fluorescent spots", sizes: Object.values(SPOTIFLOW_MODELS).map(item => item.sizeBytes) };
+      return { title: "Spotiflow · Fluorescent spots", sizes: Object.values(SPOTIFLOW_FAMILY).map(item => item.sizeBytes) };
     case MICROSAM_ID:
       return { title: entry.title, sizes: MICROSAM_OPTIONS.map(item => item.sizeBytes) };
   }
@@ -259,40 +264,45 @@ function ModelZooCard({
   entry,
   example,
   list,
+  grouped,
+  reducedMotion,
   onSelect,
   selectButtonRef,
 }: {
   entry: Readonly<ModelLibraryEntry>;
   example: Readonly<ModelZooResolvedExample> | null;
   list: boolean;
+  grouped: boolean;
+  reducedMotion: boolean;
   onSelect: (modelId: ModelLibraryId) => void;
   selectButtonRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
   const family = cardFamily(entry);
+  const group = grouped ? tileGroup(entry.id) : undefined;
+  const checkpoints = group?.items.length ?? family?.sizes.length;
   const titleId = useId();
-  const [originalSelected, setOriginalSelected] = useState(false);
-  const showingOriginal = !list && originalSelected;
+  // Keep both decoded images after the first comparison. Untouched tiles only load their thumbnail.
+  const [originalSelected, setOriginalSelected] = useState<boolean | null>(null);
+  const [reveal, setReveal] = useState(false);
+  const showingOriginal = !list && originalSelected === true;
   const [thumbFallback, setThumbFallback] = useState(false);
   const [mediaError, setMediaError] = useState(false);
 
   useEffect(() => {
-    setOriginalSelected(false);
+    setOriginalSelected(null);
+    setReveal(false);
     setThumbFallback(false);
     setMediaError(false);
   }, [entry.id, example?.thumbnailUrl, example?.originalUrl, example?.overlayUrl]);
 
   const isPaired = example?.kind === "prediction";
+  const canReveal = isPaired && !list && !reducedMotion && entry.filterGroup === "local" &&
+    !mediaError && !showingOriginal && !isMicrosamId(entry.id);
   const resultLabel = exampleResultLabel(entry.taskCategory, entry.id);
 
-  const activeImageSrc = example
-    ? isPaired && showingOriginal
-      ? example.originalUrl
-      : thumbFallback
-        ? isPaired
-          ? example.overlayUrl
-          : example.originalUrl
-        : example.thumbnailUrl
-    : null;
+  const cover = thumbFallback && example
+    ? isPaired ? example.overlayUrl : example.originalUrl
+    : example?.thumbnailUrl;
 
   const specimenDescription = example?.credit.subject.replaceAll(" · ", ", ");
   const activeImageAlt = example
@@ -319,30 +329,44 @@ function ModelZooCard({
       data-execution-mode={entry.executionMode}
       data-example-kind={example?.kind ?? "unavailable"}
       data-preview-layer={previewLayerAttr}
+      onPointerEnter={event => { if (canReveal && event.pointerType !== "touch") setReveal(true); }}
+      onPointerLeave={() => setReveal(false)}
     >
       {example && (
         <div className="model-zoo-card__media">
-          {activeImageSrc && !mediaError ? (
-            <img
-              src={activeImageSrc}
-              alt={activeImageAlt}
-              decoding="async"
-              draggable={false}
-              className="model-zoo-card__img"
-              data-layer={previewLayerAttr}
-              onError={() => {
-                if (!showingOriginal && !thumbFallback) {
-                  setThumbFallback(true);
-                } else {
-                  setMediaError(true);
-                }
-              }}
-            />
+          {cover && !mediaError ? (
+            <>
+              <img
+                src={cover}
+                loading="lazy"
+                alt={showingOriginal ? "" : activeImageAlt}
+                decoding="async"
+                draggable={false}
+                hidden={showingOriginal}
+                className={showingOriginal ? undefined : "model-zoo-card__img"}
+                data-layer={isPaired ? "overlay" : "original"}
+                onError={() => thumbFallback ? setMediaError(true) : setThumbFallback(true)}
+              />
+              {!list && isPaired && originalSelected !== null && (
+                <img
+                  src={example.originalUrl}
+                  alt={showingOriginal ? activeImageAlt : ""}
+                  decoding="sync"
+                  draggable={false}
+                  hidden={!showingOriginal}
+                  className={showingOriginal ? "model-zoo-card__img" : undefined}
+                  data-layer="original"
+                  onError={() => setMediaError(true)}
+                />
+              )}
+            </>
           ) : (
             <p className="model-zoo-card__media-empty">
               {list ? "No preview" : "Example image could not be decoded"}
             </p>
           )}
+
+          {canReveal && reveal && <TileReveal key={example.modelId} example={example} />}
 
           {!list && isPaired && entry.filterGroup === "local" && !mediaError && (
             <button
@@ -350,7 +374,7 @@ function ModelZooCard({
               className="model-zoo-card__layer-toggle"
               aria-pressed={showingOriginal}
               aria-label={`Show original input for ${entry.title}`}
-              onClick={() => setOriginalSelected((current) => !current)}
+              onClick={() => { setReveal(false); setOriginalSelected(current => !current); }}
             >
               <span data-active={!showingOriginal}>{resultLabel}</span>
               <span data-active={showingOriginal}>Original</span>
@@ -365,16 +389,18 @@ function ModelZooCard({
             ref={selectButtonRef}
             type="button"
             className="model-zoo-card__select"
+            onFocus={event => { if (canReveal && event.currentTarget.matches(":focus-visible")) setReveal(true); }}
+            onBlur={() => setReveal(false)}
             aria-describedby={list ? `${titleId}-task ${titleId}-input ${titleId}-size` : undefined}
             onClick={() => onSelect(entry.id)}
           >
-            <span>{family?.title ?? entry.title}</span>
+            <span>{group?.title ?? family?.title ?? entry.title}</span>
             {!list && <ChevronRight size={16} aria-hidden="true" />}
           </button>
         </h3>
 
         <div id={`${titleId}-task`} className="model-zoo-card__meta">
-          <span className="model-zoo-card__task">{entry.taskLabel}{family && `, ${family.sizes.length} checkpoints`}</span>
+          <span className="model-zoo-card__task">{entry.taskLabel}{checkpoints && `, ${checkpoints} checkpoints`}</span>
         </div>
 
         {!list && <p className="model-zoo-card__summary">{entry.cardSummary}</p>}
@@ -395,7 +421,7 @@ function ModelZooDetail({
   api, transfer, entry,
   example,
   isReducedMotion,
-  variant, onVariant, microsamId, onMicrosam, starId, onStar, spotId, onSpot,
+  onProfile, variant, onVariant, microsamId, onMicrosam, starId, onStar, spotId, onSpot,
   onOpenLink,
   onSelectWorkbenchRoute,
   workbenchRouteUnavailableReason,
@@ -407,11 +433,12 @@ function ModelZooDetail({
   isReducedMotion: boolean;
   variant?: CellposeZooVariant;
   microsamId?: MicrosamId;
-  spotId?: SpotiflowId;
-  onSpot: (id: SpotiflowId) => void;
+  spotId?: SpotiflowVariant;
+  onSpot: (id: SpotiflowVariant) => void;
   starId?: StarDist2DId;
   onStar: (id: StarDist2DId) => void;
   onMicrosam: (id: MicrosamId) => void;
+  onProfile: (id: ModelLibraryId) => void;
   onVariant: (variant: CellposeZooVariant) => void;
   onOpenLink: (linkId: ModelLibraryLinkId) => void;
   onSelectWorkbenchRoute?: (
@@ -422,23 +449,33 @@ function ModelZooDetail({
   importRouteUnavailableReason?: string | null;
   nucleiInstall?: NucleiModelInstallController | null;
 }): React.JSX.Element {
-  const checkpoint = microsamId ?? variant ?? starId ?? spotId;
+  const group = tileGroup(entry.id);
+  const checkpoint = microsamId ?? variant ?? starId ?? spotId ?? (group && entry.id);
   const selectionId = checkpoint ?? entry.id;
   const options = starId ? {
     name: "StarDist", items: STAR_CHOICES.map(({ id, name }) => ({ id, name })),
     select: (id: string) => { if (isStarDist2DId(id)) onStar(id); },
   } : spotId ? {
-    name: "Spotiflow", items: Object.entries(SPOTIFLOW_MODELS).map(([id, item]) => ({ id, name: item.label })),
-    select: (id: string) => { if (isSpotiflowId(id)) onSpot(id); },
+    name: "Spotiflow", items: Object.entries(SPOTIFLOW_FAMILY).map(([id, item]) => ({ id, name: item.label })),
+    select: (id: string) => { if (isSpotiflowVariant(id)) onSpot(id); },
   } : microsamId ? {
-    name: "µSAM", items: MICROSAM_OPTIONS.map(item => ({ id: item.id, name: `${item.label} (${item.name}) ${item.size}` })),
+    name: "µSAM", items: MICROSAM_OPTIONS.map(item => ({
+      id: item.id, name: `${item.em ? "EM organelles" : "Light microscopy"} · ${item.label} (${item.name}) ${item.size}`,
+    })),
     select: (id: string) => { if (isMicrosamId(id)) onMicrosam(id); },
   } : variant ? {
     name: "Cellpose", items: Object.entries(CELLPOSE_ZOO_FAMILY).map(([id, item]) => ({ id, name: item.option })),
     select: (id: string) => { if (id === "cellpose-sam" || id === "cellpose-sam-v2") onVariant(id); },
+  } : group ? {
+    name: group.title, items: group.items,
+    select: (id: string) => {
+      const choice = group.items.find(item => item.id === id);
+      if (choice) onProfile(choice.id);
+    },
   } : null;
   const coverage = spotId && spotId !== SPOTIFLOW_DEFAULT_ID ? {
-    macosArm64: "Shares the Spotiflow CPU runtime with other 2D spot detectors.",
+    macosArm64: isSpotiflow3D(spotId) ? "Checked on two public stacks in the source worker. Packaged verification pending."
+      : "Shares the Spotiflow CPU runtime with other 2D spot detectors.",
     windowsX64: "This checkpoint has not been qualified on Windows.",
     linux: "Packaged execution is unverified.",
     testedUse: entry.verificationDetail,
@@ -452,12 +489,18 @@ function ModelZooDetail({
     windowsX64: "A packaged Windows run with this checkpoint is unverified.",
     linux: "Requires the pinned local runtime. A packaged Linux run is unverified.",
     testedUse: "The audited uint8 field checks similarity to the publisher’s website output. Its masks provide a technical reference.",
+  } : microsamId && microsamIsEM(microsamId) ? {
+    macosArm64: "Tested in the Apple silicon source worker. Packaged verification is pending.",
+    windowsX64: "This EM checkpoint has not been qualified on Windows.",
+    linux: "Packaged execution is unverified.",
+    testedUse: entry.verificationDetail,
   } : microsamId && microsamId !== MICROSAM_ID ? {
     ...MODEL_WORKFLOW_COVERAGE[MICROSAM_ID],
     macosArm64: "Tested in the Apple silicon source worker on one DAPI section. Packaged verification is pending.",
     testedUse: "We checked every mask pixel against an independent replay, measured the original intensities, then edited and reopened a portable study without the checkpoint.",
   } : MODEL_WORKFLOW_COVERAGE[entry.id];
   const routeDisabled = Boolean(workbenchRouteUnavailableReason);
+  const local = entry.localAlternative && MODEL_LIBRARY_ENTRIES.find(other => other.id === entry.localAlternative);
   const unavailableReasonId = useId();
   const importReasonId = useId();
 
@@ -512,6 +555,11 @@ function ModelZooDetail({
             </p>
           )}
         </div>
+
+        {local && <button type="button" className="model-zoo-inline-link"
+          onClick={() => onProfile(local.id)}>
+          Explore {local.title} in Loci <ChevronRight size={14} aria-hidden="true" />
+        </button>}
 
         <button
           type="button"
@@ -825,7 +873,7 @@ export default function ModelLibraryDialog({
   libraryRef.current = { open: libraryOpen, busy: libraryBusy };
   const statusId = useId();
   const initialFamily = initialModelId && familyId(initialModelId);
-  const [spotVariant, setSpotVariant] = useState<SpotiflowId>(isSpotiflowId(initialModelId) ? initialModelId : SPOTIFLOW_DEFAULT_ID);
+  const [spotVariant, setSpotVariant] = useState<SpotiflowVariant>(isSpotiflowVariant(initialModelId) ? initialModelId : SPOTIFLOW_DEFAULT_ID);
   const [starVariant, setStarVariant] = useState<StarDist2DId>(isStarDist2DId(initialModelId) ? initialModelId : STARDIST2D_DEFAULT_ID);
   const [microsamVariant, setMicrosamVariant] = useState<MicrosamId>(isMicrosamId(initialModelId) ? initialModelId : MICROSAM_ID);
   const [filter, setFilter] = useState<ModelLibraryFilterGroup>(() =>
@@ -853,6 +901,7 @@ export default function ModelLibraryDialog({
   const cardSelectRefs = useRef<
     Partial<Record<ModelLibraryId, HTMLButtonElement | null>>
   >({});
+  const openedCardRef = useRef<ModelLibraryId | null>(null);
   const returningModelIdRef = useRef<ModelLibraryId | null>(null);
   const selectedModelIdRef = useRef<ModelLibraryId | null>(selectedModelId);
   selectedModelIdRef.current = selectedModelId;
@@ -959,9 +1008,10 @@ export default function ModelLibraryDialog({
     };
   }, [initialFamily]);
 
+  const detailOpen = selectedModelId !== null;
   useEffect(() => {
     const body = bodyRef.current;
-    if (libraryOpen || selectedModelId !== null) {
+    if (libraryOpen || detailOpen) {
       if (body) body.scrollTop = 0;
       backButtonRef.current?.focus();
       return;
@@ -969,7 +1019,9 @@ export default function ModelLibraryDialog({
     const returningId = returningModelIdRef.current;
     if (returningId) {
       returningModelIdRef.current = null;
-      const cardBtn = cardSelectRefs.current[returningId];
+      const cards = cardSelectRefs.current;
+      const cardBtn = cards[openedCardRef.current ?? returningId] ?? cards[tileLead(returningId)];
+      openedCardRef.current = null;
       if (cardBtn) {
         if (body) body.scrollTop = galleryScrollRef.current;
         cardBtn.focus();
@@ -977,7 +1029,7 @@ export default function ModelLibraryDialog({
         searchInputRef.current?.focus();
       }
     }
-  }, [selectedModelId, libraryOpen]);
+  }, [detailOpen, libraryOpen]);
 
   const previousLibrary = useRef(false);
   useEffect(() => {
@@ -997,26 +1049,29 @@ export default function ModelLibraryDialog({
     try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* Optional display preference. */ }
   };
 
+  // The family title mentions both modalities. Only a specific search should change the checkpoint.
+  const normalizedQuery = normalizeModelZooQuery(query);
+  const microsamCardId = normalizedQuery === normalizeModelZooQuery(MICROSAM_FAMILY_TITLE)
+    ? microsamVariant : microsamQueryChoice(normalizedQuery) ?? microsamVariant;
+
   const handleSelectModel = (id: ModelLibraryId) => {
+    openedCardRef.current = id;
     galleryScrollRef.current = bodyRef.current?.scrollTop ?? 0;
-    if (id === "cellpose-sam-v2" && /(?:\boriginal\b|^cpsam$|^cellpose-sam$)/iu.test(query.trim())) setCellposeVariant("cellpose-sam");
-    else if (id === "cellpose-sam-v2" && /v2/iu.test(query)) setCellposeVariant("cellpose-sam-v2");
+    if (id === "cellpose-sam-v2" && /(?:\boriginal\b|^cpsam$|^cellpose-sam$)/iu.test(normalizedQuery)) setCellposeVariant("cellpose-sam");
+    else if (id === "cellpose-sam-v2" && /v2/iu.test(normalizedQuery)) setCellposeVariant("cellpose-sam-v2");
     if (id === SPOTIFLOW_DEFAULT_ID) {
-      if (/hybiss|in situ/iu.test(query)) setSpotVariant("spotiflow-hybiss");
-      else if (/synth/iu.test(query)) setSpotVariant("spotiflow-synth-complex");
-      else if (/general/iu.test(query)) setSpotVariant("spotiflow-general");
-      else if (/live|telomere|terra/iu.test(query)) setSpotVariant(SPOTIFLOW_DEFAULT_ID);
+      if (/smfish|mdn1|sut509/iu.test(normalizedQuery)) setSpotVariant("spotiflow-smfish-3d");
+      else if (/3d|stack/iu.test(normalizedQuery)) setSpotVariant("spotiflow-synth-3d");
+      else if (/hybiss|in situ/iu.test(normalizedQuery)) setSpotVariant("spotiflow-hybiss");
+      else if (/synth/iu.test(normalizedQuery)) setSpotVariant("spotiflow-synth-complex");
+      else if (/general/iu.test(normalizedQuery)) setSpotVariant("spotiflow-general");
+      else if (/live|telomere|terra/iu.test(normalizedQuery)) setSpotVariant(SPOTIFLOW_DEFAULT_ID);
     }
     if (id === STARDIST2D_DEFAULT_ID) {
-      if (/dsb|bowl|2018|paper/iu.test(query)) setStarVariant(STAR_PAPER_ID);
-      else if (/versatile/iu.test(query)) setStarVariant(STARDIST2D_DEFAULT_ID);
+      if (/dsb|bowl|2018|paper/iu.test(normalizedQuery)) setStarVariant(STAR_PAPER_ID);
+      else if (/versatile/iu.test(normalizedQuery)) setStarVariant(STARDIST2D_DEFAULT_ID);
     }
-    if (id === MICROSAM_ID) {
-      const q = query.toLowerCase().replaceAll("_", "-");
-      const exact = MICROSAM_OPTIONS.filter(item =>
-        q.includes(item.name.toLowerCase()) || q.includes(item.artifact) || q.split(/\s+/u).includes(item.label.toLowerCase()));
-      if (exact.length === 1) setMicrosamVariant(exact[0].id);
-    }
+    if (id === MICROSAM_ID) setMicrosamVariant(microsamCardId);
     setSelectedModelId(id);
   };
 
@@ -1084,20 +1139,22 @@ export default function ModelLibraryDialog({
     buttons[next].click();
   };
 
+  const grouped = layout === "grid" && !query.trim();
+  const catalog = grouped ? TILE_ENTRIES : MODEL_LIBRARY_ENTRIES;
   const counts = useMemo(
-    () => countModelZooEntries(MODEL_LIBRARY_ENTRIES, query, examples, taskFilter),
-    [query, examples, taskFilter],
+    () => countModelZooEntries(catalog, query, examples, taskFilter),
+    [catalog, query, examples, taskFilter],
   );
 
   const visibleEntries = useMemo(() => {
-    const matches = filterModelZooEntries(MODEL_LIBRARY_ENTRIES, filter, query, examples, taskFilter);
+    const matches = filterModelZooEntries(catalog, filter, query, examples, taskFilter);
     if (layout !== "list" || fileOrder === "catalog") return matches;
     return matches.toSorted((left, right) => {
       const a = modelAssetBytes(left), b = modelAssetBytes(right);
       if (a === null || b === null) return Number(a === null) - Number(b === null);
       return fileOrder === "smallest" ? a - b : b - a;
     });
-  }, [filter, query, examples, taskFilter, fileOrder, layout]);
+  }, [catalog, filter, query, examples, taskFilter, fileOrder, layout]);
 
   const familyEntry = MODEL_LIBRARY_ENTRIES.find(entry => entry.id === selectedModelId);
   const selectedEntry = familyEntry?.id === "cellpose-sam-v2" ? cellposeZooEntry(familyEntry, cellposeVariant)
@@ -1111,12 +1168,18 @@ export default function ModelLibraryDialog({
 
   const trimmedQuery = query.trim();
   const matchingImports = filter === "local" && counts.external > 0 && (trimmedQuery.length > 0 || taskFilter !== "all");
+  const localSuggestion = !visibleEntries.length && matchingImports && counts.external === 1
+    ? filterModelZooEntries(MODEL_LIBRARY_ENTRIES, "external", query, examples, taskFilter)[0]?.localAlternative
+    : null;
+  const suggestedEntry = localSuggestion && MODEL_LIBRARY_ENTRIES.find(e => e.id === localSuggestion);
   const routeUnavailableReason = selectedEntry && getWorkbenchRouteUnavailableReason
-    ? getWorkbenchRouteUnavailableReason(selectedEntry.workbenchRoute.kind, selectedEntry.id)
+    ? getWorkbenchRouteUnavailableReason(selectedEntry.workbenchRoute.kind, isSpotiflow3D(exampleId) ? exampleId : selectedEntry.id)
     : workbenchRouteUnavailableReason;
   const isFiltered = Boolean(trimmedQuery) || taskFilter !== "all";
-  const illustratedEntries = visibleEntries.filter((entry) => examples[entry.id]);
-  const textEntries = visibleEntries.filter((entry) => !examples[entry.id]);
+  const cardExample = (entry: Readonly<ModelLibraryEntry>) =>
+    examples[entry.id === MICROSAM_ID ? microsamCardId : entry.id];
+  const illustratedEntries = visibleEntries.filter(cardExample);
+  const textEntries = visibleEntries.filter((entry) => !cardExample(entry));
 
   const onListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
@@ -1137,12 +1200,15 @@ export default function ModelLibraryDialog({
     button?.closest("article")?.scrollIntoView?.({ block: "nearest" });
   };
 
+  // The µSAM card covers both modalities. Its default profile names the LM Base checkpoint.
   const renderCard = (entry: Readonly<ModelLibraryEntry>) => (
     <ModelZooCard
       key={entry.id}
-      entry={entry}
+      entry={entry.id === MICROSAM_ID ? { ...entry, title: MICROSAM_FAMILY_TITLE } : entry}
       list={layout === "list"}
-      example={examples[entry.id] ?? null}
+      grouped={grouped}
+      reducedMotion={isReducedMotion}
+      example={cardExample(entry) ?? null}
       onSelect={handleSelectModel}
       selectButtonRef={(node) => {
         cardSelectRefs.current[entry.id] = node;
@@ -1346,7 +1412,7 @@ export default function ModelLibraryDialog({
                 if (isMicrosamId(id)) setMicrosamVariant(id);
                 if (isStarDist2DId(id)) setStarVariant(id);
                 if (id === "cellpose-sam" || id === "cellpose-sam-v2") setCellposeVariant(id);
-                if (isSpotiflowId(id)) setSpotVariant(id);
+                if (isSpotiflowVariant(id)) setSpotVariant(id);
                 setSelectedModelId(familyId(id));
                 setLibraryOpen(false);
               }} />
@@ -1359,6 +1425,14 @@ export default function ModelLibraryDialog({
               entry={selectedEntry}
               variant={selectedEntry.id === "cellpose-sam-v2" ? cellposeVariant : undefined}
               onVariant={setCellposeVariant}
+              onProfile={id => {
+                if (selectedEntry.filterGroup === "external") {
+                  if (bodyRef.current) bodyRef.current.scrollTop = 0;
+                  backButtonRef.current?.focus();
+                }
+                setLinkError(null);
+                setSelectedModelId(id);
+              }}
               microsamId={selectedEntry.id === MICROSAM_ID ? microsamVariant : undefined}
               onMicrosam={setMicrosamVariant}
               starId={selectedEntry.id === STARDIST2D_DEFAULT_ID ? starVariant : undefined}
@@ -1403,6 +1477,10 @@ export default function ModelLibraryDialog({
               {visibleEntries.length === 0 ? (
                 <div className="model-zoo-empty">
                   <p aria-hidden="true">{statusText}</p>
+                  {suggestedEntry && <button type="button" className="model-library-action-btn"
+                    onClick={() => handleSelectModel(suggestedEntry.id)}>
+                    Explore {suggestedEntry.title} in Loci
+                  </button>}
                   {matchingImports && <button type="button" className="model-library-action-btn" onClick={() => setFilter("external")}>
                     View matching import profiles ({counts.external})
                   </button>}

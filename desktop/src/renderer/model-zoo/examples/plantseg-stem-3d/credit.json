@@ -1,0 +1,92 @@
+{
+  "modelId": "plantseg-stem-3d",
+  "modelVersion": "BioImage.IO emotional-cricket v0 · Zenodo 7768142",
+  "kind": "prediction",
+  "subject": "Arabidopsis shoot apex in a confocal stack",
+  "attribution": "Lorenzo Cerrone and Adrian Wolny, 3D UNet Arabidopsis Apical Stem Cells. PlantSeg credits S. H. Jonsson, L. Willis and Y. Refahi for the training images (CC BY 4.0, 10.17863/CAM.7793).",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7768142",
+  "publicationUrl": "https://doi.org/10.7554/eLife.57613",
+  "displayTransform": "Native XY at Z index 51 (zero-based). Grayscale spans 5 to 90 input units. Mint shows the cell wall score from 0 to 1 over faint grayscale.",
+  "predictionOrigin": "Loci ran the 3D U-Net on the publisher’s complete test input. Scores are uncalibrated and may be less reliable at the edges.",
+  "sourceAssetUrl": "https://zenodo.org/records/7768142/files/test_input.npy",
+  "sourceFiles": {
+    "test_input.npy": "f1f8ca796543958272fa0886bf95fd2b60be86fcb382bddba5795d226c10b2e7",
+    "test_output.npy": "9deff125e441645c0ce0c1839523becb1b3d35576c47d6a8074a4fe1daa96e42"
+  },
+  "sourceMd5": "9020c613f250f460dc4b335f6dabf419",
+  "sourceScope": "The Zenodo record lists this test input under the release licence. The training reference gives context. The original acquisition and split of this example are unverified.",
+  "trainingReferenceUrl": "https://doi.org/10.17863/CAM.7793",
+  "modelLicense": "MIT",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/emotional-cricket/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "33865487253126a081074603648a693ab2d8a406080b77936876e4a242389d6c",
+  "modelCheckpointSha256": "636ceb89e6f798fe27b1c4c5ef237dee6815443b0d23915b850624270d91fa76",
+  "engineRevision": "b5ba2db53c38e52c0adeb91160b5092f2b605a2d",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    100,
+    128,
+    128
+  ],
+  "sourceDtype": "float32",
+  "zeroBasedZ": 51,
+  "cropYXHW": [
+    0,
+    0,
+    128,
+    128
+  ],
+  "displayWindow": [
+    5,
+    90
+  ],
+  "displayPower": 1,
+  "scoreRgb": {
+    "wall": [
+      74,
+      208,
+      179
+    ]
+  },
+  "scoreSha256": {
+    "wall": "0a19e7a2f2460c9beccdfaf7603dbb3df186ff6c97ad6f71ccd2cc5845e3567c"
+  },
+  "reproduction": "scripts/qa/gallery_tissue.py replays the complete block. Map hashes cover C-order little-endian float32 scores. The view adds each score times its RGB triplet to 32 times the windowed grayscale fraction, then rounds to uint8. Thumbnails fit within 320 × 320 using Lanczos.",
+  "trainingLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseNotice": "MIT License\n\nCopyright the model record authors, Lorenzo Cerrone and Adrian Wolny.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "files": {
+    "original.webp": {
+      "sha256": "69567c8d5016755bd7ff6c23001c39abbf81ff8dcb0869ce7d0f6ba31c05a492",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "ae958dca8db3b930a6e10d90859aa918d8324168983edbeca02026aef3431c22",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "ae958dca8db3b930a6e10d90859aa918d8324168983edbeca02026aef3431c22",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  }
+}

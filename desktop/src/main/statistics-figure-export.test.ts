@@ -33,6 +33,21 @@ describe("trusted statistics export orchestration", () => {
     await expect(exportStatisticsFigureBundle(canceled)).resolves.toBeNull();
     expect(canceled.verifyPopulation).toHaveBeenCalledTimes(1); expect(canceled.publish).not.toHaveBeenCalled();
   });
+  it("verifies log axes and fractional zoom in both directions at the publication boundary", async () => {
+    const scatter: StatisticsFigureExportRequest = { ...request, chart: "scatter", schema_version: "loci.statistics-figure-request/v2",
+      axes: { x: "linear", y: "log10" }, domain: { mode: "view", x: [.1, .9], y: [0, .5] } };
+    const result = { ...receipt, schema_version: "loci.statistics-figure-receipt/v2", axes: scatter.axes, domain: scatter.domain };
+    const opts = { ...options(), request: scatter, publish: vi.fn().mockResolvedValue(result) };
+    await expect(exportStatisticsFigureBundle(opts)).resolves.toEqual(result);
+    expect(opts.verifyPopulation).toHaveBeenCalledTimes(2);
+    expect(opts.publish).toHaveBeenCalledWith(scatter, "/tmp/Statistics.loci-figure", "0.1.0");
+    for (const sample of [
+      receipt, { ...result, schema_version: receipt.schema_version }, { ...result, axes: { x: "log10", y: "linear" } },
+      { ...result, domain: { mode: "full" } }, { ...result, domain: { ...scatter.domain, x: [.2, .9] } },
+      { ...result, domain: { ...scatter.domain, y: [0, .5, 1] } }, { ...result, axes: { ...scatter.axes, z: 1 } },
+    ]) expect(() => checkedStatisticsFigureReceipt(sample, scatter, "/tmp/Statistics.loci-figure")).toThrow();
+    expect(() => checkedStatisticsFigureReceipt(result, request, "/tmp/Statistics.loci-figure")).toThrow();
+  });
   it("rejects incomplete, unbound and path-leaking publication receipts", () => {
     for (const patch of [{ artifacts: {} }, { path: "/private/study" }, { basename: "/private/Statistics.loci-figure" }, { width_px: 20 }, { revision_hash: "1".repeat(64) }]) {
       expect(() => checkedStatisticsFigureReceipt({ ...receipt, ...patch }, request, "/tmp/Statistics.loci-figure")).toThrow();

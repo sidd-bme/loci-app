@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PERMISSION_LABELS } from "./agent-permissions";
 import type { ResearchAgentAccessReceipt, ResearchAgentSessionsSnapshot, ResearchTableAccessReceipt } from "../shared/research-contracts";
 
 interface Props {
@@ -30,15 +31,18 @@ export function AgentConnectionReceipt({
   const matching = sessions?.sessions.filter(item => item.project_id === receipt.project_id && item.policy_sha256 === receipt.policy_sha256) ?? [];
   const live = matching.filter(item => liveStates.has(item.state));
   const connected = !policy?.revoked && live.length > 0;
+  const paused = policy?.paused || (connected && live.every(item => item.state === "paused"));
+  const canConnect = !policy?.revoked && !paused && !connected;
+  const mode = policy?.permission_mode ?? receipt.permission_mode;
   const declaredClient = live.length === 1 ? live[0].client_id.toLowerCase() : "";
   const host = declaredClient.includes("antigravity") ? "Antigravity" : declaredClient.includes("codex") ? "Codex"
     : declaredClient.includes("claude") ? "Claude" : "Assistant";
   const title = policy?.revoked
     ? policy.revoke_reason === "Access expired" ? "Access expired" : "Access revoked"
-    : connected ? `${host} connected` : matching.length ? "Assistant disconnected" : "Waiting for your assistant";
+    : paused ? "Access paused" : connected ? `${host} connected` : matching.length ? "Assistant disconnected" : "Waiting for your assistant";
   const workspace = receipt.antigravity_workspace ?? receipt.codex_workspace;
   const codexWorkspace = receipt.codex_workspace === "codex-workspace" && !receipt.antigravity_workspace;
-  const canCheckHost = codexWorkspace && !connected && !policy?.revoked && Boolean(onCanOpenHost && onOpenHost);
+  const canCheckHost = codexWorkspace && canConnect && Boolean(onCanOpenHost && onOpenHost);
   const policySha256 = receipt.policy_sha256;
   const showOpenHost = canCheckHost && launchAvailableFor === policySha256;
   const prompt = receipt.verification_prompt ?? (receipt.disclosures.includes("agent_metadata")
@@ -61,9 +65,11 @@ export function AgentConnectionReceipt({
 
   return <section className="research-agent-card research-agent-ready" aria-label="Created agent access receipt">
     <h3><span role="status">{title}</span></h3>
+    {!policy?.revoked && mode && <p><strong>{PERMISSION_LABELS[mode]}</strong></p>}
     {receipt.schema === "loci.agent-policy/v10" && <p>Read-only access to saved Cells table <code>{receipt.saved_table_sha256.slice(0, 32)}</code>.</p>}
     {policy?.revoked ? <p>Create a new grant to reconnect.</p> : <>
-      {connected ? <p>{policy?.paused ? "Session paused in Loci." : "Send a prompt in your assistant to work with this study."}</p> :
+      {paused ? <p>Resume access in the agent workspace to continue.</p> :
+       connected ? <p>Send a prompt in your assistant to work with this study.</p> :
         <p>{receipt.antigravity_workspace ? <>In Antigravity, use <strong>New Project → Add Folder</strong> to select <code>{workspace}</code> as the only folder. Create the project and review any connection prompts.</> :
           workspace ? <>{showOpenHost ? "In Codex, review any workspace trust prompt before sending the first prompt." : <>Open <code>{workspace}</code> as a local project in Codex, review the trust prompt and start a new chat.</>}</> :
           client === "claude" ? <>Add the <code>loci-research</code> entry from <code>mcp-config.json</code> in Claude Desktop’s developer settings, then restart Claude.</> :
@@ -80,26 +86,26 @@ export function AgentConnectionReceipt({
             setOpenRequested(true);
           } finally { setOpening(false); }
         }, "Could not open Codex.")}>{opening ? "Opening Codex…" : "Open in Codex"}</button>}
-        {!connected && workspace && onCopyWorkspacePath && !showOpenHost && <button className="research-primary" onClick={() => void perform(async () => {
+        {canConnect && workspace && onCopyWorkspacePath && !showOpenHost && <button className="research-primary" onClick={() => void perform(async () => {
           await onCopyWorkspacePath(policySha256); setCopied("path");
         }, "Could not copy the workspace path.")}>{copied === "path" ? "Workspace path copied" : "Copy workspace path"}</button>}
-        {!connected && <button className={showOpenHost || (workspace && onCopyWorkspacePath) ? undefined : "research-primary"} onClick={() => void perform(async () => { await navigator.clipboard.writeText(prompt); setCopied("prompt"); }, "Open View first prompt to copy it manually.")}>{copied === "prompt" ? "Prompt copied" : "Copy prompt"}</button>}
-        {connected && onOpenWorkspace && <button onClick={onOpenWorkspace}>View agent workspace</button>}
-        {!connected && onCheck && <button disabled={checking} onClick={() => void perform(async () => {
+        {canConnect && <button className={showOpenHost || (workspace && onCopyWorkspacePath) ? undefined : "research-primary"} onClick={() => void perform(async () => { await navigator.clipboard.writeText(prompt); setCopied("prompt"); }, "Open View first prompt to copy it manually.")}>{copied === "prompt" ? "Prompt copied" : "Copy prompt"}</button>}
+        {(connected || paused) && onOpenWorkspace && <button onClick={onOpenWorkspace}>View agent workspace</button>}
+        {canConnect && onCheck && <button disabled={checking} onClick={() => void perform(async () => {
           setChecking(true);
           try { await onCheck(); setChecked(true); } finally { setChecking(false); }
         }, "Could not check this connection.")}>{checking ? "Checking connection…" : "Check connection"}</button>}
       </div>
-      {openRequested && !connected && <p role="status">Continue in Codex. Check connection after sending the first prompt.</p>}
-      {copied === "path" && !connected && <p role="status">Paste the workspace path in the assistant’s folder picker. On macOS, press Shift–Command–G in the picker to enter a path.</p>}
-      {!connected && <details><summary>View first prompt</summary>
+      {openRequested && canConnect && <p role="status">Continue in Codex. Check connection after sending the first prompt.</p>}
+      {copied === "path" && canConnect && <p role="status">Paste the workspace path in the assistant’s folder picker. On macOS, press Shift–Command–G in the picker to enter a path.</p>}
+      {canConnect && <details><summary>View first prompt</summary>
         <textarea aria-label="First prompt" className="research-agent-prompt" rows={3} readOnly value={prompt} />
       </details>}
-      {checked && !connected && <p role="status">No active session for this setup. Send the first prompt in your assistant.</p>}
+      {checked && canConnect && <p role="status">No active session for this setup. Send the first prompt in your assistant.</p>}
     </>}
     <div className="research-agent-buttons">
     {onReveal && <button onClick={() => void perform(() => onReveal(receipt.policy_sha256), "Could not show the setup folder.")}>Show setup folder</button>}
-    {!connected && !policy?.revoked && workspace && onCopyLaunch && <button onClick={() => void perform(async () => {
+    {canConnect && workspace && onCopyLaunch && <button onClick={() => void perform(async () => {
       await onCopyLaunch(receipt.policy_sha256); setCopied("command");
     }, "Could not copy the command.")}>{copied === "command" ? "Command copied" : "Copy terminal command"}</button>}
     </div>

@@ -94,6 +94,9 @@ _RECORD_KINDS = frozenset(
         "volume_regions",
         "volume_spheres",
         "observation_contrast",
+        "boundary_comparison",
+        "visium_region",
+        "instrument_run",
         "observation_polygon",
         "observation_pca",
         "spatial_density_report",
@@ -101,6 +104,7 @@ _RECORD_KINDS = frozenset(
         "controlled_method",
         "cytassist_section",
         "cytassist_view",
+        "cytassist_count",
     }
 )
 _MEMBER_PATTERN = re.compile(
@@ -519,7 +523,12 @@ def _path_redacted_source(record: dict[str, Any]) -> dict[str, Any]:
 def _path_redacted_document(envelope: dict[str, Any]) -> dict[str, Any]:
     output = {**envelope}
     data = envelope.get("data")
-    if envelope.get("kind") == "model":
+    if envelope.get("kind") == "instrument_run":
+        from .instrument_runs import validate_record
+
+        validate_record(data, envelope["id"])
+        output["data"] = {**data, "private_files": None}
+    elif envelope.get("kind") == "model":
         if not isinstance(data, dict):
             raise ValueError("Managed model document is invalid")
         output["data"] = {
@@ -750,6 +759,8 @@ def _archive_records(project: ResearchProject, snapshot: dict[str, Any]) -> dict
             from .observation_contrast import validate_portable_references
 
             validate_portable_references(envelope, snapshot["documents"])
+        if envelope["kind"] in {"boundary_comparison", "visium_region"}:
+            _validate_document(envelope, envelope["kind"], checked_id(envelope["id"]))
         if envelope["kind"] == "observation_polygon":
             from .observation_polygon import validate_portable_references
 
@@ -828,6 +839,15 @@ def _verify_portable_sources(project: ResearchProject, snapshot: dict[str, Any])
     from .organoidtracker import KIND as graph_kind
     from .organoidtracker import SOURCE_FIELDS
 
+    for record in snapshot["documents"]:
+        if record["kind"] == "instrument_run":
+            from .instrument_runs import load, validate_record
+
+            data = record["data"]
+            validate_record(data, record["id"])
+            if data["private_files"] is not None:
+                load(project, data["sha256"], record["revision"])
+
     graph_sources = {
         item["data"]["source_id"] for item in snapshot["documents"] if item["kind"] == graph_kind
     }
@@ -849,6 +869,7 @@ def export_project(
     *,
     include_cytassist: bool = False,
     include_indexed: bool = False,
+    include_boundary_fields: bool = False,
 ) -> dict[str, Any]:
     """Publish a deterministic, path-redacted study archive at an absent path."""
 
@@ -872,7 +893,9 @@ def export_project(
             parent = target.parent.stat()
         if target == project.root or project.root.is_relative_to(target):
             raise ValueError("Study interchange cannot replace its source study")
-        return _export_project(project, target, parent, include_cytassist, include_indexed)
+        return _export_project(
+            project, target, parent, include_cytassist, include_indexed, include_boundary_fields
+        )
 
 
 @contextmanager
@@ -926,10 +949,20 @@ def _artifact_identity(path):
     return _sha256_file_stable(path, reject_symlink=True)
 
 
-def _export_project(project, target, parent, include_cytassist, include_indexed):
+def _export_project(
+    project, target, parent, include_cytassist, include_indexed, include_boundary_fields
+):
     if type(include_cytassist) is not bool:
         raise ValueError("CytAssist inclusion must be explicitly selected")
     snapshot = _database_snapshot(project, include_cytassist)
+    fields = any(
+        item["kind"] in {"boundary_comparison", "visium_region"} for item in snapshot["documents"]
+    )
+    if type(include_boundary_fields) is not bool or (fields and not include_boundary_fields):
+        raise ValueError(
+            "Include saved field images, masks, detections, counts and notes to export this study "
+            "(CLI: --include-boundary-fields)."
+        )
     originals = cyt_port.originals(project, snapshot["documents"]) if include_cytassist else {}
     if include_cytassist and not originals:
         raise ValueError("This study has no registered CytAssist sections")
@@ -942,6 +975,12 @@ def _export_project(project, target, parent, include_cytassist, include_indexed)
         )
     _verify_portable_sources(project, snapshot)
     parents = {r["id"]: r for r in snapshot["results"]}
+    if include_cytassist:
+        from .cytassist_counts import verify_archived_counts
+        from .cytassist_view import get_view
+
+        verify_archived_counts(project, snapshot["documents"])
+        get_view(project)
     records = _archive_records(project, snapshot)
     if tables and sum(map(len, records.values())) > MAX_INDEXED_METADATA_BYTES:
         raise ValueError("Indexed study metadata exceeds the portable budget")
@@ -1049,6 +1088,7 @@ def _export_project(project, target, parent, include_cytassist, include_indexed)
         "schema": schema,
         "project": snapshot["project"],
         "members": members,
+        **({"boundary_fields_included": True} if fields else {}),
         **({"indexed_result_crops_included": True} if tables else {}),
         "raw_sources_included": bool(originals),
         "source_locators_included": False,
@@ -1130,6 +1170,7 @@ def _export_project(project, target, parent, include_cytassist, include_indexed)
         "archive_sha256": digest,
         "archive_bytes": size,
         "member_count": len(members) + 1,
+        **({"boundary_fields_included": True} if fields else {}),
         **({"indexed_result_crops_included": True} if tables else {}),
         "raw_sources_included": bool(originals),
     }
@@ -1266,6 +1307,12 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
     ):
         raise ValueError("Interchanged document envelope is invalid")
     _reject_absolute_strings(record, "document record")
+    if kind == "instrument_run":
+        from .instrument_runs import validate_record
+
+        if set(record) != {"kind", "id", "revision", "updated_at", "data"}:
+            raise ValueError("Invalid instrument run envelope")
+        validate_record(record["data"], expected_id, portable=True)
     if kind == "study_design":
         from .study_design import validate
 
@@ -1280,6 +1327,10 @@ def _validate_document(record: Any, kind: str, expected_id: str) -> dict[str, An
         from .observation_contrast import validate_document
 
         validate_document(record["data"], expected_id, record["revision"])
+    if kind in {"boundary_comparison", "visium_region"}:
+        from .boundary_study import validate_envelope
+
+        validate_envelope(record, kind, expected_id)
     if kind == "observation_polygon":
         from .observation_polygon import validate_document
 
@@ -1999,6 +2050,11 @@ def import_project(
             )
             if not isinstance(manifest, dict) or set(manifest) != {
                 *(
+                    {"boundary_fields_included"}
+                    if manifest.get("boundary_fields_included") is True
+                    else set()
+                ),
+                *(
                     {"indexed_result_crops_included"}
                     if manifest.get("schema") == indexed.SCHEMA
                     else set()
@@ -2148,7 +2204,7 @@ def import_project(
                         sources.append(_validate_source(record, expected_id))
                     elif parts[0] == "documents":
                         if (
-                            parts[1] in {"cytassist_section", "cytassist_view"}
+                            parts[1] in {"cytassist_section", "cytassist_view", "cytassist_count"}
                             and not manifest["raw_sources_included"]
                         ):
                             raise ValueError("Spatial documents require a CytAssist archive")
@@ -2222,6 +2278,10 @@ def import_project(
             jobs = [
                 _validate_job(record, expected_id, result_ids) for record, expected_id in jobs_raw
             ]
+            if manifest.get("boundary_fields_included", False) is not any(
+                doc["kind"] in {"boundary_comparison", "visium_region"} for doc in documents
+            ):
+                raise ValueError("The portable study field declaration is inconsistent.")
             for document in documents:
                 if document["kind"] == "workspace" and document["id"] != project_meta["project_id"]:
                     raise ValueError("Workspace visibility belongs to a different study")
@@ -2340,8 +2400,12 @@ def import_project(
                     validate_registration_arrays(
                         result, result_by_id, array_loader=project.load_array
                     )
-                from .research_result_extensions import validator
+                from .research_result_extensions import validate_remeasured_array, validator
 
+                if result.get("kind") == "remeasured-labels":
+                    validate_remeasured_array(
+                        result, project.load_array(result["arrays"]["labels"])
+                    )
                 extension = validator(result)
                 if extension is not None:
                     extension.validate_arrays(
@@ -2532,7 +2596,12 @@ def relink_interchanged_source(
         else:
             from .native_image import NativeImageSession
 
-            session = NativeImageSession(path, expected_sha256=source["sha256"])
+            session = NativeImageSession(
+                path,
+                series=source["metadata"]["selected_series"],
+                expected_sha256=source["sha256"],
+                imagej_calibration=source["metadata"].get("format") not in {"TIFF", "BigTIFF"},
+            )
             try:
                 actual_metadata = asdict(session.metadata)
             finally:

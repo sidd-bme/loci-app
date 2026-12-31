@@ -1,0 +1,100 @@
+{
+  "modelId": "em-platynereis-nuclei-3d",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "Platynereis dumerilii, serial block-face EM",
+  "attribution": "Constantin Pape (2022), PlatynereisEMnucleiSegmentationBoundaryModel, test_input_0.npy. Platynereis EM data by Pape (2020) and Vergara et al. (2021).",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.6028098",
+  "sourceAssetUrl": "https://zenodo.org/api/records/6028098/files/test_input_0.npy/content",
+  "publicationUrl": "https://doi.org/10.1016/j.cell.2021.07.017",
+  "displayTransform": "Publisher example at z = 20 of 32 (zero-based). Native crop, linear gray window 70–213. Violet shows nuclear foreground and orange shows boundary score.",
+  "predictionOrigin": "Loci CPU inference with Constantin Pape (2022), PlatynereisEMnucleiSegmentationBoundaryModel (organized-badger, CC BY 4.0). The full native block was standardized before prediction. Unthresholded scores control overlay opacity. Training overlap is unknown. No instance labels or accuracy assessment.",
+  "modelArtifactId": "organized-badger",
+  "modelSource": "https://doi.org/10.5281/zenodo.6028098",
+  "modelLicense": "CC-BY-4.0",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/organized-badger/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "92d3e622c34152bedda4016447a3e2b2bd683348a11e4a86aa600b40f1f2ee28",
+  "modelCheckpointSha256": "01974431956ec3ad4b82260bda191d489be7d23cd3141383f03e7a9d17c8617d",
+  "modelCheckpointBytes": 85446477,
+  "sourceFiles": {
+    "test_input_0.npy": "d71d903ca4c92a855afc636a972da66abdfe64cfdc66d4684a68dcb5213ca8a0",
+    "test_output_0.npy": "c51303a857ce8198f7fc7e125d053412fdf2c10f797223e1a018048989f3284f"
+  },
+  "trainingDataUrl": "https://doi.org/10.5281/zenodo.3675220",
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    32,
+    256,
+    256
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "179588d285001cb255389806858c674e65f666ed8fca3d988c746a409a2e9239",
+  "scoreSha256": {
+    "nucleus": "a315d0962a44c99a31cb5bdc18aedf6914062e77b00341fb6a6b690cf8a2a77a",
+    "boundary": "78815a090284a59ece19468febb17171c526daa8389fe61e3ece0bdf8165a6a5"
+  },
+  "scoreDtype": "float32",
+  "scoreAxes": "ZYX",
+  "zeroBasedZ": 20,
+  "cropYXHW": [
+    0,
+    0,
+    160,
+    256
+  ],
+  "displayWindow": [
+    70,
+    213
+  ],
+  "scoreRgb": {
+    "nucleus": [
+      151,
+      107,
+      230
+    ],
+    "boundary": [
+      255,
+      135,
+      29
+    ]
+  },
+  "scoreOpacity": {
+    "nucleus": 0.7,
+    "boundary": 0.94
+  },
+  "runtime": {
+    "python": "3.12.13",
+    "platform": "Darwin arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "pillow": "13.0.0",
+    "webp": "1.6.0",
+    "threads": 1
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "1cfa57bee4ad653866c83706672051618867f44ee0e2345b5f1e901937412506",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "6348963b59a0021c753b5c7c81f80535bf196e217b75e1a7177a8ba233ae71ab",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "6348963b59a0021c753b5c7c81f80535bf196e217b75e1a7177a8ba233ae71ab",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { isSpecialist, specialistStatus } from "../shared/specialists";
 import { isMicrosamId, MICROSAM_ID } from "../shared/microsam";
 import { MICROSAM_OPTIONS, microsamZooEntry } from "../shared/microsam-zoo-family";
 import { CELLPOSE_ZOO_FAMILY, cellposeZooEntry } from "../shared/cellpose-zoo-family";
@@ -14,7 +15,7 @@ export type CapabilityApi = Partial<Pick<ResearchDesktopApi,
   "openImages" | "openVolumeImage" | "inspectVendor" | "convertVendor" | "execute" | "computeTargets" |
   "plantsegStatus" | "plantsegSupported" | "tapenadeStatus" | "tapenadeSupported" |
   "stardist2dStatus" | "stardist2dSupported" | "spotiflowStatus" | "organoidPositionsStatus" |
-  "microsamStatus" | "instansegStatus" | "carePlanariaStatus" | "nativeZooStatus" |
+  "microsamStatus" | "instansegStatus" | "carePlanariaStatus" | "nativeZooStatus" | "specialistStatus" |
   "mindGrabSupported" | "mindGrabRuntimeStatus" | "dynacellStatus"
 >>;
 
@@ -129,7 +130,15 @@ export function modelCheck({ id, entry }: typeof profiles[number], api: Capabili
   if (entry.filterGroup === "external") return { label: "External result" };
   const local = (read?: () => Promise<LocalSetup>, supported?: boolean, expectedId?: string): ModelCheck =>
     supported === false ? incompatible : read ? async () => localSetup(await read(), expectedId) : disabled;
+  if (isSpecialist(id)) {
+    const read = api.specialistStatus;
+    return read ? local(async () => specialistStatus(id, await read(id)), undefined, id) : disabled;
+  }
   const { execute, nativeZooStatus, mindGrabRuntimeStatus, dynacellStatus } = api;
+  if (isMicrosamId(id)) {
+    const read = api.microsamStatus;
+    return local(read && id !== MICROSAM_ID ? () => read(id) : read, undefined, id);
+  }
   switch (id) {
     case "cellpose-sam": case "cellpose-sam-v2":
       return getCellposeStatus ? async () => cellpose(id, await getCellposeStatus(id)) : disabled;
@@ -141,9 +150,6 @@ export function modelCheck({ id, entry }: typeof profiles[number], api: Capabili
       const key = id === "livecell-phase-contrast" ? "livecell" : "embryo";
       return nativeZooStatus ? async () => localSetup(checkedNativeZooStatus(key, await nativeZooStatus(key))) : disabled;
     }
-    case "micro-sam-vit-b-lm": return local(api.microsamStatus, undefined, id);
-    case "micro-sam-vit-t-lm": case "micro-sam-vit-l-lm":
-      return local(api.microsamStatus ? () => api.microsamStatus!(id) : undefined, undefined, id);
     case "instanseg-fluorescence": return local(api.instansegStatus);
     case "stardist-2d-versatile-fluo": return local(api.stardist2dStatus, api.stardist2dSupported);
     case "stardist-tapenade-3d": return local(api.tapenadeStatus, api.tapenadeSupported);

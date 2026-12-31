@@ -9,6 +9,7 @@ from loci_engine.temporal import (
     TrackEdge,
     TrackingEditor,
     TrackingGraph,
+    TrackingHypothesis,
     estimate_translation,
     resample_registered,
     track_detections,
@@ -145,6 +146,81 @@ def test_tracking_records_exact_split_and_merge_candidates_without_branching_edg
     assert len({(edge.source_frame_id, edge.source_label) for edge in graph.edges}) == 2
     assert len({(edge.target_frame_id, edge.target_label) for edge in graph.edges}) == 2
     validate_track_graph(graph)
+
+
+@pytest.mark.parametrize("gap", [0, 1])
+@pytest.mark.parametrize("mode", ["fixed", "time-aware"])
+def test_crossing_candidates_are_local_to_each_feasible_swap(gap, mode):
+    # Each pair can swap its targets. No swap between groups passes the gate.
+    start = TimeFrame(
+        "start",
+        0,
+        tuple(
+            Detection(label, (x, 0, 0)) for label, x in zip("abcd", [0, 0, 100, 100], strict=True)
+        ),
+    )
+    end = TimeFrame(
+        "end",
+        2,
+        tuple(
+            Detection(label, (x, 0, 0)) for label, x in zip("wxyz", [1, 1, 101, 101], strict=True)
+        ),
+    )
+    frames = (start, TimeFrame("missing", 1, ()), end) if gap else (start, end)
+    graph = track_detections(
+        frames,
+        max_gap_frames=gap,
+        distance_mode=mode,
+        max_distance=2,
+        max_speed=1 if mode == "time-aware" else None,
+    )
+    assert graph.edges == tuple(
+        TrackEdge("start", a, "end", b, 1.0, gap, True) for a, b in zip("abcd", "wxyz", strict=True)
+    )
+    assert [
+        (h.frame_id, h.label, h.candidate_frame_id, h.candidate_labels)
+        for h in graph.hypotheses
+        if h.kind == "ambiguous"
+    ] == [
+        ("start", "a", "end", ("w", "x")),
+        ("start", "b", "end", ("w", "x")),
+        ("start", "c", "end", ("y", "z")),
+        ("start", "d", "end", ("y", "z")),
+    ]
+
+
+def test_gap_crossing_preserves_reused_labels_in_distinct_candidate_frames():
+    # Either source can take either target at equal total cost. The further
+    # target is only a candidate for the first assignment through the swap.
+    frames = (
+        _frame("t0", 0, ("a", (0, 0, 0), 1), ("b", (0, 0, 0), 1)),
+        _frame("t1", 1),
+        _frame("t2", 2, ("1", (-1, 0, 0), 1)),
+        _frame("t3", 3, ("1", (2, 0, 0), 1)),
+    )
+    graph = track_detections(frames, max_distance=2, max_gap_frames=2)
+    assert graph.edges == (
+        TrackEdge("t0", "a", "t2", "1", 1.0, 1, True),
+        TrackEdge("t0", "b", "t3", "1", 2.0, 2, True),
+    )
+    assert [h for h in graph.hypotheses if h.kind == "ambiguous"] == [
+        TrackingHypothesis(
+            "ambiguous",
+            "t0",
+            label,
+            frame,
+            ("1",),
+            "competing crossing candidates across missing frames",
+        )
+        for label in ("a", "b")
+        for frame in ("t2", "t3")
+    ]
+    nodes = {(f.frame_id, d.label) for f in frames for d in f.detections}
+    assert all(
+        (h.candidate_frame_id, label) in nodes
+        for h in graph.hypotheses
+        for label in h.candidate_labels
+    )
 
 
 def test_manual_edges_are_forward_one_to_one_and_undo_redo_preserve_records():

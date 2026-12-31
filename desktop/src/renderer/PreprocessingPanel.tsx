@@ -15,20 +15,16 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import type {
-  ResearchDimensions,
-  ResearchSelection,
-} from "../shared/research-contracts";
 import {
   MAX_PREPROCESS_DRAFT_LENGTH,
   type PreprocessEditorEdit,
   type PreprocessEditorView,
   type PreprocessOp,
-  type PreprocessRow,
   type StepParameter,
 } from "../shared/preprocess-inspector-api";
 import { UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import { MAX_PROCESSING_STEPS, parameterBoundsHint } from "./use-preprocessing-editor";
+import { PREPROCESS_LABELS, formatProcessingStep } from "./processing-step";
 import "./PreprocessingPanel.css";
 
 export interface PreprocessStepGroup {
@@ -55,16 +51,6 @@ export const PREPROCESS_STEP_GROUPS: readonly PreprocessStepGroup[] = [
   },
 ] as const;
 
-export const PREPROCESS_LABELS: Record<string, string> = {
-  gaussian: "Gaussian blur",
-  median: "Median filter",
-  subtract_background: "Background subtraction",
-  subtract_constant: "Subtract constant",
-  opening: "Morphological opening",
-  closing: "Morphological closing",
-  flatfield: "Flat-field correction",
-};
-
 function intensityUnitForStep(index: number): string {
   return index === 0 ? "source intensity" : `step ${index} intensity`;
 }
@@ -79,162 +65,12 @@ function formatStepIndex(index: number): string {
   return String(index + 1).padStart(2, "0");
 }
 
-function formatCollapsedSummary({ op, parameter, value, clipNegative }: PreprocessRow, spatialUnit: string): string {
-  const clipSuffix = clipNegative ? ", ≥0" : "";
-  if (!parameter) return op === "flatfield" ? `references${clipSuffix}` : "";
-  const formatted = Number.isFinite(value) ? String(value) : "—";
-  if (parameter === "value") return `= ${formatted}${clipSuffix}`;
-  const prefix = parameter === "sigma" ? "σ" : "r";
-  const unit = spatialUnit === UNVERIFIED_DISTANCE_UNIT ? "" : ` ${spatialUnit}`;
-  return `${prefix} ${formatted}${unit}${clipSuffix}`;
-}
-
-export function isWholeImageSelection(
-  selection: ResearchSelection,
-  dimensions: ResearchDimensions,
-): boolean {
-  return (
-    selection.x === 0 &&
-    selection.y === 0 &&
-    selection.width === dimensions.x &&
-    selection.height === dimensions.y
-  );
-}
-
-export function PreprocessingScopeControl({
-  selection,
-  dimensions,
-  drawing,
-  onSelectWholeImage,
-  onStartDrawRegion,
-  onCancelDrawRegion,
-}: {
-  selection: ResearchSelection;
-  dimensions: ResearchDimensions;
-  drawing: boolean;
-  onSelectWholeImage: () => void;
-  onStartDrawRegion: () => void;
-  onCancelDrawRegion: () => void;
-}) {
-  const wholeImage = isWholeImageSelection(selection, dimensions);
-  const planeCount =
-    selection.z_stop !== undefined
-      ? Math.max(1, selection.z_stop - selection.z)
-      : 1;
-  const planeLabel = planeCount === 1 ? "1 plane" : `${planeCount} planes`;
-
-  const axisParts: string[] = [];
-  if (selection.z_stop !== undefined) {
-    axisParts.push(`Z ${selection.z + 1}–${selection.z_stop}/${dimensions.z}`);
-  } else if (dimensions.z > 1) {
-    axisParts.push(`Z ${selection.z + 1}/${dimensions.z}`);
-  }
-  if (dimensions.t > 1) {
-    axisParts.push(`T ${selection.t + 1}/${dimensions.t}`);
-  }
-
-  const handleScopeKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "Escape" && drawing) {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancelDrawRegion();
-    }
-  };
-
-  return (
-    <section
-      className="preprocess-scope"
-      aria-label="Analysis scope"
-      onKeyDown={handleScopeKeyDown}
-    >
-      <div className="preprocess-scope-row">
-        <span className="preprocess-scope-label" id="preprocess-scope-heading">
-          Analysis scope
-        </span>
-        <div
-          className="preprocess-scope-segmented"
-          role="group"
-          aria-labelledby="preprocess-scope-heading"
-        >
-          <button
-            type="button"
-            className="preprocess-scope-option"
-            aria-pressed={wholeImage}
-            onClick={onSelectWholeImage}
-          >
-            Whole image
-          </button>
-          <button
-            type="button"
-            className="preprocess-scope-option"
-            aria-pressed={!wholeImage}
-            aria-description={drawing ? "Drawing region on image" : undefined}
-            data-drawing={drawing ? "true" : undefined}
-            onClick={() => {
-              if (drawing) {
-                onCancelDrawRegion();
-              } else {
-                onStartDrawRegion();
-              }
-            }}
-          >
-            Region
-          </button>
-        </div>
-      </div>
-      <div className="preprocess-scope-meta">
-        <span className="preprocess-scope-dimensions">
-          {selection.width.toLocaleString()} × {selection.height.toLocaleString()}{" "}
-          px, {planeLabel}
-          {!wholeImage
-            ? `, X ${selection.x.toLocaleString()}, Y ${selection.y.toLocaleString()}`
-            : ""}
-        </span>
-        <span className="preprocess-scope-trailing">
-          {axisParts.length > 0 && (
-            <span className="preprocess-scope-axes">
-              {axisParts.join(", ")}
-            </span>
-          )}
-          {!wholeImage && !drawing && (
-            <button
-              type="button"
-              className="preprocess-scope-inline-action"
-              aria-label="Redraw region"
-              onClick={onStartDrawRegion}
-            >
-              Redraw
-            </button>
-          )}
-        </span>
-      </div>
-      {drawing && (
-        <div className="preprocess-scope-drawing" role="status">
-          <div className="preprocess-scope-drawing-copy">
-            <span className="preprocess-scope-drawing-title">
-              <span className="preprocess-scope-drawing-dot" aria-hidden="true" />
-              Drawing region
-            </span>
-            <span>Drag a rectangle on the image. Right-drag still pans.</span>
-          </div>
-          <button
-            type="button"
-            className="preprocess-scope-cancel"
-            onClick={onCancelDrawRegion}
-          >
-            Cancel drawing
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function PreprocessingPanel({
   editor,
   spatialUnit,
   onEdit,
   onPreview,
+  onKeepImage,
   previewDisabled,
   pendingText,
   restoreNumbers,
@@ -243,6 +79,7 @@ export function PreprocessingPanel({
   spatialUnit: string;
   onEdit: (edit: PreprocessEditorEdit) => void;
   onPreview: () => void;
+  onKeepImage?: () => void;
   previewDisabled: boolean;
   pendingText?: { id: number; text: string };
   restoreNumbers?: { disabled: boolean; onRestore: () => void };
@@ -354,11 +191,7 @@ export function PreprocessingPanel({
           <span className="preprocess-pipeline-count">{stepCountLabel}</span>
         </div>
 
-        {rows.length === 0 ? (
-          <p className="preprocess-empty-help">
-            No steps configured. Steps run in sequence.
-          </p>
-        ) : (
+        {rows.length > 0 && (
           <ol className="preprocess-step-list">
             {rows.map((row, index) => {
               const { id, op, parameter, value, draft, clipNegative } = row;
@@ -371,7 +204,7 @@ export function PreprocessingPanel({
               const isInvalid = Boolean(errorText);
               const hint = parameter ? parameterBoundsHint(parameter) : "";
               const unitText = parameter === "value" ? intensityUnitForStep(index) : spatialUnit;
-              const collapsedSummary = isInvalid ? "Invalid" : formatCollapsedSummary(row, spatialUnit);
+              const collapsedSummary = isInvalid ? "Invalid" : formatProcessingStep(row, spatialUnit);
               const toggleAriaLabel =
                 !isSelected && collapsedSummary
                   ? `${formatStepIndex(index)} ${label}, ${collapsedSummary}`
@@ -501,7 +334,7 @@ export function PreprocessingPanel({
                       )}
 
                       <div className="preprocess-step-footer">
-                        <div className="preprocess-step-actions">
+                        {rows.length > 1 && <div className="preprocess-step-actions">
                           <button
                             type="button"
                             className="preprocess-step-action"
@@ -524,7 +357,7 @@ export function PreprocessingPanel({
                             <ArrowDown size={13} aria-hidden="true" />
                             <span>Down</span>
                           </button>
-                        </div>
+                        </div>}
                         <button
                           type="button"
                           className="preprocess-step-action preprocess-step-remove"
@@ -630,15 +463,21 @@ export function PreprocessingPanel({
           <button type="button" className="preprocess-preview-btn" disabled={restoreNumbers.disabled}
             onClick={restoreNumbers.onRestore}>Restore applied numbers</button>
         </div>}
-        <button
-          type="button"
-          className="preprocess-preview-btn"
-          disabled={previewDisabled}
-          onClick={onPreview}
-        >
-          <Scan size={14} aria-hidden="true" />
-          Preview selected crop
-        </button>
+        <div className="preprocess-actions">
+          <button
+            type="button"
+            className="preprocess-preview-btn"
+            disabled={previewDisabled}
+            onClick={onPreview}
+          >
+            <Scan size={14} aria-hidden="true" />
+            Preview recipe
+          </button>
+          {onKeepImage && rows.length > 0 && <button type="button" className="preprocess-preview-btn"
+            disabled={previewDisabled}
+            title="Save the filtered region locally without segmenting or changing the original"
+            onClick={onKeepImage}>Keep processed image</button>}
+        </div>
       </div>
     </div>
   );

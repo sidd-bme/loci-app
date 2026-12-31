@@ -1,7 +1,7 @@
 import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchSelection, ResearchSnapshot, ResearchSource,
-  ResearchTissueImportPhase, ResearchTissueProfiles } from "../shared/research-contracts";
+  ResearchTissueImportPhase, ResearchTissueProfiles, ResearchTissueRequest as TissueRequest } from "../shared/research-contracts";
 import { sanitizeRendererError } from "./ContextHelp";
 import { SegmentationAllowanceControl } from "./SegmentationAllowanceControl";
 import "./TissueModelPanel.css";
@@ -13,13 +13,6 @@ const MAX_IMAGE_BYTES = 20 * 1024 ** 2;
 const GiB = 1024 ** 3;
 type ProfileEntry = ResearchTissueProfiles["profiles"][number];
 type LoadedProfile = ProfileEntry & { runtimeHash: string };
-type TissueRequest = {
-  source_id: string; source_sha256: string; series: number;
-  context_selection: ResearchSelection; output_selection: ResearchSelection;
-  profile_id: typeof PROFILE_ID; profile_contract_sha256: string; runtime_contract_sha256: string;
-  weights_sha256: string; rgb_policy: "puma-first-three-samples";
-  declared_stain: "hematoxylin-eosin"; working_bytes: number;
-};
 type TissuePreview = {
   preview_id: string; preview_hash: string; adopted: false; region_count: number;
   selected_class: 4; entity_type: "tissue-region"; output_selection: ResearchSelection;
@@ -72,7 +65,7 @@ export async function checkedProfile(value: unknown, profileId: typeof PROFILE_I
   return { ...entry, runtimeHash: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("") };
 }
 
-function sourceProblem(source: ResearchSource, selection: ResearchSelection): string | null {
+export function tissueSourceProblem(source: ResearchSource, selection: ResearchSelection): string | null {
   const d = source.metadata.dimensions;
   if (source.source_kind !== "native" || !["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "") ||
       d?.c !== 1 || d.s !== (source.metadata.sample_semantics === "RGBA" ? 4 : 3) ||
@@ -130,7 +123,7 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
   const [cancelPending, setCancelPending] = useState(false);
   const setup = useRef<Setup | null>(null), setupEpoch = useRef(0), operation = useRef(false), refreshEpoch = useRef(0);
   const mounted = useRef(true);
-  const problem = sourceProblem(source, selection);
+  const problem = tissueSourceProblem(source, selection);
   const d = source.metadata.dimensions;
   const extendedContract = profile?.extended_profile_contract_sha256;
   const allowanceContract = workingBytes > 8 * GiB ? extendedContract : profile?.profile.contract_sha256;
@@ -348,7 +341,7 @@ export function TissueModelPanel({ api, snapshot, source, selection, selectedRes
         <button type="button" disabled={disabled} onClick={() => onInspect(saved)}>Open result in workbench</button></div>
       {inspection?.key === inspectionKey && <figure className="tissue-model-preview"><img src={inspection.image} alt={modeTitle} /><figcaption>{modeTitle}, display only. {inspectionMode === "score" ? "Retained model score; not validated confidence." : inspection.basis}</figcaption></figure>}
       <p className="tissue-model-note">Region edits change only the derived compartment labels. Original tissue classes and epidermis scores remain retained.</p>
-      <div className="tissue-model-actions"><button type="button" disabled={disabled} onClick={() => onCorrect(saved)}>Correct compartment regions</button><button type="button" disabled={disabled} onClick={() => onReview(saved)}>Review &amp; export</button></div>
+      <div className="tissue-model-actions"><button type="button" disabled={disabled} onClick={() => onCorrect(saved)}>Correct compartment regions</button><button type="button" disabled={disabled} onClick={() => onReview(saved)}>Details &amp; export</button></div>
     </section>}
   </section>;
 }

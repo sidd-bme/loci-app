@@ -14,7 +14,8 @@ from PIL import Image, ImageChops
 EXAMPLES = (
     Path(__file__).resolve().parents[2] / "desktop/src/renderer/model-zoo/examples"
 )
-MICROSAM_IDS = {"micro-sam-vit-b-lm", "micro-sam-vit-l-lm", "micro-sam-vit-t-lm"}
+MICROSAM_EM_IDS = {f"micro-sam-vit-{letter}-em-organelles" for letter in "tbl"}
+MICROSAM_IDS = {"micro-sam-vit-b-lm", "micro-sam-vit-l-lm", "micro-sam-vit-t-lm", *MICROSAM_EM_IDS}
 PROFILE_IDS = {
     "cellpose-sam",
     "cellpose-sam-v2",
@@ -106,14 +107,24 @@ def render_thumbnail(
 
 
 def verify_microsam_source(directory: Path, credit: dict) -> None:
+    em = directory.name in MICROSAM_EM_IDS
+    profile = "micro-sam-vit-b-em-organelles" if em else "micro-sam-vit-b-lm"
+    source_path = EXAMPLES / profile / "source.png"
+    if em:
+        assert credit["rawData"]["sharedSourceProfile"] == profile
+        assert file_sha256(source_path) == credit["rawData"]["sharedSourcePngSha256"]
     with (
-        Image.open(EXAMPLES / "micro-sam-vit-b-lm" / "source.png") as source,
+        Image.open(source_path) as source,
         Image.open(directory / "original.webp") as display,
     ):
         raw = np.asarray(source)
-        assert raw.dtype == np.uint16 and raw.shape == (1020, 1360)
+        if em:
+            assert raw.dtype == np.uint8 and raw.shape == (1080, 1440)
+            assert credit["cropAndIntensity"]["intensityWindow"]["maxValue"] == 255
+        else:
+            assert raw.dtype == np.uint16 and raw.shape == (1020, 1360)
         assert (
-            hashlib.sha256(raw.astype("<u2", copy=False).tobytes()).hexdigest()
+            hashlib.sha256(raw.astype("u1" if em else "<u2", copy=False).tobytes()).hexdigest()
             == credit["rawData"]["nativePlaneArraySha256"]
         )
         max_value = credit["cropAndIntensity"]["intensityWindow"]["maxValue"]
@@ -132,7 +143,8 @@ def import_microsam_prediction(directory: Path, reference: Path) -> None:
     verify_microsam_source(directory, credit)
     assert file_sha256(reference) == credit["rawData"]["upstreamPromptMaskNpySha256"]
     batch = np.load(reference, allow_pickle=False)
-    assert batch.dtype == np.uint8 and batch.shape == (1, 1, 1, 1020, 1360)
+    shape = (1080, 1440) if directory.name in MICROSAM_EM_IDS else (1020, 1360)
+    assert batch.dtype == np.uint8 and batch.shape == (1, 1, 1, *shape)
     labels = batch[0, 0, 0]
     assert np.unique(labels).tolist() == [0, 1]
     assert (

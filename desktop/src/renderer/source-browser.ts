@@ -38,15 +38,22 @@ export type SourceBrowserImage = {
   kind: "image"; id: string; label: string; path: string; source: ResearchSource;
 };
 
-function location(source: ResearchSource) {
+function displayLocation(source: ResearchSource) {
   const value = source.browser_location;
   // Consume only the explicit public DTO; never reconstruct a filesystem path.
   if (!value || !value.relative_path || value.relative_path.includes("\\") ||
     value.relative_path.split("/").some(part => !part || part === "." || part === "..")) return null;
+  // The directory entry is shared by all fields of an acquisition. Use the
+  // stored series for display and search without changing its file locator.
+  const { format, selected_series: series } = source.metadata;
+  if ((format === "LIF" || format === "CZI") && series !== undefined && Number.isInteger(series) && series >= 0) {
+    const suffix = ` (series ${series + 1})`;
+    if (!value.relative_path.endsWith(suffix)) return { ...value, relative_path: value.relative_path + suffix };
+  }
   return value;
 }
 
-type BrowserIndex = { rootLabels: Map<string, string>; paths: Map<string, string> };
+type BrowserIndex = { rootLabels: Map<string, string>; paths: Map<string, string>; choices: Map<string, string> };
 const indexes = new WeakMap<readonly ResearchSource[], BrowserIndex>();
 
 /** One index per immutable source snapshot; rendering/search never rescan roots per leaf. */
@@ -54,8 +61,10 @@ export function sourceBrowserIndex(sources: readonly ResearchSource[]): BrowserI
   const cached = indexes.get(sources);
   if (cached) return cached;
   const byName = new Map<string, Set<string>>();
+  const totals = new Map<string, number>();
   for (const source of sources) {
-    const root = location(source)?.root;
+    totals.set(source.name, (totals.get(source.name) ?? 0) + 1);
+    const root = displayLocation(source)?.root;
     if (root) { if (!byName.has(root.name)) byName.set(root.name, new Set()); byName.get(root.name)!.add(root.id); }
   }
   const rootLabels = new Map<string, string>();
@@ -67,17 +76,25 @@ export function sourceBrowserIndex(sources: readonly ResearchSource[]): BrowserI
       rootLabels.set(id, peers.length > 1 ? `${name}, ${id.slice(0, length)}` : name);
     });
   }
-  const paths = new Map<string, string>();
+  const paths = new Map<string, string>(), choices = new Map<string, string>(), ordinals = new Map<string, number>();
   for (const source of sources) {
-    const value = location(source);
+    const n = (ordinals.get(source.name) ?? 0) + 1;
+    ordinals.set(source.name, n);
+    choices.set(source.id, totals.get(source.name)! > 1 ? `${source.name}, Image ${n}` : source.name);
+    const value = displayLocation(source);
     const label = value?.root ? rootLabels.get(value.root.id) : null;
     paths.set(source.id, value ? `${label ? label + "/" : ""}${value.relative_path}` : source.name);
   }
-  const result = { rootLabels, paths }; indexes.set(sources, result); return result;
+  const result = { rootLabels, paths, choices }; indexes.set(sources, result); return result;
+}
+
+/** Short labels in image choosers follow the working list even when result rows are sorted differently. */
+export function sourceChoiceLabel(sources: readonly ResearchSource[], id: string): string {
+  return sourceBrowserIndex(sources).choices.get(id) ?? `Source ${id.slice(0, 8)}`;
 }
 
 export function sourceDisplayPath(source: ResearchSource, sources: readonly ResearchSource[] = []): string {
-  const value = location(source);
+  const value = displayLocation(source);
   if (!value) return source.name;
   return sourceBrowserIndex(sources).paths.get(source.id) ??
     `${value.root ? value.root.name + "/" : ""}${value.relative_path}`;
@@ -93,7 +110,7 @@ export function buildSourceBrowser(sources: readonly ResearchSource[]): SourceBr
   const folders = new Map<string, SourceBrowserFolder>();
   const index = sourceBrowserIndex(sources);
   for (const source of sources) {
-    const value = location(source);
+    const value = displayLocation(source);
     const parts = value?.relative_path.split("/") ?? [source.name];
     const root = value?.root;
     const namespace = root ? `root:${root.id}` : "relative";

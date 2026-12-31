@@ -8,6 +8,8 @@ import {
   CYTASSIST_CONTROL_CHARACTER as CONTROL_CHARACTER,
   CYTASSIST_MAX_ABS_COORDINATE,
   CYTASSIST_MAX_SPOTS_PER_SECTION,
+  checkedCountRef,
+  type CytAssistCountRef,
   exactKeys,
   isPlainRecord,
   requireBoundedCoordinate,
@@ -49,7 +51,14 @@ export interface CytAssistRegionDescriptor {
   region_sha256: string;
 }
 
+export interface CytAssistSavedCount extends CytAssistCountRef {
+  feature_id: string;
+  symbol: string | null;
+  label: string;
+}
+
 export interface CytAssistRegionsResponse {
+  saved_counts?: CytAssistSavedCount[];
   id: string;
   source_id: string;
   source_sha256: string;
@@ -59,6 +68,7 @@ export interface CytAssistRegionsResponse {
 }
 
 export interface CytAssistRegionRequest {
+  count_sha256?: string;
   id: string;
   feature_id: string;
   annotation_id: string;
@@ -95,7 +105,22 @@ export interface CytAssistRegionSpotRow {
   umi: number | null;
 }
 
+export interface CytAssistRegionInterpretation {
+  covered_positions: number;
+  occupied_in_tissue_spots: number;
+  excluded_off_tissue_positions: number;
+  raw_feature_umi: number;
+  region_library_umi: number;
+  mean_umi_per_in_tissue_spot: number | null;
+  compositional_per_10k_region: number | null;
+  compositional_basis: string;
+  calibrated_area_um2: null;
+  area_density_umi_per_um2: null;
+  area_density_basis: string;
+}
+
 export interface CytAssistRegionEvaluation {
+  count_sha256?: string;
   id: string;
   library_id: string;
   section_id: string;
@@ -109,17 +134,13 @@ export interface CytAssistRegionEvaluation {
   coordinate_mapping: string;
   region: CytAssistRegionDescriptor;
   summary: CytAssistRegionSummary | null;
+  interpretation?: CytAssistRegionInterpretation;
   rows: CytAssistRegionSpotRow[];
 }
 
-export interface CytAssistRegionExportRequest {
-  id: string;
+export interface CytAssistRegionExportRequest extends CytAssistRegionRequest {
   source_id: string;
   source_sha256: string;
-  feature_id: string;
-  annotation_id: string;
-  annotation_revision: number;
-  region_sha256: string;
 }
 
 export interface CytAssistRegionExportReceipt {
@@ -165,12 +186,14 @@ export function checkedCytAssistRegionsRequest(value: unknown): CytAssistRegions
 export function checkedCytAssistRegionRequest(value: unknown): CytAssistRegionRequest {
   if (
     !isPlainRecord(value) ||
-    !exactKeys(value, "annotation_id,annotation_revision,feature_id,id,region_sha256")
+    !exactKeys(value, "annotation_id,annotation_revision," +
+      ("count_sha256" in value ? "count_sha256," : "") + "feature_id,id,region_sha256")
   ) {
     throw new Error("Invalid CytAssist region query request.");
   }
   return {
     id: requireSectionId(value.id),
+    ...("count_sha256" in value ? { count_sha256: requireHex64(value.count_sha256, "saved count SHA-256") } : {}),
     feature_id: requireSafeToken(value.feature_id, "feature ID"),
     annotation_id: requireHex32(value.annotation_id, "region annotation ID"),
     annotation_revision: requirePositiveInt(
@@ -184,26 +207,14 @@ export function checkedCytAssistRegionRequest(value: unknown): CytAssistRegionRe
 export function checkedCytAssistRegionExportRequest(
   value: unknown,
 ): CytAssistRegionExportRequest {
-  if (
-    !isPlainRecord(value) ||
-    !exactKeys(
-      value,
-      "annotation_id,annotation_revision,feature_id,id,region_sha256,source_id,source_sha256",
-    )
-  ) {
+  if (!isPlainRecord(value)) {
     throw new Error("Provide only the verified section, feature, and region provenance.");
   }
+  const { source_id, source_sha256, ...request } = value;
   return {
-    id: requireSectionId(value.id),
-    source_id: requireHex32(value.source_id, "registered H&E source ID"),
-    source_sha256: requireHex64(value.source_sha256, "registered H&E source SHA-256"),
-    feature_id: requireSafeToken(value.feature_id, "feature ID"),
-    annotation_id: requireHex32(value.annotation_id, "region annotation ID"),
-    annotation_revision: requirePositiveInt(
-      value.annotation_revision,
-      "Choose a positive integer source annotation revision.",
-    ),
-    region_sha256: requireHex64(value.region_sha256, "region provenance SHA-256"),
+    ...checkedCytAssistRegionRequest(request),
+    source_id: requireHex32(source_id, "registered H&E source ID"),
+    source_sha256: requireHex64(source_sha256, "registered H&E source SHA-256"),
   };
 }
 
@@ -319,6 +330,23 @@ export function checkedCytAssistRegionsResponse(
     seen.add(desc.annotation_id);
     return desc;
   });
+  let saved_counts: CytAssistSavedCount[] | undefined;
+  if ("saved_counts" in value) {
+    if (!Array.isArray(value.saved_counts)) throw new Error("Invalid saved count list.");
+    const hashes = new Set<string>();
+    saved_counts = value.saved_counts.map((item) => {
+      if (!isPlainRecord(item)) throw new Error("Invalid saved count.");
+      const { feature_id, symbol, label, ...reference } = item;
+      const ref = checkedCountRef(reference);
+      if (hashes.has(ref.count_sha256) || typeof label !== "string" ||
+          label.length > 120 || CONTROL_CHARACTER.test(label) ||
+          (symbol !== null && (typeof symbol !== "string" || symbol.length > 256 || CONTROL_CHARACTER.test(symbol)))) {
+        throw new Error("Invalid or duplicate saved count.");
+      }
+      hashes.add(ref.count_sha256);
+      return { ...ref, feature_id: requireSafeToken(feature_id, "feature ID"), symbol, label };
+    });
+  }
   return {
     id,
     source_id,
@@ -326,6 +354,7 @@ export function checkedCytAssistRegionsResponse(
     annotation_revision,
     coordinate_space: "level0-pixel-edges",
     regions,
+    ...(saved_counts ? { saved_counts } : {}),
   };
 }
 
@@ -441,9 +470,13 @@ export function checkedCytAssistRegionEvaluation(
   if (region.annotation_id !== expected.annotation_id || region.region_sha256 !== expected.region_sha256) {
     throw new Error("The CytAssist region response did not match the requested annotation identity.");
   }
+  const count_sha256 = "count_sha256" in value ? requireHex64(value.count_sha256, "count SHA-256") : undefined;
+  if (expected.count_sha256 && (value.state !== "measured" || count_sha256 !== expected.count_sha256)) {
+    throw new Error("The returned count differs from the saved count.");
+  }
   if (value.state === "missing_feature") {
     if (
-      value.summary !== null ||
+      count_sha256 || value.summary !== null ||
       !Array.isArray(value.rows) ||
       value.rows.length !== 0
     ) {
@@ -518,9 +551,61 @@ export function checkedCytAssistRegionEvaluation(
     summary.not_selected_count !==
       summary.not_selected_in_tissue_count + summary.not_selected_excluded_count ||
     summary.position_count !== summary.selected_position_count + summary.not_selected_count ||
-    rows.length !== summary.selected_position_count
+    rows.length !== summary.selected_position_count ||
+    rows.filter((row) => row.umi === 0).length !== summary.zero_spots ||
+    rows.filter((row) => row.umi === null).length !== summary.selected_excluded_count ||
+    rows.reduce((total, row) => total + (row.umi ?? 0), 0) !== summary.total_umi
   ) {
     throw new Error("The CytAssist region summary counts are internally inconsistent.");
+  }
+
+  let interpretation: CytAssistRegionInterpretation | undefined;
+  if (value.interpretation !== undefined) {
+    const raw = value.interpretation;
+    if (!isPlainRecord(raw)) {
+      throw new Error("Invalid CytAssist region interpretation summary.");
+    }
+    const covered_positions = requireNonNegativeInt(raw.covered_positions, "Invalid covered_positions.");
+    const occupied_in_tissue_spots = requireNonNegativeInt(
+      raw.occupied_in_tissue_spots,
+      "Invalid occupied_in_tissue_spots.",
+    );
+    const excluded_off_tissue_positions = requireNonNegativeInt(
+      raw.excluded_off_tissue_positions,
+      "Invalid excluded_off_tissue_positions.",
+    );
+    const raw_feature_umi = requireNonNegativeInt(raw.raw_feature_umi, "Invalid raw_feature_umi.");
+    const region_library_umi = requireNonNegativeInt(raw.region_library_umi, "Invalid region_library_umi.");
+    const mean = raw.mean_umi_per_in_tissue_spot;
+    const per10k = raw.compositional_per_10k_region;
+    if (
+      covered_positions !== summary.selected_position_count ||
+      occupied_in_tissue_spots !== summary.selected_in_tissue_count ||
+      excluded_off_tissue_positions !== summary.selected_excluded_count ||
+      raw_feature_umi !== summary.total_umi ||
+      region_library_umi < raw_feature_umi ||
+      (occupied_in_tissue_spots === 0 ? mean !== null : typeof mean !== "number" || !Number.isFinite(mean) || mean < 0) ||
+      (region_library_umi === 0 ? per10k !== null : typeof per10k !== "number" || !Number.isFinite(per10k) || per10k < 0) ||
+      raw.calibrated_area_um2 !== null ||
+      raw.area_density_umi_per_um2 !== null ||
+      typeof raw.compositional_basis !== "string" ||
+      typeof raw.area_density_basis !== "string"
+    ) {
+      throw new Error("CytAssist region interpretation summary disagrees with verified counts.");
+    }
+    interpretation = {
+      covered_positions,
+      occupied_in_tissue_spots,
+      excluded_off_tissue_positions,
+      raw_feature_umi,
+      region_library_umi,
+      mean_umi_per_in_tissue_spot: mean as number | null,
+      compositional_per_10k_region: per10k as number | null,
+      compositional_basis: raw.compositional_basis,
+      calibrated_area_um2: null,
+      area_density_umi_per_um2: null,
+      area_density_basis: raw.area_density_basis,
+    };
   }
 
   return {
@@ -533,10 +618,12 @@ export function checkedCytAssistRegionEvaluation(
     feature_id,
     symbol,
     state: "measured",
+    ...(count_sha256 ? { count_sha256 } : {}),
     inclusion_rule: CYTASSIST_REGION_INCLUSION_RULE,
     coordinate_mapping,
     region,
     summary,
+    ...(interpretation ? { interpretation } : {}),
     rows,
   };
 }

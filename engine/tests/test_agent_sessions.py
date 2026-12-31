@@ -199,6 +199,30 @@ def test_real_mcp_stdio_session_presence_heartbeat_and_clean_disconnect(tmp_path
     assert activity(connected_cursor)["snapshot"]["agent_sessions"]["status"] == "disconnected"
 
 
+def test_approval_distinguishes_opposite_foregrounds_at_the_same_threshold(tmp_path):
+    from loci_engine.agent_sessions import _extract_binding
+
+    workbench, _, request = make_study(tmp_path)
+    original = request["recipe"]["segmentation"]
+    for settings, expected in [
+        (original, {"method": "components", "threshold": 50, "polarity": "bright"}),
+        ({**original, "polarity": "dark"}, {**original, "polarity": "dark"}),
+        (
+            {"exclude_border": True},
+            {
+                "method": "components",
+                "threshold": "otsu",
+                "polarity": "bright",
+                "exclude_border": True,
+            },
+        ),
+    ]:
+        submitted = {**request, "recipe": {**request["recipe"], "segmentation": settings}}
+        binding = _extract_binding(workbench, "submit_recipe", submitted)
+        assert binding["parameters_summary"]["segmentation"] == expected
+    assert "polarity" not in original
+
+
 def test_modern_stdio_calls_own_jobs_and_reconnect_keeps_exact_ownership(tmp_path):
     workbench, _, request = make_study(tmp_path)
     bundle = tmp_path / "access"
@@ -551,6 +575,77 @@ def test_grant_expiry_reconciles_live_clients_and_unconsumed_approvals(
     assert wb.project.review_state(result["id"]) is None and path.is_file()
     events = wb.snapshot()["agent_sessions"]["events"]
     assert sum(event["kind"] == "policy_expired" for event in events) == 1
+
+
+def test_live_mcp_reuses_validated_study_but_rechecks_authority_and_identity(tmp_path, monkeypatch):
+    from loci_engine.agent_sessions import heartbeat_session, record_agent_activity
+    from loci_engine.research_project import ResearchProject, canonical_json
+
+    policy, wb, _, _, request, _, _ = session_fixture(tmp_path)
+    sid = start_session(wb.project, policy)["session_id"]
+    agent = PolicyAgent(policy, session_id=sid)
+    original = ResearchProject.__init__
+    opens = []
+
+    def track(self, path):
+        opens.append(path)
+        original(self, path)
+
+    monkeypatch.setattr(ResearchProject, "__init__", track)
+    source = {"source_id": request["source_id"]}
+    for _ in range(2):
+        reply = agent.inspect_source(**source)
+        assert reply["verified"]
+        record_agent_activity(agent, "inspect_source", source, {"structuredContent": reply})
+    assert len(opens) == 1
+    control_agent_session(wb, {"action": "pause_session", "policy_sha256": policy.content_sha256})
+    with pytest.raises(AgentSessionApprovalError, match="paused"):
+        agent.inspect_source(**source)
+    # Even a lifecycle-only write must refuse a different project in the same folder.
+    with wb.project.connection() as conn:
+        meta = {**wb.project.meta, "project_id": "7" * 32}
+        conn.execute("UPDATE metadata SET value=? WHERE key='project'", (canonical_json(meta),))
+    with pytest.raises(ValueError, match="identity"):
+        heartbeat_session(agent._session_project, sid, write_timeout=0)
+    with pytest.raises(PermissionError, match="identity"):
+        agent.inspect_source(**source)
+
+
+def test_save_as_retains_history_but_cannot_control_an_original_grant(tmp_path):
+    from loci_engine.research_session import clone_study
+
+    policy, workbench, result, path, _, _, _ = session_fixture(
+        tmp_path, permission_mode="ask_approval"
+    )
+    started = start_session(workbench.project, policy)
+    agent = PolicyAgent(policy, session_id=started["session_id"], approval_wait_seconds=0)
+    with pytest.raises(AgentSessionApprovalError):
+        agent.review_result(decision(result))
+    copied = Workbench(clone_study(workbench.project, tmp_path / "Cloned.loci-study"))
+    try:
+        state = copied.snapshot()["agent_sessions"]
+        assert state["policies"][0]["revoked"]
+        assert state["sessions"][0]["state"] == "disconnected"
+        assert state["approvals"][0]["state"] == "cancelled"
+        assert state["events"]
+        # Older saved copies contain the original registration, including its path.
+        key = "agent-policy:" + policy.content_sha256
+        with workbench.project.connection() as source, copied.project.connection() as target:
+            record = source.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+            target.execute("UPDATE metadata SET value=? WHERE key=?", (record[0], key))
+        reconcile_agent_sessions(copied.project)
+        assert copied.snapshot()["agent_sessions"]["policies"][0]["revoked"]
+        control_agent_session(
+            copied, {"action": "revoke_policy", "policy_sha256": policy.content_sha256}
+        )
+        assert path.is_file()
+        policy.recheck()
+        original = workbench.snapshot()["agent_sessions"]
+        assert not original["policies"][0]["revoked"]
+        assert original["approvals"][0]["state"] == "pending"
+    finally:
+        copied.close()
+        workbench.close()
 
 
 def test_session_pause_resume_and_policy_revocation(tmp_path):

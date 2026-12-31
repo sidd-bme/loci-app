@@ -2,7 +2,7 @@
 
 ## Build identity and verification
 
-The [published downloads](RELEASE_STATUS.md) include the recommended Mac beta 3 (build 96), the Mac Preview (build 99) and Windows beta 5 (build 116). The Mac apps are ad-hoc signed and unnotarized. The Windows installer is unsigned. A build from the current source can include features beyond those downloads.
+The [published downloads](RELEASE_STATUS.md) include Apple silicon previews, a Windows Store link and earlier standalone downloads. The Mac apps are ad-hoc signed and unnotarized. The standalone Windows installer is unsigned. A build from the current source can include features beyond those downloads.
 
 Record the source
 commit/tree, working-tree changes, Node/Python versions, lockfile identities,
@@ -72,22 +72,14 @@ These minimal development profiles can remove other optional extras from a share
 virtual environment. For the full Apple silicon macOS worker, run
 `uv sync --python 3.12 --frozen --extra dev --extra bundle --extra cellpose --extra onnx --extra livecell`
 from `engine/`. Windows uses the separate profile in [build-engine.ps1](../scripts/build-engine.ps1).
-For each platform, retain the same extras on subsequent `uv run` commands. On memory-constrained
-hosts, use `npx vitest run --maxWorkers=1` for desktop tests and keep heavy suites
-and packaged QA sequential.
+For each platform, retain the same extras on subsequent `uv run` commands. Coordinate environment
+changes with the other editor. On the shared 8 GB Mac, set `VITEST_MAX_WORKERS=1`
+for desktop checks and keep heavy suites and packaged QA sequential.
 
 Node 24 and Python 3.11-3.13 are supported development baselines. The checked-in
 `engine/.python-version` pins reproducible engine and bundle work to Python 3.12. Source
 images are opened through the native picker and are never copied into the
 repository.
-
-## Human CLI and policy-bound MCP
-
-The frozen worker includes the human `--cli` command surface and the separate
-policy-bound MCP stdio server. See the [CLI guide](CLI.md) for source and packaged
-invocation, terminal launchers and machine output, and [agent access](AGENT_ACCESS.md)
-for explicit grants and revocation. A CLI smoke check does not qualify MCP client
-interoperability; retain separate protocol and packaged-worker evidence.
 
 ## Modular development build
 
@@ -115,7 +107,9 @@ Loci verifies an installed tree and probes its inventory before selecting the ex
 
 For matched worker checks, run the [comparison driver](../scripts/qa/compare_worker_profiles.py) from the Python 3.12 bundle environment. Use only trusted local build outputs. The driver compares compiled application code, a synthetic two-channel OME-TIFF, raw measurements, pixel labels and first-tile RGB. Its size projection uses a replacement worker. Measure both signed bundles separately for actual installed sizes. Health and first-tile timing use separate processes. These timings do not measure interactive latency.
 
-The [packaged setup journey](../desktop/tests/modular-setup.qa.mjs) requires a named secondary iPad display, an isolated output directory and the matching local pack. See the script for environment variables. It simulates native pickers, blocks network requests, verifies skip and setup independently and checks model persistence after worker activation. Other packaged journeys use disposable profiles with `LOCI_QA_SKIP_SETUP=1` to begin at the launcher. This option never persists a choice.
+The [packaged setup journey](../desktop/tests/modular-setup.qa.mjs) uses an isolated output directory and a matching local pack. On Mac, name the secondary iPad display. See the script for the Windows display requirements and environment variables. The test simulates native pickers, blocks network requests and verifies skip and setup independently.
+
+On both platforms, the test moves the optional executable out of a disposable profile while Loci is closed. It checks fallback to core, cancels a repair, retries from cache and verifies the replacement after restart. It then disables and removes that worker, clears the cache and reopens the imported model. The original damaged folder must survive these actions. Other packaged journeys use disposable profiles with `LOCI_QA_SKIP_SETUP=1` to begin at the launcher. This option never persists a choice.
 
 ### Cell training and guided Compute
 
@@ -239,28 +233,6 @@ profile verifies its own exact size and SHA-256 identity and rejects the other
 checkpoint. The explicit native download control uses pinned upstream artifacts
 and the same atomic importer. Building the application never retrieves either artifact.
 
-The StarDist 2D and Tapenade workflows use a shared optional Apple silicon
-CPU environment. Their installer reads the pinned wheel manifest from the
-worker, verifies publisher downloads, and installs outside the application
-bundle. Each model has a separate verified checkpoint. InstanSeg uses the
-bundled PyTorch and torchvision runtime and retrieves its model ZIP only on
-explicit setup. Preserve the Torch and torchvision distribution metadata
-in the frozen worker so the runtime check can verify installed versions.
-See the [StarDist setup guide](../scripts/optional/TAPENADE.md) and
-[Model Zoo](MODEL_LIBRARY.md).
-
-PlantSeg ovule inference uses the bundled PyTorch runtime and an optional
-Multicut decoder installed separately on Apple silicon. The worker freezer
-includes the exact decoder worker source and wheel manifest. The packaged
-PlantSeg driver takes its N590 reference bundle, prepared OME-TIFF and Python
-interpreter from `LOCI_QA_PLANTSEG_REFERENCE`, `LOCI_QA_PLANTSEG_CONTEXT`
-and `LOCI_QA_PLANTSEG_PYTHON`. These fixtures include the independent
-reference label TIFF and must be supplied locally. Use `--managed-install`
-to exercise the managed setup or set `LOCI_QA_PLANTSEG_RUNTIME` for the
-local environment route. Use `--fixture-preflight` to verify inputs without
-launching Loci. [Decoder setup](../scripts/optional/PLANTSEG_MULTICUT.md) ·
-[PlantSeg QA driver](../desktop/tests/plantseg-native.qa.mjs)
-
 Every `package` and `make` command resolves `engine/dist/loci-engine` by
 default, verifies that the platform worker executable exists (and is executable
 on macOS/Linux), copies it into the bundle, and verifies the copied worker
@@ -298,12 +270,9 @@ codesign -d --entitlements :- \
 
 This is not a distributable trust signature: it has no Apple Developer team,
 trusted timestamp, notarization ticket, or Gatekeeper assurance on another
-Mac. Trusted public distribution requires a separate release configuration with an
+Mac. Public distribution requires a separate release configuration with an
 Apple Developer ID, hardened runtime, secure timestamping, notarization,
 stapling, installer QA, and an explicit product licence.
-
-An explicitly approved, ad-hoc [Mac Preview](RELEASE_STATUS.md) must be labelled
-as unnotarized. Never present it as passing the trusted distribution gate.
 
 The packaged app contains Loci's Apache-2.0 `LICENSE` and `NOTICE`, the
 third-party notice summary, and Electron and Chromium licence texts under
@@ -328,12 +297,6 @@ npm ci
 npm run make:windows:local
 ```
 
-If NuGet reports that a path is too long, open a fresh PowerShell window for
-packaging. Point `TEMP` and `TMP` at a short, writable directory you control
-(for example, `D:\tmp`) and `SQUIRREL_TEMP` at a subdirectory such as
-`D:\tmp\sq`. Rerun `npm run make:windows:local` from `desktop`, then close
-that window so installed-app qualification uses your normal user profile.
-
 The explicit local command creates an unpacked app under
 `desktop/out/local-unsigned/Loci-win32-x64/`, a Squirrel.Windows Setup executable,
 full NuGet package, and `RELEASES` file under
@@ -354,15 +317,14 @@ present, but both official checkpoints remain separately provisioned and are
 never retrieved by the build.
 
 These Windows artifacts are unsigned. The workflow creates test builds and
-does not publish a GitHub Release. Direct installation uses an unsigned
-installer. Test installation, upgrade, uninstall and the application
+does not publish a GitHub Release. For direct distribution, the owner chose an
+unsigned installer. Test installation, upgrade, uninstall and the application
 journeys on the exact release candidate. Publish the SHA-256, evidence, rollback
 instructions and **unsigned publisher** notice beside the download. Windows may
 warn or block installation. A checksum verifies the file against the published
 digest and cannot establish publisher trust. Keep Windows protections enabled.
-Include the matching OpenSlide source archive described below.
 
-A [certified Microsoft Store MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
+A future [certified Microsoft Store MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
 can receive Microsoft's signature after publisher registration and certification.
 That signature does not cover a separate GitHub Setup EXE. A qualifying open
 source project can also apply to the [SignPath Foundation](https://signpath.org/terms)
@@ -426,6 +388,12 @@ publication checks directory identity and rejects junctions and existing outputs
 cd engine && uv run ruff check . && uv run pytest
 cd ../desktop && npm audit && npm run check
 ```
+
+For the core, agent and compute packaged QA scripts, `LOCI_QA_BACKGROUND=1`
+makes the owned test window non-focusable and hides it after launch. Use it when
+other desktop input interferes with automated fields. The real packaged renderer, native IPC,
+UI assertions and screenshots remain in use; the receipt records this mode.
+This does not replace a researcher walkthrough.
 
 Always test the packaged artifact as well as development mode. In particular,
 verify worker startup, file pickers, export permissions, Retina rendering,
@@ -515,8 +483,7 @@ The expected count is fixture- and profile-specific; it is a regression
 assertion, not biological ground truth. Cellpose packaged QA currently allows
 up to 420 seconds for an analysis, but observed cold MPS runs can vary widely
 and have sometimes exceeded that limit. Treat a passing run as functional
-evidence, not resolution of the open performance gate documented in
-[release status](RELEASE_STATUS.md).
+evidence, not resolution of the performance limit.
 
 The perinuclear regression creates an explicit synthetic two-channel source and
 uses visible packaged controls for segmentation, raw-signal rings, QC, simulated
@@ -535,32 +502,288 @@ file with `source_commit`, `executable_sha256`, `asar_sha256` and `worker_sha256
 This is automated synthetic software QA, including a simulated GUI review gate,
 and does not supply human scientific approval or biological qualification.
 
-## Verify CytAssist spatial expression and saved Cells access
+## Check a public instrument study
 
-Use the 10x Genomics Mouse Brain Coronal Section FFPE datasets, analyzed with
-Space Ranger 2.0.0 and licensed under CC BY 4.0. In an external fixture directory,
-put the publisher's filtered feature-barcode H5 and extracted `spatial/` folder
-in each of `section-1/` and `section-2/`. [Section 1](https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-1-ffpe-2-standard) ·
-[Section 2](https://www.10xgenomics.com/datasets/mouse-brain-coronal-section-2-ffpe-2-standard) ·
-[Space Ranger spatial outputs](https://www.10xgenomics.com/support/software/space-ranger/2.1/analysis/outputs/spatial-outputs)
+Use a fresh output folder outside Git. Supply local, unmodified public files
+in one folder under these exact names. The test checks every SHA-256 before
+opening the app. Obtain the files separately under their upstream terms.
 
-Run from the repository root. Set absolute paths for `LOCI_QA_CYTASSIST_ROOT`,
-`LOCI_QA_REFERENCE_PYTHON` (with h5py, NumPy and SciPy) and
-`LOCI_QA_OUTPUT_ROOT` (outside the fixture directory). Run
-`node desktop/tests/cytassist-spots.qa.mjs --prepare-only` for the independent
-fixture readback. For the packaged macOS journey, add `LOCI_PACKAGED_APP` and the
-full `LOCI_QA_SOURCE_COMMIT` for that app, then omit `--prepare-only`. The
-packaged driver exercises cancellation and folder relink on isolated copies.
-Set `LOCI_QA_CYTASSIST_REGIONS=1` to also check annotation membership and the
-JSON export against the independent spot values. [Source resource checks](CYTASSIST_RESOURCES.md)
+| File | Source |
+| --- | --- |
+| `spectra.tsv` | [Tromsø DNA, spectral blocks](https://raw.githubusercontent.com/lukaseamus/kelps-vs-urchins/d6d416b2fc38e1a334ba4bcbda2c9b490413915e/Microbes/DNA/Archive/NanodropOne_AZY2331910/Troms%C3%B8%20DNA.tsv) |
+| `summary.tsv` | [Matching concentration report](https://raw.githubusercontent.com/lukaseamus/kelps-vs-urchins/d6d416b2fc38e1a334ba4bcbda2c9b490413915e/Microbes/DNA/Archive/NanodropOne_AZY2331910/Concentration.tsv) |
+| `condensed.csv` | [Minute-only concentration report](https://raw.githubusercontent.com/lukaseamus/kelps-vs-urchins/d6d416b2fc38e1a334ba4bcbda2c9b490413915e/Microbes/DNA/Concentration.csv) |
+| `example.tsv` | [nanodRop reference export](https://raw.githubusercontent.com/beabock/nanodRop/d50885831edf949e23e605ef304f84b242d26362/inst/extdata/nanodrop_example.tsv) |
 
-The separate saved Cells journey uses `node desktop/tests/experiment-observations.qa.mjs`
-with `LOCI_QA_BBBC039_TRAINING` pointing to the public BBBC039 training fixture.
-Use `--check-export` for Python and R/jsonlite readback and `--check-assistant` for
-the generated Codex MCP stdio grant checks after cold reopen. Set
-`LOCI_QA_MCP_PYTHON` to an absolute Python interpreter path with the MCP SDK if
-the reference interpreter lacks it. Use the same packaged app, source commit
-and output environment variables.
+Use the [BBBC039](https://bbbc.broadinstitute.org/BBBC039) field
+`IXMtest_A18_s1_w1BFDF1C94-9C1F-4F5F-BBC1-05196333B1BF.tif` as
+`FIELD`. It is an unrelated specimen used to check the transition to
+an image workspace. No sample association is inferred.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_SPECTRA="$EXPORTS" LOCI_QA_AGENT_FIELD="$FIELD" \
+LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/instrument.qa.mjs
+```
+
+The walkthrough exercises the summary, a long single export, a rejected
+ambiguous pair, an exact 21-reading pair, table and plot selection, zoom,
+study recovery, changed-file rejection and relink on disposable copies.
+It checks both the original and a deliberately altered comparison, confirms
+that replay leaves the newer selection intact and cross-checks the ZIP with
+the packaged CLI. The application runs locally. Only the file pickers are
+substituted. Inspect the saved window captures and `receipt.json`.
+
+For an independent numerical check, read the raw TSVs without using Loci.
+At 260 nm, spectrum lines 95 and 372 hold 0.052 and 0.050. On the first
+reading the exported 280 nm absorbance is 0.019, giving 0.052 / 0.019.
+The reported A260/A280 is 2.673. Keep both values. A visible value in the
+instrument report can differ from a ratio of already rounded readings.
+
+## Check a public plate study
+
+Place the following unmodified Allotropy examples in `PLATES`. The harness
+checks each file digest and works on disposable copies. These examples
+exercise reader compatibility. Sample origin and assay performance are
+unverified.
+
+| File | Public example |
+| --- | --- |
+| `kinetic.txt` | [Gen5 kinetic absorbance](https://raw.githubusercontent.com/Benchling-Open-Source/allotropy/c33d5d0fb92c5198e80baa14877bb47245a7b679/tests/parsers/agilent_gen5/testdata/absorbance/Kinetic_Analysis_Mean_Slope_and_Standard_Curve_tab.txt) |
+| `absorbance.csv` | [Kaleido 450 nm](https://raw.githubusercontent.com/Benchling-Open-Source/allotropy/c33d5d0fb92c5198e80baa14877bb47245a7b679/tests/parsers/revvity_kaleido/testdata/absorbance/absorbance_endpoint_single_plate_example_01.csv) |
+| `fluorescence.csv` | [EnSight 485/535 nm](https://raw.githubusercontent.com/Benchling-Open-Source/allotropy/c33d5d0fb92c5198e80baa14877bb47245a7b679/tests/parsers/revvity_kaleido/testdata/fluorescence/fluorescence_endpoint_single_plate_example_01.csv) |
+
+Use a new output directory outside the checkout. Run from the project root.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_PLATES="$PLATES" LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/plate-reader.qa.mjs
+python3 scripts/qa/plate_readback.py "$RUN"
+python3 -m scripts.qa.well_group_readback "$RUN" --differences
+python3 -m scripts.qa.plate_snapshot_readback "$RUN"
+```
+
+Check B3 and A3 at 150 seconds against line 50, columns 17 and 5.
+The printed values are 0.144 and 0.135. There are 13 recorded rounds
+at 150-second intervals. The protocol specifies 61 at 30-second intervals.
+Check H12 against line 14, column 13 on the 96-well endpoint and P24
+against line 26, column 25 on the 384-well endpoint. The latter has
+a reversed dimension declaration.
+
+The independent reader uses the original delimited values and the ZIPs
+from both desktop and CLI. It checks every measurement, source locator,
+plate SVG and the 384 displayed well colours. The moved kinetic source
+advances the saved revision. Check reproduction of the original archive
+against its receipt and the new export against the new revision.
+
+The group check recreates every summary from the printed values using
+decimal arithmetic. It checks A3, B3 and C3 alongside A3 and B3 alone,
+then A4 and B4 as a second group. At 150 s the first three values are
+0.135, 0.144 and 0.143. Leaving C3 out moves the mean from 0.140666…
+to 0.1395. The second group mean is 0.14. Subtracting it gives 1/1500
+for all wells and −0.0005 for the kept set. Check both directions, including
+the sign change at the 384-well endpoint. These are test selections without
+a biological interpretation. Reopen the saved views and earlier archives.
+Check that the source values, all 45 summary rows and 30 difference rows
+match independent calculations. Desktop and CLI archives must match.
+
+## Check interval measurements
+
+Use the same `PLATES` directory and a fresh `RUN` for the Gen5 file.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_PLATES="$PLATES" LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/plate-interval.qa.mjs
+python3 -B -m scripts.qa.plate_interval_readback "$RUN"
+```
+
+The [interval journey](USING_LOCI.md#measure-a-plate-interval) checks
+that zooming beyond the measured rounds leaves the interval fixed.
+At 900 s, follow A3 (0.568) to line 55, column 5. Check both sort
+directions in unit tests and both leading wells in the packaged app.
+After a cold reopen and replay, independently verify all 96 wells
+against 576 original cells using elapsed-time weights and exact rational
+arithmetic. Compare the entire archive with the packaged CLI export.
+
+The numerical rule follows [Matthews et al., Appendix II](https://www.medcalc.org/download/pdf/Matthews_et_al_BMJ_1990.pdf#page=6).
+The [missing-data examples](https://pmc.ncbi.nlm.nih.gov/articles/PMC2835452/)
+concern inference on repeated observations. Withholding the integrated
+results for incomplete wells is a conservative product choice. This
+workflow describes one plate and makes no statistical comparison.
+
+## Check a multi-signal plate
+
+Use the [FlopR Spark example](https://github.com/ucl-cssb/flopr/tree/83d7b92c50a5e12ed692459e5d57d65d08c11665/examples/plate_reader/tecan_spark/)
+at `83d7b92c`. Put `191219_calibration_membrane.csv`,
+`191219_calibration_membrane_parsed.csv` and `calibration_plate_layout.csv`
+in `SPARK`. The test pins all three files by SHA-256. Use a fresh output
+directory outside the checkout and a Python executable with the MCP SDK.
+Keep the local study and temporary access folder private.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_SPARK="$SPARK" LOCI_QA_PYTHON="$PYTHON" \
+LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/spark-signals.qa.mjs
+python3 scripts/qa/spark_readback.py "$RUN"
+```
+
+Verify all 1,056 displayed readings against the original and the authors'
+table. The original distinguishes 104 overflows from 47 numeric zeros.
+At gain 60 the mean of A1 through D1 minus the mean of A12 through D12
+is 37420.25. The four overflows at gain 70 leave the difference undefined.
+The independent check reads both ZIPs, compares the source times, settings,
+values, SVG identity, signed results and hashes, and checks for identical
+CLI exports. Verify that saving signal 6 revokes access to A1 and A12 on
+signal 5. This is a reader and replay check using a cell-free calibrant.
+
+## Check paired RDES traces
+
+Put both unmodified [RDES examples](https://rdml.org/rdes.html) and the
+[RDML 1.3 example](https://rdml.org/rdml_v_1_3.html) in `TRACES`. The check
+pins the published names and SHA-256 identities. Set `RUN` to a fresh local
+directory outside the checkout and `PYTHON` to a Python with the MCP SDK.
+Keep the study and temporary assistant configuration private.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_RDES="$TRACES" LOCI_QA_PYTHON="$PYTHON" \
+LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/rdes.qa.mjs
+python3 scripts/qa/rdes_readback.py "$TRACES" "$RUN"
+```
+
+Check the sparse layout, two reactions, failed Cq, missing Tm, exact
+positions, cold reopen, scoped read, revocation and earlier ZIP replay.
+The readback compares every exported CSV field and SVG data vertex, checks
+the PNG header and requires byte-identical app and CLI archives. All 3,420
+cycle readings and 7,380 temperature readings in the public TSVs match the
+RDML example by position and value. The Cq fields disagree in all 90
+reactions, including 35 failed calls in RDES. Preserve each source's own
+calls. This checks interoperability, without assigning accuracy or a reason
+for the discrepancy. The consortium attributes the RDML example to
+[Hoebeeck et al.](https://doi.org/10.1038/labinvest.3700209).
+
+For the [original RDML run](USING_LOCI.md#compare-reported-calls-with-the-original-run)
+choose a second fresh `RUN` and set `LOCI_QA_RDML=1` on the same Node
+command. Verify it with
+`python3 scripts/qa/rdes_readback.py --rdml "$TRACES" "$RUN"`.
+Check opening RDML alone, refusal of a changed companion, comparison of
+F5 with excluded B6, three archives, cold reopen, local assistant scope
+and revocation. The check parses the independently pinned XML and TSVs,
+including nine exclusions and the original call locations.
+The [RDML 1.3 schema](https://rdml.org/files/rdml/RDML_v1_3_REC.xsd)
+defines an exclusion by the presence of the element, including an empty
+one. Only a reaction-level melting result can supply its reported Tm.
+
+## Check assistant access to instrument readings
+
+Use the pinned Gen5 and Kaleido fluorescence files in `PLATES`, the
+paired summary and spectrum in `EXPORTS` from the instrument checks above,
+and an absolute Python executable with the MCP SDK. Choose a fresh output
+directory outside the checkout. This journey uses a temporary local
+connection. Keep the study and access folders private.
+
+```sh
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_SPECTRA="$EXPORTS" LOCI_QA_PLATES="$PLATES" LOCI_QA_PYTHON="$PYTHON" \
+LOCI_QA_OUTPUT_ROOT="$RUN" LOCI_QA_SKIP_SETUP=1 \
+node desktop/tests/instrument-access.qa.mjs
+```
+
+Check refusal and consent, reported versus recorded timing, 384-well
+orientation, all 522 spectral points against the source lines, and the
+reported and recalculated ratios. Check that the selected-well grant
+keeps groups private. For the separate group grant, verify the 150 s
+round, the reversal when C3 is omitted, line 50 column 29, and equality
+with the CLI. Reject paging and requests for other evidence. Saving a
+change to the time, omissions or direction of subtraction must stop reads.
+A private study copy must preserve history without changing access
+in the original. Reopen the original and revoke the grant. The last step
+creates a fresh grant from the CLI and revokes it in the idle desktop.
+This tests the local SDK and packaged worker. No provider receives data.
+
+## Check spot measurements on a public stack
+
+Use the original `*_Cy3.tif` and `*_metadataXML.txt` under
+`SpotMAX_gt_dataset/Yeast_smFISH/SUT509_gene/Position_1/Images` from the
+[BioImage Archive](https://doi.org/10.6019/S-BIAD3750). Keep the originals
+untouched. The fixture script checks both hashes and writes a new OME-TIFF
+using the sidecar calibration. It checks all voxel values, then computes a
+reference with explicit one-dimensional kernels. Use two absent folders
+outside the repository for the fixture and the app run.
+
+```sh
+engine/.venv/bin/python scripts/fixtures/stack_spots.py "$CY3_TIFF" "$METADATA_XML" "$FIXTURE"
+LOCI_QA_SKIP_SETUP=1 LOCI_QA_STACK_REFERENCE="$FIXTURE/oracle.json" \
+LOCI_PACKAGED_APP="$APP" LOCI_QA_SOURCE_COMMIT="$APP_COMMIT" \
+LOCI_QA_OUTPUT_ROOT="$RUN" node desktop/tests/stack-spots.qa.mjs
+```
+
+This journey exercises an exploratory sigma of 0.12 µm on a single field.
+Check the 29, 11 and 9 peaks above 200, 250 and 300 respectively. The
+driver compares the 11 retained voxel locations and raw readings exactly
+and the responses to within 10⁻⁹. It uses simulated review in a fresh
+study, verifies the cold reopen and checks the bundle file hashes. It
+does not measure biological accuracy or require a trained model.
+
+The comparison repeats detection at 0.17 µm with response above 250.
+It checks a radius of zero, a crowded case and a nearby pair through
+the original Z planes. Replay with the packaged CLI against the reopened
+study. The example uses `jq` to extract the exact requests.
+
+```sh
+ENGINE="$APP/Contents/Resources/loci-engine/loci-engine"
+STUDY="$RUN/Spots.loci-study"
+unzip -p "$RUN/comparison.zip" manifest.json | jq '.request' > "$RUN/export.json"
+jq 'del(.comparison_sha256)' "$RUN/export.json" > "$RUN/view.json"
+"$ENGINE" --cli execute --project "$STUDY" stack_spots_compare --request "@$RUN/view.json" > "$RUN/cli-view.json"
+"$ENGINE" --cli export-spot-comparison --project "$STUDY" --request "@$RUN/export.json" --destination "$RUN/cli.zip"
+engine/.venv/bin/python -m scripts.qa.spot_readback "$RUN" "$FIXTURE/oracle.json"
+```
+
+On this field at a 0.25 µm radius the independent check expects 9 identical
+voxel locations, 1 nearby pair, 1 peak unique to A and 4 unique to B. The
+chosen scales and radius exercise the software only.
+
+### Check object counts on the same stack
+
+For a separate run, also use the Position 1 `*_segm.npz` and
+`*_yagya_gt_manual.csv` from the same archive. Use a new `$OBJECTS` folder
+and a fresh `$RUN`. Set the following variable before running the stack
+journey above.
+
+```sh
+engine/.venv/bin/python scripts/fixtures/spot_objects.py "$FIXTURE" "$SEGM_NPZ" "$MANUAL_CSV" "$OBJECTS"
+export LOCI_QA_SPOT_OBJECTS="$OBJECTS"
+```
+
+The first check uses the published XY footprints at all depths. The second
+uses six-connected components above 3,600 in the raw stack to exercise exact
+voxel membership. These components have no assigned biological meaning.
+After the journey, set `ENGINE` and `STUDY` as above. Replay both exports.
+
+```sh
+for mode in footprint volume; do
+  unzip -p "$RUN/$mode.zip" manifest.json | jq '.request' > "$RUN/$mode-export.json"
+  jq 'del(.counts_sha256)' "$RUN/$mode-export.json" > "$RUN/$mode-count.json"
+  "$ENGINE" --cli execute --project "$STUDY" stack_spots_count --request "@$RUN/$mode-count.json" > "$RUN/cli-$mode.json"
+  "$ENGINE" --cli export-spot-counts --project "$STUDY" --request "@$RUN/$mode-export.json" --destination "$RUN/cli-$mode.zip"
+done
+engine/.venv/bin/python -m scripts.qa.spot_object_readback "$RUN" "$FIXTURE/oracle.json" "$OBJECTS"
+```
+
+The independent reader checks every native position, assignment, object total,
+review chain and archive against the TIFFs and the CLI. Expect six peaks in
+three of twelve footprints, five outside. The test volume has eight peaks in
+three of forty objects, three outside. The manual CSV is checked separately.
+Agreement in per-object totals cannot establish a match between individual
+detections and annotations. See [the SpotMAX methods](https://pmc.ncbi.nlm.nih.gov/articles/PMC13524050/)
+and [the smiFISH projection example](https://academic.oup.com/nar/article/44/22/e165/2691336)
+for context on spot detection and depth.
 
 ## Check the Mac Model Zoo
 
@@ -568,6 +791,8 @@ Use a clean Apple silicon app. Set absolute paths for `LOCI_PACKAGED_APP` and `L
 
 - `node desktop/tests/model-zoo-welcome.qa.mjs` checks setup actions, every same-field checkpoint comparison, layout and empty storage without opening a study or pressing a download button.
 - `node desktop/tests/model-zoo-private.qa.mjs` imports a synthetic ONNX directory, reuses its study copy and checks the saved object areas and raw sums against an independent calculation. Add `--direct` for the workbench import route.
+
+For a local µSAM comparison, point `LOCI_QA_MICROSAM_REFERENCE` at a directory with the three pinned checkpoints (`vit_t.pt`, `vit_b.pt` and `vit_l.pt`). Run `LOCI_QA_MICROSAM_COMPARE=1 node desktop/tests/microsam-native-run.qa.mjs --model base`. The test checks the displayed masks against the full-plane reference digests on a public DAPI section, saves Base with Large visible and reopens the study offline. Run `--model tiny --cancel-first` and `--model large` separately without the comparison flag for direct saves.
 
 The following commands require explicit consent to download the publisher files and CPU runtimes. Run them separately from other intensive checks.
 
@@ -654,7 +879,46 @@ These journeys substitute native dialog responses in isolated profiles and are
 software regressions, not ordinary manual GUI review or scientific validation.
 
 
+### Verify a single saved Cells table
+
+Use the `images` directory from the public
+[BBBC039](https://bbbc.broadinstitute.org/BBBC039) v1 `images.zip`. The
+[reader](../scripts/qa/experiment_observations_oracle.py) verifies the exact
+publisher TIFFs for A06 s6 and A15 s5, then checks the source pixels, labels
+and measurements in the original and corrected tables. The separately pinned
+historical OME pair also works in its own directory. Mixing versions fails.
+Use a new evidence directory for each run.
+
+```sh
+LOCI_PACKAGED_APP=/absolute/path/to/Loci.app \
+LOCI_QA_SOURCE_COMMIT='<full-packaged-source-commit>' \
+LOCI_QA_BBBC039_TRAINING=/absolute/path/to/images \
+LOCI_QA_REFERENCE_PYTHON=/absolute/path/to/engine/.venv/bin/python \
+LOCI_QA_OUTPUT_ROOT=/absolute/path/to/ignored-table-evidence \
+node desktop/tests/experiment-observations.qa.mjs --check-table-only
+```
+
+The driver selects **Saved Cells table only** after a cold reopen. It issues a
+single v10 grant, compares the displayed digest with the saved snapshot and
+connects through the generated Codex configuration using the MCP SDK. It checks
+the exact three tools, empty resource lists, every saved row, duplicate labels
+across fields, denied operations and a denied read after revocation. It does not
+start an external model client.
+
+For the separate source-based workflow, replace `--check-table-only` with
+`--check-assistant`. That journey checks an unselected table first and then
+issues a v9 grant. The two switches are mutually exclusive.
+
 ### Shared workflow and recovery checks
+
+Three packaged macOS journeys exercise study recovery on the primary display. Set
+`LOCI_PACKAGED_APP` and `LOCI_QA_SOURCE_COMMIT` to the signed candidate and
+its full commit. Give each command a fresh `LOCI_QA_OUTPUT_ROOT` with an
+existing parent directory. Use Node 24 and the repository's engine QA Python.
+
+- `node desktop/tests/study-recovery.qa.mjs` generates a five-field Cells study, interrupts its worker during a comparison write, retries the save, then terminates and reopens the test app during an unsaved preview. The source and result fingerprints and both committed comparisons are checked after restart.
+- `node desktop/tests/managed-registry-recovery.qa.mjs` denies access to a disposable profile's Recent work record, retries from Welcome, and restores a missing test database. Run as a regular user so filesystem access checks apply.
+- `node desktop/tests/study-disk-full.qa.mjs` needs `LOCI_QA_PAIRED_ORACLE` pointing to the five-field fixture's `oracle.json` (the first journey generates one in its `seed` directory). It creates its own 32 MiB disk image, fills that volume, retries Save As after freeing space, and verifies all eight measurements. The driver records the image identity and unmounts the test volume when finished.
 
 The shared researcher/agent journey compares generated-source measurements and
 arrays across visible workflow controls, frozen CLI and an actual MCP SDK client.
@@ -717,10 +981,9 @@ provenance is explicit; this is not learned-model saved-workflow support.
 
 The Store can [sign a certified MSIX](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)
 and [deliver updates](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/choose-distribution-path).
-The [Loci Imaging Store listing](https://apps.microsoft.com/detail/9N9HLLK187WN)
-uses the publisher’s production identity. The test package uses
+Loci has no Store listing in this release. The test package uses
 `Loci.Workbench.Qualification` and `CN=Loci Test Only`. These values do
-not identify a verified publisher. The Windows beta uses a
+not identify a verified publisher. The public Windows alpha remains a
 separate Squirrel installation.
 
 On Windows x64, install the Windows 10 or 11 SDK including

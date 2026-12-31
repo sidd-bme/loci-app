@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import { LOCI_THEMES, type LociTheme } from "./preferences";
 
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const instrumentCss = readFileSync(new URL("./instrument/instrument.css", import.meta.url), "utf8");
 const workbenchCss = readFileSync(new URL("./ResearchWorkbench.css", import.meta.url), "utf8");
 const workflowCss = readFileSync(new URL("./ResearchWorkflowPanel.css", import.meta.url), "utf8");
-const summaryBackground = workbenchCss.match(/\.research-stat-item\s*\{[^}]*background:\s*var\((--[\w-]+)\)/)![1];
+const inspectorBackground = workbenchCss.match(/\.research-inspector\s*\{[^}]*background:\s*var\((--[\w-]+)\)/)![1];
+const summaryLabel = workbenchCss.match(/\.research-stat-label\s*\{[^}]*color:\s*var\((--[\w-]+)\)/)![1];
+const scrollbarThumb = css.match(/::-webkit-scrollbar-thumb\s*\{[^}]*background-color:\s*var\((--[\w-]+)\)/)![1];
 function tokens(block: string) {
   return Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [match[1], match[2].trim()]));
 }
@@ -39,13 +42,32 @@ function contrast(a: number[], b: number[]) {
   const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }
+function mineralWash(panel: number[], colors: Record<string, string>) {
+  const wash = colors["--mineral-wash"].match(/^rgba\(([^)]+)\)$/)![1].split(",").map(Number);
+  return panel.map((value, i) => value * (1 - wash[3]) + wash[i] * wash[3]);
+}
 describe("theme text contrast", () => {
   for (const theme of LOCI_THEMES) {
+    it(`${theme} keeps comparison labels and traces legible in Data Analysis`, () => {
+      const colors = themeColors(theme);
+      for (const [, selector, block] of instrumentCss.matchAll(/^(.*)\.instrument\s*\{([^}]+)\}/gm)) {
+        if (!selector || selector.includes(`[data-theme="${theme}"]`)) Object.assign(colors, tokens(block));
+      }
+      const comparison = rgb(colors["--compare"], colors);
+      expect(comparison).not.toEqual(rgb(colors["--mineral-bright"], colors));
+      const rail = rgb(colors["--graphite-925"], colors);
+      const surfaces = {
+        rail, stage: rgb(colors["--graphite-950"], colors), readout: mineralWash(rail, colors),
+        tooltip: rgb(colors["--graphite-850"], colors), hover: rgb(colors["--graphite-750"], colors),
+      };
+      for (const [name, background] of Object.entries(surfaces)) {
+        expect(contrast(comparison, background), `comparison on ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
     it(`${theme} keeps selected source, channel and job states legible`, () => {
       const colors = themeColors(theme);
-      const wash = colors["--mineral-wash"].match(/^rgba\(([^)]+)\)$/)![1].split(",").map(Number);
-      const panel = rgb(colors["--surface-2"], colors);
-      const selected = panel.map((value, i) => value * (1 - wash[3]) + wash[i] * wash[3]);
+      const selected = mineralWash(rgb(colors["--surface-2"], colors), colors);
       for (const token of ["--ink", "--ink-secondary", "--ink-muted", "--accent"]) {
         expect(contrast(rgb(colors[token], colors), selected), `${token} on selected row`).toBeGreaterThanOrEqual(4.5);
       }
@@ -67,19 +89,29 @@ describe("theme text contrast", () => {
           expect(contrastOf(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
         }
         expect(contrastOf("--focus", background), `focus on ${background}`).toBeGreaterThanOrEqual(3);
+        expect(contrastOf(scrollbarThumb, background), `scrollbar on ${background}`).toBeGreaterThanOrEqual(3);
       }
       expect(contrastOf("--border-control", "--surface-2"), "field border against its fill").toBeGreaterThanOrEqual(3);
       for (const background of ["--selection", "--action-background", "--action-hover", "--action-pressed"]) {
         expect(contrastOf("--action-foreground", background), `action text on ${background}`).toBeGreaterThanOrEqual(4.5);
       }
-      for (const foreground of ["--ink", "--ink-muted"]) {
-        expect(contrastOf(foreground, summaryBackground), `quantitative summary ${foreground}`).toBeGreaterThanOrEqual(4.5);
+      // Plain summary rows share the inspector surface, including labels and units.
+      for (const foreground of ["--ink", "--ink-muted", summaryLabel]) {
+        expect(contrastOf(foreground, inspectorBackground), `quantitative summary ${foreground}`).toBeGreaterThanOrEqual(4.5);
       }
       const workflowHover = workflowCss.match(/button\.workflow-run:hover:not\(:disabled\)\s*\{([^}]+)\}/)?.[1] ?? "";
       expect(workflowHover).toContain("color: var(--action-foreground)");
       expect(workflowHover).toContain("background: var(--action-hover)");
     });
   }
+
+  it("keeps quantitative summary rows on the inspector background", () => {
+    for (const selector of [".research-result-summary-card", ".research-stat-grid", ".research-stat-item"]) {
+      const start = workbenchCss.indexOf(selector + " {");
+      expect(start).toBeGreaterThan(-1);
+      expect(workbenchCss.slice(start, workbenchCss.indexOf("}", start))).not.toMatch(/background/);
+    }
+  });
 
   it("uses pure black for the Black base and image surround with neutral stepped surfaces", () => {
     const colors = themeColors("black");

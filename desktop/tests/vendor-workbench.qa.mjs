@@ -161,7 +161,7 @@ async function installExactDialogs(app) {
         record("open", title);
         const exact = {
           "Open research study": values.study,
-          "Inspect a vendor file for explicit conversion": values.source,
+          "Choose a vendor image": values.source,
           "Select the verified Bio-Formats 8.5.0 package JAR": values.jar,
           "Select your installed Java executable": values.java,
         };
@@ -388,7 +388,7 @@ try {
   await page.getByLabel("Threshold", { exact: true }).fill(String(threshold));
   await selectWorkbenchTool(page, "Process");
   await page
-    .getByRole("button", { name: "Preview selected crop", exact: true })
+    .getByRole("button", { name: "Preview recipe", exact: true })
     .click();
   await visible(
     page,
@@ -541,7 +541,7 @@ try {
   const calls = await dialogCalls(app);
   assert.deepEqual(calls, [
     { kind: "save", title: "Create research study" },
-    { kind: "open", title: "Inspect a vendor file for explicit conversion" },
+    { kind: "open", title: "Choose a vendor image" },
     {
       kind: "open",
       title: "Select the verified Bio-Formats 8.5.0 package JAR",

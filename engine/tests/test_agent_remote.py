@@ -216,6 +216,47 @@ def test_mutable_documents_cannot_widen_pinned_remote_grant(tmp_path, monkeypatc
     assert wb.project.list_results() == []
 
 
+def test_discovery_and_approval_describe_only_the_granted_remote_work(tmp_path, monkeypatch):
+    from loci_engine.agent_remote import approval_request, authorize
+    from loci_engine.agent_sessions import _extract_binding, start_session
+    from loci_engine.research_mcp import build_server
+
+    agent, wb, source, request, state, path, _, _ = fixture(
+        tmp_path, monkeypatch, operations=["submit", "status"]
+    )
+    expected = {"remote_submit", "remote_status"}
+    catalog = {t["name"] for t in agent.catalog()["tools"]}
+    assert {name for name in catalog if name.startswith("remote_")} == expected
+
+    async def check_tools():
+        tools = await build_server(path).list_tools()
+        exposed = {t.name: t for t in tools if t.name.startswith("remote_")}
+        assert set(exposed) == expected
+        for tool in exposed.values():
+            assert set(tool.input_schema["properties"]) == {"grant_key"}
+
+    asyncio.run(check_tools())
+    start_session(wb.project, agent.policy)
+    policies = wb.snapshot()["agent_sessions"]["policies"]
+    assert set(policies[0]["operations"]) == agent.policy.operations | expected
+    grant, run, profile = authorize(agent, wb, KEY, "submit")
+    payload = approval_request(grant, run, profile)
+    prompt = _extract_binding(wb, "remote_submit", payload)
+    assert prompt["source_sha256"] == source["sha256"]
+    assert prompt["targets"][0]["selection"] == request["selection"]
+    params = prompt["parameters_summary"]
+    assert params["segmentation"]["threshold"] == 50
+    assert params["segmentation"]["polarity"] == "bright"
+    assert params["remote"]["measurement_channels"] == [0]
+    assert params["remote"]["queue"] == "batch"
+    assert params["remote"]["scheduler"] == "pbspro"
+    assert params["remote"]["resources"] == grant["resources"]
+    assert params["remote"]["request_sha256"] == grant["request_sha256"]
+    for private in (str(tmp_path), "vanda.fixture.example", "known_hosts", "runtime_python"):
+        assert private not in canonical_json(prompt)
+    assert state.submit_calls == 0
+
+
 def test_unknown_keys_operations_and_missing_transfer_authority_are_denied(tmp_path, monkeypatch):
     agent, wb, _, _, state, path, spec, _ = fixture(
         tmp_path, monkeypatch, operations=["submit", "status"]

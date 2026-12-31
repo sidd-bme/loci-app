@@ -413,7 +413,7 @@ try {
   if (await page.getByRole('button', { name: 'Close agent session drawer', exact: true }).isVisible())
     await page.getByRole('button', { name: 'Close agent session drawer', exact: true }).click();
   await selectWorkbenchTool(page, 'Info');
-  await selectResultSection(page, 'Review');
+  await selectResultSection(page, 'Details');
   const visibleReport = page.getByRole('region', { name: 'Saved annotation agreement', exact: true });
   await visibleReport.waitFor();
   const reportText = await visibleReport.innerText();

@@ -1,0 +1,96 @@
+{
+  "modelId": "gonuclear-plant-3d",
+  "modelVersion": "BioImage.IO efficient-chipmunk v0 · Zenodo 8429203",
+  "kind": "prediction",
+  "subject": "Arabidopsis ovule nuclei in the GoNuclear example",
+  "attribution": "Qin Yu (EMBL), PlantSeg Plant Nuclei 3D UNet. Qin Yu trained this model on images from the Schneitz lab at TUM. Loci selected a plane, adjusted contrast and added score colours.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.8429203",
+  "publicationUrl": "https://doi.org/10.1242/dev.202800",
+  "displayTransform": "Native XY at Z index 49 (zero-based). Grayscale spans 4 to 94 input units. Blue and orange show scores for the nuclear centre and envelope. This channel order is inferred from Fig. 2E and the example. The descriptor leaves both unnamed.",
+  "predictionOrigin": "Loci ran the 3D U-Net on the publisher’s complete test input. The two scores are uncalibrated. Pale areas have high scores in both channels.",
+  "sourceAssetUrl": "https://zenodo.org/records/8429203/files/test-input.npy",
+  "sourceFiles": {
+    "test-input.npy": "3a21cce709e342eeddd7dc9550b914b330f27907bd96bc20af9a0943691c8901",
+    "test-output.npy": "76be4ff12017abd206a3bc825ea13324ae559d713f3a2d4b4c0173453231c7d8"
+  },
+  "sourceMd5": "a929d27ece189dd9f4025ad3c1b344d3",
+  "sourceScope": "The Zenodo record lists this test input under the release licence. The training reference gives context. The original acquisition and split of this example are unverified.",
+  "trainingReferenceUrl": "https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1026",
+  "modelLicense": "CC-BY-4.0",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/efficient-chipmunk/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "c49308177b4aca376d1ac4bb534aa9e807a732070593ef56f89b2d6970f25228",
+  "modelCheckpointSha256": "fd115b1cfd908774d4289bc78e944cec1ab58458d0aae6eb5792b4477be0e2fc",
+  "engineRevision": "b5ba2db53c38e52c0adeb91160b5092f2b605a2d",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    96,
+    96,
+    96
+  ],
+  "sourceDtype": "uint8",
+  "zeroBasedZ": 49,
+  "cropYXHW": [
+    0,
+    0,
+    96,
+    96
+  ],
+  "displayWindow": [
+    4,
+    94
+  ],
+  "displayPower": 1,
+  "scoreRgb": {
+    "nucleus": [
+      36,
+      121,
+      223
+    ],
+    "boundary": [
+      187,
+      102,
+      0
+    ]
+  },
+  "scoreSha256": {
+    "nucleus": "88bf9ac7ccbad1935d03905cef3bd36527b8d09860d1993ec33654d504cc3e38",
+    "boundary": "a31aecea17af7766439227db18db527b16ec9c6d9533a3420c72428b957a172d"
+  },
+  "reproduction": "scripts/qa/gallery_tissue.py replays the complete block. Map hashes cover C-order little-endian float32 scores. The view adds each score times its RGB triplet to 32 times the windowed grayscale fraction, then rounds to uint8. Thumbnails fit within 320 × 320 using Lanczos.",
+  "files": {
+    "original.webp": {
+      "sha256": "13e1fad70954ddefc6a55d7932c03e09bf781b7d1e252b261dee2c415744f3f9",
+      "dimensionsXY": [
+        96,
+        96
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "45d9b253d534518f9697e15c42c9db3ba7d15b6af0934a517ff392eedcece0ee",
+      "dimensionsXY": [
+        96,
+        96
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "45d9b253d534518f9697e15c42c9db3ba7d15b6af0934a517ff392eedcece0ee",
+      "dimensionsXY": [
+        96,
+        96
+      ]
+    }
+  }
+}

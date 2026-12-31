@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ResearchAgentPolicyRecord, ResearchAgentSessionsSnapshot, ResearchDesktopApi, ResearchSnapshot,
 } from "../shared/research-contracts";
+import { selectionLabel } from "../shared/instrument";
+import { endedAccessLabel } from "./agent-permissions";
 import "./AgentSettings.css";
 
 export interface AgentSettingsProps {
@@ -36,7 +38,7 @@ function clientName(name: string) {
 }
 
 function grantStatus(policy: ResearchAgentPolicyRecord, connected: boolean) {
-  if (policy.revoked) return policy.revoke_reason === "Access expired" ? "Expired" : "Revoked";
+  if (policy.revoked) return endedAccessLabel(policy.revoke_reason);
   if (policy.paused || policy.state === "paused") return connected ? "Connected, paused" : "Paused";
   if (connected) {
     if (policy.state === "awaiting_approval") return "Waiting for approval";
@@ -83,7 +85,9 @@ function connectionSummary(snapshot: ResearchAgentSessionsSnapshot, projectId: s
 
 function GrantDetails({ grant }: { grant: ReturnType<typeof connectionSummary>["grants"][number] }) {
   const { policy, status, last } = grant;
-  const inputs = policy.saved_table_sha256 ? "One saved Cells table"
+  const inputs = policy.instrument_view ? selectionLabel(policy.instrument_selection) + (policy.instrument_selection?.trace || policy.instrument_view.scope ? "" : " only")
+    : policy.boundary_sha256 ? "Q20 totals from one saved comparison"
+    : policy.saved_table_sha256 ? "One saved Cells table"
     : `${policy.source_ids.length} source${policy.source_ids.length === 1 ? "" : "s"}`;
   const disclosures = policy.disclosures.map(key => categories.get(key) ?? "other data").join(", ");
   const expiry = policy.expires_at === null ? "No expiry set" : dateLabel(policy.expires_at);

@@ -20,6 +20,7 @@ SCRIPT_PATH = REPO_ROOT / "scripts" / "qa" / "verify_microsam_native.py"
 SOURCE_PNG = (
     REPO_ROOT / "desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-lm/source.png"
 )
+EM_SOURCE_PNG = SOURCE_PNG.parents[1] / "micro-sam-vit-b-em-organelles/source.png"
 
 
 def _load_module(name: str, file_path: Path):
@@ -79,7 +80,7 @@ def test_cli_portable_preflight_all_variants(tmp_path: Path):
                 "--model",
                 model_id,
                 "--source",
-                str(SOURCE_PNG),
+                str(EM_SOURCE_PNG if spec.is_em else SOURCE_PNG),
                 "--reference",
                 str(tmp_path),
             ],
@@ -90,14 +91,58 @@ def test_cli_portable_preflight_all_variants(tmp_path: Path):
         payload = json.loads(proc.stdout)
         assert payload["model"] == model_id
         assert payload["reference_mode"] == "verified-digest"
-        assert payload["source_file_sha256"] == verifier.PNG_SHA
-        assert payload["raw_sha256"] == verifier.RAW_SHA
+        if spec.is_em:
+            assert payload["source_file_sha256"] == verifier.EM_PINS["pngSha256"]
+            assert payload["raw_sha256"] == verifier.EM_PINS["rawSha256"]
+        else:
+            assert payload["source_file_sha256"] == verifier.PNG_SHA
+            assert payload["raw_sha256"] == verifier.RAW_SHA
         assert payload["mask_sha256"] == spec.mask_sha256
         assert payload["labels_sha256"] == spec.labels_sha256
         assert payload["foreground_pixels"] == spec.foreground_pixels
         assert payload["intensity_sum"] == spec.intensity_sum
         assert payload["score"] == spec.score
         assert payload["row"] is None
+
+
+@pytest.mark.parametrize("letter", ["t", "b", "l"])
+def test_em_oracle_binds_native_image_prompt_and_distinct_mask(letter):
+    from PIL import Image
+
+    spec = verifier.resolve_variant(f"micro-sam-vit-{letter}-em-organelles")
+    _, raw = verifier.read_source(EM_SOURCE_PNG, spec)
+    assert raw.shape == (1080, 1440) and raw.dtype == np.uint8
+    example = EM_SOURCE_PNG.parents[1] / spec.model_id
+    credit = json.loads((example / "credit.json").read_text("utf-8"))
+    assert credit["prompt"]["boxXYXYInclusive"] == verifier.EM_PINS["boxXYXY"]
+    assert credit["sourceUrl"] == verifier.EM_PINS["dataset"]
+    engine = engine_variants.variant(spec.model_id)
+    identity = credit["modelIdentity"]
+    assert identity["descriptorSha256"] == engine.rdf_sha256
+    assert identity["upstreamCommit"] == engine.microsam_commit
+    assert identity["encoderSha256"] == engine.weights_sha256
+    assert identity["encoderPublisherXxh128"] == engine.weights_xxh128
+    assert identity["registryCheckpointSha256"] == engine.weights_sha256
+    assert credit["rawData"]["upstreamPromptMaskNpySha256"] == spec.mask_file_sha256
+    assert credit["rawData"]["upstreamPromptScoreNpySha256"] == spec.score_file_sha256
+    assert credit["comparison"]["score"] == spec.score
+    assert credit["comparison"]["differentPixels"] == 0
+    with Image.open(example / "prediction.png") as image:
+        assert image.size == (1440, 1080) and image.mode == "L"
+        mask = np.asarray(image)
+    assert np.unique(mask).tolist() == [0, 1]
+    assert credit["predictedLabelArraySha256"] == spec.mask_sha256
+    assert credit["predictedForegroundPixels"] == spec.foreground_pixels
+    assert verifier.array_sha(mask) == spec.mask_sha256
+    assert verifier.array_sha(mask.astype("<u4")) == spec.labels_sha256
+    row = verifier.measure(raw, mask, spec)
+    assert row["intensity"]["1: Channel 1"]["sum"] == spec.intensity_sum
+    with pytest.raises(AssertionError, match="Unexpected µSAM source digest"):
+        verifier.read_source(SOURCE_PNG, spec)
+    with pytest.raises(AssertionError, match="Unexpected µSAM source digest"):
+        verifier.read_source(EM_SOURCE_PNG, verifier.resolve_variant(letter))
+    with pytest.raises(AssertionError, match="Missing Windows reference"):
+        verifier.verify_predicted_iou(spec.score, spec, windows=True)
 
 
 def test_reference_array_failure_modes(tmp_path: Path):
@@ -290,7 +335,9 @@ def test_verify_study_portable_digest_and_npy_modes_plus_negative_checks(
             receipt_overrides={"runtime": versions},
         )
         if name == "windows":
-            verified, _ = verifier.verify_study(transferred, source_sha, raw, synth_spec)
+            verified, _ = verifier.verify_study(
+                transferred, source_sha, raw, synth_spec
+            )
             assert verified["predicted_iou_delta"] == 0
         else:
             with pytest.raises(AssertionError):

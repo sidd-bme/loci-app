@@ -117,6 +117,15 @@ describe("StudySampleNavigator", () => {
     expect(within(rowFor(study.sources[7])).getByText("Relink required")).toBeVisible();
     expect(screen.queryByText(/analysis ready/i)).not.toBeInTheDocument();
   });
+  it("opens metadata for just the chosen image when filenames repeat", () => {
+    const study = fixture(); mount(study);
+    const [first, second] = study.sources.map(source => within(rowFor(source)));
+    const summary = second.getByLabelText("Source and metadata for Duplicate.ome.tif");
+    fireEvent.click(summary);
+    expect(second.getByText(study.sources[1].sha256)).toBeVisible();
+    expect(first.getByText(study.sources[0].sha256)).not.toBeVisible();
+    expect(second.getByText("Source ID")).toBeVisible();
+  });
   it("filters exact condition/replicate pairs without merging literal Unassigned, whitespace, case or Unicode declarations", () => {
     const study = fixture(); const view = mount(study);
     choose("Biological replicate filter", declared("R1"));
@@ -139,8 +148,12 @@ describe("StudySampleNavigator", () => {
   });
   it("counts every exact revision, keeps reviewed parents and pending children, and preserves agent review attribution", () => {
     const study = fixture(); const view = mount(study);
-    expect(rowFor(study.sources[0])).toHaveTextContent("1 to review, 2 reviewed, 1 excluded");
+    expect(rowFor(study.sources[0])).toHaveTextContent("1 pending, 1 reviewed, 1 agent-triaged, 1 excluded");
     choose("Sample status", "pending"); expect(ids()).toEqual(study.sources.slice(0, 3).map((row) => row.id));
+    expect(rowFor(study.sources[1])).toHaveTextContent("Results (1)");
+    expect(rowFor(study.sources[1])).not.toHaveTextContent(/0 reviewed|to review/i);
+    choose("Sample status", "agent_triaged"); expect(ids()).toEqual([study.sources[0].id]);
+    choose("Sample status", "pending");
     const row = openResults(study.sources[0]);
     expect(row.getAllByRole("button", { name: "Inspect result" })).toHaveLength(4);
     expect(row.getByText("Reviewed", { exact: true })).toBeVisible(); expect(row.getByText("Reviewed by agent")).toBeVisible();
@@ -148,11 +161,20 @@ describe("StudySampleNavigator", () => {
     expect(row.getByText("To review")).toBeVisible();
     fireEvent.click(row.getAllByRole("button", { name: "Inspect result" })[1]);
     expect(view.onInspectResult).toHaveBeenCalledWith(study.results[1]);
-    const next = { ...study, results: study.results.map((result, index) => index === 1 ? { ...result, review: { disposition: "excluded" } } : result) };
+    const next = {
+      ...study,
+      results: study.results.map((result, index) =>
+        index === 1
+          ? { ...result, review: { disposition: "excluded" } }
+          : index === 3
+            ? { ...result, review: { disposition: "reviewed", actor: "human" as const, schema: "loci.result-review/v2" as const } }
+            : result,
+      ),
+    };
     view.rerender(<StudySampleNavigator {...view.props} snapshot={next} />);
     expect(rowFor(study.sources[0])).toBeNull();
     choose("Sample status", "all");
-    expect(rowFor(study.sources[0])).toHaveTextContent("0 to review, 2 reviewed, 2 excluded");
+    expect(rowFor(study.sources[0])).toHaveTextContent("2 reviewed, 2 excluded");
   });
   it.each([
     undefined, { disposition: "unknown" }, { disposition: "reviewed", result_id: "wrong" },

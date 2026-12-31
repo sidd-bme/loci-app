@@ -68,7 +68,7 @@ try {
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
   const listed = await request("tools/list");
   assert.deepEqual(listed.tools.map((item) => item.name).sort(), [
-    "analysis_context", "cancel_job", "catalog", "export_result", "inspect_source",
+    "analysis_context", "cancel_job", "catalog", "export_result", "find_models", "inspect_source",
     "job_status", "preview_recipe", "recipe_guide", "result", "result_view", "submit_recipe", "validate_recipe",
   ]);
   for (const tool of listed.tools) {

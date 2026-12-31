@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useSavedList } from "./use-saved-list";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchRecipe, ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
-import { ValidatedNumberInput } from "./ValidatedNumberInput";
+import { displayMeasurementUnit } from "./measurement-unit";
+import { useNumericValidity, ValidatedNumberInput } from "./ValidatedNumberInput";
 import PopulationChartDialog from "./PopulationChartDialog";
 import "./GuidedExplorationPanel.css";
 
+type SavedComparison = { id: string; updated_at: string; region_count: number; configuration_count: number; receipt_sha256: string };
 type Configuration = { threshold: number; min_size: number };
 type SizeSummary = { count: number; measure_kind: string; measure_unit: string; total: number; mean: number | null; median: number | null; min: number | null; max: number | null; border_object_count: number };
 export type ExplorationReceipt = { schema: "loci.exploration-preview/v1"; source_id: string; source_sha256: string; selection: ResearchSelection; effective_recipe: ResearchRecipe; object_count: number; receipt_sha256: string; size_summary: SizeSummary; [key: string]: unknown };
 export type ExplorationCell = { image: string; label_image: string; object_count: number; size_summary: SizeSummary; receipt: ExplorationReceipt; receipt_json: string; region_index?: number; configuration_index?: number };
 type Props = { api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection; busy: boolean;
   onBusy: (message: string | null) => void; onResult: (result: ResearchResult, rows: Record<string, unknown>[]) => Promise<void>;
+  inputHidden?: boolean; channelName?: string;
   onUse: (recipe: ResearchRecipe, selection: ResearchSelection) => void; onSelection?: (selection: ResearchSelection) => void; onDrawRegion?: () => void };
 const exact = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 const number = (value: number | null) => value === null ? "—" : value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
@@ -41,15 +45,15 @@ export function checkedExplorationCell(value: unknown, source: ResearchSource, s
 export function GuidedExplorationPanel(props: Props) {
   return <Exploration key={`${props.source.id}:${props.source.sha256}`} {...props} />;
 }
-function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, onSelection, onDrawRegion }: Props) {
+function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, onSelection, onDrawRegion, inputHidden, channelName }: Props) {
   const initialThreshold = source.metadata.channel_dtypes?.[selection.c] === "uint16" ? 1000 : 64;
   const [configurations, setConfigurations] = useState<Configuration[]>([{ threshold: initialThreshold, min_size: 4 }, { threshold: initialThreshold * 2, min_size: 4 }, { threshold: initialThreshold * 3, min_size: 4 }]);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [savedComparisons, setSavedComparisons] = useState<Array<{ id: string; updated_at: string; region_count: number; configuration_count: number }>>([]);
+  const { valid, setValidity } = useNumericValidity();
+  const [savedOpen, setSavedOpen] = useState(false);
   const [regions, setRegions] = useState<ResearchSelection[]>([]);
   const [cells, setCells] = useState<ExplorationCell[]>([]);
-  const [receipt, setReceipt] = useState<unknown>(null);
   const [receiptJson, setReceiptJson] = useState("");
+  const [chosen, setChosen] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
@@ -72,7 +76,11 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   };
-  const scope = exact({ source: [source.id, source.sha256], selection, configurations, regions, drafts });
+  const draft = { source: [source.id, source.sha256], configurations, regions, valid };
+  const scope = exact({ ...draft, selection });
+  // Moving among listed crops changes the inspected row, not the inputs to
+  // a completed comparison. Live requests and single previews stay crop-bound.
+  const comparisonScope = regions.length ? exact(draft) : scope;
   const liveScope = useRef(scope);
   if (liveScope.current !== scope) { liveScope.current = scope; generation.current++; }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
@@ -83,8 +91,21 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
   const rgb = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "");
   const supported = source.source_kind === "native" && !rgb && selection.z_stop === undefined;
   const regionValid = selection.width <= 512 && selection.height <= 512 && selection.width > 0 && selection.height > 0;
-  const invalid = Object.keys(drafts).length > 0;
-  const outdated = outputScope !== scope;
+  const offline = source.locator_state === "relink-required";
+  const locked = busy || Boolean(pending);
+  const targets = regions.length ? regions : [selection];
+  const otherPlane = regions.some(region => region.c !== selection.c || region.t !== selection.t ||
+    region.z !== selection.z || region.level !== selection.level);
+  const activeRow = regions.findIndex(region => exact(region) === exact(selection));
+  const included = activeRow >= 0;
+  const duplicateSettings = new Set(configurations.map(exact)).size !== configurations.length;
+  const level = source.metadata.levels?.find(item => item.index === selection.level);
+  const dimensions = level?.dimensions ?? source.metadata.dimensions;
+  const unit = (selection.level === 0 ? source.metadata.geometry?.unit || source.metadata.physical_calibration?.unit : undefined)
+    || level?.calibration?.unit || "pixel";
+  const outdated = cells.length > 1
+    ? outputScope !== comparisonScope || (regions.length > 0 && !included)
+    : outputScope !== scope;
   const perform = async (label: string, work: (current: () => boolean) => Promise<void>) => {
     if (lock.current || busy) return;
     lock.current = true; const token = ++generation.current, captured = liveScope.current;
@@ -97,29 +118,39 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
     const value = await execute("exploration_preview", { source_id: source.id, source_sha256: source.sha256, selection: structuredClone(selection), ...configurations[0] });
     const cell = checkedExplorationCell(value, source, selection, configurations[0]);
     if (!current()) return;
-    setCells([cell]); setReceipt(cell.receipt); setReceiptJson(cell.receipt_json); setOutputScope(liveScope.current); setNotice(`${cell.object_count} objects in draft preview. No result has been adopted.`);
+    setChosen(0); setCells([cell]); setReceiptJson(cell.receipt_json); setOutputScope(liveScope.current);
+    setNotice("Preview only. Measure the region to add a result.");
   });
   const compare = () => perform("Comparing regions", async (current) => {
-    const output = await execute("exploration_compare", { source_id: source.id, source_sha256: source.sha256, regions: structuredClone(regions), configurations }) as { cells: ExplorationCell[]; receipt: Record<string, unknown>; receipt_json: string };
-    if (!Array.isArray(output.cells) || output.cells.length !== regions.length * configurations.length || output.receipt?.source_id !== source.id || output.receipt.source_sha256 !== source.sha256)
+    const output = await execute("exploration_compare", { source_id: source.id, source_sha256: source.sha256, regions: structuredClone(targets), configurations }) as { cells: ExplorationCell[]; receipt: Record<string, unknown>; receipt_json: string };
+    if (!Array.isArray(output.cells) || output.cells.length !== targets.length * configurations.length || output.receipt?.source_id !== source.id || output.receipt.source_sha256 !== source.sha256)
       throw new Error("The comparison is incomplete or belongs to a different source. Compare again.");
-    if (exact(output.receipt.regions) !== exact(regions) || exact(output.receipt.configurations) !== exact(configurations))
+    if (exact(output.receipt.regions) !== exact(targets) || exact(output.receipt.configurations) !== exact(configurations))
       throw new Error("The comparison receipt does not match the requested regions and settings.");
     const checked = output.cells.map((cell, index) => {
       const regionIndex = Math.floor(index / configurations.length), configIndex = index % configurations.length;
       if (cell.region_index !== regionIndex || cell.configuration_index !== configIndex) throw new Error("Comparison region/configuration order is invalid.");
-      return checkedExplorationCell(cell, source, regions[regionIndex], configurations[configIndex]);
+      return checkedExplorationCell(cell, source, targets[regionIndex], configurations[configIndex]);
     });
     if (!current()) return;
+    const records = checked.map(({ region_index, configuration_index, receipt }) => ({ region_index, configuration_index, receipt }));
+    if (output.receipt.schema !== "loci.exploration-comparison/v1" || exact(output.receipt.cells) !== exact(records))
+      throw new Error("The comparison record differs from the displayed measurements. Compare again.");
+    if (checked.some((cell, i) => cell.image !== checked[i - i % configurations.length].image))
+      throw new Error("Settings on the same region returned different source previews. Compare again.");
     if (typeof output.receipt_json !== "string" || exact(JSON.parse(output.receipt_json)) !== exact(output.receipt)) throw new Error("The comparison encoding does not match its record.");
-    setCells(checked); setReceipt(output.receipt); setReceiptJson(output.receipt_json); setOutputScope(liveScope.current); setNotice("Comparison saved in this study. Choose a configuration and region to adopt.");
+    void comparisons.refresh();
+    if (regions.length && !included) onSelection?.(regions[0]);
+    setChosen(Math.max(0, activeRow) * configurations.length);
+    setCells(checked); setReceiptJson(output.receipt_json); setOutputScope(comparisonScope);
+    setNotice("Comparison saved. Select a count to inspect the labels.");
   });
-  const adopt = (cell: ExplorationCell) => perform("Adopting exact configuration", async (current) => {
+  const adopt = (cell: ExplorationCell) => perform("Measuring region", async (current) => {
     const output = await execute("exploration_run", { receipt_json: cell.receipt_json }) as { result: ResearchResult; measurements: Record<string, unknown>[] };
     if (!output.result || output.result.source_id !== source.id || output.result.source_sha256 !== source.sha256 || exact(output.result.selection) !== exact(cell.receipt.selection))
       throw new Error("The adopted result does not match the preview region. Refresh the study to inspect saved results.");
     if (!current()) return;
-    await onResult(output.result, output.measurements); if (current()) setNotice("Exact configuration adopted as an unreviewed result.");
+    await onResult(output.result, output.measurements); if (current()) setNotice("Region measured and added to Results.");
   });
   const cancel = async () => {
     generation.current++; setNotice("Discarding this pending preview. Saved comparisons remain in the study.");
@@ -127,90 +158,179 @@ function Exploration({ api, source, selection, busy, onBusy, onResult, onUse, on
     if (!captured) return;
     await cancelTask(captured);
   };
-  const loadComparisons = async () => {
-    try {
-      const output = await api.execute("exploration_list", { source_id: source.id, source_sha256: source.sha256 }) as { comparisons: typeof savedComparisons };
-      if (!Array.isArray(output.comparisons)) throw new Error("Could not read saved comparisons.");
-      if (mounted.current) setSavedComparisons(output.comparisons);
-    } catch (caught) { if (mounted.current) setError(String(caught)); }
+  const readComparisons = useCallback(async () => {
+    const output = await api.execute("exploration_list", { source_id: source.id, source_sha256: source.sha256 }) as { comparisons: SavedComparison[] };
+    if (!Array.isArray(output.comparisons) || output.comparisons.some(item => !item || typeof item.updated_at !== "string" ||
+      typeof item.id !== "string" || typeof item.receipt_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(item.receipt_sha256)))
+      throw new Error("Invalid comparison list.");
+    return output.comparisons.slice().reverse();
+  }, [api, source.id, source.sha256]);
+  const comparisons = useSavedList(savedOpen, readComparisons);
+  const download = (json: string, filename: string) => {
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = filename; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  const openComparison = async (id: string) => {
-    try {
-      const output = await api.execute("exploration_get", { source_id: source.id, source_sha256: source.sha256, comparison_id: id }) as { comparison: { id: string; data: Record<string, unknown> }; comparison_json: string };
-      const value = output.comparison?.data;
-      if (!value || output.comparison.id !== id || typeof output.comparison_json !== "string" || value.source_id !== source.id || value.source_sha256 !== source.sha256) throw new Error("The saved comparison does not match this source.");
-      const encoded = JSON.parse(output.comparison_json);
-      if (encoded.id !== id || exact(encoded.data) !== exact(value)) throw new Error("The saved comparison encoding is inconsistent.");
-      if (mounted.current) { setReceipt(value); setReceiptJson(output.comparison_json); setNotice("Saved comparison record opened. Download its exact source, regions, settings and descriptive summaries below."); }
-    } catch (caught) { if (mounted.current) setError(String(caught)); }
-  };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([receiptJson], { type: "application/json" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "loci-exploration.json"; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-  const contactSheet = () => <div className="exploration-contact-sheet">{cells.map((cell, index) => <article key={index} aria-label={`Comparison region ${(cell.region_index ?? 0) + 1} setting ${(cell.configuration_index ?? 0) + 1}`}>
-    <h4>Region {(cell.region_index ?? 0) + 1}, Setting {(cell.configuration_index ?? 0) + 1}</h4>
-    <p>Threshold {String(cell.receipt.effective_recipe.segmentation?.threshold)}, minimum area {String(cell.receipt.effective_recipe.segmentation?.min_size)} {cell.size_summary.measure_unit}</p>
-    <div className="exploration-images"><img src={cell.image} alt="Processed raw-channel preview" /><img src={cell.label_image} alt="Draft object labels over image" /></div>
-    <p>{cell.object_count} objects, mean {number(cell.size_summary.mean)} {cell.size_summary.measure_unit}, {cell.size_summary.border_object_count} touch the edge</p>
-    <div className="exploration-actions"><button type="button" disabled={busy || outdated} onClick={() => { setExpanded(false); void adopt(cell); }}>Adopt this region</button>
-      <button type="button" disabled={busy || outdated} onClick={() => { setExpanded(false); onUse(cell.receipt.effective_recipe, cell.receipt.selection); }}>Use settings in Analyze</button></div>
-  </article>)}</div>;
-  return <section className="guided-exploration" aria-label="Guided segmentation exploration">
-    <h3>Try settings on regions</h3>
-    <p>Connected components, bright objects, raw channel {selection.c + 1}, T {selection.t + 1}, Z {selection.z + 1}</p>
-    {!supported ? <p>Choose a native scalar image and a single plane for guided exploration. Other supported methods remain below.</p> : <>
-      <p className="exploration-scope">Current ROI: X {selection.x}, Y {selection.y}, {selection.width} × {selection.height} pixels, level {selection.level}</p>
-      {onSelection && <details className="exploration-region-editor"><summary>Region &amp; plane</summary><p>Coordinates and C/Z/T indices are zero-based; crop ends are exclusive.</p>
-        <div className="exploration-configurations">{(["x", "y", "width", "height", "c", "z", "t"] as const).map((field) => {
-          const dimensions = source.metadata.dimensions;
-          const size = field === "x" || field === "width" ? dimensions?.x ?? 1 : field === "y" || field === "height" ? dimensions?.y ?? 1 : dimensions?.[field] ?? 1;
-          const maximum = field === "x" ? size - selection.width : field === "y" ? size - selection.height : field === "width" ? Math.min(512, size - selection.x) : field === "height" ? Math.min(512, size - selection.y) : size - 1;
-          return <label key={field}>{field.toUpperCase()}<ValidatedNumberInput label={`Exploration ROI ${field}`} value={selection[field]} integer minimum={field === "width" || field === "height" ? 1 : 0} maximum={maximum} disabled={Boolean(pending)} onValue={(value) => { onSelection({ ...selection, [field]: value }); return true; }} /></label>;
-        })}</div>
-      </details>}
-      {onDrawRegion && <button type="button" disabled={Boolean(pending)} onClick={onDrawRegion}>Draw preview region</button>}
-      {!regionValid && <p role="status">Draw or set a region no larger than 512 × 512 pixels.</p>}
-      <div className="exploration-configurations" aria-label="Comparison configurations">
-        {configurations.map((configuration, index) => <fieldset key={index}><legend>Setting {index + 1}</legend>
-          {(["threshold", "min_size"] as const).map((field) => {
-            const key = `${index}:${field}`;
-            return <label key={field}>{field === "threshold" ? "Threshold (raw units)" : `Minimum area (${source.metadata.physical_calibration?.unit ?? source.metadata.levels?.find((level) => level.index === selection.level)?.calibration?.unit ?? "pixel"}²)`}<input aria-label={`Setting ${index + 1} ${field === "threshold" ? "threshold" : "minimum area"}`} inputMode="decimal"
-              value={drafts[key] ?? String(configuration[field])} aria-invalid={key in drafts} disabled={Boolean(pending)}
-              onChange={(event) => {
-                const text = event.target.value, value = Number(text);
-                if (text.trim() && Number.isFinite(value) && (field !== "min_size" || value > 0)) {
-                  setConfigurations((old) => old.map((item, i) => i === index ? { ...item, [field]: value } : item));
-                  setDrafts((old) => { const next = { ...old }; delete next[key]; return next; });
-                } else setDrafts((old) => ({ ...old, [key]: text }));
-              }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setDrafts((old) => { const next = { ...old }; delete next[key]; return next; }); } }} /></label>;
-          })}
-        </fieldset>)}
+  const downloadSaved = (item: SavedComparison) => perform("Reading comparison", async (current) => {
+    submitted.current = null;
+    const output = await api.execute("exploration_get", { source_id: source.id, source_sha256: source.sha256, comparison_id: item.id }) as { comparison: { id: string; data: Record<string, unknown> }; comparison_json: string };
+    if (!current()) return;
+    const value = output.comparison?.data;
+    if (!value || output.comparison.id !== item.id || value.source_id !== source.id || value.source_sha256 !== source.sha256 ||
+      !/^[a-f0-9]{64}$/.test(item.receipt_sha256) || value.receipt_sha256 !== item.receipt_sha256)
+      throw new Error("The saved comparison no longer matches this source and record. Reopen Saved comparisons.");
+    if (typeof output.comparison_json !== "string" || exact(JSON.parse(output.comparison_json)) !== exact(output.comparison))
+      throw new Error("The saved comparison encoding is inconsistent.");
+    download(output.comparison_json, `loci-comparison-${item.receipt_sha256.slice(0, 10)}.json`);
+  });
+  const linkSelection = cells.length > 1 && !outdated ? onSelection : undefined;
+  const choice = linkSelection && included ? cells[activeRow * configurations.length + chosen % configurations.length] : cells[chosen];
+  const comparisonCell = (cell: ExplorationCell, paired: boolean) => {
+    const region = (cell.region_index ?? 0) + 1, setting = (cell.configuration_index ?? 0) + 1;
+    const { threshold, min_size } = cell.receipt.effective_recipe.segmentation!;
+    const areaUnit = displayMeasurementUnit(cell.size_summary.measure_unit);
+    return <article key={setting} aria-label={`Comparison region ${region} setting ${setting}`}>
+      <h4>{paired && cells.length > 1 && `Region ${region}, `}Setting {setting}</h4>
+      <p>Threshold {String(threshold)}, min area {String(min_size)} {areaUnit}</p>
+      <div className="exploration-images">
+        {paired && <img src={cell.image} alt="Raw channel preview" />}
+        <img src={cell.label_image} alt="Object labels over image" />
       </div>
-      {invalid && <p role="alert">Enter finite thresholds and positive areas. Escape restores the applied value.</p>}
-      <div className="exploration-actions"><button type="button" disabled={busy || invalid || !regionValid} onClick={() => void preview()}>Preview setting 1</button>
-        <button type="button" disabled={busy || !regionValid || regions.length >= 3 || regions.some((region) => exact(region) === exact(selection)) || regions.some((region) => ["c", "t", "z", "level"].some((key) => region[key as keyof ResearchSelection] !== selection[key as keyof ResearchSelection]))}
-          onClick={() => setRegions((old) => [...old, structuredClone(selection)])}>Add current ROI ({regions.length}/3)</button></div>
-      {regions.length > 0 && <ol className="exploration-regions">{regions.map((region, index) => <li key={index}>Region {index + 1}: X {region.x}, Y {region.y}, {region.width} × {region.height}, C {region.c + 1}/Z {region.z + 1}/T {region.t + 1}
-        <button type="button" aria-label={`Remove comparison region ${index + 1}`} disabled={Boolean(pending)} onClick={() => setRegions((old) => old.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>}
-      <button type="button" disabled={busy || invalid || !regions.length} onClick={() => void compare()}>Compare {regions.length || "selected"} regions × 3 settings</button>
+      <p><strong>{cell.object_count.toLocaleString()} {cell.object_count === 1 ? "object" : "objects"}</strong>, mean {number(cell.size_summary.mean)} {areaUnit}, {cell.size_summary.border_object_count} at edge</p>
+      <div className="exploration-actions">
+        <button type="button" disabled={locked || outdated} title="Measure this region and add a result to the study"
+          onClick={() => { setExpanded(false); void adopt(cell); }}>Measure region</button>
+        <button type="button" disabled={locked || outdated} title="Replace the current analysis settings and region with this preview"
+          onClick={() => { setExpanded(false); onUse(cell.receipt.effective_recipe, cell.receipt.selection); }}>Use settings</button>
+      </div>
+    </article>;
+  };
+  // Rows always come from the checked receipt. Draft regions can change while
+  // the researcher still has the previous comparison open.
+  const rows = cells.filter(cell => cell.configuration_index === 0);
+  const settingsFor = (region: ExplorationCell) => cells.filter(cell => cell.region_index === region.region_index);
+  const counts = <table className="exploration-counts" aria-label="Object counts by region and setting">
+    <thead><tr><th scope="col">Objects</th>{configurations.map((_, i) => <th key={i} scope="col">Set {i + 1}</th>)}</tr></thead>
+    <tbody>{rows.map((row, i) => <tr key={i}><th scope="row">Region {i + 1}</th>
+      {settingsFor(row).map((cell, j) => <td key={j}>
+        <button type="button" aria-pressed={cell === choice} aria-label={`Region ${i + 1} setting ${j + 1}, ${cell.object_count} objects`}
+          disabled={locked} onClick={() => {
+            setChosen(i * configurations.length + j);
+            linkSelection?.(cell.receipt.selection);
+          }}>{cell.object_count.toLocaleString()}</button>
+      </td>)}
+    </tr>)}</tbody>
+  </table>;
+  return <section className="guided-exploration" aria-label="Guided segmentation exploration">
+    {offline ? null : !supported ? <p>Choose a single plane of a native scalar image to compare settings.</p> : <>
+      <p className="exploration-scope">Bright objects on channel {selection.c + 1}
+        {channelName && channelName !== `Channel ${selection.c + 1}` && ` (${channelName})`}
+        {dimensions && dimensions.z > 1 && `, Z ${selection.z + 1}`}{dimensions && dimensions.t > 1 && `, T ${selection.t + 1}`}
+        {selection.level > 0 && `, level ${selection.level}`}
+        {inputHidden && <span className="input-hidden-notice"> Hidden in view.</span>}</p>
+      {onDrawRegion && <button type="button" disabled={locked} onClick={onDrawRegion}>Draw preview region</button>}
+      {onSelection && dimensions ? <details className="exploration-region-editor">
+        <summary>Region &amp; plane <span>{selection.width} × {selection.height} px</span></summary>
+        <div className="exploration-coordinates">
+          {(["width", "height", "x", "y", "c", "z", "t"] as const).map(field => {
+            const axis = field === "c" || field === "z" || field === "t";
+            if (axis && dimensions[field] === 1) return null;
+            const label = { width: "Width", height: "Height", x: "X", y: "Y", c: "Channel", z: "Z plane", t: "Time point" }[field];
+            const max = field === "width" ? Math.min(512, dimensions.x - selection.x)
+              : field === "height" ? Math.min(512, dimensions.y - selection.y)
+              : field === "x" ? dimensions.x - selection.width
+              : field === "y" ? dimensions.y - selection.height : dimensions[field];
+            const offset = axis ? 1 : 0;
+            return <label key={field}>{label}
+              <ValidatedNumberInput label={`Exploration ROI ${field}`} value={selection[field] + offset} integer
+                minimum={field === "x" || field === "y" ? 0 : 1} maximum={max} disabled={locked}
+                onValidity={valid => setValidity(field, valid)}
+                onValue={value => { onSelection({ ...selection, [field]: value - offset }); return true; }} />
+            </label>;
+          })}
+        </div>
+        <p className="exploration-note">X and Y start at 0 in the upper left.</p>
+      </details> : <p>{selection.width} × {selection.height} px at X {selection.x}, Y {selection.y}</p>}
+      {!regionValid && <p role="status">Draw or set a region no larger than 512 × 512 pixels.</p>}
+      <div className="exploration-configurations" role="group" aria-label="Comparison configurations">
+        <span aria-hidden="true" /><span>Threshold</span><span>Min area ({displayMeasurementUnit(`${unit}^2`)})</span>
+        {configurations.map((configuration, index) => <div className="exploration-setting" key={index}>
+          <span>{index + 1}</span>
+          {(["threshold", "min_size"] as const).map(field => <div key={field}>
+            <ValidatedNumberInput label={`Setting ${index + 1} ${field === "threshold" ? "threshold" : "minimum area"}`}
+              value={configuration[field]} minimum={field === "threshold" ? -1e30 : Number.MIN_VALUE}
+              maximum={field === "threshold" ? 1e30 : 1e20} disabled={locked} commitOnChange
+              onValidity={valid => setValidity(`${index}:${field}`, valid)}
+              onValue={value => {
+                setConfigurations(old => old.map((item, i) => i === index ? { ...item, [field]: value } : item));
+                return true;
+              }} />
+          </div>)}
+        </div>)}
+      </div>
+      <div className="exploration-actions">
+        <button type="button" disabled={locked || !valid || !regionValid} onClick={() => void preview()}>Preview setting 1</button>
+        <button type="button" disabled={locked || !valid || !regionValid || regions.length >= 3 || included || otherPlane}
+          onClick={() => setRegions(old => [...old, structuredClone(selection)])}>Add current ROI ({regions.length}/3)</button>
+      </div>
+      {regions.length > 0 && <ol className="exploration-regions">{regions.map((region, index) => <li key={index}>
+        <button type="button" disabled={locked || !onSelection} onClick={() => onSelection?.(region)}
+          aria-label={`Show region ${index + 1} at X ${region.x}, Y ${region.y}`}>{region.width} × {region.height} at {region.x}, {region.y}</button>
+        <button type="button" aria-label={`Remove comparison region ${index + 1}`} disabled={locked}
+          onClick={() => setRegions(old => old.filter((_, i) => i !== index))}>Remove</button>
+      </li>)}</ol>}
+      {otherPlane ? <p role="status">The added regions use channel {regions[0].c + 1}, Z {regions[0].z + 1}, T {regions[0].t + 1}, level {regions[0].level}. Select a region to return to its plane.</p>
+        : regions.length > 0 && !included && <p role="status">The current region is outside the comparison.</p>}
+      {valid && duplicateSettings && <p role="status">Use three distinct settings to compare.</p>}
+      <button type="button" disabled={locked || !valid || duplicateSettings || otherPlane || (!regions.length && !regionValid)}
+        onClick={() => void compare()}>Compare {targets.length} {targets.length === 1 ? "region" : "regions"} × 3 settings</button>
     </>}
-    <details className="exploration-saved" onToggle={(event) => { if (event.currentTarget.open) void loadComparisons(); }}><summary>Saved comparisons</summary>
-      {!savedComparisons.length && <p>No comparison records loaded for this source. Run a comparison to save one.</p>}
-      {savedComparisons.map((item) => <p key={item.id}>{item.region_count} regions × {item.configuration_count} settings, {item.updated_at.slice(0, 16)} <button type="button" disabled={busy} onClick={() => void openComparison(item.id)}>Open comparison record</button></p>)}
-      {receipt !== null && <button type="button" onClick={download}>Download saved record</button>}
+    <details className="exploration-saved" onToggle={event => setSavedOpen(event.currentTarget.open)}>
+      <summary>Saved comparisons</summary>
+      {savedOpen && <>
+      {comparisons.status === "loading" && <p role="status">Loading comparisons…</p>}
+      {comparisons.status === "failed" && <p role="alert">Could not read saved comparisons. <button type="button"
+        disabled={locked} onClick={() => void comparisons.refresh()}>Retry comparisons</button></p>}
+      {comparisons.status === "ready" && !comparisons.items.length && <p>No comparisons saved for this image.</p>}
+      {comparisons.items.map(item => <p key={item.id} className="exploration-record">
+        <span>{item.region_count} {item.region_count === 1 ? "region" : "regions"} × {item.configuration_count} settings<br />
+          {item.updated_at.slice(0, 16).replace("T", " ")} <code>{item.receipt_sha256.slice(0, 8)}</code></span>
+        <button type="button" disabled={busy || Boolean(pending)} aria-label={`Download JSON for comparison ${item.receipt_sha256.slice(0, 8)}`}
+          onClick={() => void downloadSaved(item)}>Download JSON</button>
+      </p>)}
+      </>}
     </details>
     {pending && <p role="status">{pending}… <button type="button" onClick={() => void cancel().catch((caught) => setError(String(caught)))}>Cancel exploration</button></p>}
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {cells.length > 0 && <><p>{outdated ? "Previous preview: source, plane, region or settings changed. Preview again before adoption." : "Draft comparison, crop-local execution, zero halo. Border objects are retained and measured as clipped."}</p>
-      {cells.length > 1 && <button type="button" onClick={() => setExpanded(true)}>Enlarge parameter comparison</button>}
-      {contactSheet()}
-      <button type="button" onClick={download}>Download comparison record</button>
-      <p className="exploration-note">Counts and sizes describe these crops. Crop context can change segmentation; this sample does not measure accuracy. Save chosen settings with the existing recipe controls below.</p>
+    {error && <p role="alert">{error}</p>}{notice && (!choice || !outdated) && <p role="status">{notice}</p>}
+    {!offline && choice && <>
+      {outdated && <p role="status">Previous preview. The region, plane or settings changed. Preview again to measure.</p>}
+      {cells.length > 1 && <>{counts}
+        <button type="button" onClick={() => setExpanded(true)}>Enlarge parameter comparison</button>
+      </>}
+      <div className="exploration-contact-sheet">{comparisonCell(choice, true)}</div>
+      <p className="exploration-note">Each crop is processed separately. Edge objects count at their clipped size.</p>
+      <button type="button" onClick={() => download(receiptJson, "loci-exploration.json")}>
+        {cells.length > 1 ? "Download comparison record" : "Download preview record"}
+      </button>
     </>}
-    {expanded && <PopulationChartDialog title="Parameter comparison" closeLabel="Close parameter comparison" onClose={() => setExpanded(false)}>
-      <div className="exploration-expanded">{outdated && <p role="status">The source plane, ROI or settings changed. Close and compare again before adoption.</p>}<p>{source.name}, C {(cells[0]?.receipt.selection.c ?? 0) + 1} / Z {(cells[0]?.receipt.selection.z ?? 0) + 1} / T {(cells[0]?.receipt.selection.t ?? 0) + 1}. Left: image; right: draft labels. Each column is one setting; each row is one ROI.</p>{contactSheet()}
-        <p>Crop-local connected components, zero halo. Border objects retained. Counts and sizes describe these regions.</p></div>
+    {!offline && expanded && choice && <PopulationChartDialog title="Parameter comparison" closeLabel="Close parameter comparison" onClose={() => setExpanded(false)}>
+      <div className="exploration-expanded">
+        {outdated && <p role="status">The region, plane or settings changed. Close and compare again to measure.</p>}
+        <p>{source.name}, C {choice.receipt.selection.c + 1} / Z {choice.receipt.selection.z + 1} / T {choice.receipt.selection.t + 1}</p>
+        {rows.map((row, i) => {
+          const { x, y, width, height } = row.receipt.selection;
+          return <div className="exploration-contact-sheet" key={i}>
+            <div className="exploration-reference">
+              <h4>Region {i + 1}</h4>
+              <p>{width} × {height} px at X {x}, Y {y}</p>
+              <div className="exploration-images"><img src={row.image} alt={`Region ${i + 1} raw channel preview`} /></div>
+            </div>
+            {settingsFor(row).map(cell => comparisonCell(cell, false))}
+          </div>;
+        })}
+        <p>Each crop is processed separately. Edge objects count at their clipped size.</p>
+      </div>
     </PopulationChartDialog>}
   </section>;
 }

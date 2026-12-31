@@ -15,8 +15,8 @@ from uuid import NAMESPACE_URL, uuid5
 import numpy as np
 import tifffile
 from experiment_observations_oracle import (
-    FIELDS,
     SELECTION,
+    capture_fields,
     components,
     measurements,
     read_crop,
@@ -39,7 +39,10 @@ def write_engineering_grid(source, expected_sha, image):
             "PhysicalSizeY": 1.0,
             "PhysicalSizeYUnit": "µm",
             "UUID": str(
-                uuid5(NAMESPACE_URL, "https://bbbc.broadinstitute.org/BBBC039/qa/" + expected_sha)
+                uuid5(
+                    NAMESPACE_URL,
+                    "https://bbbc.broadinstitute.org/BBBC039/qa/" + expected_sha,
+                )
             ),
         },
     )
@@ -75,7 +78,7 @@ def read_indexed_grid(study, grid):
 
 
 def check(training, directory, cli, archive=None):
-    name, source_sha = FIELDS[0][2:]
+    name, source_sha = capture_fields(training)[0][2:]
     source = training / name
     assert source.stat().st_size <= 2 << 20
     raw = read_crop(source, source_sha)
@@ -109,14 +112,18 @@ def check(training, directory, cli, archive=None):
 
     run("create", "--project", study, "--title", "Portable indexed A06")
     source_id = run("import", "--project", study, image)["sources"][0]["id"]
-    req = dict(
-        source_id=source_id,
-        selection=SELECTION,
-        segmentation=dict(
-            method="components", threshold=500, polarity="bright", min_size=8, exclude_border=False
-        ),
-        working_bytes=256 << 20,
-    )
+    req = {
+        "source_id": source_id,
+        "selection": SELECTION,
+        "segmentation": {
+            "method": "components",
+            "threshold": 500,
+            "polarity": "bright",
+            "min_size": 8,
+            "exclude_border": False,
+        },
+        "working_bytes": 256 << 20,
+    }
     parent = op(study, "large_components_run", **req)["result"]
 
     def bind(r):
@@ -124,7 +131,12 @@ def check(training, directory, cli, archive=None):
 
     child = op(study, "large_result_delete", **bind(parent), label=1)["result"]
     receipt = run(
-        "export-study", "--project", study, "--destination", archive, "--include-indexed-crops"
+        "export-study",
+        "--project",
+        study,
+        "--destination",
+        archive,
+        "--include-indexed-crops",
     )
     image.rename(directory / "original-offline.tif")
     run("import-study", "--archive", archive, "--destination", imported)
@@ -159,7 +171,10 @@ def check(training, directory, cli, archive=None):
                 intensity = next(iter(actual["intensity"].values()))
                 assert intensity["sum"] == oracle["sum"] and intensity["mean"] == oracle["mean"]
                 np.testing.assert_allclose(
-                    actual["centroid_index"], oracle["centroid_index"], rtol=0, atol=1e-10
+                    actual["centroid_index"],
+                    oracle["centroid_index"],
+                    rtol=0,
+                    atol=1e-10,
                 )
             y, x = rows[0]["point_index"]
             assert (
@@ -170,7 +185,7 @@ def check(training, directory, cli, archive=None):
                 project,
                 "large_result_view",
                 **bind(result),
-                region=dict(x=0, y=0, width=32, height=32),
+                region={"x": 0, "y": 0, "width": 32, "height": 32},
                 max_edge=64,
             )["image_shape"] == [32, 32]
             table = record["object_table"]
@@ -190,14 +205,14 @@ def check(training, directory, cli, archive=None):
                 objects=len(rows),
             )
         )
-    return dict(
-        publisher_capture=name,
-        capture_sha256=source_sha,
-        selection=SELECTION,
-        engineering_xy_pitch_um=1,
-        archive=receipt,
-        revisions=records,
-    )
+    return {
+        "publisher_capture": name,
+        "capture_sha256": source_sha,
+        "selection": SELECTION,
+        "engineering_xy_pitch_um": 1,
+        "archive": receipt,
+        "revisions": records,
+    }
 
 
 if __name__ == "__main__":

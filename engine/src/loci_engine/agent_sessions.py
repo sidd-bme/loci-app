@@ -19,7 +19,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .agent_activity import MAX_TARGETS, collect_targets, response_targets, targets_stale
-from .agent_policy import MAX_POLICY_BYTES, TABLE_ONLY_SCHEMA, _read_plain_policy
+from .agent_policy import (
+    INSTRUMENT_ACTION,
+    INSTRUMENT_SCHEMAS,
+    MAX_POLICY_BYTES,
+    PLATE_ASSAY_ACTION,
+    RECORD_SCHEMAS,
+    _read_plain_policy,
+)
 from .quantitative import exact_keys
 from .research_action_registry import ACTION_NAMES, ADOPTION_PREVIEWS, READ_ACTIONS, TASK_ACTIONS
 from .research_jobs import cancel_job
@@ -46,6 +53,7 @@ _POLICY_BOUNDS = metadata_prefix_bounds("agent-policy:")
 _SESSION_BOUNDS = metadata_prefix_bounds("agent-session:")
 _TASK_PREVIEW_BOUNDS = metadata_prefix_bounds("task-preview:")
 _ACCESS_EXPIRED = "Access expired"
+_VIEW_CHANGED = "Saved instrument view changed"
 
 SESSION_SNAPSHOT_SCHEMA = "loci.agent-sessions/v1"
 CAPABILITY_MAP_SCHEMA = "loci.agent-capability-map/v1"
@@ -71,6 +79,7 @@ READ_ONLY_TOOLS = frozenset(
     {
         "catalog",
         "recipe_guide",
+        "find_models",
         "action_guide",
         "analysis_context",
         "inspect_source",
@@ -327,6 +336,8 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 def capability_map() -> dict[str, Any]:
     """Return the truthful workbench-to-MCP capability map."""
+    from . import agent_zoo
+
     entries: list[dict[str, Any]] = []
     for name in sorted(OPERATION_CATALOG):
         info = OPERATION_CATALOG[name]
@@ -355,6 +366,11 @@ def capability_map() -> dict[str, Any]:
                 f"Requires delegated study access with '{name}' in policy.actions "
                 f"(validate with validate_action, run with {mcp_tool})."
             )
+            if name in agent_zoo.ACTIONS:
+                grant_note += (
+                    " Select this exact installed model in Loci when granting access."
+                    " The checkpoint, runtime and source must match. No installation permission."
+                )
             if name == "experiment_observations_get":
                 grant_note += (
                     " Choose one saved Cells table in Loci. The full report hash and every "
@@ -552,10 +568,11 @@ def register_policy(
     *,
     permission_mode: str | None = None,
     bundle_name: str | None = None,
+    verified_files: dict[Path, tuple] | None = None,
 ) -> dict[str, Any]:
     mode = permission_mode if permission_mode is not None else infer_permission_mode(policy)
-    if policy.table_only and mode != "inspect_only":
-        raise ValueError("Saved table access is read-only")
+    if policy.record_only and mode != "inspect_only":
+        raise ValueError("Saved record access is read-only")
     if mode not in PERMISSION_MODES:
         raise ValueError("Choose inspect_only, ask_approval or full_access permission mode")
     safe_bundle = checked_text(
@@ -581,11 +598,12 @@ def register_policy(
         "identity_assurance": "declared",
         "permission_mode": mode,
         "initial_permission_mode": mode,
-        "operations": sorted(policy.operations),
+        "operations": sorted(policy.operations | policy.remote_tools),
         "actions": sorted(policy.actions),
         "disclosures": sorted(policy.disclosures),
         "source_ids": sorted(policy.sources),
         **({"saved_table_sha256": policy.saved_table_sha256} if policy.table_only else {}),
+        **({"boundary_sha256": policy.boundary_sha256} if policy.boundary_only else {}),
         "has_export_grant": policy.export_root is not None,
         "allow_agent_review": "review_result" in policy.operations,
         "paused": False,
@@ -597,6 +615,16 @@ def register_policy(
     }
     with project.connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        if policy.instrument_only:
+            from .agent_instrument import selection_identity, selection_scope
+
+            # Hold off concurrent saves while binding the exact view and the files
+            # hashed before publication. No file contents are read under this lock.
+            pin = policy.instrument_view
+            policy.recheck()
+            record.update(instrument_view=pin, instrument_selection=selection_scope(project, pin))
+            if not verified_files or selection_identity(project, pin) != verified_files:
+                raise ValueError("Instrument files changed before access was created.")
         connection.execute(
             "INSERT OR REPLACE INTO metadata VALUES(?,?)",
             (_policy_key(policy.content_sha256), canonical_json(record)),
@@ -614,6 +642,18 @@ def register_policy(
     return _public_policy(record)
 
 
+def _check_instrument_registration(record: dict, policy: AgentPolicy) -> None:
+    if (
+        record.get("schema") != policy.schema
+        or record.get("project_id") != policy.project_id
+        or record.get("policy_sha256") != policy.content_sha256
+        or record.get("private_policy_path") != str(policy.path)
+        or record.get("permission_mode") != "inspect_only"
+        or canonical_json(record.get("instrument_view")) != canonical_json(policy.instrument_view)
+    ):
+        raise PermissionError("Create access from the saved instrument view in this study.")
+
+
 def ensure_policy_registered(project: ResearchProject, policy: AgentPolicy) -> dict[str, Any]:
     with project.connection() as connection:
         row = connection.execute(
@@ -621,7 +661,14 @@ def ensure_policy_registered(project: ResearchProject, policy: AgentPolicy) -> d
             (_policy_key(policy.content_sha256),),
         ).fetchone()
     if row is not None:
-        return parse_json(row[0])
+        record = parse_json(row[0])
+        if policy.instrument_only:
+            _check_instrument_registration(record, policy)
+        return record
+    if policy.instrument_only:
+        raise PermissionError("Create access from the saved instrument view in this study.")
+    if policy.boundary_only:
+        raise PermissionError("Create field access from the saved comparison in this study.")
     register_policy(project, policy)
     with project.connection() as connection:
         row = connection.execute(
@@ -698,6 +745,16 @@ def start_session(
     }
     with project.connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        # Older session lists omitted the remote tools for an existing policy.
+        # Refresh only the display list, leaving live mode and revocation intact.
+        if policy.remote_grants:
+            connection.execute(
+                "UPDATE metadata SET value=json_set(value, '$.operations', json(?)) WHERE key=?",
+                (
+                    canonical_json(sorted(policy.operations | policy.remote_tools)),
+                    _policy_key(policy.content_sha256),
+                ),
+            )
         connection.execute(
             "INSERT OR REPLACE INTO metadata VALUES(?,?)",
             (_session_key(session_id), canonical_json(record)),
@@ -926,7 +983,53 @@ def _target_is_stale(
     return False
 
 
-def _discard_revoked_policy(path: Path, expected: str) -> None:
+def detach_copied_access(connection: Any) -> None:
+    """Keep the audit trail in a saved copy without inheriting live capabilities."""
+    now = timestamp()
+    reason = "Access stays with the original study. Create a new grant for this copy."
+    for bounds in (_POLICY_BOUNDS, _SESSION_BOUNDS):
+        rows = connection.execute(
+            "SELECT key, value FROM metadata WHERE key>=? AND key<?", bounds
+        ).fetchall()
+        for key, raw in rows:
+            record = parse_json(raw)
+            if bounds == _POLICY_BOUNDS:
+                record.pop("private_policy_path", None)
+                if not record.get("revoked"):
+                    record.update(
+                        revoked=True,
+                        paused=False,
+                        revoke_reason=reason,
+                        state="disconnected",
+                        updated_at=now,
+                    )
+            elif record.get("state") in LIVE_SESSION_STATES:
+                record.update(
+                    state="disconnected",
+                    ended_at=now,
+                    updated_at=now,
+                    current_operation=None,
+                    active_approval_id=None,
+                    disconnect_reason=reason,
+                )
+                record.pop("private_pid", None)
+            else:
+                continue
+            connection.execute(
+                "UPDATE metadata SET value=? WHERE key=?", (canonical_json(record), key)
+            )
+    _cancel_session_approvals(connection, reason=reason)
+
+
+def _belongs_to_study(encoded: bytes, project: ResearchProject) -> bool:
+    document = parse_json(encoded.decode("utf-8"))
+    return isinstance(document, dict) and document.get("project") == {
+        "path": str(project.root),
+        "id": project.meta["project_id"],
+    }
+
+
+def _discard_revoked_policy(path: Path, expected: str, project: ResearchProject) -> None:
     # Revocation is durable before this best-effort cleanup. Never follow an
     # alias or remove a replacement encountered while checking the digest.
     if os.name == "nt":
@@ -938,7 +1041,11 @@ def _discard_revoked_policy(path: Path, expected: str) -> None:
                 files.check_confidential(fd)
                 with os.fdopen(fd, "rb", closefd=False) as stream:
                     data = stream.read(MAX_POLICY_BYTES + 1)
-                if len(data) <= MAX_POLICY_BYTES and hashlib.sha256(data).hexdigest() == expected:
+                if (
+                    len(data) <= MAX_POLICY_BYTES
+                    and hashlib.sha256(data).hexdigest() == expected
+                    and _belongs_to_study(data, project)
+                ):
                     parent.verify()
                     files._delete_on_close(fd)
             finally:
@@ -946,19 +1053,34 @@ def _discard_revoked_policy(path: Path, expected: str) -> None:
     else:
         encoded, identity = _read_plain_policy(path)
         info = path.lstat()
-        if (info.st_dev, info.st_ino) == identity and hashlib.sha256(
-            encoded
-        ).hexdigest() == expected:
+        if (
+            (info.st_dev, info.st_ino) == identity
+            and hashlib.sha256(encoded).hexdigest() == expected
+            and _belongs_to_study(encoded, project)
+        ):
             path.unlink()
 
 
-def _policy_end_reason(record: dict[str, Any], now: datetime) -> str | None:
+def _policy_end_reason(
+    record: dict[str, Any], now: datetime, project: ResearchProject
+) -> str | None:
     """Check the pinned file and delegation without reopening a study or issuing authority."""
     path = Path(record["private_policy_path"])
     try:
         if os.name == "nt" or (path.is_file() and not path.is_symlink()):
             encoded, _ = _read_plain_policy(path)
             if hashlib.sha256(encoded).hexdigest() == record["policy_sha256"]:
+                if not _belongs_to_study(encoded, project):
+                    return "Access belongs to another study location."
+                if record.get("schema") in INSTRUMENT_SCHEMAS:
+                    from .agent_instrument import selection_scope
+
+                    try:
+                        scope = selection_scope(project, record.get("instrument_view"))
+                    except (ValueError, TypeError, KeyError):
+                        return _VIEW_CHANGED
+                    if scope != record.get("instrument_selection"):
+                        return _VIEW_CHANGED
                 if "private_expires_at" in record:
                     expires_at = record["private_expires_at"]
                 else:
@@ -1009,7 +1131,7 @@ def reconcile_agent_sessions(
         sha = record["policy_sha256"]
         private_path = record.get("private_policy_path")
         if not record.get("revoked") and isinstance(private_path, str):
-            reason = _policy_end_reason(record, now_dt)
+            reason = _policy_end_reason(record, now_dt, project)
             if reason:
                 record["revoked"] = True
                 record["paused"] = False
@@ -1023,6 +1145,8 @@ def reconcile_agent_sessions(
                         record,
                         f"Access bundle '{label}' expired."
                         if reason == _ACCESS_EXPIRED
+                        else f"Access bundle '{label}' ended because the saved view changed."
+                        if reason == _VIEW_CHANGED
                         else f"Policy '{label}' revoked because its file was removed or modified.",
                     )
                 )
@@ -1189,6 +1313,20 @@ def reconcile_agent_sessions(
                 )
 
 
+def _segmentation_summary(seg: dict[str, Any]) -> dict[str, Any]:
+    # Retain the comparison direction, including segment_scalar's bright default.
+    summary_seg = {k: seg[k] for k in ("method", "threshold", "min_size") if k in seg}
+    if seg.get("method", "components") in ("components", "watershed"):
+        summary_seg.setdefault("method", "components")
+        summary_seg.setdefault("threshold", "otsu")
+        polarity = seg.get("polarity", "bright")
+        if polarity in ("bright", "dark"):
+            summary_seg["polarity"] = polarity
+        if isinstance(seg.get("exclude_border"), bool):
+            summary_seg["exclude_border"] = seg["exclude_border"]
+    return summary_seg
+
+
 def _extract_binding(
     workbench: Workbench,
     operation: str,
@@ -1228,6 +1366,14 @@ def _extract_binding(
         destination_name = Path(request_payload["filename"]).name
     elif isinstance(inner.get("filename"), str):
         destination_name = Path(inner["filename"]).name
+
+    # The remote MCP tools accept only a grant key. The service reconstructs
+    # this summary from the immutable staging request after authorization.
+    if operation in {"remote_submit", "remote_retrieve", "remote_attach", "remote_cancel"} and (
+        isinstance(inner.get("remote"), dict)
+    ):
+        params_summary["remote"] = inner["remote"]
+        params_summary["segmentation"] = _segmentation_summary(inner["segmentation"])
 
     if operation == "set_source_display":
         if isinstance(inner.get("expected_revision"), int) and not isinstance(
@@ -1303,9 +1449,24 @@ def _extract_binding(
                 if key in inner["recipe"]:
                     params_summary[key] = inner["recipe"][key]
         elif isinstance(seg, dict):
-            params_summary["segmentation"] = {
-                k: seg[k] for k in ("method", "threshold", "min_size") if k in seg
-            }
+            params_summary["segmentation"] = _segmentation_summary(seg)
+    from . import agent_zoo
+
+    if action_name in agent_zoo.ACTIONS:
+        params_summary.update(agent_zoo.describe_request(action_name, inner))
+        for key in (
+            "invert",
+            "prob_thresh",
+            "nms_thresh",
+            "box_xyxy",
+            "input_channels",
+            "planaria_nuclear_confirmed",
+            "embryo_membrane_confirmed",
+            "declared_stain",
+            "declared_specimen",
+        ):
+            if key in inner:
+                params_summary[key] = inner[key]
     if action_name == "cellpose_preview":
         params_summary.update(
             profile_id=inner.get("profile_id"),
@@ -1448,6 +1609,8 @@ def _extract_binding(
         target_parts.append(f"file '{destination_name}'")
     target_desc = ", ".join(target_parts) if target_parts else "study scope"
     summary = f"{action_name} on {target_desc}"
+    if action_name in agent_zoo.ACTIONS and "model_id" in params_summary:
+        summary = f"{params_summary['model_id']} on {target_desc}"
     segment = params_summary.get("segmentation", {})
     if segment.get("method") == "transmitted_light":
         summary += (
@@ -1457,6 +1620,13 @@ def _extract_binding(
             f"{'exclude' if segment['exclude_border'] else 'keep'} borders, "
             f"seeds +{segment['add_seeds_count']} / −{segment['remove_seeds_count']}"
         )
+    if "remote" in params_summary:
+        summary = {
+            "remote_submit": "Submit the staged job",
+            "remote_retrieve": "Download the remote output",
+            "remote_attach": "Attach the unreviewed result",
+            "remote_cancel": "Request cancellation",
+        }[operation]
     if operation == "request_model_setup":
         summary = "Set up the verified Cellpose-SAM v2 checkpoint"
 
@@ -1483,19 +1653,29 @@ def require_session_authority(
     *,
     connection: Any = None,
     allow_paused: bool = False,
+    registered: AgentPolicy | None = None,
 ) -> None:
     """Check durable authority without consuming another execution approval."""
     if connection is None:
         with project.connection() as conn:
             require_session_authority(
-                project, policy_sha256, session_id, connection=conn, allow_paused=allow_paused
+                project,
+                policy_sha256,
+                session_id,
+                connection=conn,
+                allow_paused=allow_paused,
+                registered=registered,
             )
         return
     row = connection.execute(
         "SELECT value FROM metadata WHERE key=?", (_policy_key(policy_sha256),)
     ).fetchone()
+    if registered is not None and row is None:
+        raise AgentSessionApprovalError("This access bundle is no longer registered.")
     if row is not None:
         policy = parse_json(row[0])
+        if registered is not None:
+            _check_instrument_registration(policy, registered)
         if policy.get("revoked") or (policy.get("paused") and not allow_paused):
             raise AgentSessionApprovalError("The agent policy was revoked or paused by the user.")
     if session_id is not None:
@@ -2229,8 +2409,8 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
             policy_rec = parse_json(row[0])
             if policy_rec.get("revoked"):
                 raise ValueError("Cannot change mode on a revoked policy")
-            if policy_rec.get("schema") == TABLE_ONLY_SCHEMA and mode != "inspect_only":
-                raise ValueError("Saved table access is read-only")
+            if policy_rec.get("schema") in RECORD_SCHEMAS and mode != "inspect_only":
+                raise ValueError("Saved record access is read-only")
             policy_rec["permission_mode"] = mode
             policy_rec["updated_at"] = now
             connection.execute(
@@ -2402,7 +2582,7 @@ def control_agent_session(workbench: Workbench, request: dict[str, Any]) -> dict
             )
         if isinstance(private_path, str):
             with suppress(OSError, ValueError):
-                _discard_revoked_policy(Path(private_path), policy_sha)
+                _discard_revoked_policy(Path(private_path), policy_sha, project)
         for job in project.list_jobs():
             if job.get("owner", {}).get("policy_sha256") == policy_sha and job.get("state") in {
                 "queued",
@@ -2418,13 +2598,19 @@ def record_agent_activity(agent, operation, arguments, response, *, failed=False
     """Audit MCP outcomes except read-only status polls; never save raw arguments/errors."""
     if agent.session_id is None or operation == "job_status":
         return
-    project = ResearchProject(agent.policy.project_path)
     if operation not in READ_ONLY_TOOLS | APPROVAL_GATED_TOOLS | METADATA_TOOLS:
         return
+    project = getattr(agent, "_session_project", None) or ResearchProject(agent.policy.project_path)
     action = arguments.get("operation", operation) if isinstance(arguments, dict) else operation
+    instrument = (
+        action in (INSTRUMENT_ACTION, PLATE_ASSAY_ACTION)
+        and agent.policy.instrument_only
+        and action in agent.policy.actions
+    )
     # Operation names come from the registered tool/action inventory, never free-form prose.
     if not isinstance(action, str) or (
         action not in ACTION_NAMES
+        and not instrument
         and action not in READ_ONLY_TOOLS | APPROVAL_GATED_TOOLS | METADATA_TOOLS
     ):
         action = operation
@@ -2447,7 +2633,22 @@ def record_agent_activity(agent, operation, arguments, response, *, failed=False
         targets = list({canonical_json(target): target for target in targets}.values())[
             :MAX_TARGETS
         ]
-    if failed:
+    subject = action
+    if instrument:
+        # Prepared is the last status we can guarantee before the final authority
+        # check. A late refusal is a separate event, never a claim of delivery.
+        subject = "source check"
+        if operation == "inspect_action":
+            subject = (
+                "saved plate assay page"
+                if action == PLATE_ASSAY_ACTION
+                else "saved plate comparison"
+                if agent.policy.instrument_view.get("scope")
+                else "selected measurements"
+            )
+        kind = "operation_failed" if failed else "operation_inspected"
+        verb = "Withheld" if failed else "Prepared"
+    elif failed:
         kind, verb = "operation_failed", "Failed"
     elif operation in {"submit_action", "submit_recipe", "remote_submit"}:
         kind, verb = "operation_submitted", "Submitted"
@@ -2462,7 +2663,7 @@ def record_agent_activity(agent, operation, arguments, response, *, failed=False
         _append_event(
             connection,
             kind=kind,
-            summary=f"{verb} {action}.",
+            summary=f"{verb} {subject}.",
             policy_sha256=agent.policy.content_sha256,
             session_id=agent.session_id,
             operation=action,

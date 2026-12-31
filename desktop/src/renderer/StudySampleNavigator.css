@@ -33,15 +33,12 @@
 .study-sample-filters label { margin: 0; }
 .study-sample-filters :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
 .study-sample-match-count { margin-block: 12px 8px; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
-.study-sample-table { min-width: 0; max-width: 100%; overflow: auto; scrollbar-color: var(--line-strong) transparent; }
-.study-sample-table table { width: 100%; min-width: 800px; border-collapse: collapse; font-size: var(--type-sm); }
-.study-sample-table caption { text-align: left; color: var(--ink-secondary); padding-block: 8px; }
-.study-sample-table :is(th, td) { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.study-sample-table thead th { color: var(--ink-secondary); font-weight: 550; }
-.study-sample-table tbody th { min-width: 160px; max-width: 240px; font-weight: 400; }
+.study-sample-table table { min-width: 800px; }
+.study-sample-table details.study-sample-image { margin: 0; }
+.study-sample-table .study-sample-image > summary { color: var(--ink); font-weight: 550; }
+.study-sample-image .workbench-filename { min-width: 0; }
 .study-sample-table td { min-width: 100px; }
 .study-sample-table td:nth-last-child(2) { min-width: 200px; }
-.study-sample-source-name { display: block; font-weight: 550; overflow-wrap: anywhere; }
 .study-sample-declaration { white-space: pre-wrap; overflow-wrap: anywhere; }
 .study-sample-unassigned, .study-sample-availability { color: var(--ink-secondary); }
 .study-sample-availability { display: block; margin-top: 4px; }
@@ -51,7 +48,7 @@
 .study-sample-technical dl { margin-block: 8px; }
 .study-sample-technical dt { color: var(--ink-secondary); }
 .study-sample-technical dd { margin: 0 0 8px; overflow-wrap: anywhere; }
-.study-source-results { margin-top: 6px; }
+.study-sample-counts + .study-source-results { margin-top: 6px; }
 .study-source-results ol { padding-left: 20px; }
 .study-sample-navigator .study-source-results li { display: list-item; padding-block: 8px 12px; border-bottom: 1px solid var(--line); }
 .study-source-results li > :is(strong, span) { display: block; margin-bottom: 4px; }

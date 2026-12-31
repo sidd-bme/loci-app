@@ -1,10 +1,67 @@
 # Optional vendor image conversion
 
-Loci can inspect and convert a deliberately narrow subset of vendor microscopy
-files with an explicitly supplied Bio-Formats runtime. This is an optional
-local conversion boundary. The Apache-2.0 engine does not contain, download,
-install, bundle, or redistribute Bio-Formats, Java, vendor readers, or sample
-data.
+For a quick look at a LIF or CZI, try [Open images](USING_LOCI.md#browse-a-microscope-acquisition)
+first. Supported scalar fields open at native resolution without conversion.
+Use the conversion controls for other compatible layouts, ND2 or when
+you need a separate OME-TIFF.
+
+Standard conversion uses a local, explicitly selected Bio-Formats runtime.
+Loci does not redistribute Bio-Formats, Java or the reference files.
+[Leica emission scans](#leica-emission-scans) have a separate native path.
+
+## Leica emission scans
+
+**Open images** on the start screen can show one supported Leica emission
+scan without a study, Java or an intermediate TIFF. A study already in use
+can show the same scan in **Convert image format → Vendor file**. Both routes
+use a read-only reader. Neither adds the scan to a study. A preview cannot
+serve as a conversion grant.
+
+This reader accepts a single LIF v2 image, one unsigned 8- or 16-bit
+detector and tightly packed, little-endian X, Y and emission bands.
+The emission dimension (ID 5) must declare an origin and length in metres
+consistent with the recorded constant-width detector intervals. Each axis
+is bounded at 16,384 pixels, the band count at 2–64, the header at 16 MiB,
+pixels at 128 MiB and the file at 256 MiB. Previews use a common linear
+scale across all planes and fit within 512 × 512. A region selects original
+pixels with half-open bounds. Changing it verifies the file again, reads
+the original planes and returns only the new statistics. The renderer sees
+a file name, an opaque identifier, the source hash and field measurements.
+Closing a standalone view or changing studies ends access.
+
+Ordinary files still use the conversion route below. A varying emission
+or excitation axis (ID 5 or 9) blocks conversion for the entire LIF,
+including mixed collections. [Bio-Formats 8.5.0](https://github.com/ome/bioformats/blob/v8.5.0/components/formats-gpl/src/loci/formats/in/LIFReader.java#L2280-L2359)
+can assign extra dimensions to Z or T. In particular, the public scan below
+appeared as 29 time points. Such a sequence must never reach tracking.
+Unsupported or contradictory scan layouts stop with an explanation.
+
+A verified scan also supports [two-reference unmixing](USING_LOCI.md#separate-two-reference-signals)
+on 3–64 bands and up to 4,194,304 pixels per plane. The native worker reads
+the source again before export. An unmixing ZIP contains the fit and its
+measurements. It confers no permission to read files.
+
+### Reference scan
+
+[Maria Manuela Azevedo’s Convallaria acquisition](https://doi.org/10.5281/zenodo.14976703)
+(CC BY 4.0) is archived as `Convalaria_LambdaScan.lif`, SHA-256
+`27f1282cf02f87e11f8c7d3064066a4517ad4c9c769c796b32e459774f18c62a`.
+The deposit text says 26 channels. The 512 × 512 unsigned 16-bit data
+block holds 29 planes, matching both emission records, the dimension
+length and [PhasorPy’s example](https://www.phasorpy.org/docs/stable/tutorials/api/phasorpy_io/#lif-hyperspectral).
+The first interval is 420–440 nm and the last is 700–720 nm. Adjacent
+intervals overlap by 10 nm. The trace places samples at their centres.
+These are instrument readings. The application does not infer dye identity,
+concentration, spectral resolution or the suitability of a fit.
+
+Set `LOCI_QA_LEICA_EMISSION` to this public file and run
+`uv run pytest tests/test_lif_spectrum.py` in `engine`. The reference was
+generated separately with `ImageReader.openBytes(i)` in Bio-Formats 8.5.0,
+interpreting byte order from the reader and indexing pixels by row and column.
+All 29 raw plane hashes agreed. The regression checks sums, minima, maxima
+and digital ceiling counts for the whole field, two off-centre areas and
+two opposite corner pixels across all bands. This is one acquisition and
+a decoder comparison. It does not establish agreement with Leica LAS X.
 
 ## Approved runtime
 
@@ -273,6 +330,13 @@ retained stage X 0.0389732222332 m and Y −0.07587924337637 m. Stage Z was
 absent. Neither fixture declared a uniform interval. Both converted sources retained
 their exact derivations through portable export, import and relink. The
 multi-timepoint and declared uniform-interval checks use synthetic inputs.
+
+For the packaged scalar crops, set `LOCI_PACKAGED_APP`, `LOCI_VENDOR_REPORT`
+(the matching source qualification JSON) and `LOCI_QA_OUTPUT_ROOT`
+to absolute paths. Run `node desktop/tests/publication-vendor.qa.mjs` for
+the three-file receipt with the JPEG-XR refusal. With the four-file
+receipt, add `--expect-jpeg-xr` to require the pinned JPEG-XR pixels as
+well. Each run checks the original study, saved results and a cold reopen.
 
 For the packaged multidimensional journey, set `LOCI_PACKAGED_APP` to the
 integrated app, `LOCI_QA_VENDOR_SOURCE` to the pinned `sample.lif`,

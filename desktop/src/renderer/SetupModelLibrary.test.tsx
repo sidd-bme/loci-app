@@ -27,12 +27,11 @@ const localError = new Error("Could not open /Users/private/location");
 
 function props(list: LocalModel[] = []) {
   const api = {
-    read: vi.fn(), save: vi.fn(), runtime: vi.fn(), cancel: vi.fn(), onProgress: vi.fn(),
     models: vi.fn<SetupApi["models"]>().mockResolvedValue(list),
     importModel: vi.fn<SetupApi["importModel"]>().mockResolvedValue(model),
     checkModel: vi.fn<SetupApi["checkModel"]>().mockResolvedValue(model),
     useModel: vi.fn<SetupApi["useModel"]>().mockResolvedValue(undefined),
-  } satisfies SetupApi;
+  };
   return { api, inStudy: false, disabled: false, onBusyChange: vi.fn() };
 }
 

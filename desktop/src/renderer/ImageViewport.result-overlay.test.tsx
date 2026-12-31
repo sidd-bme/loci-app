@@ -6,6 +6,7 @@ import type { ResearchDesktopApi, ResearchSource } from "../shared/research-cont
 import { ImageViewport } from "./ImageViewport";
 import type { ResolvedResultPlaneOverlay } from "./result-plane-overlay";
 
+const decoded = vi.fn();
 let context: Record<string, unknown> & { globalAlpha: number; drawImage: ReturnType<typeof vi.fn>;
   save: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> };
 
@@ -46,6 +47,7 @@ beforeEach(() => {
     naturalHeight = 1;
     private value = "";
     set src(value: string) {
+      decoded(value);
       this.value = value;
       const dimensions = value.match(/#viewer-(\d+)x(\d+)$/);
       if (dimensions) {
@@ -106,6 +108,28 @@ function api(sourceForTiles: ResearchSource = source): ResearchDesktopApi {
 }
 
 describe("ImageViewport exact result overlay", () => {
+  it("repaints opacity without decoding again and replaces changed pixels on the same revision", async () => {
+    const props = {
+      api: api(), source, onError: vi.fn(),
+      selection: { x: 0, y: 0, width: 400, height: 300, z: 0, t: 0, c: 0, level: 0 },
+      channels: [{ channel: 0, low: 0, high: 255, gamma: 1, visible: true, color: "#ffffff" }],
+    };
+    const opacities: number[] = [];
+    context.drawImage.mockImplementation((image: HTMLImageElement) => {
+      if (image.src === overlay.image) opacities.push(context.globalAlpha);
+    });
+    decoded.mockClear();
+    const { rerender } = render(<ImageViewport {...props} resultOverlay={overlay} />);
+    await waitFor(() => expect(opacities).toContain(overlay.opacity));
+    rerender(<ImageViewport {...props} source={{ ...source }} resultOverlay={{ ...overlay, opacity: 0.25 }} />);
+    expect(opacities.at(-1)).toBe(0.25);
+    expect(decoded.mock.calls.filter(([src]) => src === overlay.image)).toHaveLength(1);
+    const pixels = overlay.image.replace("overlay", "changed");
+    rerender(<ImageViewport {...props} resultOverlay={{ ...overlay, image: pixels }} />);
+    await waitFor(() => expect(context.drawImage).toHaveBeenCalledWith(
+      expect.objectContaining({ src: pixels }), ...Array(4).fill(expect.any(Number))));
+  });
+
   it("draws the result crop over source tiles with the unchanged source camera", async () => {
     const rendered = vi.fn((key: string | null) => {
       if (key) expect(context.drawImage).toHaveBeenCalledWith(expect.objectContaining({ src: overlay.image }), 20, 40, 100, 80);
@@ -143,8 +167,7 @@ describe("ImageViewport exact result overlay", () => {
     expect(samples.filter((sample) => sample.src === overlay.image).every((sample) => sample.smooth === false)).toBe(true);
     expect(samples.some((sample) => sample.src !== overlay.image && sample.smooth === true)).toBe(true);
     const readout = screen.getByLabelText("Image dimensions and display sampling");
-    expect(within(readout).getByText("Reduced, smoothed")).toBeVisible();
-    expect(within(readout).getByText("Labels, nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Reduced, smoothed image, nearest-pixel labels")).toBeVisible();
 
     const viewer = screen.getByLabelText(`Image viewer: ${source.name}`);
     const samplingGroup = screen.getByRole("group", { name: "Display sampling" });
@@ -164,8 +187,8 @@ describe("ImageViewport exact result overlay", () => {
       args: lastOverlayAuto.args,
     });
     expect(afterNearest.find((sample) => sample.src !== overlay.image)?.args).toEqual(lastSourceAuto.args);
-    expect(within(readout).getByText("Reduced, nearest pixel")).toBeVisible();
-    expect(within(readout).getByText("Labels, nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Reduced, nearest pixel for image and labels")).toBeVisible();
+    expect(within(readout).queryByText("Labels, nearest pixel")).toBeNull();
     expect(execute).toHaveBeenCalledTimes(requestsBefore);
     expect(viewer.getAttribute("data-camera")).toBe(cameraBefore);
 
@@ -177,15 +200,13 @@ describe("ImageViewport exact result overlay", () => {
     const afterSmooth = samples.slice(countBeforeSmooth);
     expect(afterSmooth.some((sample) => sample.src !== overlay.image && sample.smooth === true)).toBe(true);
     expect(afterSmooth.filter((sample) => sample.src === overlay.image).every((sample) => sample.smooth === false)).toBe(true);
-    expect(within(readout).getByText("Smoothed")).toBeVisible();
-    expect(within(readout).getByText("Labels, nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Smoothed image, nearest-pixel labels")).toBeVisible();
     expect(execute).toHaveBeenCalledTimes(requestsAtNative);
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(samples.filter((sample) => sample.src !== overlay.image).at(-1)?.smooth).toBe(true);
     expect(samples.filter((sample) => sample.src === overlay.image).at(-1)?.smooth).toBe(false);
-    expect(within(readout).getByText("Beyond native, smoothed")).toBeVisible();
-    expect(within(readout).getByText("Labels, nearest pixel")).toBeVisible();
+    expect(within(readout).getByText("Beyond native, smoothed image, nearest-pixel labels")).toBeVisible();
   });
 
   it("preserves derived analysis preview sampling and result-pixel picking across manual source modes", async () => {
@@ -349,7 +370,8 @@ describe("ImageViewport exact result overlay", () => {
       image: "data:image/png;base64,overlay#viewer-8x8",
     };
     rendered.rerender(<ImageViewport {...props} resultOverlay={tinyOverlay} />);
-    fireEvent.click(screen.getByRole("button", { name: "Reset camera" }));
+    expect(screen.queryByRole("button", { name: "Reset camera" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Fit image" }));
     await waitFor(() => expect(viewport).toHaveAttribute(
       "data-camera", JSON.stringify({ x: 4, y: 4, scale: 32 }),
     ));

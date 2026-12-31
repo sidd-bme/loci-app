@@ -59,28 +59,29 @@ export class AgentWorkspaceHost {
   private unlisten: Array<() => void> = [];
   private queue: Promise<unknown> = Promise.resolve();
   private presentation = clone(EMPTY);
-  private presentationWrites = 0;
+  private pendingPresentation: { scope: string } | null = null;
   private scope: string | null = null;
   private blockedScope: string | null = null;
   private boundScope: string | null = null;
+  private publishedScope: string | null = null;
   private activeCommand: string | null = null;
   constructor(private readonly options: Options) {}
 
-  start(): void {
+  start({ publishInitial = true } = {}): void {
     const lifecycle = ++this.lifecycle;
-    this.alive = true; this.queue = Promise.resolve(); this.state = null; this.boundScope = null;
+    this.alive = true; this.queue = Promise.resolve(); this.state = null; this.boundScope = null; this.publishedScope = null;
     this.unlisten = [this.options.api.onState(state => { if (this.live(lifecycle)) this.accept(state); }),
       this.options.api.onCommand(command => { if (this.live(lifecycle)) void this.command(command); })];
-    this.publishPassive();
+    if (publishInitial) this.publishPassive();
   }
   dispose(): void {
-    this.alive = false; this.lifecycle++; this.activeCommand = null; this.presentationWrites = 0;
+    this.alive = false; this.lifecycle++; this.activeCommand = null; this.pendingPresentation = null;
     for (const remove of this.unlisten) remove(); this.unlisten = [];
   }
   private live(lifecycle: number): boolean { return this.alive && lifecycle === this.lifecycle; }
   private report(error: unknown): void { if (this.alive) this.options.onError(failure(error)); }
   private readyContext(context = this.options.context()): AgentHostContext | null {
-    if (context.scope !== this.scope) { this.scope = context.scope; this.blockedScope = null; this.activeCommand = null; }
+    if (context.scope !== this.scope) { this.scope = context.scope; this.blockedScope = null; this.publishedScope = null; this.activeCommand = null; }
     return this.alive && !context.switching && this.blockedScope !== context.scope ? context : null;
   }
   private context(): AgentHostContext {
@@ -93,12 +94,16 @@ export class AgentWorkspaceHost {
     const previous = this.state;
     const rebound = key(previous?.binding ?? null) !== key(next.binding);
     if (previous?.binding && (!next.binding || previous.binding.studyEpoch !== next.binding.studyEpoch || previous.binding.projectId !== next.binding.projectId)) {
-      this.blockedScope = this.boundScope; this.boundScope = null; this.activeCommand = null;
+      this.blockedScope = this.boundScope; this.boundScope = null; this.publishedScope = null; this.activeCommand = null;
     }
     // Associate the binding when observed, even if its first publication never acknowledges.
     if (next.binding && this.boundScope === null) this.boundScope = observedScope;
     this.state = next;
-    if (rebound || this.presentationWrites === 0) {
+    // Establishment announces the native owner before its first packet. Keep a
+    // queued edit for that study, but always take a replacement or returning draft.
+    const establishing = !previous?.binding && next.binding && next.status === "docked" &&
+      next.binding.projectId === this.options.context().packet?.snapshot.project.project_id;
+    if (this.pendingPresentation?.scope !== observedScope || (rebound && !establishing)) {
       this.presentation = clone(next.presentation); this.options.onPresentation(clone(next.presentation));
     }
     this.options.onState(next);
@@ -131,59 +136,76 @@ export class AgentWorkspaceHost {
     if (read()) void this.publish(undefined, read).catch(error => { if (read()) this.report(error); });
   }
   private publish(snapshot?: ResearchSnapshot, passiveContext?: () => AgentHostContext | null): Promise<void> {
-    const requested = this.options.context().scope, lifecycle = this.lifecycle;
+    const requested = this.options.context().scope;
+    return this.enqueue(() => this.publishCurrent(requested, snapshot, passiveContext));
+  }
+  /** Called inside the host queue so the decision sees the latest editing owner. */
+  private async publishCurrent(requested: string, snapshot?: ResearchSnapshot, passiveContext?: () => AgentHostContext | null): Promise<void> {
+    const lifecycle = this.lifecycle;
     const current = () => {
       const context = passiveContext ? passiveContext() : this.context();
       return context?.scope === requested && context.packet ? context : null;
     };
-    return this.enqueue(async () => {
-      if (!current()) return;
-      if (!this.state) await this.nativeState();
-      let context = current();
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const native = this.state!, currentPacket = context?.packet;
-        if (!currentPacket) return;
-        const packet: AgentWorkspacePublishedState = { ...currentPacket, ...(snapshot ? { snapshot } : {}),
-          ...(native.status === "docked" ? { presentation: clone(this.presentation) } : {}) };
-        if (native.binding && packet.snapshot.project.project_id !== native.binding.projectId)
-          throw new Error("The native study binding does not match the current snapshot.");
-        try {
-          const next = await this.options.api.publish(native.binding, packet);
-          if (this.options.context().scope !== requested || !this.live(lifecycle) ||
-              (passiveContext && !current())) return;
-          this.accept(next);
-          if (next.binding && key(this.state?.binding ?? null) === key(next.binding)) this.boundScope = requested;
-          return;
-        } catch (error) {
-          if (attempt || !this.live(lifecycle) || this.options.context().scope !== requested) throw error;
-          if (passiveContext && !current()) return;
-          await this.nativeState(); context = current();
+    if (!current()) return;
+    if (!this.state) await this.nativeState();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const native = this.state!, currentPacket = current()?.packet;
+      if (!currentPacket) return;
+      if (native.binding && (snapshot ?? currentPacket.snapshot).project.project_id !== native.binding.projectId)
+        throw new Error("The native study binding does not match the current snapshot.");
+      // The drawer reads the live renderer snapshot. After one acknowledged publication
+      // the native copy is only needed on detach, for commands and for status transitions.
+      if (passiveContext && native.status === "docked" && native.binding && native.snapshot &&
+          this.publishedScope === requested && !native.pendingCommands &&
+          native.follow === currentPacket.follow && native.refreshError === currentPacket.refreshError) return;
+      const packet: AgentWorkspacePublishedState = { ...currentPacket, ...(snapshot ? { snapshot } : {}),
+        ...(native.status === "docked" ? { presentation: clone(this.presentation) } : {}) };
+      try {
+        const next = await this.options.api.publish(native.binding, packet);
+        if (this.options.context().scope !== requested || !this.live(lifecycle) ||
+            (passiveContext && !current())) return;
+        this.accept(next);
+        if (next.binding && key(this.state?.binding ?? null) === key(next.binding)) {
+          this.boundScope = requested;
+          this.publishedScope = requested;
         }
+        return;
+      } catch (error) {
+        if (attempt || !this.live(lifecycle) || this.options.context().scope !== requested) throw error;
+        if (passiveContext && !current()) return;
+        await this.nativeState();
       }
-    });
+    }
   }
   changePresentation(next: AgentWorkspacePresentation): void {
     let context: AgentHostContext;
     try { context = this.context(); } catch { return; }
     if (this.state && this.state.status !== "docked") return;
     this.presentation = clone(next); this.options.onPresentation(clone(next));
-    this.presentationWrites++;
+    const write = { scope: context.scope };
+    this.pendingPresentation = write;
     const lifecycle = this.lifecycle;
     void this.enqueue(async () => {
       const latest = this.context();
       if (latest.scope !== context.scope) return;
-      if (!this.state?.binding) await this.nativeState();
-      if (!this.state?.binding || this.state.status !== "docked") throw new Error("The editing host changed before saving the local draft.");
+      // An edit can be queued between a superseded first packet and its replacement.
+      if (!this.state?.binding || this.publishedScope !== latest.scope) await this.publishCurrent(latest.scope);
+      if (!this.live(lifecycle) || this.context().scope !== context.scope) return;
+      if (!this.state?.binding || this.state.status !== "docked" ||
+          this.state.binding.projectId !== this.context().packet?.snapshot.project.project_id)
+        throw new Error("The editing host changed before saving the local draft.");
       const result = await this.options.api.updatePresentation(this.state.binding, next);
       if (this.live(lifecycle) && this.options.context().scope === context.scope) this.accept(result);
     }).catch(error => { if (this.live(lifecycle) && this.options.context().scope === context.scope) this.report(error); })
-      .finally(() => { if (this.live(lifecycle)) this.presentationWrites--; });
+      .finally(() => { if (this.pendingPresentation === write) this.pendingPresentation = null; });
   }
   async open(restore = false, options?: PanelOpenOptions): Promise<void> {
     const context = this.context(), lifecycle = this.lifecycle;
-    await this.publish();
     await this.enqueue(async () => {
-      if (this.context().scope !== context.scope) throw new Error("The study changed before opening its agent workspace.");
+      // Keep the handoff together. A packet arriving during publication must be sent
+      // after open, when it can no longer be mistaken for a docked-only update.
+      await this.publishCurrent(context.scope);
+      if (!this.live(lifecycle) || this.context().scope !== context.scope) throw new Error("The study changed before opening its agent workspace.");
       const api = this.options.api;
       const next = await (restore ? api.restore() : options
         ? api.open(clone(this.presentation), options) : api.open(clone(this.presentation)));

@@ -5,6 +5,9 @@ import type {
   ResearchVendorGrant,
   ResearchVendorRequest,
 } from "../shared/research-contracts";
+import { checkedLifScan, type LifPreview } from "../shared/lif-emission";
+import { LifMeasurement } from "./LifSpectrum";
+import { formatBytes } from "./format-bytes";
 import "./ResearchVendorPanel.css";
 
 type Report = <T>(
@@ -20,11 +23,6 @@ type VendorConversion = {
   snapshot: ResearchSnapshot;
   conversion: Record<string, unknown>;
 };
-type VendorApi = ResearchDesktopApi & {
-  inspectVendor?: () => Promise<VendorGrant | null>;
-  convertVendor?: (request: VendorRequest) => Promise<VendorConversion | null>;
-};
-
 const HASH = /^[a-f0-9]{64}$/u;
 const DTYPE_BYTES: Record<string, number> = {
   int8: 1, uint8: 1, int16: 2, uint16: 2,
@@ -145,12 +143,6 @@ function checkedConversion(
   return outer as unknown as VendorConversion;
 }
 
-function bytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KiB`;
-  return `${(value / 1024 ** 2).toFixed(1)} MiB`;
-}
-
 export function ResearchVendorPanel({
   api,
   snapshot,
@@ -166,7 +158,7 @@ export function ResearchVendorPanel({
   onBusyChange: (busy: boolean) => void;
   onSnapshot: (snapshot: ResearchSnapshot) => void;
 }): React.JSX.Element {
-  const vendorApi = api as VendorApi;
+  const [preview, setPreview] = useState<LifPreview | null>(null);
   const [grant, setGrant] = useState<VendorGrant | null>(null);
   const grantRef = useRef<VendorGrant | null>(null);
   const [seriesIndex, setSeriesIndex] = useState("0");
@@ -278,11 +270,12 @@ export function ResearchVendorPanel({
   };
 
   const inspect = async () => {
-    if (!vendorApi.inspectVendor || disabled) return;
+    if (!api.inspectVendor || disabled) return;
     const generation = ++inspectionGeneration.current;
     conversionGeneration.current += 1;
     grantRef.current = null;
     setGrant(null);
+    setPreview(null);
     setConversion(null);
     setStatus(null);
     setLocalBusy(true);
@@ -290,7 +283,11 @@ export function ResearchVendorPanel({
     try {
       const output = await report(
         async () => {
-          const value = await vendorApi.inspectVendor!();
+          const value = await api.inspectVendor!();
+          if (value && "preview_id" in value) {
+            checkedLifScan(value.scan);
+            return value;
+          }
           return value === null ? null : checkedInspection(value);
         },
         "Could not inspect the selected vendor source with the approved local reader.",
@@ -298,6 +295,10 @@ export function ResearchVendorPanel({
       if (generation !== inspectionGeneration.current || output === undefined) return;
       if (output === null) {
         setStatus("Vendor inspection was cancelled; no source grant is retained.");
+        return;
+      }
+      if ("preview_id" in output) {
+        setPreview(output);
         return;
       }
       const next = output;
@@ -325,7 +326,7 @@ export function ResearchVendorPanel({
   };
 
   const convert = async () => {
-    if (!vendorApi.convertVendor || !request || !grant || disabled) return;
+    if (!api.convertVendor || !request || !grant || disabled) return;
     const generation = ++conversionGeneration.current;
     const fingerprint = requestFingerprint;
     const exactGrant = grant;
@@ -336,7 +337,7 @@ export function ResearchVendorPanel({
     try {
       const output = await report(
         async () => {
-          const value = await vendorApi.convertVendor!(request);
+          const value = await api.convertVendor!(request);
           return value === null ? null : checkedConversion(value, exactGrant, request);
         },
         "Could not convert and import the selected vendor data.",
@@ -368,26 +369,30 @@ export function ResearchVendorPanel({
   );
   return (
     <div className="research-panel research-vendor">
-      <h2>Convert vendor images</h2>
-      <p>Convert a CZI, LIF or ND2 series, range or plane to a derived OME-TIFF in <strong>{snapshot.project.title}</strong>.</p>
+      {!preview && <>
+        <h2>Vendor images</h2>
+        <p>Inspect a Leica emission scan or convert CZI, LIF or ND2 data to OME-TIFF in <strong>{snapshot.project.title}</strong>.</p>
+      </>}
       <button
         className="research-primary"
-        disabled={disabled || !vendorApi.inspectVendor}
+        disabled={disabled || !api.inspectVendor}
         onClick={() => void inspect()}
       >
         Choose vendor image…
       </button>
-      {!vendorApi.inspectVendor && (
+      {!api.inspectVendor && (
         <p role="alert">This desktop build does not provide native vendor inspection.</p>
       )}
 
+      {preview && <LifMeasurement key={preview.preview_id} api={api} initial={preview}
+        busy={disabled} onBusyChange={onBusyChange} />}
       {grant && series && dimensions && (
         <>
           <section className="research-vendor-card" aria-label="Exact vendor inspection">
             <h3>Source and reader</h3>
             <dl className="research-vendor-kv">
               <div><dt>Source</dt><dd>{grant.source_name}</dd></div>
-              <div><dt>Format / size</dt><dd>{grant.inspection.format.toUpperCase()}, {bytes(grant.inspection.source_size_bytes)}</dd></div>
+              <div><dt>Format / size</dt><dd>{grant.inspection.format.toUpperCase()}, {formatBytes(grant.inspection.source_size_bytes)}</dd></div>
               <div><dt>Bio-Formats</dt><dd>{grant.inspection.runtime.bioformats_version}</dd></div>
               <div><dt>Java</dt><dd>{grant.inspection.runtime.java_version}</dd></div>
             </dl>
@@ -461,7 +466,7 @@ export function ResearchVendorPanel({
             <p aria-label="Vendor output preview">
               {scope === "plane" ? `YX, ${outputHeight ?? "—"} × ${outputWidth ?? "—"}` :
                 `TCZYX, ${[...(counts ?? ["—", "—", "—"]), outputHeight ?? "—", outputWidth ?? "—"].join(" × ")}`}
-              {", "}{series.dtype}, {planes} planes, {estimatedBytes === null ? "—" : bytes(estimatedBytes)} decoded
+              {", "}{series.dtype}, {planes} planes, {estimatedBytes === null ? "—" : formatBytes(estimatedBytes)} decoded
             </p>
             <details><summary>Resource limits</summary>
             <div className="research-vendor-grid">
@@ -471,20 +476,20 @@ export function ResearchVendorPanel({
             </div>
             </details>
             {counts && !limitsValid && <p role="alert">Check resource limits. Each plane must fit 512 MiB and the selection must fit the output budget and 4,096 planes.</p>}
-            <button className="research-primary" disabled={disabled || !vendorApi.convertVendor || !request}
+            <button className="research-primary" disabled={disabled || !api.convertVendor || !request}
               onClick={() => void convert()}>
               {scope === "plane" ? "Convert and import plane" : "Convert and import stack"}
             </button>
           </section>
         </>
       )}
-      <details><summary>Reader and conversion details</summary>
+      {!preview && <details><summary>Reader and conversion details</summary>
         <p>Choose a local Bio-Formats 8.5.0 package and Java executable. Whole series and C/Z/T ranges require a JDK 11 or later.
           Bio-Formats offers GPL and commercial licences; check the terms for your use.</p>
         <p>Conversion preserves scalar values without resizing, projection or channel merging.
           Stacks retain declared spacing, channel names, frame interval and per-plane times. Crops keep the original stage coordinates and units. Their pixel anchor is unspecified.
           The study retains the original indices, XY crop and reader fingerprints.</p>
-      </details>
+      </details>}
 
       {conversion && artifact && (
         <section className="research-vendor-card research-vendor-receipt" aria-label="Vendor conversion receipt">

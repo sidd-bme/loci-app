@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from experiment_observations_oracle import (
-    FIELDS,
+    capture_fields,
     components,
     measurements,
     read_crop,
@@ -19,7 +19,7 @@ from PIL import Image
 
 def verify(training, table, tiles):
     fields = {}
-    for _, _, name, fingerprint in FIELDS:
+    for _, _, name, fingerprint in capture_fields(training):
         raw = read_crop(training / name, fingerprint)
         labels = components(raw)
         rows = {r["label"]: r for r in measurements(raw, labels)}

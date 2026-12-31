@@ -1,0 +1,57 @@
+.paired-differences {
+  margin: 8px 0;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.paired-differences figcaption { margin-bottom: 8px; }
+.paired-differences figcaption div,
+.paired-differences dt,
+.paired-differences .paired-axis { color: var(--ink-secondary); }
+.paired-scroll {
+  max-height: 22rem;
+  overflow: auto;
+  scroll-padding-block-start: 6rem;
+}
+.paired-heading { position: sticky; top: 0; z-index: 1; background: var(--surface-2); }
+.paired-differences .paired-row {
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr) minmax(0, 24%);
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  text-align: start;
+  font-size: inherit;
+}
+.paired-differences .paired-row > :last-child { text-align: end; }
+.paired-mark { position: relative; align-self: stretch; min-height: 32px; }
+.paired-mark > svg { position: absolute; inset: 0; overflow: visible; }
+.paired-mean .scientific-number :is(summary, code) { white-space: normal; overflow-wrap: anywhere; }
+.paired-differences .paired-axis { min-height: 24px; }
+.paired-axis > :nth-child(2) { display: grid; grid-template-columns: 1fr auto 1fr; font-size: var(--type-xs); }
+.paired-axis > :nth-child(2) :last-child { text-align: end; }
+.paired-mean { font-weight: 600; }
+.paired-differences button.paired-row { color: var(--ink); background: transparent; }
+.paired-differences button.paired-row:hover { background: var(--surface-hover); }
+.paired-differences button.paired-row[aria-checked="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--mineral) 16%, transparent);
+  font-weight: 600;
+}
+.paired-differences button.paired-row[aria-checked="true"] circle { r: 5px; }
+.paired-differences button.paired-row:focus-visible { outline-offset: -2px; }
+.paired-label { display: flex; align-items: center; gap: 4px; }
+.paired-label bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.paired-differences dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.paired-differences dd { margin: 2px 0 0; user-select: text; }
+.paired-differences .cells-table-scroll { max-height: 16rem; user-select: text; }
+.paired-field { border-top: 1px solid var(--line); padding: 8px 0; }
+.paired-field button { margin-top: 4px; }

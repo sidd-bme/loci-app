@@ -221,6 +221,7 @@ _KIND_LABELS = {
     "annotated-result": "Annotated result",
     "puncta": "Puncta detection",
     "puncta-quantification": "Puncta detection",
+    "puncta-centers-3d": "3D spot centers",
     "nucleus-cell-association": "Nucleus-cell association",
     "perinuclear-enrichment": "Perinuclear enrichment",
     "spatial-distance-bands": "Tissue distance bands",
@@ -240,6 +241,16 @@ _KIND_LABELS = {
 
 def method_label(result: dict[str, Any]) -> str:
     """Fixed vocabulary only; never embed source names, settings or identifiers."""
+    if result.get("kind", "").startswith("specialist-"):
+        from .zoo_specialists import profile
+
+        return profile(result["provenance"]["specialist"]["model"]["id"]).name
+    if result.get("kind") == "puncta-centers-3d" and "spotiflow_detections" in result.get(
+        "provenance", {}
+    ):
+        from .spotiflow3d import MODELS
+
+        return MODELS[result["provenance"]["puncta"]["model_id"]].name
     if result.get("kind") == "tapenade-nuclei-3d":
         return "Tapenade StarDist3D nuclei"
     if result.get("kind") == "stardist-nuclei-2d":
@@ -372,6 +383,8 @@ def _processing_fields(records: Any, path: str, output: list[dict[str, Any]]) ->
 
 
 def _channels(provenance: dict[str, Any]) -> dict[str, Any]:
+    if provenance.get("specialist", {}).get("schema") == "loci.native-histology/v1":
+        return {"segmentation": None, "measurement": [], "names": None}
     selection = provenance.get("selection") or {}
     recipe = provenance.get("recipe") or {}
     indices = provenance.get("measurement_channels", recipe.get("measurement_channels"))
@@ -437,6 +450,20 @@ def _channels(provenance: dict[str, Any]) -> dict[str, Any]:
                 if 0 <= index < len(metadata["channels"])
                 and isinstance(metadata["channels"][index], dict)
             ]
+        measured = provenance.get("remeasurement", {}).get("channel_metadata")
+        if measured is not None and compartment is None:
+            # Input-only channels retain their producing declarations after a rename.
+            names = [item for item in names if item["index"] not in indices]
+            names.extend(
+                {
+                    "index": item["index"],
+                    "name": _value(item["name"]),
+                    "source": f"provenance.remeasurement.channel_metadata.channels[{pos}].name",
+                }
+                for pos, item in enumerate(measured["channels"])
+                if item["index"] in indices
+            )
+            names.sort(key=lambda item: item["index"])
     return {"segmentation": selection.get("c"), "measurement": indices, "names": names}
 
 
@@ -1153,6 +1180,9 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             if correction.get("parent_revision_hash") != parent["revision_hash"]:
                 raise ValueError("Correction parent revision mismatch")
             bound = True
+        elif current["kind"] == "remeasured-labels":
+            # project.result verifies the receipt and the exact parent label artifact.
+            bound = True
         elif current["kind"] == "volume-correction":
             binding = current["provenance"].get("parent_result")
             if binding != {
@@ -1192,6 +1222,7 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
             bound = True
         if producing["id"] == current["id"] and current["kind"] in {
             "corrected-labels",
+            "remeasured-labels",
             "volume-correction",
         }:
             producing = parent
@@ -1391,6 +1422,58 @@ def describe_result(workbench: Workbench, request: dict[str, Any]) -> dict[str, 
                     runtime,
                 )
     model: list[dict[str, Any]] = []
+    if result["kind"] == "specialist-histology-2d":
+        specialist = provenance["specialist"]
+        prediction = specialist["prediction"]
+        path = "provenance.specialist.prediction"
+        _fields(
+            specialist,
+            ("declared_stain", "source_samples", "alpha_policy"),
+            "provenance.specialist",
+            settings,
+        )
+        _fields(
+            prediction,
+            ("profile_id", "artifact_id", "version", "archive_sha256", "weights_sha256"),
+            path,
+            model,
+        )
+        _fields(
+            prediction, ("input_axes", "samples", "input_sha256", "labels_sha256"), path, settings
+        )
+        for group in ("grid", "normalization", "parameters"):
+            # The saved record has already been checked against the pinned numerical profile.
+            _fields(prediction[group], tuple(prediction[group]), f"{path}.{group}", settings)
+        cpu = prediction["runtime"]
+        _fields(
+            cpu,
+            (
+                "torch_git_version",
+                "torch_build_configuration_sha256",
+                "device",
+                "intra_op_threads",
+                "deterministic_algorithms",
+                "autocast",
+            ),
+            f"{path}.runtime",
+            runtime,
+        )
+        _fields(cpu["versions"], tuple(cpu["versions"]), f"{path}.runtime.versions", runtime)
+    elif result["kind"].startswith("specialist-"):
+        specialist = provenance["specialist"]
+        _fields(
+            specialist["model"],
+            ("id", "artifact_id", "version", "sha256"),
+            "provenance.specialist.model",
+            model,
+        )
+        _fields(
+            specialist,
+            ("invert", "declared_specimen", "resampled"),
+            "provenance.specialist",
+            settings,
+        )
+        _fields(specialist, ("device", "torch", "threads"), "provenance.specialist", runtime)
     tapenade = provenance.get("tapenade")
     if isinstance(tapenade, dict):
         _fields(

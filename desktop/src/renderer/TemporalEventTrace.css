@@ -1,0 +1,16 @@
+.temporal-event .research-actions { margin-block-end: var(--space-2); }
+.temporal-event .research-actions > span { flex: 1 1 13ch; }
+.temporal-event .research-result-table { position: relative; }
+.temporal-event .research-result-table :is(th, td) { padding-inline: 3px; }
+.temporal-event td:first-child small { min-width: 0; white-space: nowrap; }
+.temporal-event .research-result-table th { white-space: normal; }
+.temporal-event td button { min-width: 32px; justify-content: center; font-variant-numeric: tabular-nums; }
+.temporal-event td small {
+  display: block;
+  color: var(--ink-secondary);
+  font-size: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 8ch;
+  max-width: 16ch;
+}

@@ -56,6 +56,81 @@ class _ExtendedLimits(ctypes.Structure):
 # a reusable worker's request lifecycle: this function is for dedicated CLI jobs.
 _WINDOWS_JOBS: list[tuple[Any, Any]] = []
 
+_PROC_PIDTASKINFO = 4
+_DARWIN_LIBPROC: Any = None
+
+
+class _DarwinProcTaskInfo(ctypes.Structure):
+    """Exact macOS <sys/proc_info.h> struct proc_taskinfo (96 bytes)."""
+
+    _fields_ = [
+        ("pti_virtual_size", ctypes.c_uint64),
+        ("pti_resident_size", ctypes.c_uint64),
+        ("pti_total_user", ctypes.c_uint64),
+        ("pti_total_system", ctypes.c_uint64),
+        ("pti_threads_user", ctypes.c_uint64),
+        ("pti_threads_system", ctypes.c_uint64),
+        ("pti_policy", ctypes.c_int32),
+        ("pti_faults", ctypes.c_int32),
+        ("pti_pageins", ctypes.c_int32),
+        ("pti_cow_faults", ctypes.c_int32),
+        ("pti_messages_sent", ctypes.c_int32),
+        ("pti_messages_received", ctypes.c_int32),
+        ("pti_syscalls_mach", ctypes.c_int32),
+        ("pti_syscalls_unix", ctypes.c_int32),
+        ("pti_csw", ctypes.c_int32),
+        ("pti_threadnum", ctypes.c_int32),
+        ("pti_numrunning", ctypes.c_int32),
+        ("pti_priority", ctypes.c_int32),
+    ]
+
+
+def _darwin_libproc() -> Any:
+    global _DARWIN_LIBPROC
+    if _DARWIN_LIBPROC is None:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        lib.proc_pidinfo.argtypes = [
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int,
+        ]
+        lib.proc_pidinfo.restype = ctypes.c_int
+        _DARWIN_LIBPROC = lib
+    return _DARWIN_LIBPROC
+
+
+def process_rss_bytes(pid: int) -> int | None:
+    """Return observed resident memory in bytes without spawning a subprocess.
+
+    Returns ``None`` if the process has exited, is inaccessible, or this host
+    lacks an in-process RSS query.
+    """
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    if sys.platform == "darwin":
+        try:
+            lib = _darwin_libproc()
+            info = _DarwinProcTaskInfo()
+            size = ctypes.sizeof(info)
+            ret = lib.proc_pidinfo(pid, _PROC_PIDTASKINFO, 0, ctypes.byref(info), size)
+            if ret == size:
+                return int(info.pti_resident_size)
+        except OSError:
+            return None
+        return None
+    if sys.platform.startswith("linux"):
+        try:
+            with open(f"/proc/{pid}/statm", encoding="ascii") as stream:
+                parts = stream.read(128).split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                return int(parts[1]) * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError):
+            return None
+        return None
+    return None
+
 
 def _windows_process_alive(pid: int, kernel: Any = None) -> bool:
     if kernel is None:

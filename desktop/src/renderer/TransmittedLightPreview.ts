@@ -1,3 +1,4 @@
+import { selectionKey } from "./source-selection";
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 
 export type Point = [number, number];
@@ -7,17 +8,6 @@ export type CellPreview = Preview & { automatic: Point[]; edits: SeedEdit[]; dia
 
 export const samePoint = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1];
 export const objectCount = (count: number) => `${count.toLocaleString()} ${count === 1 ? "object" : "objects"}`;
-
-export function selectionKey({ x, y, width, height, z, t, c, level, z_stop }: ResearchSelection) {
-  return JSON.stringify({ x, y, width, height, z, t, c, level, z_stop });
-}
-
-export function planeAvailable(source: ResearchSource, selection: ResearchSelection) {
-  const { x, y, width, height, z, t, c, level, z_stop } = selection;
-  const dims = source.metadata.levels?.find(item => item.index === 0)?.dimensions ?? source.metadata.dimensions;
-  return level === 0 && z_stop === undefined && [x, y, width, height, z, t, c].every(n => Number.isSafeInteger(n) && n >= 0)
-    && width > 0 && height > 0 && (!dims || (x + width <= dims.x && y + height <= dims.y && z < dims.z && t < dims.t && c < dims.c));
-}
 
 /** Never assume a scale from magnification, another level, or a medical affine. */
 export function diameterScale(source: ResearchSource) {

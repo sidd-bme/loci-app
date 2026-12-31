@@ -10,20 +10,46 @@ import { ImageWelcome, WorkbenchTools } from "./WorkbenchChrome";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function welcome(recent: Array<Record<string, unknown>> = [],
-  presentation: { dragActive?: boolean; busy?: boolean } = {},
+  presentation: { dragActive?: boolean; busy?: boolean; state?: ManagedSessionState } = {},
   readList = vi.fn(async () => recent)) {
-  const onExample = vi.fn(), onOpen = vi.fn(), onStudy = vi.fn(), onLegacy = vi.fn(), onEmptyStudy = vi.fn(), onConvert = vi.fn(), onRecovery = vi.fn();
+  const onMolecular = vi.fn(), onExample = vi.fn(), onOpen = vi.fn(), onStudy = vi.fn(), onLegacy = vi.fn(), onEmptyStudy = vi.fn(), onConvert = vi.fn(), onRecovery = vi.fn();
+  const onCytometry = vi.fn();
   const api = {
     recoveryList: readList,
     recoveryKeep: vi.fn(),
   } as unknown as ResearchDesktopApi;
   const view = render(<ImageWelcome api={api} state={{ status: "empty" } as ManagedSessionState}
     onOpen={onOpen} onStudy={onStudy} onLegacy={onLegacy} onEmptyStudy={onEmptyStudy} onConvert={onConvert}
-    onError={vi.fn()} onRecovery={onRecovery} onExample={onExample} {...presentation} />);
-  return { ...view, onOpen, onStudy, onLegacy, onEmptyStudy, onRecovery, onExample, onConvert, api };
+    onError={vi.fn()} onRecovery={onRecovery} onExample={onExample} onMolecular={onMolecular} onCytometry={onCytometry} {...presentation} />);
+  return { ...view, onCytometry, onMolecular, onOpen, onStudy, onLegacy, onEmptyStudy, onRecovery, onExample, onConvert, api };
 }
 
 describe("image-first welcome", () => {
+  it("identifies an earlier local copy and never opens it as the latest saved work", async () => {
+    const entry = {
+      sessionId: "earlier", title: "Acini", status: "recoverable", storage: "saved",
+      saved: true, reason: "saved-study-missing", canDiscard: true, canKeep: true,
+    } as const;
+    const recent = welcome([entry]);
+    const copy = await screen.findByRole("button", { name: "Open earlier local copy of Acini" });
+    expect(copy).toHaveAccessibleDescription(/unavailable/i);
+    expect(copy).toHaveTextContent("Open earlier local copy");
+    expect(recent.api.recoveryKeep).not.toHaveBeenCalled();
+    fireEvent.click(copy);
+    expect(recent.api.recoveryKeep).toHaveBeenCalledWith("earlier", "earlier");
+    await waitFor(() => expect(recent.onRecovery).toHaveBeenCalledTimes(1));
+    recent.unmount();
+
+    const active = welcome([entry], { state: entry });
+    expect(screen.getByText(/may be missing/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Locate study" }));
+    expect(active.onStudy).toHaveBeenCalledOnce();
+    expect(active.api.recoveryKeep).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open earlier local copy" }));
+    expect(active.api.recoveryKeep).toHaveBeenCalledWith("earlier", "earlier");
+    await waitFor(() => expect(active.onRecovery).toHaveBeenCalledTimes(1));
+  });
+
   it("offers an optional offline example without blocking normal opening", () => {
     const { onExample, onOpen } = welcome();
     fireEvent.click(screen.getByRole("button", { name: "Try a synthetic example" }));
@@ -33,7 +59,7 @@ describe("image-first welcome", () => {
   });
 
   it("keeps the main entry and reveals optional formats without remounting it", async () => {
-    const { onOpen, onStudy, onLegacy, onEmptyStudy, onConvert, api } = welcome();
+    const { onCytometry, onMolecular, onOpen, onStudy, onLegacy, onEmptyStudy, onConvert, api } = welcome();
     await waitFor(() => expect(api.recoveryList).toHaveBeenCalled());
     const primary = screen.getByRole("button", { name: "Open images" });
     const options = screen.getByRole("button", { name: "More opening options" });
@@ -47,6 +73,16 @@ describe("image-first welcome", () => {
     expect(onStudy).toHaveBeenCalledOnce();
     const create = screen.getByRole("button", { name: "New empty study" });
     expect(region).not.toContainElement(create);
+    const molecular = screen.getByRole("button", { name: "Open molecular data" });
+    expect(region).not.toContainElement(molecular);
+    expect(molecular).toHaveAccessibleDescription("AnnData, Xenium or Visium HD");
+    fireEvent.click(molecular);
+    expect(onMolecular).toHaveBeenCalledOnce();
+    const fcs = screen.getByRole("button", { name: "Open FCS" });
+    expect(molecular.nextElementSibling).toBe(fcs);
+    expect(fcs).toHaveAccessibleDescription("Flow cytometry samples and gates");
+    fireEvent.click(fcs);
+    expect(onCytometry).toHaveBeenCalledOnce();
     const conversion = screen.getByRole("button", { name: "Convert vendor images" });
     expect(region).not.toContainElement(conversion);
     expect(conversion).toHaveAccessibleDescription("Create a study from CZI, LIF or ND2");
@@ -250,6 +286,45 @@ describe("image-first welcome", () => {
 });
 
 describe("workbench tool selector", () => {
+  it.each(["NanoDrop", "SparkControl", "RDES", "RDML", "qPCR"])("opens %s from tool search without an image or a panel switch", query => {
+    const open = vi.fn(), onTab = vi.fn();
+    render(<WorkbenchTools tab="Analyze" onTab={onTab} source={null} hasResult={false}
+      commands={{ instrument: { open } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Search all tools" }), { target: { value: query } });
+    fireEvent.click(screen.getByRole("option", { name: /Data Analysis/ }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(onTab).not.toHaveBeenCalled();
+  });
+
+  it.each(["Xenium", "Visium HD", "H5AD", "feature_slice.h5", "AnnData"])(
+    "opens %s without sending a researcher to the CytAssist panel", query => {
+      const open = vi.fn(), onTab = vi.fn();
+      render(<WorkbenchTools tab="Analyze" onTab={onTab} source={null} hasResult={false}
+        commands={{ molecular: { open } }} />);
+      fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+      const input = screen.getByRole("combobox", { name: "Search all tools" });
+      fireEvent.change(input, { target: { value: query } });
+      expect(screen.queryByText(/tissue_hires_image/)).toBeNull();
+      expect(screen.getByRole("option", { name: "Molecular data" })).toHaveAttribute("aria-selected", "true");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(open).toHaveBeenCalledOnce();
+      expect(onTab).not.toHaveBeenCalled();
+    });
+
+  it("keeps the current image requirement and training lock in search", () => {
+    const open = vi.fn();
+    render(<WorkbenchTools tab="Study" onTab={vi.fn()} source={null} hasResult={false}
+      commands={{ transmitted: { open }, training: { open, issue: "Finish the current edit" } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
+    const input = screen.getByRole("combobox", { name: "Search all tools" });
+    for (const [query, name] of [["brightfield", "Transmitted light"], ["train", "Train & adapt"]]) {
+      fireEvent.change(input, { target: { value: query } });
+      expect(screen.getByRole("option", { name })).toBeDisabled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(open).not.toHaveBeenCalled();
+    }
+  });
   it("uses an anchored listbox that supports keyboard selection and dismissal", () => {
     const onTab = vi.fn();
     const source = { id: "source-1", metadata: { dimensions: { t: 1 } } } as unknown as ResearchSource;
@@ -320,6 +395,26 @@ describe("workbench tool selector", () => {
     const width = parseInt(listbox.style.width, 10);
     expect(left + width).toBeLessThanOrEqual(1024 - 8);
     expect(left).toBeGreaterThanOrEqual(8);
+  });
+
+  it("opens measured results with statistics from Results or the shortcut, preserving explicit study choices", () => {
+    const onTab = vi.fn();
+    const source = { id: "source", metadata: { dimensions: { t: 1 } } } as ResearchSource;
+    const tools = (tab: "Analyze" | "Population" | "Study", suggested: "Info" | "Population") =>
+      <WorkbenchTools tab={tab} onTab={onTab} source={source} hasResult suggested={suggested} />;
+    const view = render(tools("Analyze", "Population"));
+    fireEvent.click(screen.getByRole("button", { name: "Results" }));
+    expect(onTab).toHaveBeenLastCalledWith("Population");
+    fireEvent.keyDown(window, { key: "4", ctrlKey: true });
+    expect(onTab.mock.calls).toEqual([["Population"], ["Population"]]);
+    view.rerender(tools("Population", "Population"));
+    view.rerender(tools("Analyze", "Info"));
+    fireEvent.keyDown(window, { key: "4", metaKey: true });
+    expect(onTab).toHaveBeenLastCalledWith("Info");
+    view.rerender(tools("Study", "Population"));
+    view.rerender(tools("Analyze", "Population"));
+    fireEvent.click(screen.getByRole("button", { name: "Results" }));
+    expect(onTab).toHaveBeenLastCalledWith("Study");
   });
 
   it("remembers a chosen tool when returning to its group", () => {
@@ -454,7 +549,7 @@ describe("workbench tool selector", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(34);
+    expect(screen.getAllByRole("option")).toHaveLength(35);
     expect(screen.getByRole("option", { name: "µSAM box prompt" })).toBeVisible();
     expect(screen.getByRole("option", { name: /3D plant cells/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /2D nuclei/ })).toBeVisible();
@@ -513,7 +608,7 @@ describe("scientific toolbox", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     const chosen = first().id;
     view.rerender(tools(8, true));
-    expect(first()).toHaveAccessibleName("Review & export");
+    expect(first()).toHaveAccessibleName("Details & export");
     expect(input).toHaveAttribute("aria-activedescendant", chosen);
     view.rerender(tools(1));
     expect(input).not.toHaveAttribute("aria-activedescendant");
@@ -527,7 +622,7 @@ describe("scientific toolbox", () => {
 
   it("puts workspace tasks after recents, keeping all tools and their prerequisites", async () => {
     const read = vi.fn(async () => ({ saved: choice("remote-compute", "spatial", "cell-analysis") }));
-    vi.stubGlobal("lociSetup", { read });
+    vi.stubGlobal("lociSetup", { preferences: read });
     const onTab = vi.fn();
     const tools = (tab: "Remote" | "Wound" | "Display") =>
       <WorkbenchTools tab={tab} onTab={onTab} source={source} hasResult={false} suggested="Annotate" />;
@@ -537,12 +632,12 @@ describe("scientific toolbox", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const input = screen.getByRole("combobox", { name: "Search all tools" });
     await waitFor(() => expect(screen.getByRole("option", { name: "Spatial expression" }))
-      .toHaveTextContent("Workspace · Analyze"));
+      .toHaveTextContent("Analyze in workspace"));
     const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(34);
-    expect(new Set(options.map(item => item.id)).size).toBe(34);
-    expect(options[0]).toHaveTextContent("Wound closureRecent · Analyze");
-    expect(options[1]).toHaveTextContent("Remote computeRecent · Analyze");
+    expect(options).toHaveLength(35);
+    expect(new Set(options.map(item => item.id)).size).toBe(35);
+    expect(options[0]).toHaveTextContent("Wound closureRecent in Analyze");
+    expect(options[1]).toHaveTextContent("Remote computeRecent in Analyze");
     expect(options[2]).toHaveAccessibleName("Spatial expression");
     expect(options[3]).toHaveAccessibleName("Segment & measure");
     expect(options[6]).toHaveAccessibleName("Draw & measure");
@@ -559,7 +654,7 @@ describe("scientific toolbox", () => {
   it("keeps newer settings over a late read and leaves typed matches and skip order unchanged", async () => {
     let finish!: (value: { saved: SetupChoice }) => void;
     const read = vi.fn(() => new Promise<{ saved: SetupChoice }>(resolve => { finish = resolve; }));
-    vi.stubGlobal("lociSetup", { read });
+    vi.stubGlobal("lociSetup", { preferences: read });
     const onTab = vi.fn();
     render(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult={false} />);
     await waitFor(() => expect(read).toHaveBeenCalledOnce());
@@ -568,12 +663,12 @@ describe("scientific toolbox", () => {
     const labels = () => screen.getAllByRole("option").map(item => item.textContent);
     const original = labels();
     changed(choice("scientific-volumes"));
-    expect(labels()[0]).toBe("Register & resampleWorkspace · Analyze");
+    expect(labels()[0]).toBe("Register & resampleAnalyze in workspace");
     fireEvent.keyDown(input, { key: "ArrowDown" });
     const active = input.getAttribute("aria-activedescendant");
     changed({ ...choice("pathology-large-2d"), mode: "guided" });
     await act(async () => { finish({ saved: choice("remote-compute") }); });
-    expect(labels()[0]).toBe("Draw & measureWorkspace · Annotate");
+    expect(labels()[0]).toBe("Draw & measureAnnotate in workspace");
     expect(input).toHaveAttribute("aria-activedescendant", active);
     fireEvent.change(input, { target: { value: "nuclei" } });
     const matches = labels();
@@ -592,8 +687,9 @@ describe("scientific toolbox", () => {
     const trigger = screen.getByRole("combobox", { name: "Analyze tool" });
     fireEvent.click(trigger);
     const options = screen.getAllByRole("option");
-    expect(new Set(options.map(option => option.id)).size).toBe(24);
-    expect(options).toHaveLength(24);
+    expect(new Set(options.map(option => option.id)).size).toBe(25);
+    expect(options).toHaveLength(25);
+    expect(screen.getByRole("option", { name: "Image models" })).toBeVisible();
     expect(screen.getAllByRole("group")).toHaveLength(6);
     fireEvent.keyDown(trigger, { key: "ArrowRight" });
     expect(trigger).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "2D nuclei" }).id);
@@ -620,6 +716,23 @@ describe("scientific toolbox", () => {
     },
   );
 
+  it("opens vendor input for acquisition searches and preserves study conversion for ordinary queries", () => {
+    const onTab = vi.fn(), onVendor = vi.fn();
+    render(<WorkbenchTools tab="Display" onTab={onTab} onVendor={onVendor} source={source} hasResult />);
+    const search = (value: string) => {
+      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      const input = screen.getByRole("combobox", { name: "Search all tools" });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    for (const term of ["open .lif", "Zeiss CZI", "Nikon ND2", "Leica lambda scan", "Bio-Formats", "emission spectrum"])
+      search(term);
+    expect(onVendor).toHaveBeenCalledTimes(6);
+    expect(onTab).not.toHaveBeenCalled();
+    search("Convert image format");
+    expect(onTab).toHaveBeenCalledExactlyOnceWith("Vendor import");
+  });
+
   it("offers recently visited panels once, ahead of the complete list", () => {
     const onTab = vi.fn();
     const view = render(<WorkbenchTools tab="Model" onTab={onTab} source={source} hasResult />);
@@ -627,9 +740,9 @@ describe("scientific toolbox", () => {
     view.rerender(<WorkbenchTools tab="Display" onTab={onTab} source={source} hasResult />);
     fireEvent.click(screen.getByRole("button", { name: "Search all tools" }));
     const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(34);
-    expect(options[0]).toHaveTextContent("Wound closureRecent · Analyze");
-    expect(options[1]).toHaveTextContent("Use a modelRecent · Analyze");
+    expect(options).toHaveLength(35);
+    expect(options[0]).toHaveTextContent("Wound closureRecent in Analyze");
+    expect(options[1]).toHaveTextContent("Use a modelRecent in Analyze");
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search all tools" }), { key: "Enter" });
     expect(onTab).toHaveBeenCalledWith("Wound");
   });
@@ -655,6 +768,21 @@ describe("scientific toolbox", () => {
     expect(onModel).toHaveBeenLastCalledWith("cellpose-sam-v2");
     fireEvent.keyDown(search("model zoo"), { key: "Enter" });
     expect(onModel).toHaveBeenLastCalledWith();
+    search("Nimbus");
+    expect(screen.getByRole("option", { name: /Nimbus/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /CochleaNet/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search all tools" }), { key: "Escape" });
+    for (const [terms, checkpoint] of [
+      ["Spotiflow smFISH", "spotiflow-smfish-3d"],
+      ["HybISS", "spotiflow-hybiss"],
+      ["StarDist DSB 2018", "stardist-2d-paper-dsb2018"],
+      ["µSAM EM Tiny", "micro-sam-vit-t-em-organelles"],
+      ["µSAM light Large", "micro-sam-vit-l-lm"],
+      ["Scratch U-Net", "scratch-unet-v3-seed42"],
+    ]) {
+      fireEvent.keyDown(search(terms), { key: "Enter" });
+      expect(onModel).toHaveBeenLastCalledWith(checkpoint);
+    }
     fireEvent.keyDown(search("theme"), { key: "Enter" });
     fireEvent.keyDown(search("user guide"), { key: "Enter" });
     fireEvent.keyDown(search("measurement reviewed"), { key: "Enter" });

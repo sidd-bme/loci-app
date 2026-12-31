@@ -11,6 +11,7 @@ import copy
 import hashlib
 import math
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -18,14 +19,25 @@ from skimage.draw import polygon2mask
 
 from .annotation_evaluation import (
     RULES,
+    SparseOverlapLimitError,
     compare_labels,
+    compare_labels_dense_legacy,
     estimated_working_bytes,
+    overlap_topology,
 )
 from .annotation_evaluation import (
     SCHEMA as KERNEL_SCHEMA,
 )
 from .annotation_evaluation import (
     validate_settings as validate_kernel_settings,
+)
+from .producer_capabilities import (
+    COMPARE_MASK_PARENT_KINDS,
+    channel_entries_by_index,
+    is_scoped_channel_metadata,
+    measurement_channel_metadata,
+    resolve_measured_channel_key,
+    validate_scoped_channel_metadata,
 )
 from .quantitative import MAX_WORKING_BYTES, Geometry, exact_keys, integer
 from .research_data_tables import _finite_tree
@@ -42,6 +54,11 @@ KIND = "annotation-agreement"
 REFERENCE_KIND = "annotation-reference"
 SCHEMA = "loci.annotation-agreement/v1"
 REFERENCE_SCHEMA = "loci.annotation-reference/v1"
+# The v1 kernel before f82de08d, as checked out with LF or CRLF line endings.
+_DENSE_KERNEL_DIGESTS = {
+    "ed38e65a9f7eb231f0c560c173ab20c464a593d33e5023715b354bf369cb497d",
+    "a373737c6e0954973785882bcb81d00d76935e4552f7ea2fa7f63fd0857e8312",
+}
 CORRECTION_REFUSAL = (
     "Edit the underlying labels or source annotations and save a new reference or agreement"
 )
@@ -54,6 +71,11 @@ REQUEST_KEYS = {
     "reference_declaration",
     "working_bytes",
 }
+OPTIONAL_REQUEST_KEYS = {"allow_cross_channel"}
+CROSS_CHANNEL_ALIGNMENT_NOTE = (
+    "Cross-channel comparison uses one shared native acquisition grid; "
+    "it does not establish biological co-registration."
+)
 REFERENCE_REQUEST_KEYS = {
     "result_id",
     "revision_hash",
@@ -63,18 +85,7 @@ REFERENCE_REQUEST_KEYS = {
     "coverage_declaration",
     "working_bytes",
 }
-PARENT_KINDS = {
-    "segmentation",
-    "cell-segmentation",
-    "adaptive-segmentation",
-    "cellpose-segmentation",
-    "model-segmentation",
-    "external-labels",
-    "corrected-labels",
-    "tissue-model-regions",
-    "controlled-method",
-    REFERENCE_KIND,
-}
+PARENT_KINDS = set(COMPARE_MASK_PARENT_KINDS)
 REFERENCE_RULES = {
     "coordinates": "Saved level0-pixel-edges minus crop origin minus 0.5 yields voxel centers",
     "raster": "Pixel center inside or on the closed polygon boundary",
@@ -288,7 +299,11 @@ def _parent(record, semantics):
 
 
 def validate_settings(request):
-    _exact(request, REQUEST_KEYS, "annotation evaluation request")
+    exact_keys(request, REQUEST_KEYS | OPTIONAL_REQUEST_KEYS, "annotation evaluation request")
+    if not set(request) >= REQUEST_KEYS:
+        raise ValueError("annotation evaluation request requires all declared fields")
+    if "allow_cross_channel" in request and type(request["allow_cross_channel"]) is not bool:
+        raise ValueError("allow_cross_channel must be a boolean")
     _binding_value({k: request[k] for k in ("result_id", "revision_hash")})
     _binding_value(request["reference"])
     validate_kernel_settings(request["semantics"], request["iou_thresholds"])
@@ -352,6 +367,22 @@ def validate_source(result, source):
                 raise ValueError(
                     "Frozen annotation coordinate receipts differ from registered native geometry"
                 )
+    if result.get("kind") == KIND:
+        eval_doc = result["provenance"].get("annotation_evaluation", {})
+        if eval_doc.get("cross_channel") is True:
+            meta = source.get("metadata", {})
+            dims_c = int(meta.get("dimensions", {}).get("c", 1))
+            pred_c = eval_doc["inputs"]["prediction"]["channel"]["index"]
+            ref_c = eval_doc["inputs"]["reference"]["channel"]["index"]
+            if (
+                source.get("source_kind") != "native"
+                or meta.get("sample_semantics", "none") != "none"
+                or not 0 <= pred_c < dims_c
+                or not 0 <= ref_c < dims_c
+            ):
+                raise ValueError(
+                    "Cross-channel agreement references invalid or non-native source channels"
+                )
     if result.get("kind") == REFERENCE_KIND:
         metadata = source.get("metadata", {})
         if source.get("source_kind") == "medical":
@@ -396,15 +427,101 @@ def _source_geometry(workbench, record):
     return source
 
 
-def _aligned(parent, reference):
+def _channel_identity(record, channel_index: int) -> dict:
+    meta = record.get("provenance", {}).get("channel_metadata")
+    by_index = channel_entries_by_index(meta) if isinstance(meta, dict) else {}
+    entry = by_index.get(channel_index)
+    name = (
+        entry["name"]
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+        else f"Channel {channel_index + 1}"
+    )
+    return {"index": channel_index, "name": name}
+
+
+def _channel_meta_epoch_compatible(left, right, left_c: int, right_c: int) -> bool:
+    if left is None or right is None:
+        return True
+    if _same(left, right):
+        return True
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    left_scoped = is_scoped_channel_metadata(left)
+    right_scoped = is_scoped_channel_metadata(right)
+    if left_scoped and right_scoped:
+        return (
+            left.get("revision") == right.get("revision")
+            and left.get("channel_metadata_sha256") == right.get("channel_metadata_sha256")
+        )
+    full, scoped, scoped_c = (right, left, left_c) if left_scoped else (left, right, right_c)
+    if not is_scoped_channel_metadata(scoped) or not isinstance(full.get("channels"), list):
+        return False
+    try:
+        by_index = validate_scoped_channel_metadata(scoped, channel_count=len(full["channels"]))
+    except ValueError:
+        return False
+    if scoped_c not in by_index or scoped["revision"] != full.get("revision"):
+        return False
+    expected_hash = hashlib.sha256(canonical_json(full).encode()).hexdigest()
+    return scoped["channel_metadata_sha256"] == expected_hash and all(
+        full["channels"][idx] == entry for idx, entry in by_index.items()
+    )
+
+
+def _aligned(parent, reference, *, allow_cross_channel=False):
+    parent_sel = _resolved_selection(parent)
+    ref_sel = _resolved_selection(reference)
+    parent_p = parent["provenance"]
+    ref_p = reference["provenance"]
     if (
         any(parent[k] != reference[k] for k in ("source_id", "source_sha256"))
-        or not _same(_resolved_selection(parent), _resolved_selection(reference))
-        or not _same(parent["provenance"].get("geometry"), reference["provenance"].get("geometry"))
+        or parent_p.get("series", 0) != ref_p.get("series", 0)
+        or not _same(parent_p.get("geometry"), ref_p.get("geometry"))
         or parent["arrays"]["labels"]["shape"] != reference["arrays"]["labels"]["shape"]
     ):
         raise ValueError(
             "Annotation inputs must share the exact source, crop, C/Z/T and calibrated grid"
+        )
+    if _same(parent_sel, ref_sel):
+        return False
+    if not allow_cross_channel:
+        raise ValueError(
+            "Annotation inputs must share the exact source, crop, C/Z/T and calibrated grid"
+        )
+    spatial_keys = SELECTION_KEYS - {"c"}
+    if any(parent_sel[k] != ref_sel[k] for k in spatial_keys):
+        raise ValueError(
+            "Cross-channel mask comparison requires the exact same level-0 crop, Z, T, and grid"
+        )
+    disallowed = {"transform", "registration", "stain_separation"}
+    if (set(parent_p) & disallowed) or (set(ref_p) & disallowed):
+        raise ValueError(
+            "Cross-channel mask comparison requires unresampled native scalar masks"
+        )
+    if not _channel_meta_epoch_compatible(
+        parent_p.get("channel_metadata"),
+        ref_p.get("channel_metadata"),
+        parent_sel["c"],
+        ref_sel["c"],
+    ):
+        raise ValueError("Cross-channel mask inputs come from different channel metadata epochs")
+    return True
+
+
+def _validate_cross_channel_source(source, parent, reference, parent_c: int, ref_c: int):
+    meta = source.get("metadata", {})
+    dims_c = int(meta.get("dimensions", {}).get("c", 1))
+    selected_series = meta.get("selected_series", 0)
+    if (
+        source.get("source_kind") != "native"
+        or meta.get("sample_semantics", "none") != "none"
+        or not 0 <= parent_c < dims_c
+        or not 0 <= ref_c < dims_c
+        or parent["provenance"].get("series", selected_series) != selected_series
+        or reference["provenance"].get("series", selected_series) != selected_series
+    ):
+        raise ValueError(
+            "Cross-channel mask comparison requires verified scalar channels on one native source"
         )
 
 
@@ -445,7 +562,9 @@ def validate_request(workbench, request, *, check=None):
         raise ValueError("Annotation input revision is stale")
     geometry = _parent(parent, request["semantics"])
     _parent(reference, request["semantics"])
-    _aligned(parent, reference)
+    cross_channel = _aligned(
+        parent, reference, allow_cross_channel=bool(request.get("allow_cross_channel", False))
+    )
     resources = _resources(parent, reference, request)
     sources = {}
     for record in (parent, reference):
@@ -453,11 +572,20 @@ def validate_request(workbench, request, *, check=None):
             check()
         source = _source_geometry(workbench, record)
         sources[source["id"]] = source
+    if cross_channel:
+        _validate_cross_channel_source(
+            sources[parent["source_id"]],
+            parent,
+            reference,
+            _resolved_selection(parent)["c"],
+            _resolved_selection(reference)["c"],
+        )
     return {
         "parent": parent,
         "reference": reference,
         "geometry": geometry,
         "sources": sources,
+        "cross_channel": cross_channel,
         "resource_estimate": resources,
     }
 
@@ -703,20 +831,27 @@ def execute_annotation_evaluation(workbench, request, *, job_id=None, publicatio
         working_bytes=accepted["resource_estimate"]["kernel_budget"],
         check=controls,
     )
+    cross_channel = bool(accepted.get("cross_channel", False))
+    inputs_doc = {}
+    for role, r in (("prediction", parent), ("reference", reference)):
+        entry = {**_binding(r), "labels_sha256": r["arrays"]["labels"]["sha256"]}
+        if cross_channel:
+            entry["channel"] = _channel_identity(r, _resolved_selection(r)["c"])
+        inputs_doc[role] = entry
     record = {
         "schema": SCHEMA,
         "kernel_schema": KERNEL_SCHEMA,
         "rules": RULES,
         "semantics": request["semantics"],
         "reference_declaration": request["reference_declaration"],
-        "inputs": {
-            role: {**_binding(r), "labels_sha256": r["arrays"]["labels"]["sha256"]}
-            for role, r in (("prediction", parent), ("reference", reference))
-        },
+        "inputs": inputs_doc,
         "metrics": metrics,
         "resource_estimate": accepted["resource_estimate"],
         "software": software,
     }
+    if cross_channel:
+        record["cross_channel"] = True
+        record["alignment_note"] = CROSS_CHANNEL_ALIGNMENT_NOTE
     provenance = _provenance(parent, request, runtime)
     provenance.update(annotation_evaluation=record, reference_result=_binding(reference))
     if job_id:
@@ -924,22 +1059,27 @@ def validate_record(result):
             raise ValueError("Annotation-agreement kind disagrees with provenance")
         validate_settings(p.get("accepted_request"))
         r = p.get("annotation_evaluation")
-        _exact(
-            r,
-            {
-                "schema",
-                "kernel_schema",
-                "rules",
-                "semantics",
-                "reference_declaration",
-                "inputs",
-                "metrics",
-                "resource_estimate",
-                "software",
-            },
-            "annotation agreement",
-        )
+        is_cross = isinstance(r, dict) and r.get("cross_channel") is True
+        expected_eval_keys = {
+            "schema",
+            "kernel_schema",
+            "rules",
+            "semantics",
+            "reference_declaration",
+            "inputs",
+            "metrics",
+            "resource_estimate",
+            "software",
+        }
+        if is_cross:
+            expected_eval_keys |= {"cross_channel", "alignment_note"}
+        _exact(r, expected_eval_keys, "annotation agreement")
         request = p["accepted_request"]
+        if is_cross and (
+            request.get("allow_cross_channel") is not True
+            or r["alignment_note"] != CROSS_CHANNEL_ALIGNMENT_NOTE
+        ):
+            raise ValueError("Cross-channel annotation agreement requires explicit opt-in")
         if (
             r["schema"] != SCHEMA
             or r["kernel_schema"] != KERNEL_SCHEMA
@@ -949,12 +1089,18 @@ def validate_record(result):
         ):
             raise ValueError("Persisted annotation agreement method disagrees")
         _exact(r["inputs"], {"prediction", "reference"}, "annotation inputs")
+        input_keys = {"result_id", "revision_hash", "labels_sha256"} | (
+            {"channel"} if is_cross else set()
+        )
         for role, array in (("prediction", "labels"), ("reference", "reference_labels")):
             value = r["inputs"][role]
-            _exact(
-                value, {"result_id", "revision_hash", "labels_sha256"}, "annotation retained input"
-            )
+            _exact(value, input_keys, "annotation retained input")
             _binding_value({k: value[k] for k in ("result_id", "revision_hash")})
+            if is_cross:
+                channel = value["channel"]
+                _exact(channel, {"index", "name"}, "annotation input channel")
+                integer(channel["index"], "annotation channel index", 0, 2**31 - 1)
+                checked_text(channel["name"], "annotation channel name", 256)
             binding = (
                 request["reference"]
                 if role == "reference"
@@ -965,6 +1111,11 @@ def validate_record(result):
                 or value["labels_sha256"] != result["arrays"][array]["sha256"]
             ):
                 raise ValueError("Retained annotation arrays differ from the exact input revision")
+        if is_cross:
+            pred_c = r["inputs"]["prediction"]["channel"]["index"]
+            ref_c = r["inputs"]["reference"]["channel"]["index"]
+            if pred_c == ref_c or pred_c != _resolved_selection(result)["c"]:
+                raise ValueError("Cross-channel annotation agreement channels are inconsistent")
         if p.get("reference_result") != request["reference"]:
             raise ValueError("Annotation reference dependency disagrees")
         metrics = r["metrics"]
@@ -1028,7 +1179,19 @@ def validate_parents(result, results):
         if reference is None or _binding(reference) != request["reference"]:
             raise ValueError("Annotation exact reference is missing or stale")
         _parent(reference, request["semantics"])
-        _aligned(parent, reference)
+        cross_channel = _aligned(
+            parent, reference, allow_cross_channel=bool(request.get("allow_cross_channel", False))
+        )
+        eval_doc = p["annotation_evaluation"]
+        if bool(eval_doc.get("cross_channel", False)) != cross_channel:
+            raise ValueError("Annotation cross-channel state disagrees with its parents")
+        if cross_channel:
+            for role, rec in (("prediction", parent), ("reference", reference)):
+                if not _same(
+                    eval_doc["inputs"][role]["channel"],
+                    _channel_identity(rec, _resolved_selection(rec)["c"]),
+                ):
+                    raise ValueError("Annotation channel identity disagrees with parent metadata")
         if (
             result["arrays"]["labels"] != parent["arrays"]["labels"]
             or result["arrays"]["reference_labels"] != reference["arrays"]["labels"]
@@ -1098,6 +1261,69 @@ def _array_descriptor(array, check=None):
     }
 
 
+def _replay_budget(result, working_bytes):
+    budget = result["provenance"]["accepted_request"]["working_bytes"]
+    if working_bytes is None:
+        return budget
+    return min(
+        budget, integer(working_bytes, "annotation replay budget", 1024**2, MAX_WORKING_BYTES)
+    )
+
+
+def _dense_replay_candidate(result):
+    # Only immutable, revision-checked instance results can use the historical solver.
+    # Frozen v1 workers recorded the executable for both hashes, so those hashes alone
+    # cannot identify the solver. Always require an exact full replay below.
+    record = result["provenance"]["annotation_evaluation"]
+    if not result.get("revision_hash") or record["semantics"] != "instances":
+        return False
+    software = record["software"]
+    kernel = software["kernel_sha256"]
+    return kernel in _DENSE_KERNEL_DIGESTS or (
+        kernel == software["dispatcher_sha256"] and kernel != _software()["kernel_sha256"]
+    )
+
+
+def _validate_metrics(result, arrays, kernel_budget, check):
+    request = result["provenance"]["accepted_request"]
+    record = result["provenance"]["annotation_evaluation"]
+    labels = arrays["reference_labels"], arrays["labels"]
+    settings = {
+        "semantics": request["semantics"],
+        "iou_thresholds": request["iou_thresholds"],
+        "check": check,
+    }
+    mismatch = "Annotation agreement endpoints disagree with retained label arrays"
+    try:
+        measured = compare_labels(*labels, **settings, working_bytes=kernel_budget)
+    except SparseOverlapLimitError:
+        if not _dense_replay_candidate(result):
+            raise
+        reason = "the sparse overlap graph exceeded a limit"
+    else:
+        if _same(measured, record["metrics"]):
+            return
+        if not _dense_replay_candidate(result):
+            raise ValueError(mismatch)
+        del measured
+        reason = "the sparse assignment differed"
+
+    # Release any sparse exception frames before allocating the historical matrix.
+    replay = compare_labels_dense_legacy(
+        *labels,
+        **settings,
+        working_bytes=min(kernel_budget, record["resource_estimate"]["kernel_budget"]),
+    )
+    if not _same(replay, record["metrics"]):
+        raise ValueError(mismatch)
+    warnings.warn(
+        f"Verified saved agreement by exact legacy dense replay because {reason}. "
+        "The saved metrics and revision are unchanged.",
+        RuntimeWarning,
+        stacklevel=3,
+    )
+
+
 def validate_arrays(result, arrays, parents=None, *, check=None, working_bytes=None):
     """Verify exact NPY identities and recompute endpoints, also before portable restore."""
     validate_record(result)
@@ -1106,11 +1332,7 @@ def validate_arrays(result, arrays, parents=None, *, check=None, working_bytes=N
     if set(arrays) != set(result["arrays"]):
         raise ValueError("Annotation retained arrays are incomplete")
     request = result["provenance"]["accepted_request"]
-    budget = request["working_bytes"]
-    if working_bytes is not None:
-        budget = min(
-            budget, integer(working_bytes, "annotation replay budget", 1024**2, MAX_WORKING_BYTES)
-        )
+    budget = _replay_budget(result, working_bytes)
     overhead = 2 * sum(d["bytes"] for d in result["arrays"].values()) + 16 * len(
         canonical_json(result).encode()
     )
@@ -1141,27 +1363,32 @@ def validate_arrays(result, arrays, parents=None, *, check=None, working_bytes=N
         if not np.array_equal(expected, arrays["labels"]):
             raise ValueError("Frozen annotation-reference labels disagree with the saved polygons")
     else:
-        measured = compare_labels(
-            arrays["reference_labels"],
-            arrays["labels"],
-            semantics=request["semantics"],
-            iou_thresholds=request["iou_thresholds"],
-            working_bytes=kernel_budget,
-            check=check,
-        )
-        if not _same(measured, result["provenance"]["annotation_evaluation"]["metrics"]):
-            raise ValueError("Annotation agreement endpoints disagree with retained label arrays")
+        _validate_metrics(result, arrays, kernel_budget, check)
     if check:
         check()
 
 
-def _validated_project_arrays(project, result, *, arrays=None, check=None, working_bytes=None):
-    validate_record(result)
-    project_parents(project, result, check=check)
-    budget = min(
-        result["provenance"]["accepted_request"]["working_bytes"],
-        working_bytes or MAX_WORKING_BYTES,
+def _agreement_replay_key(result, budget):
+    rev = result.get("revision_hash")
+    if not rev:
+        return None
+    return (
+        result["id"],
+        rev,
+        budget,
+        tuple(
+            (name, d["sha256"], d["bytes"], tuple(d["shape"]), d["dtype"])
+            for name, d in sorted(result["arrays"].items())
+        ),
     )
+
+
+def _validated_project_arrays(
+    project, result, *, arrays=None, check=None, working_bytes=None, need_arrays=None
+):
+    validate_record(result)
+    parents = project_parents(project, result, check=check)
+    budget = _replay_budget(result, working_bytes)
     # Bound before retained-array decoding, including report/metadata copies.
     if (
         2 * sum(d["bytes"] for d in result["arrays"].values())
@@ -1176,6 +1403,27 @@ def _validated_project_arrays(project, result, *, arrays=None, check=None, worki
         > budget
     ):
         raise ValueError("Annotation replay exceeds aggregate working-memory budget before decode")
+    proven = getattr(project, "_verified_agreement_replays", None)
+    replay_key = _agreement_replay_key(result, budget)
+    if (
+        arrays is None
+        and need_arrays is not None
+        and replay_key is not None
+        and proven
+        and replay_key in proven
+    ):
+        # Cryptographically verify every disk artifact on every query (catches even a
+        # same-mtime-tick 1-byte tamper) while avoiding redundant compare_labels() replays
+        # and unused image.npy decoding.
+        loaded = {}
+        for name, descriptor in result["arrays"].items():
+            if check:
+                check()
+            if name in need_arrays:
+                loaded[name] = project.load_array(descriptor)
+            else:
+                project.verify_array(descriptor)
+        return loaded, parents
     if arrays is None:
         arrays = {}
         for name, descriptor in result["arrays"].items():
@@ -1183,7 +1431,11 @@ def _validated_project_arrays(project, result, *, arrays=None, check=None, worki
                 check()
             arrays[name] = project.load_array(descriptor)
     validate_arrays(result, arrays, check=check, working_bytes=budget)
-    return arrays
+    if result["kind"] == KIND and replay_key is not None:
+        existing = tuple(proven or ())
+        if replay_key not in existing:
+            project._verified_agreement_replays = (*existing[-31:], replay_key)
+    return arrays, parents
 
 
 def validate_project_arrays(project, result, *, arrays=None, check=None, working_bytes=None):
@@ -1228,11 +1480,57 @@ def _locate_label(result, array, role, label):
     }
 
 
+def _changed_pixels(match):
+    # Pairwise symmetric difference. Adjacent pairs can share a reassigned pixel.
+    return match["union_pixels"] - match["intersection_pixels"]
+
+
+def _pair_detail(arrays, scores, request):
+    """Native-grid membership for a single saved match. Never sample the source."""
+    index = integer(request.get("threshold_index"), "threshold index", 0, len(scores) - 1)
+    other = integer(request.get("paired_label"), "paired label", 1, 0xFFFFFFFF)
+    role, label = request["role"], request["label"]
+    prediction, reference = (label, other) if role == "prediction" else (other, label)
+    score = scores[index]
+    match = next(
+        (
+            row
+            for row in score["matches"]
+            if row["prediction_label"] == prediction and row["reference_label"] == reference
+        ),
+        None,
+    )
+    if match is None:
+        raise ValueError("Choose a matched pair from this exact agreement and threshold")
+    # Bit 0 always denotes prediction, even when viewing the reference overlay.
+    membership = (arrays["labels"] == prediction).astype(np.uint8)
+    membership[arrays["reference_labels"] == reference] |= 2
+    ys = np.flatnonzero(membership.any(axis=1))
+    xs = np.flatnonzero(membership.any(axis=0))
+    y, x = int(ys[0]), int(xs[0])
+    height, width = int(ys[-1]) + 1 - y, int(xs[-1]) + 1 - x
+    # Never thin a boundary or clip a disconnected component to fit the preview.
+    pixels = None
+    if max(height, width) <= 256:
+        crop = membership[y : y + height, x : x + width]
+        pixels = (crop + ord("0")).tobytes().decode("ascii")
+    return {
+        **match,
+        "iou_threshold": score["iou_threshold"],
+        "bbox_start": [y, x],
+        "shape": [height, width],
+        "membership": pixels,
+    }
+
+
 def _summary(record):
     value = copy.deepcopy(record)
     metrics = value.get("metrics", {})
     if metrics.get("instances") is not None:
         for score in metrics["instances"]["scores"]:
+            score["changed_matches_count"] = sum(
+                _changed_pixels(row) > 0 for row in score["matches"]
+            )
             for name in ("matches", "unmatched_reference", "unmatched_prediction"):
                 score[name + "_count"] = len(score.pop(name))
     return value
@@ -1262,8 +1560,335 @@ def public_summary(result):
     return {}
 
 
+RANK_MODES = {"differing_pixels", "abs_mean_delta", "abs_sum_delta", "abs_area_delta"}
+
+
+def _raw_measured_channel_map(record: dict) -> dict[int, dict]:
+    """Return verified raw scalar measurement channels indexed by exact source channel index."""
+    p = record.get("provenance", {})
+    basis = p.get("measurement_basis")
+    if (
+        not isinstance(basis, str)
+        or not basis.startswith("raw")
+        or set(p) & {"derived_measurement_arrays", "stain_separation", "input_transform"}
+    ):
+        return {}
+    meta = measurement_channel_metadata(p)
+    if not isinstance(meta, dict):
+        return {}
+    rows = p.get("measurements")
+    if not isinstance(rows, list):
+        return {}
+    keys_seen: set[str] = set()
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("intensity"), dict):
+            keys_seen.update(k for k in row["intensity"] if isinstance(k, str))
+    resolved: dict[int, dict] = {}
+    for key in sorted(keys_seen):
+        try:
+            info = resolve_measured_channel_key(p, key, meta)
+        except ValueError:
+            continue
+        idx = info["index"]
+        if idx not in resolved:
+            resolved[idx] = {"index": idx, "name": info["name"], "key": key}
+    return resolved
+
+
+def _shared_raw_channels(reference: dict, prediction: dict) -> tuple[list[dict], str | None]:
+    """Find verified shared raw scalar measurement channels across exact parent revisions."""
+    ref_p, pred_p = reference["provenance"], prediction["provenance"]
+    ref_map = _raw_measured_channel_map(reference)
+    pred_map = _raw_measured_channel_map(prediction)
+    if not ref_map or not pred_map:
+        return [], "missing-raw-measurements"
+    ref_meta, pred_meta = measurement_channel_metadata(ref_p), measurement_channel_metadata(pred_p)
+    shared = []
+    for idx in sorted(set(ref_map) & set(pred_map)):
+        if not _channel_meta_epoch_compatible(ref_meta, pred_meta, idx, idx):
+            continue
+        shared.append(
+            {
+                "index": idx,
+                "name": ref_map[idx]["name"],
+                "reference_key": ref_map[idx]["key"],
+                "prediction_key": pred_map[idx]["key"],
+                "intensity_unit": "source-intensity",
+            }
+        )
+    if not shared:
+        return [], "no-compatible-shared-raw-channel"
+    return shared, None
+
+
+def _index_verified_rows(record: dict) -> dict[int, dict]:
+    """Index full verified parent measurement rows by exact uint32 label ID (never row position)."""
+    rows = record.get("provenance", {}).get("measurements")
+    if not isinstance(rows, list):
+        return {}
+    by_label: dict[int, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("label")
+        if type(label) is not int or not 1 <= label <= 0xFFFFFFFF:
+            raise ValueError("Parent measurement row contains an invalid object label")
+        if label in by_label:
+            raise ValueError("Parent measurements contain duplicate object label IDs")
+        by_label[label] = row
+    return by_label
+
+
+def _extract_intensity_metric(
+    row: dict | None, channel_key: str | None, stat: str
+) -> tuple[float | None, str]:
+    """Distinguish finite 0.0 ('value') vs explicit None ('null') vs absent ('missing')."""
+    if row is None or channel_key is None:
+        return None, "missing"
+    intensity = row.get("intensity")
+    if not isinstance(intensity, dict) or channel_key not in intensity:
+        return None, "missing"
+    ch = intensity[channel_key]
+    if ch is None:
+        return None, "null"
+    if not isinstance(ch, dict) or stat not in ch:
+        return None, "missing"
+    val = ch[stat]
+    if val is None:
+        return None, "null"
+    if type(val) in (int, float) and math.isfinite(val):
+        return float(val), "value"
+    raise ValueError(f"Non-finite parent measurement value for {stat}")
+
+
+def _extract_area_metric(row: dict | None) -> tuple[float | None, str | None, str]:
+    if row is None or "measure" not in row:
+        return None, None, "missing"
+    val = row["measure"]
+    unit = row.get("measure_unit")
+    if val is None:
+        return None, unit if isinstance(unit, str) else None, "null"
+    if type(val) in (int, float) and math.isfinite(val) and isinstance(unit, str) and unit:
+        return float(val), unit, "value"
+    return None, None, "missing"
+
+
+def _resolve_channel_choice(shared: list[dict], requested_index, unavailable_reason: str | None):
+    if requested_index is not None:
+        idx = integer(requested_index, "channel_index", 0, 255)
+        match = next((c for c in shared if c["index"] == idx), None)
+        if match is None:
+            raise ValueError("Requested channel_index is not a compatible shared raw channel")
+        return match, None
+    if len(shared) == 1:
+        return shared[0], None
+    if len(shared) > 1:
+        return None, "select-shared-channel"
+    return None, unavailable_reason or "no-compatible-shared-raw-channel"
+
+
+def _paired_measurement_fields(
+    ref_row: dict | None,
+    pred_row: dict | None,
+    channel: dict | None,
+    unavailable_reason: str | None,
+) -> dict:
+    ref_key = channel["reference_key"] if channel else None
+    pred_key = channel["prediction_key"] if channel else None
+    r_mean, r_mean_st = _extract_intensity_metric(ref_row, ref_key, "mean")
+    p_mean, p_mean_st = _extract_intensity_metric(pred_row, pred_key, "mean")
+    r_sum, r_sum_st = _extract_intensity_metric(ref_row, ref_key, "sum")
+    p_sum, p_sum_st = _extract_intensity_metric(pred_row, pred_key, "sum")
+    r_area, r_unit, r_area_st = _extract_area_metric(ref_row)
+    p_area, p_unit, p_area_st = _extract_area_metric(pred_row)
+    undefined: dict[str, str] = {}
+    if channel is None:
+        reason = unavailable_reason or "no-compatible-shared-raw-channel"
+        undefined["mean"] = reason
+        undefined["sum"] = reason
+        d_mean = None
+        d_sum = None
+    else:
+        if r_mean_st == "value" and p_mean_st == "value":
+            d_mean = p_mean - r_mean
+        else:
+            d_mean = None
+            undefined["mean"] = f"reference:{r_mean_st},prediction:{p_mean_st}"
+        if r_sum_st == "value" and p_sum_st == "value":
+            d_sum = p_sum - r_sum
+        else:
+            d_sum = None
+            undefined["sum"] = f"reference:{r_sum_st},prediction:{p_sum_st}"
+    area_unit = None
+    if r_area_st == "value" and p_area_st == "value":
+        if r_unit == p_unit:
+            d_area = p_area - r_area
+            area_unit = r_unit
+        else:
+            d_area = None
+            undefined["area"] = "incompatible-area-unit"
+    else:
+        d_area = None
+        area_unit = r_unit if r_unit == p_unit else (r_unit or p_unit)
+        undefined["area"] = f"reference:{r_area_st},prediction:{p_area_st}"
+    return {
+        "reference_mean": r_mean,
+        "prediction_mean": p_mean,
+        "delta_mean": d_mean,
+        "reference_sum": r_sum,
+        "prediction_sum": p_sum,
+        "delta_sum": d_sum,
+        "reference_area": r_area,
+        "prediction_area": p_area,
+        "delta_area": d_area,
+        "intensity_unit": "source-intensity" if channel else None,
+        "area_unit": area_unit,
+        "reference_area_unit": r_unit,
+        "prediction_area_unit": p_unit,
+        "statuses": {
+            "reference_mean": r_mean_st,
+            "prediction_mean": p_mean_st,
+            "reference_sum": r_sum_st,
+            "prediction_sum": p_sum_st,
+            "reference_area": r_area_st,
+            "prediction_area": p_area_st,
+        },
+        "undefined_reasons": undefined,
+    }
+
+
+def _enrich_topology_with_signal(
+    topology: dict,
+    ref_rows: dict[int, dict],
+    pred_rows: dict[int, dict],
+    channel: dict | None,
+    unavailable_reason: str | None,
+) -> dict:
+    """Attach signal and area impact to every threshold-independent topology category."""
+    ref_key = channel["reference_key"] if channel else None
+    pred_key = channel["prediction_key"] if channel else None
+
+    def _side_totals(labels: list[int], rows_map: dict[int, dict], key: str | None):
+        if not labels:
+            return 0.0, True, 0.0, None, True
+        sums: list[float] = []
+        areas: list[float] = []
+        unit: str | None = None
+        sum_ok = key is not None
+        area_ok = True
+        for lbl in labels:
+            row = rows_map.get(lbl)
+            sv, sst = _extract_intensity_metric(row, key, "sum")
+            if sst == "value" and sv is not None:
+                sums.append(sv)
+            else:
+                sum_ok = False
+            av, au, ast = _extract_area_metric(row)
+            if ast == "value" and av is not None:
+                if unit is None:
+                    unit = au
+                elif unit != au:
+                    area_ok = False
+                areas.append(av)
+            else:
+                area_ok = False
+        return (
+            math.fsum(sums) if sum_ok else None,
+            sum_ok,
+            math.fsum(areas) if area_ok else None,
+            unit if area_ok else None,
+            area_ok,
+        )
+
+    cat_summary: dict[str, dict] = {}
+    enriched_components: dict[str, list[dict]] = {}
+    total_ref_sum_parts: list[float] = []
+    total_pred_sum_parts: list[float] = []
+    all_ref_sum_defined = channel is not None
+    all_pred_sum_defined = channel is not None
+
+    for category, comps in topology["components"].items():
+        cat_ref_sums: list[float] = []
+        cat_pred_sums: list[float] = []
+        cat_ref_ok = channel is not None
+        cat_pred_ok = channel is not None
+        out_comps = []
+        for comp in comps:
+            rs, r_ok, ra, ru, ra_ok = _side_totals(comp["reference_labels"], ref_rows, ref_key)
+            ps, p_ok, pa, pu, pa_ok = _side_totals(comp["prediction_labels"], pred_rows, pred_key)
+            if r_ok and rs is not None:
+                cat_ref_sums.append(rs)
+            else:
+                cat_ref_ok = False
+                all_ref_sum_defined = False
+            if p_ok and ps is not None:
+                cat_pred_sums.append(ps)
+            else:
+                cat_pred_ok = False
+                all_pred_sum_defined = False
+            sig_delta = (ps - rs) if (r_ok and p_ok and rs is not None and ps is not None) else None
+            area_unit = ru or pu
+            same_area_unit = ru is None or pu is None or ru == pu
+            area_delta = (
+                (pa - ra)
+                if (ra_ok and pa_ok and ra is not None and pa is not None and same_area_unit)
+                else None
+            )
+            out_comps.append(
+                {
+                    **comp,
+                    "reference_sum": rs,
+                    "prediction_sum": ps,
+                    "delta_sum": sig_delta,
+                    "reference_area": ra,
+                    "prediction_area": pa,
+                    "delta_area": area_delta,
+                    "area_unit": area_unit,
+                }
+            )
+        enriched_components[category] = out_comps
+        cat_ref_total = math.fsum(cat_ref_sums) if cat_ref_ok else None
+        cat_pred_total = math.fsum(cat_pred_sums) if cat_pred_ok else None
+        if cat_ref_total is not None:
+            total_ref_sum_parts.append(cat_ref_total)
+        if cat_pred_total is not None:
+            total_pred_sum_parts.append(cat_pred_total)
+        cat_summary[category] = {
+            "component_count": len(comps),
+            "reference_objects": sum(len(c["reference_labels"]) for c in comps),
+            "prediction_objects": sum(len(c["prediction_labels"]) for c in comps),
+            "reference_sum": cat_ref_total,
+            "prediction_sum": cat_pred_total,
+            "delta_sum": (
+                cat_pred_total - cat_ref_total
+                if cat_ref_total is not None and cat_pred_total is not None
+                else None
+            ),
+        }
+
+    total_ref_sum = math.fsum(total_ref_sum_parts) if all_ref_sum_defined else None
+    total_pred_sum = math.fsum(total_pred_sum_parts) if all_pred_sum_defined else None
+    return {
+        **topology,
+        "channel": channel,
+        "signal_unavailable_reason": None if channel else unavailable_reason,
+        "category_summary": cat_summary,
+        "components": enriched_components,
+        "totals": {
+            "reference_sum": total_ref_sum,
+            "prediction_sum": total_pred_sum,
+            "delta_sum": (
+                total_pred_sum - total_ref_sum
+                if total_ref_sum is not None and total_pred_sum is not None
+                else None
+            ),
+            "intensity_unit": "source-intensity" if channel else None,
+        },
+    }
+
+
 def report_get(workbench, request, *, check=None, working_bytes=None):
-    """Bounded report paging and exact object location; no source decoder or path payloads."""
+    """Bounded report paging, signal-change ranking, topology ledger, and exact object location."""
     exact_keys(
         request,
         {
@@ -1275,6 +1900,9 @@ def report_get(workbench, request, *, check=None, working_bytes=None):
             "limit",
             "role",
             "label",
+            "paired_label",
+            "rank_by",
+            "channel_index",
         },
         "annotation report query",
     )
@@ -1284,17 +1912,61 @@ def report_get(workbench, request, *, check=None, working_bytes=None):
     )
     if result["kind"] != KIND or result["revision_hash"] != request["revision_hash"]:
         raise ValueError("Select the exact saved annotation-agreement revision")
-    arrays = _validated_project_arrays(
-        workbench.project, result, check=check, working_bytes=working_bytes
+    table = request.get("table", "summary")
+    need_arrays = {"labels", "reference_labels"} if table in {"locate", "topology"} else set()
+    arrays, parents = _validated_project_arrays(
+        workbench.project,
+        result,
+        check=check,
+        working_bytes=working_bytes,
+        need_arrays=need_arrays,
     )
     record = result["provenance"]["annotation_evaluation"]
-    table = request.get("table", "summary")
     if table == "summary":
         if set(request) - {"result_id", "revision_hash", "table"}:
             raise ValueError("Summary queries do not accept table pagination")
         return {**_binding(result), "annotation_evaluation": _summary(record)}
+    if table == "signal_channels":
+        if set(request) - {"result_id", "revision_hash", "table"}:
+            raise ValueError("Signal channel queries do not accept pagination")
+        pred_rec = parents[record["inputs"]["prediction"]["result_id"]]
+        ref_rec = parents[record["inputs"]["reference"]["result_id"]]
+        shared, unavailable = _shared_raw_channels(ref_rec, pred_rec)
+        return {
+            **_binding(result),
+            "table": "signal_channels",
+            "channels": shared,
+            "unavailable_reason": unavailable,
+        }
+    if table == "topology":
+        if set(request) - {"result_id", "revision_hash", "table", "channel_index"}:
+            raise ValueError("Topology queries accept only optional channel_index")
+        if record["metrics"]["instances"] is None:
+            raise ValueError("Overlap topology requires an instance annotation agreement")
+        pred_rec = parents[record["inputs"]["prediction"]["result_id"]]
+        ref_rec = parents[record["inputs"]["reference"]["result_id"]]
+        shared, unavailable = _shared_raw_channels(ref_rec, pred_rec)
+        channel, reason = _resolve_channel_choice(shared, request.get("channel_index"), unavailable)
+        budget = _replay_budget(result, working_bytes)
+        topo = overlap_topology(
+            arrays["reference_labels"],
+            arrays["labels"],
+            working_bytes=budget,
+            check=check,
+        )
+        ref_rows = _index_verified_rows(ref_rec)
+        pred_rows = _index_verified_rows(pred_rec)
+        return {
+            **_binding(result),
+            "table": "topology",
+            "channels": shared,
+            "topology": _enrich_topology_with_signal(topo, ref_rows, pred_rows, channel, reason),
+        }
     if table == "locate":
-        if set(request) - {"result_id", "revision_hash", "table", "role", "label"}:
+        allowed = {"result_id", "revision_hash", "table", "role", "label"}
+        if "paired_label" in request:
+            allowed.update({"paired_label", "threshold_index"})
+        if set(request) - allowed:
             raise ValueError("Object location queries accept only role and label")
         if record["metrics"]["instances"] is None:
             raise ValueError("Object location requires an instance annotation agreement")
@@ -1303,23 +1975,108 @@ def report_get(workbench, request, *, check=None, working_bytes=None):
             raise ValueError("Choose prediction or reference role to locate an object")
         label = integer(request.get("label"), "object label", 1, 0xFFFFFFFF)
         array = arrays["labels"] if role == "prediction" else arrays["reference_labels"]
-        return _locate_label(result, array, role, label)
-    if set(request) & {"role", "label"}:
+        located = _locate_label(result, array, role, label)
+        if "paired_label" in request:
+            located["pair"] = _pair_detail(
+                arrays, record["metrics"]["instances"]["scores"], request
+            )
+        return located
+    if set(request) & {"role", "label", "paired_label"}:
         raise ValueError("Table queries do not accept object location parameters")
     if (
-        table not in {"matches", "unmatched_reference", "unmatched_prediction"}
+        table not in {"matches", "changed_matches", "unmatched_reference", "unmatched_prediction"}
         or record["metrics"]["instances"] is None
     ):
         raise ValueError("Choose an instance agreement match/unmatched table")
+    rank_by = request.get("rank_by", "differing_pixels")
+    if not isinstance(rank_by, str) or rank_by not in RANK_MODES:
+        raise ValueError("Choose a supported ranking metric")
+    if rank_by != "differing_pixels" and table not in {"matches", "changed_matches"}:
+        raise ValueError("Measurement ranking applies to matched or changed pair tables only")
+    if "channel_index" in request and table not in {"matches", "changed_matches"}:
+        raise ValueError("channel_index applies to matched or changed pair tables only")
     scores = record["metrics"]["instances"]["scores"]
     threshold = integer(request.get("threshold_index", 0), "threshold index", 0, len(scores) - 1)
-    rows = scores[threshold][table]
+    include_signal = rank_by != "differing_pixels" or "channel_index" in request
+    if include_signal:
+        pred_rec = parents[record["inputs"]["prediction"]["result_id"]]
+        ref_rec = parents[record["inputs"]["reference"]["result_id"]]
+        shared, unavailable = _shared_raw_channels(ref_rec, pred_rec)
+        channel, reason = _resolve_channel_choice(shared, request.get("channel_index"), unavailable)
+        ref_rows = _index_verified_rows(ref_rec)
+        pred_rows = _index_verified_rows(pred_rec)
+        base_rows = (
+            [r for r in scores[threshold]["matches"] if _changed_pixels(r)]
+            if table == "changed_matches"
+            else list(scores[threshold][table])
+        )
+        enriched = [
+            {
+                **r,
+                "measurements": _paired_measurement_fields(
+                    ref_rows.get(r["reference_label"]),
+                    pred_rows.get(r["prediction_label"]),
+                    channel,
+                    reason,
+                ),
+            }
+            for r in base_rows
+        ]
+        delta_field = {
+            "abs_mean_delta": "delta_mean",
+            "abs_sum_delta": "delta_sum",
+            "abs_area_delta": "delta_area",
+        }.get(rank_by)
+        if delta_field is not None:
+            rows = sorted(
+                enriched,
+                key=lambda r: (
+                    0 if r["measurements"][delta_field] is not None else 1,
+                    -(
+                        abs(r["measurements"][delta_field])
+                        if r["measurements"][delta_field] is not None
+                        else 0.0
+                    ),
+                    -_changed_pixels(r),
+                    r["reference_label"],
+                    r["prediction_label"],
+                ),
+            )
+        else:
+            rows = sorted(
+                enriched,
+                key=lambda r: (-_changed_pixels(r), r["reference_label"], r["prediction_label"]),
+            )
+        offset = integer(request.get("offset", 0), "agreement row offset", 0, len(rows))
+        limit = integer(request.get("limit", 100), "agreement row limit", 1, 100)
+        return {
+            **_binding(result),
+            "table": table,
+            "iou_threshold": scores[threshold]["iou_threshold"],
+            "rank_by": rank_by,
+            "channels": shared,
+            "channel": channel,
+            "signal_unavailable_reason": None if channel else reason,
+            "offset": offset,
+            "total": len(rows),
+            "rows": copy.deepcopy(rows[offset : offset + limit]),
+        }
+    if table == "changed_matches" or (table == "matches" and "rank_by" in request):
+        # Preserve stored order for a plain matches request. An explicit pixel
+        # ranking orders *all* pairs, including identical masks at the end.
+        rows = sorted(
+            (r for r in scores[threshold]["matches"] if table == "matches" or _changed_pixels(r)),
+            key=lambda r: (-_changed_pixels(r), r["reference_label"], r["prediction_label"]),
+        )
+    else:
+        rows = scores[threshold][table]
     offset = integer(request.get("offset", 0), "agreement row offset", 0, len(rows))
     limit = integer(request.get("limit", 100), "agreement row limit", 1, 100)
     return {
         **_binding(result),
         "table": table,
         "iou_threshold": scores[threshold]["iou_threshold"],
+        **({"rank_by": rank_by} if "rank_by" in request else {}),
         "offset": offset,
         "total": len(rows),
         "rows": copy.deepcopy(rows[offset : offset + limit]),

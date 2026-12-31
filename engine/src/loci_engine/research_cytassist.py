@@ -8,7 +8,6 @@ import math
 import os
 import re
 import sqlite3
-import stat
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -16,7 +15,8 @@ import numpy as np
 from PIL import Image
 
 from . import cytassist_matrix as matrix
-from .file_fingerprint import _sha256_stream
+from .file_fingerprint import _sha256_stream, open_input, signature
+from .file_fingerprint import identity as identity
 from .research_project import canonical_json, checked_id, checked_text, parse_json, timestamp
 
 KIND = "cytassist_section"
@@ -128,48 +128,6 @@ def digest(obj):
     return hashlib.sha256(canonical_json(obj).encode()).hexdigest()
 
 
-def identity(st):
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
-def signature(path, limit):
-    if os.name == "nt":
-        from .windows_paths import extended_local_path
-
-        path = extended_local_path(path)
-    st = path.lstat()
-    if (
-        not path.is_absolute()
-        or not stat.S_ISREG(st.st_mode)
-        or (
-            os.name == "nt"
-            and (st.st_nlink != 1 or st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        )
-        or path.resolve(strict=True) != path
-        or not 0 < st.st_size <= limit
-    ):
-        raise ValueError("Choose a plain local input within the supported size budget")
-    return identity(st)
-
-
-def open_input(stack, path, limit):
-    sig = signature(path, limit)
-    if os.name == "nt":
-        from .windows_files import directory, open_regular
-
-        parent = stack.enter_context(directory(path.parent))
-        fd = open_regular(parent.fd, path.name)
-    else:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    stream = stack.enter_context(os.fdopen(fd, "rb"))
-    held = identity(os.fstat(fd))
-    # The CRT and pathname can expose different Windows ctime semantics.
-    # Compare both path observations exactly with the file pinned throughout.
-    if (held[:4] != sig[:4] or signature(path, limit) != sig) if os.name == "nt" else held != sig:
-        raise ValueError("Spatial input changed during opening")
-    return stream, sig
-
-
 def geometry(positions, factors, width, height):
     factor_bytes = factors.read(ROLE_LIMITS["scalefactors"] + 1)
     csv_bytes = positions.read(ROLE_LIMITS["positions"] + 1)
@@ -211,7 +169,7 @@ def geometry(positions, factors, width, height):
     return records, scale, diameter
 
 
-def verify_inputs(project, section, paths, *, check=lambda: None):
+def verify_inputs(project, section, paths, *, check=lambda: None, rehash=False):
     source = project.source(section["source_id"])
     if source["source_kind"] != "native" or source["sha256"] != section["source_sha256"]:
         raise ValueError("Registered histology source conflicts with section")
@@ -223,7 +181,7 @@ def verify_inputs(project, section, paths, *, check=lambda: None):
         sig = signature(path, limit)
         expected = section["input_sha256"][role]
         key = (str(path), sig, expected)
-        if os.name == "nt" or key not in _VERIFIED:
+        if rehash or os.name == "nt" or key not in _VERIFIED:
             with ExitStack() as stack:
                 stream, before = open_input(stack, path, limit)
                 if _sha256_stream(stream, check)[0] != expected or before != signature(path, limit):
@@ -481,7 +439,7 @@ def bounded_int(value, low, high):
     return value
 
 
-def verified_input_paths(project, db, section, *, check=lambda: None):
+def verified_input_paths(project, db, section, *, check=lambda: None, rehash=False):
     locator = db.execute(
         """SELECT paths FROM cytassist_private WHERE section=?
             AND length(CAST(paths AS BLOB))<=65536""",
@@ -491,7 +449,7 @@ def verified_input_paths(project, db, section, *, check=lambda: None):
         raise SpatialInputUnavailable("Spatial input locators are unavailable")
     try:
         paths = parse_json(locator[0])
-        verify_inputs(project, section, paths, check=check)
+        verify_inputs(project, section, paths, check=check, rehash=rehash)
     except CytAssistCancelled:
         raise
     except (ValueError, OSError, RuntimeError):
@@ -633,6 +591,7 @@ def dispatch(project, action, req, *, check=lambda: None):
         "search": {"id", "query", "limit"},
         "gene": {"id", "feature_id", "offset", "limit"},
         "lookup": {"id", "feature_id", "barcode"},
+        "measured_regions": {"reference", "comparison", "barcode"},
         "relink_preview": {"id", "root"},
         "relink_apply": {"id", "root", "plan"},
         "get_view": set(),
@@ -651,6 +610,10 @@ def dispatch(project, action, req, *, check=lambda: None):
             return get_view(project) if action == "get_view" else save_view(project, req)
         if action == "import":
             return import_section(project, req, check=check)
+        if action == "measured_regions":
+            from .cytassist_measured_regions import find_regions
+
+            return find_regions(project, req, check)
         return query(project, action, req, check=check)
     except (
         OSError,

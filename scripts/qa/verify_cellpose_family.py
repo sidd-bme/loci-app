@@ -1,4 +1,4 @@
-"""Run a selected Cellpose family check against a local copy of the public BBBC034 dataset."""
+"""Run a selected Cellpose family check against the private QA copy of public BBBC034."""
 
 from __future__ import annotations
 

@@ -1,0 +1,96 @@
+{
+  "modelId": "subcell-3d",
+  "modelVersion": "weights-v1",
+  "kind": "prediction",
+  "subject": "Zebrafish aortic junctions · eGFP-Jam3b · transfer example",
+  "attribution": "Léa Torcq, Sara Majello, Catherine Vivier and Anne Schmidt (2024). Figure 7 source data 4, control 2, segment 1. Loci cropped the stack, adjusted display contrast and overlaid SubCellSeg scores.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.10937434",
+  "publicationUrl": "https://doi.org/10.7554/eLife.91429",
+  "displayTransform": "Both views show source plane 88, counting from zero. Grayscale spans 100–325 detector units with exponent 0.75. Mint opacity increases with the foreground score. No projection or resampling.",
+  "predictionOrigin": "Loci ran SubCellSeg on a single 3D block. The species, marker and sampling differ from the WTC-11 training data. Scores are uncalibrated. This example has no 3D reference labels or accuracy claim.",
+  "imageLabel": "eGFP-Jam3b fluorescence",
+  "comparisonLabel": "Tagged structure foreground score",
+  "sourceAssetUrl": "https://zenodo.org/api/records/10937434/files/figure7_CRISPR_ArhGEF11_controls_individual_2_segment1_eGFP_JAM.TIF/content",
+  "sourceFiles": {
+    "figure7_CRISPR_ArhGEF11_controls_individual_2_segment1_eGFP_JAM.TIF": "554dab18a4365c584b6a93263406488cd2ab267c32d214abd72453b1f3eaddfd"
+  },
+  "sourceBytes": 356909024,
+  "sourceMd5": "037d2bf98c42413f3574b4ca87e929be",
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    155,
+    560,
+    2047
+  ],
+  "sourceDtype": "uint16",
+  "sourceSpacingZYXum": [
+    0.3,
+    0.1635,
+    0.1635
+  ],
+  "calibrationSource": "Zenodo nominal voxel size. TIFF XY units are pixels. MetaMorph page positions increase by 0.29–0.31 µm in this block.",
+  "inputOriginZYX": [
+    72,
+    195,
+    1758
+  ],
+  "inputShapeZYX": [
+    32,
+    128,
+    128
+  ],
+  "inputSha256": "89804873bb94c545340f4e63a77905b365a8cf4d2541ff0136e3074e80087be1",
+  "zeroBasedZ": 88,
+  "scoreSha256": {
+    "foreground": "36cc0cc2f40eff5bb5b61d0a082067c903653721b603c22fa5798ee929ef6661"
+  },
+  "modelAuthor": "Allen Institute for Cell Science",
+  "modelArtifactId": "AllenCell/SubCellSeg",
+  "modelUrl": "https://github.com/AllenCell/SubCellSeg/releases/tag/weights-v1",
+  "modelSource": "https://github.com/AllenCell/SubCellSeg/releases/download/weights-v1/subcellseg_v1.pt",
+  "modelPublicationUrl": "https://doi.org/10.64898/2026.11.10.765799",
+  "modelPublicationStatus": "bioRxiv preprint",
+  "modelLicense": "BSD-3-Clause project · no separate weight licence stated",
+  "modelLicenseUrl": "https://github.com/AllenCell/SubCellSeg/blob/3f6ac6feb8df0b677044469cb6929f11c431bdd6/LICENSE",
+  "modelCheckpointSha256": "858689a3c2fcdf84422c5b375011ad2d822bd8fc556e2ebe48b49603fef89300",
+  "modelWeightsBytes": 66716405,
+  "processing": "One tagged fluorescence channel. Standardize one native 32 × 128 × 128 ZYX block by its population SD. No resampling. Uncalibrated sigmoid foreground score only. Check sampling, borders, diffuse signal and shell versus filled regions. The model does not identify the tag or count objects.",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0",
+    "tifffile": "2026.8.23"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "reproduction": "scripts/qa/verify_subcell.py. Array hashes use little-endian C-order uint16 input and float32 scores. Display local Z 16, full XY. Blend unrounded gray with RGB (42,224,188) at 0.76 × score in float64, round to nearest even and encode losslessly. Thumbnail equals overlay.",
+  "files": {
+    "original.webp": {
+      "sha256": "626845333e7d0c8bf36c7bba0afe57669d59852bdb89cee040c72e1a84c6df88",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "0b938626825c8fd097bc4a2d256250cd59ad2ed1ac4041eadc9895460fe06cc2",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "0b938626825c8fd097bc4a2d256250cd59ad2ed1ac4041eadc9895460fe06cc2",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  }
+}

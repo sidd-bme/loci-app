@@ -36,6 +36,14 @@ test("the overview check binds known display dimensions, level and encoding", ()
     embryo, { expected }), /Wrong component encoding/);
 });
 
+test("an overview larger than 128 requires an explicit, bounded refinement target", () => {
+  const state = { ...overview, contextDimensions: "94x86x249", contextByteLength: String(94 * 86 * 249 * 2) };
+  const size = [94, 86, 249];
+  for (const contextTarget of [undefined, "128", "248", "257", "NaN"])
+    assert.throws(() => validateVolumeState({ ...state, contextTarget }, size), /target/);
+  assert.deepEqual(validateVolumeState({ ...state, contextTarget: "256" }, size).context.displayed_dimensions_xyz, size);
+});
+
 test("native focus refuses wrong extents, resampled steps, wrong bytes and budget overruns", () => {
   const state = {
     ...overview,

@@ -18,19 +18,19 @@ def test_exact_field_walk_and_fresh_authorization_counts(density, tmp_path, monk
     wb, request, results, parents = density
     saved = save(wb.project, {"fields": request["fields"][:2]})
     agent = scoped_agent(tmp_path, wb, results[:2])
-    authorize = agent._authorize_result
+    validate = wb.project.validate_result_arrays
     decode = wb.project._decode_result
     authorized, decoded = Counter(), Counter()
 
-    def observe(workbench, identity):
-        authorized[identity] += 1
-        return authorize(workbench, identity)
+    def observe(record, **kwargs):
+        authorized[record["id"]] += 1
+        return validate(record, **kwargs)
 
     def observe_decode(identity, encoded):
         decoded[identity] += 1
         return decode(identity, encoded)
 
-    monkeypatch.setattr(agent, "_authorize_result", observe)
+    monkeypatch.setattr(wb.project, "validate_result_arrays", observe)
     monkeypatch.setattr(wb.project, "_decode_result", observe_decode)
     fields = Counter(r["id"] for r in results[:2])
     inputs = Counter(r["id"] for r in parents[:6])
@@ -38,10 +38,8 @@ def test_exact_field_walk_and_fresh_authorization_counts(density, tmp_path, monk
         authorize_action(
             agent, wb, "spatial_density_get", {"report_id": saved["report_id"]}, mode="read"
         )
-        # The study grant independently checks each input inside its field graph.
-        # Shared runtime/model authorization then visits each exact input once.
-        assert authorized == fields + inputs
-        assert decoded == fields + inputs + inputs
+        # Each source, revision and artifact is checked again for the next action.
+        assert authorized == decoded == fields + inputs
         authorized.clear()
         decoded.clear()
 
@@ -59,14 +57,14 @@ def test_each_field_reauthorizes_shared_inputs(density, tmp_path, monkeypatch):
     accepted = results[0]["provenance"]["accepted_request"]
     second = wb.execute("spatial_distance_run", accepted)["result"]
     fields = [field, {"result_id": second["id"], "revision_hash": second["revision_hash"]}]
-    authorize = agent._authorize_result
+    validate = wb.project.validate_result_arrays
     calls = Counter()
 
-    def observe(workbench, identity):
-        calls[identity] += 1
-        return authorize(workbench, identity)
+    def observe(record, **kwargs):
+        calls[record["id"]] += 1
+        return validate(record, **kwargs)
 
-    monkeypatch.setattr(agent, "_authorize_result", observe)
+    monkeypatch.setattr(wb.project, "validate_result_arrays", observe)
     # Authorization alone precedes the native overlap check.
     authorize_action(agent, wb, "spatial_density_preview", {"fields": fields}, mode="read")
     inputs = Counter(r["id"] for r in parents[:3])
@@ -123,14 +121,37 @@ def test_repeated_parent_edge_cannot_change_revision(density, tmp_path, monkeypa
     agent = scoped_agent(tmp_path, wb, results[:1])
     authorize = agent._authorize_result
 
-    def conflicting_edge(workbench, identity):
-        record = authorize(workbench, identity)
+    def conflicting_edge(workbench, identity, **kwargs):
+        record = authorize(workbench, identity, **kwargs)
         if identity == results[0]["id"]:
             record["provenance"]["parent_result"]["revision_hash"] = "0" * 64
         return record
 
     monkeypatch.setattr(agent, "_authorize_result", conflicting_edge)
     with pytest.raises(PermissionError, match="revision changed"):
+        authorize_action(
+            agent, wb, "spatial_density_preview", {"fields": request["fields"][:1]}, mode="read"
+        )
+
+
+@pytest.mark.parametrize("change", ["missing", "runtime", "model"])
+def test_field_runtime_walk_requires_every_verified_input(density, tmp_path, monkeypatch, change):
+    wb, request, results, parents = density
+    agent = scoped_agent(tmp_path, wb, results[:1])
+    original = agent._authorize_result
+
+    def altered(workbench, identity, *, _verified_graph):
+        root = original(workbench, identity, _verified_graph=_verified_graph)
+        parent = parents[1]["id"]
+        if change == "missing":
+            del _verified_graph[parent]
+        else:
+            _verified_graph[parent]["provenance"][change] = {}
+        return root
+
+    monkeypatch.setattr(agent, "_authorize_result", altered)
+    reason = "outside the verified field" if change == "missing" else change
+    with pytest.raises(PermissionError, match=reason):
         authorize_action(
             agent, wb, "spatial_density_preview", {"fields": request["fields"][:1]}, mode="read"
         )

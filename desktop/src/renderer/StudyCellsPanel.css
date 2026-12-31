@@ -41,7 +41,6 @@
   max-height: 260px;
   overflow: auto;
   margin-block: 10px;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .cells-source-row {
   display: grid;
@@ -132,7 +131,6 @@
   margin-block: 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .cells-table-scroll table {
   width: 100%;
@@ -162,16 +160,35 @@
 }
 .cells-table-scroll tbody tr[data-selected="true"] {
   background: color-mix(in srgb, var(--mineral) 16%, transparent);
-  box-shadow: inset 3px 0 0 var(--mineral-bright);
+}
+.cells-table-scroll tr[data-selected="true"] .cells-cell-primary {
+  font-weight: 600;
 }
 .cells-cell-primary { display: block; font-weight: 500; color: var(--ink); }
 .cells-cell-secondary { display: block; font-size: var(--type-xs); color: var(--ink-secondary); margin-top: 2px; }
-.cells-observations {
-  table-layout: fixed;
-  min-width: 32rem;
+.study-object-table { scroll-padding-inline-start: 8rem; margin-block: 10px; }
+.cells-observations { table-layout: fixed; min-width: 36rem; }
+.cells-observations thead th:nth-child(2) { width: 21%; }
+.cells-observations thead th:nth-child(3) { width: 28%; }
+.study-object-table .cells-observations tbody tr[data-selected="true"] > * { background: color-mix(in srgb, var(--mineral) 16%, var(--surface-2)); }
+.cells-observations tr[data-selected="true"] .cells-cell-primary { font-weight: 600; }
+.cells-observations .cells-object-locate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.cells-observations thead th:first-child { width: 4.5rem; }
-.cells-observations tbody th button { margin-top: 4px; white-space: nowrap; }
+.cells-object-locate svg { color: var(--ink-secondary); flex-shrink: 0; }
+.cells-observations .cells-object-locate:hover:not(:disabled) { background: var(--surface-hover); }
+.cells-observations .cells-object-locate:active:not(:disabled) { background: var(--surface-pressed); }
+.cells-field-scope { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.cells-field-scope span { white-space: nowrap; }
 .cells-field-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cells-measurement { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; }
 .cells-value-unit { font-size: var(--type-xs); color: var(--ink-secondary); }

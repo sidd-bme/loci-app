@@ -2,9 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { PanelRight } from "lucide-react";
 import type { DisplayInspectorApi, DisplayInspectorState } from "../shared/display-inspector-api";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "../shared/preprocess-inspector-api";
-import { PreprocessingPanel, PreprocessingScopeControl } from "./PreprocessingPanel";
+import { PreprocessingPanel } from "./PreprocessingPanel";
+import { AnalysisScopeControl } from "./AnalysisScopeControl";
+import { PreprocessInputControl } from "./SegmentationInputControl";
 
-type VersionedEdit = Extract<PreprocessInspectorEdit, { revision: number }>["kind"];
+type VersionedEdit = Exclude<Extract<PreprocessInspectorEdit, { revision: number }>["kind"], "channel" | "rgb-intensity">;
 
 export function DetachedPreprocessInspector({ api, state, snapshot }: {
   api: DisplayInspectorApi;
@@ -35,7 +37,8 @@ export function DetachedPreprocessInspector({ api, state, snapshot }: {
 
   const send = (edit: PreprocessInspectorEdit) => {
     if (interrupted || dockRequested || docking.current ||
-        ((edit.kind === "preview" || edit.kind === "restore-numbers") && request.current > acknowledgedRequest)) return;
+        ((edit.kind === "preview" || edit.kind === "restore-numbers" || edit.kind === "channel" || edit.kind === "rgb-intensity") &&
+          request.current > acknowledgedRequest)) return;
     const next = ++request.current;
     setSent(next);
     if (edit.kind === "draft") setText({ id: edit.id, text: edit.text, request: next });
@@ -61,14 +64,17 @@ export function DetachedPreprocessInspector({ api, state, snapshot }: {
     <div className="display-inspector-body">
       {notice && <p role="alert" className="display-inspector-message">{notice}</p>}
       <fieldset className="detached-preprocess-controls" disabled={interrupted || dockRequested} aria-label="Preprocess controls">
-        <PreprocessingScopeControl
+        <AnalysisScopeControl
           selection={snapshot.selection}
           dimensions={snapshot.dimensions}
           drawing={snapshot.drawing}
           onSelectWholeImage={() => sendVersioned("whole")}
           onStartDrawRegion={() => sendVersioned("draw")}
           onCancelDrawRegion={() => sendVersioned("cancel-draw")}
-        />
+        >
+          <PreprocessInputControl input={snapshot.input} selection={snapshot.selection} disabled={snapshot.inputDisabled || pending}
+            onEdit={edit => send({ ...edit, revision: snapshot.revision })} />
+        </AnalysisScopeControl>
         <PreprocessingPanel
           editor={snapshot.editor}
           spatialUnit={snapshot.spatialUnit}

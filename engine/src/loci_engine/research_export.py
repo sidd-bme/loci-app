@@ -1,4 +1,4 @@
-"""Atomic, reviewed research-result interchange with source-grid provenance."""
+"""Atomic exports of reviewed results and provisional continuous image layers."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,16 @@ from .research_project import ResearchProject, canonical_json
 from .study_analysis import measurements_csv
 from .workbench import geometry_from_dict
 from .working_result import _sha256_file_stable
+
+_WORKING_LAYER_KINDS = frozenset(
+    {
+        "specialist-maps-2d",
+        "specialist-maps-3d",
+        "specialist-restoration-2d",
+        "care-planaria-restoration-3d",
+        "embryo-boundary-probability-3d",
+    }
+)
 
 
 def export_source_record(source: dict[str, Any]) -> dict[str, Any]:
@@ -60,7 +71,35 @@ def flat_measurements(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
-def methods_text(result: dict[str, Any]) -> str:
+def _workflow_guide(provenance: dict[str, Any], receipt: dict[str, Any]) -> list[str]:
+    population = receipt["population"]
+    if population is None:
+        membership = (
+            "No population filter was applied. `selected_measurements.csv` contains the same rows."
+        )
+    else:
+        membership = (
+            f"The population filter kept {len(receipt['selected_labels']):,} of "
+            f"{len(provenance['measurements']):,} objects. "
+            "`selected_measurements.csv` contains the matching rows."
+        )
+    stage = " after preprocessing" if provenance["processing"] else ""
+    image = f"`image.npy` contains the segmentation input{stage}."
+    if provenance["measurement_basis"] == "raw-selected-channel-values-on-result-grid":
+        image += " Intensity measurements use the original channels on the result grid."
+    elif provenance["measurement_basis"] == "derived weighted encoded RGB intensity on source grid":
+        image += " Intensity measurements use weighted RGB intensity before preprocessing."
+    return [
+        "## Reading the workflow export",
+        "",
+        f"`objects.csv` and the label image retain all objects. {membership}",
+        "",
+        image,
+        "",
+    ]
+
+
+def methods_text(result: dict[str, Any], *, workflow_receipt: dict[str, Any] | None = None) -> str:
     provenance = result["provenance"]
     runtime = provenance.get("runtime", {})
     trajectory_summary = None
@@ -76,6 +115,7 @@ def methods_text(result: dict[str, Any]) -> str:
         "",
         "These records describe execution. They do not establish biological accuracy.",
         "",
+        *(_workflow_guide(provenance, workflow_receipt) if workflow_receipt is not None else []),
         "## Selected data and geometry",
         "",
         "```json",
@@ -93,6 +133,11 @@ def methods_text(result: dict[str, Any]) -> str:
                 "execution_policy": provenance.get("execution_policy"),
                 "segmentation": provenance.get("segmentation"),
                 "correction": provenance.get("correction"),
+                **(
+                    {"remeasurement": provenance["remeasurement"]}
+                    if "remeasurement" in provenance
+                    else {}
+                ),
                 **(
                     {
                         "microsam_original_prediction": provenance["microsam"],
@@ -142,6 +187,14 @@ def methods_text(result: dict[str, Any]) -> str:
                     else {}
                 ),
                 "host_runtime": provenance.get("host_runtime"),
+                **(
+                    {
+                        key: provenance[key]
+                        for key in ("specialist", "series", "measurement_basis", "intensity_layers")
+                    }
+                    if result.get("kind", "").startswith("specialist-")
+                    else {}
+                ),
                 "references": provenance.get("references"),
                 "model": provenance.get("model"),
                 "model_preview": provenance.get("model_preview"),
@@ -190,6 +243,33 @@ def methods_text(result: dict[str, Any]) -> str:
         "```",
         "",
     ]
+    if result.get("kind") == "specialist-histology-2d":
+        lines.extend(
+            [
+                "## Nuclear candidates on declared H&E",
+                "",
+                "The RGB field retains all three original uint8 samples in YXS order. "
+                "Opaque alpha, if present, was checked and omitted. "
+                "The uint32 YX mask uses zero for background. Each distinct positive ID "
+                "identifies one candidate within this run, including partial objects at the edge. "
+                "Measurements describe geometry only. No cell type or diagnosis is assigned.",
+                "",
+            ]
+        )
+    elif result.get("kind", "").startswith("specialist-"):
+        receipt = provenance["specialist"]
+        lines.extend(["## " + receipt["model"]["name"], "", receipt["model"]["processing"], ""])
+        if "declared_specimen" in receipt:
+            lines.extend(
+                [f"The selected input was declared as `{receipt['declared_specimen']}`.", ""]
+            )
+        for name, layer in provenance["intensity_layers"].items():
+            lines.append(f"- `{name}.ome.tif` — {layer['role']} ({layer['unit']})")
+        if "labels" in result["arrays"]:
+            lines.append(
+                "- `labels.ome.tif` — candidate objects. Positive IDs are local to this field."
+            )
+        lines.append("")
     if "microsam" in provenance:
         lines.extend(
             [
@@ -327,7 +407,13 @@ def _export_extended_records(
         )
         summary["quantification_files"].append(filename)
     for key, filename, rows in (
-        ("puncta", "puncta-peaks.csv", provenance.get("peaks", [])),
+        (
+            "puncta",
+            "puncta-peaks.csv",
+            provenance["measurements"]
+            if result["kind"] == "puncta-centers-3d"
+            else provenance.get("peaks", []),
+        ),
         (
             "association",
             "nucleus-cell-associations.csv",
@@ -431,18 +517,124 @@ def export_research_result(
     result_id: str,
     revision_hash: str,
     destination: str | Path,
+    *,
+    allow_delegated_agent_review: bool = False,
 ) -> dict[str, Any]:
     """Publish one absent directory, only after exact review and full validation."""
+    from .research_review import is_human_reviewed
+
     result = project.result(result_id)
     if result["revision_hash"] != revision_hash:
         raise ValueError("Export revision is stale; review the selected result again")
     if result.get("schema") == "loci.research-result/v2":
         from .research_large_export import export_large_result
 
-        return export_large_result(project, result_id, revision_hash, destination)
+        return export_large_result(
+            project,
+            result_id,
+            revision_hash,
+            destination,
+            allow_delegated_agent_review=allow_delegated_agent_review,
+        )
     review = project.review_state(result_id)
     if review is None or review["disposition"] != "reviewed":
         raise ValueError("Review this exact result revision before exporting it")
+    if not allow_delegated_agent_review and not is_human_reviewed(review):
+        raise ValueError(
+            "This revision was triaged by an agent; human researcher signoff is required "
+            "before standard export"
+        )
+    return _export_result_files(project, result, review, destination, working=None)
+
+
+def export_working_layers(
+    project: ResearchProject,
+    result_id: str,
+    revision_hash: str,
+    destination: str | Path,
+) -> dict[str, Any]:
+    """Copy one exact native prediction and its input without recording a review."""
+    # Check eligibility and the export budget before decoding. The common writer
+    # validates every loaded array against the producer's numerical contract.
+    result = project.result(result_id, verify_scientific_arrays=False)
+    if result["revision_hash"] != revision_hash:
+        raise ValueError("Working layer revision is stale. Reopen the selected result.")
+    layers = result["provenance"].get("intensity_layers")
+    if (
+        result["schema"] != "loci.research-result/v1"
+        or result["kind"] not in _WORKING_LAYER_KINDS
+        or not isinstance(layers, dict)
+        or layers.keys() != result["arrays"].keys()
+        or "labels" in layers
+        or len(layers.keys() & {"raw", "rgb"}) != 1
+        or len(layers) < 2
+    ):
+        raise ValueError("Working layers require a continuous prediction and its original input")
+    history = project._bound_review_history(result_id, revision_hash)
+    review = history[-1] if history else None
+    if review is not None and review["disposition"] == "excluded":
+        raise ValueError("Cannot save working layers from an excluded result")
+    working = {
+        "purpose": "provisional-working-layers",
+        "review_status": review["disposition"] if review else "unreviewed",
+        "review_actor": review["actor"] if review else None,
+    }
+    return _export_result_files(project, result, review, destination, working=working)
+
+
+def _stage_reviewed_files(
+    project: ResearchProject, result: dict[str, Any], review: dict[str, Any], stage: Path
+) -> dict[str, Any]:
+    """Only a reviewed bundle carries NPY artifacts, tables and workflow receipts."""
+    from .research_review import is_agent_reviewed
+
+    extended_records = _export_extended_records(project, result, stage)
+    artifact_files = {}
+    for name, descriptor in result["arrays"].items():
+        original = project._artifact_file_path(descriptor["sha256"] + ".npy")
+        target_array = stage / (name + ".npy")
+        shutil.copyfile(original, target_array, follow_symlinks=False)
+        digest, size = _sha256_file_stable(target_array, reject_symlink=True)
+        if digest != descriptor["sha256"] or size != descriptor["bytes"]:
+            raise ValueError("A derived array changed during export")
+        artifact_files[name] = {"file": target_array.name, "sha256": digest, "size_bytes": size}
+    rows = result["provenance"].get("measurements", [])
+    (stage / "objects.csv").write_text(measurements_csv(flat_measurements(rows)), encoding="utf-8")
+    workflow_receipt = None
+    if "workflow" in result["provenance"]:
+        from .research_workflow import workflow_export_data
+
+        workflow_receipt, selected_rows = workflow_export_data(result)
+        (stage / "workflow.json").write_text(
+            canonical_json(workflow_receipt) + "\n", encoding="utf-8"
+        )
+        (stage / "selected_measurements.csv").write_text(
+            measurements_csv(flat_measurements(selected_rows)), encoding="utf-8"
+        )
+    (stage / "methods.md").write_text(
+        methods_text(result, workflow_receipt=workflow_receipt), encoding="utf-8"
+    )
+    return {
+        "schema": "loci.research-export/v1",
+        **({"review_approval": "delegated-agent-triage"} if is_agent_reviewed(review) else {}),
+        "raw_source_included": False,
+        "artifact_files": artifact_files,
+        "annotation_and_temporal_exports": extended_records,
+    }
+
+
+def _export_result_files(
+    project: ResearchProject,
+    result: dict[str, Any],
+    review: dict[str, Any] | None,
+    destination: str | Path,
+    *,
+    working: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from .research_review import history_document
+
+    result_id = result["id"]
+    revision_hash = result["revision_hash"]
     source = project.source(result["source_id"], verify=True)
     _verify_references(project, result)
     target = Path(destination)
@@ -457,6 +649,8 @@ def export_research_result(
         raise ValueError("The export destination already exists")
     if target == project.root or project.root.is_relative_to(target):
         raise ValueError("An export cannot replace its source study")
+    if working is not None and target.is_relative_to(project.root):
+        raise ValueError("Save working layers outside the source study")
     if sum(descriptor["bytes"] for descriptor in result["arrays"].values()) > 512 * 1024**2:
         raise ValueError("Result export exceeds the 512 MiB decoded artifact budget")
     arrays = {name: project.load_array(descriptor) for name, descriptor in result["arrays"].items()}
@@ -495,32 +689,57 @@ def export_research_result(
             },
         )
         validate_arrays(result, arrays)
-    image = arrays.get("image")
+    histology = result["kind"] == "specialist-histology-2d"
+    image = arrays.get("rgb" if histology else "image")
     labels = arrays.get("labels")
     provenance = result["provenance"]
     intensity_layers = (
         provenance["intensity_layers"]
-        if "care_planaria" in provenance or "embryo_boundary" in provenance
+        if "care_planaria" in provenance
+        or "embryo_boundary" in provenance
+        or result["kind"].startswith("specialist-")
         else {}
     )
     geometry = geometry_from_dict(provenance["geometry"])
-    if image is None or image.ndim != len(geometry.axes):
+    if working is not None and image is None:
+        # The first prediction need not be named "image".
+        image = next(array for name, array in arrays.items() if name not in {"raw", "rgb"})
+    if image is None or image.ndim != len(geometry.axes) + int(histology):
         raise ValueError("Exported image and geometry disagree")
-    if labels is not None and (labels.shape != image.shape or labels.dtype.kind not in "ui"):
+    spatial_shape = image.shape[:-1] if histology else image.shape
+    if labels is not None and (labels.shape != spatial_shape or labels.dtype.kind not in "ui"):
         raise ValueError("Exported labels must be integers on the exact image grid")
     stage = Path(tempfile.mkdtemp(prefix=".loci-export-", dir=parent))
+    stage_stat = stage.lstat()
     try:
-        extended_records = _export_extended_records(project, result, stage)
-        artifact_files = {}
-        for name, descriptor in result["arrays"].items():
-            original = project._artifact_file_path(descriptor["sha256"] + ".npy")
-            target_array = stage / (name + ".npy")
-            shutil.copyfile(original, target_array, follow_symlinks=False)
-            digest, size = _sha256_file_stable(target_array, reject_symlink=True)
-            if digest != descriptor["sha256"] or size != descriptor["bytes"]:
-                raise ValueError("A derived array changed during export")
-            artifact_files[name] = {"file": target_array.name, "sha256": digest, "size_bytes": size}
-        if geometry.frame in {"LPS", "RAS"} and image.ndim == 3:
+        if working is None:
+            if review is None:
+                raise ValueError("A reviewed export requires a review receipt")
+            package = _stage_reviewed_files(project, result, review, stage)
+        else:
+            package = {
+                "schema": "loci.working-layers/v1",
+                **working,
+                "source_file_included": False,
+                "layer_files": {name: name + ".ome.tif" for name in intensity_layers},
+            }
+            status = "This revision is unreviewed."
+            if review is not None:
+                actor = "an agent" if review["actor"] == "agent" else "a human"
+                status = (
+                    f"The saved review status is {review['disposition']}. "
+                    f"The review record identifies the actor as {actor}."
+                )
+            (stage / "methods.md").write_text(
+                "# Provisional working layers\n\n"
+                f"{status} Saving this copy records no review or approval.\n\n"
+                "The OME-TIFFs preserve the original input region and each model prediction "
+                "without display scaling. Treat predictions as model estimates. "
+                "See `result.json` for the layer units and `manifest.json` for file hashes.\n\n"
+                + methods_text(result),
+                encoding="utf-8",
+            )
+        if working is None and geometry.frame in {"LPS", "RAS"} and image.ndim == 3:
             from .medical_image import export_medical
 
             export_medical(stage / "image.nii.gz", image, geometry)
@@ -535,8 +754,10 @@ def export_research_result(
                     metadata[f"PhysicalSize{axis}"] = step
                     metadata[f"PhysicalSize{axis}Unit"] = unit
             for name, array in arrays.items():
+                rgb = name == "rgb" and (histology or result["kind"] == "specialist-maps-2d")
                 if (
-                    name not in {"image", "labels", "probabilities"}
+                    not rgb
+                    and name not in {"image", "labels", "probabilities"}
                     and name not in intensity_layers
                     and not ("tissue_model" in result["provenance"] and name == "class_labels")
                     and not (
@@ -546,6 +767,12 @@ def export_research_result(
                 ):
                     continue
                 array_metadata = dict(metadata)
+                if rgb:
+                    array_metadata.update(axes="YXS", Name="Original RGB samples")
+                elif histology:
+                    array_metadata["Name"] = "Candidate nuclei"
+                elif name == "labels" and "specialist" in provenance:
+                    array_metadata["Name"] = "Candidate objects"
                 if name in intensity_layers:
                     layer = intensity_layers[name]
                     array_metadata["Name"] = layer["role"]
@@ -553,6 +780,7 @@ def export_research_result(
                         {
                             "field": name,
                             **layer,
+                            **(working or {}),
                             "source_id": result["source_id"],
                             "source_sha256": result["source_sha256"],
                             "result_id": result_id,
@@ -562,7 +790,7 @@ def export_research_result(
                             "geometry": provenance["geometry"],
                         }
                     )
-                if name == "probabilities":
+                if name == "probabilities" and working is None:
                     if array.ndim != image.ndim + 1 or array.shape[1:] != image.shape:
                         raise ValueError("Probability channels must share the exact image grid")
                     array_metadata["axes"] = "C" + geometry.axes
@@ -572,7 +800,7 @@ def export_research_result(
                     array,
                     ome=True,
                     metadata=array_metadata,
-                    photometric="minisblack",
+                    photometric="rgb" if rgb else "minisblack",
                     compression="deflate",
                     bigtiff=array.nbytes > 2**32 - 2**25,
                 )
@@ -580,7 +808,8 @@ def export_research_result(
                 # OME readers drop a singleton C from CYX. Restore only
                 # that declared axis before verifying the original tensor.
                 if (
-                    name == "probabilities"
+                    working is None
+                    and name == "probabilities"
                     and array.shape[0] == 1
                     and roundtrip.shape == array.shape[1:]
                 ):
@@ -603,43 +832,27 @@ def export_research_result(
                     or not np.array_equal(roundtrip, array)
                 ):
                     raise ValueError("Exported TIFF failed exact numerical round-trip verification")
-        rows = result["provenance"].get("measurements", [])
-        (stage / "objects.csv").write_text(
-            measurements_csv(flat_measurements(rows)), encoding="utf-8"
-        )
-        if "workflow" in result["provenance"]:
-            from .research_workflow import workflow_export_data
-
-            workflow_receipt, selected_rows = workflow_export_data(result)
-            (stage / "workflow.json").write_text(
-                canonical_json(workflow_receipt) + "\n", encoding="utf-8"
+        if review is not None:
+            (stage / "review-history.json").write_text(
+                canonical_json(history_document(project, review)) + "\n",
+                encoding="utf-8",
             )
-            (stage / "selected_measurements.csv").write_text(
-                measurements_csv(flat_measurements(selected_rows)), encoding="utf-8"
-            )
-        (stage / "methods.md").write_text(methods_text(result), encoding="utf-8")
-        from .research_review import history_document
-
-        (stage / "review-history.json").write_text(
-            canonical_json(history_document(project, review)) + "\n",
-            encoding="utf-8",
-        )
         receipt = {
-            "schema": "loci.research-export/v1",
+            **package,
             "result": result,
             "review": review,
             "source": export_source_record(source),
             "geometry_authority": "result.provenance.geometry voxel-center XYZ-to-world affine",
-            "raw_source_included": False,
-            "artifact_files": artifact_files,
             **({"intensity_layers": intensity_layers} if intensity_layers else {}),
-            "annotation_and_temporal_exports": extended_records,
         }
         (stage / "result.json").write_text(canonical_json(receipt) + "\n", encoding="utf-8")
         (stage / "loci-export.json").write_text(
             canonical_json(
                 {
-                    "schema": "loci.export-marker/v1",
+                    "schema": "loci.working-layers-marker/v1"
+                    if working
+                    else "loci.export-marker/v1",
+                    **(working or {}),
                     "bundle_kind": "loci-export",
                     "result_id": result_id,
                     "revision_hash": revision_hash,
@@ -658,7 +871,8 @@ def export_research_result(
             digest, size = _sha256_file_stable(entry, reject_symlink=True)
             files.append({"name": entry.name, "sha256": digest, "size_bytes": size})
         manifest = {
-            "schema": "loci.export-manifest/v1",
+            "schema": "loci.working-layers-manifest/v1" if working else "loci.export-manifest/v1",
+            **(working or {}),
             "result_id": result_id,
             "revision_hash": revision_hash,
             "files": files,
@@ -669,24 +883,58 @@ def export_research_result(
             stream.flush()
             os.fsync(stream.fileno())
         _fsync_directory(stage)
-        # The selected source and review are rechecked at publication, so a
-        # correction or exclusion during a long export cannot publish stale work.
+        manifest_sha256 = hashlib.sha256(encoded).hexdigest()
+        # Recheck the inputs and the staged working files before publication.
         project.source(result["source_id"], verify=True)
         _verify_references(project, result)
-        if project.review_state(result_id) != review:
-            raise ValueError("Review changed while export was being prepared")
-        current = parent.stat()
-        if (current.st_dev, current.st_ino) != (parent_stat.st_dev, parent_stat.st_ino):
-            raise ValueError("Export directory changed during publication")
-        _rename_noreplace(stage, target)
+        if working is not None:
+            expected = {item["name"]: (item["sha256"], item["size_bytes"]) for item in files}
+            allowed = {
+                "methods.md",
+                "result.json",
+                "loci-export.json",
+                *package["layer_files"].values(),
+            }
+            if review is not None:
+                allowed.add("review-history.json")
+            if expected.keys() != allowed:
+                raise ValueError("Working layer files differ from the declared layers")
+            expected["manifest.json"] = (manifest_sha256, len(encoded))
+            if {entry.name for entry in stage.iterdir()} != expected.keys() or any(
+                _sha256_file_stable(stage / name, reject_symlink=True) != identity
+                for name, identity in expected.items()
+            ):
+                raise ValueError("Working layer files changed during export")
+        # An absent review cannot itself bind the selected revision. Reserve the
+        # study writer through publication and check both identities together.
+        with project.connection() if working is not None else nullcontext() as guard:
+            if guard is not None:
+                guard.execute("BEGIN IMMEDIATE")
+                current_result = project._read_result_envelope(guard, result_id)
+                if current_result["revision_hash"] != revision_hash:
+                    raise ValueError("Working layer revision changed during export")
+                if project.source(result["source_id"]) != source:
+                    raise ValueError("Working layer source changed during export")
+            if project.review_state(result_id) != review:
+                raise ValueError("Review changed while export was being prepared")
+            current = parent.stat()
+            if not os.path.samestat(current, parent_stat) or not os.path.samestat(
+                stage.lstat(), stage_stat
+            ):
+                raise ValueError("Export directory changed during publication")
+            _rename_noreplace(stage, target)
         _fsync_directory(parent)
         return {
             "export_name": target.name,
-            "manifest_sha256": hashlib.sha256(encoded).hexdigest(),
+            "manifest_sha256": manifest_sha256,
             "files": files,
             "result_id": result_id,
             "revision_hash": revision_hash,
         }
     finally:
-        if stage.exists() and not stage.is_symlink():
+        if (
+            stage.exists()
+            and not stage.is_symlink()
+            and os.path.samestat(stage.lstat(), stage_stat)
+        ):
             shutil.rmtree(stage)

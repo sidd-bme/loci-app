@@ -643,3 +643,581 @@ def test_windows_ntfs_rejects_noncanonical_paths_and_reparse_destination(tmp_pat
         assert not list(tmp_path.glob(".loci-statistics-figure-*"))
     finally:
         junction_dest.rmdir()
+
+
+def request_v2_for(population, **patch):
+    return {
+        "schema_version": "loci.statistics-figure-request/v2",
+        **{key: population[key] for key in figure.BINDINGS},
+        "query": population["query"],
+        "chart": "scatter",
+        "axes": {"x": "log10", "y": "linear"},
+        "domain": {"mode": "full"},
+        "width_mm": 180,
+        "height_mm": 110,
+        "preset": "publication-monochrome",
+        **patch,
+    }
+
+
+def rendered_v2(rows, **patch):
+    query = {"y_metric": MEAN, **patch.pop("query", {})}
+    population = query_population(rows, query, BINDING)
+    request = request_v2_for(population, **patch)
+    files, manifest = figure.generate_figure(population, request, "test-application")
+    return population, request, files, manifest
+
+
+def _plot_rect(svg_bytes: bytes) -> tuple[float, float, float, float]:
+    root = ET.fromstring(svg_bytes)
+    clip = root.find(".//{*}clipPath[@id='plot']/{*}rect")
+    assert clip is not None
+    left = float(clip.attrib["x"])
+    top = float(clip.attrib["y"])
+    width = float(clip.attrib["width"])
+    height = float(clip.attrib["height"])
+    return left, top, width, height
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"axes": {"x": "log10", "y": "linear"}},
+        {"domain": {"mode": "view", "x": [0.0, 1.0], "y": [0.0, 1.0]}},
+    ],
+)
+def test_v1_rejects_v2_axes_and_view_domain(patch):
+    population = query_population([row(1, 1, 10), row(2, 10, 20)], {"y_metric": MEAN}, BINDING)
+    with pytest.raises(ValueError):
+        figure.checked_request(request_for(population, chart="scatter", **patch))
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"schema_version": "loci.statistics-figure-request/v3"},
+        {"chart": "histogram"},
+        {"chart": "violin"},
+        {"data": []},
+        {"axes": {"x": "linear", "y": "linear"}},
+        {"axes": {"x": "log10"}},
+        {"axes": {"x": "log10", "y": "linear", "z": "linear"}},
+        {"axes": {"x": "log2", "y": "linear"}},
+        {"axes": {"x": "log10", "y": None}},
+        {"axes": {"x": "log10", "y": 1}},
+        {"axes": ["log10", "linear"]},
+        {"axes": None},
+        {"domain": {"mode": "current", "x": [0, 1], "y": [0, 1]}},
+        {"domain": {"mode": "zoom", "x": [0, 1], "y": [0, 1]}},
+        {"domain": {"mode": "full", "x": [0, 1], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0, 1], "y": [0, 1], "z": [0, 1]}},
+        {"domain": {"mode": "view", "x": (0, 1), "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0, 0.5, 1], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [False, True], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": ["0", "1"], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [math.nan, 1], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0, math.inf], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [-1e-9, 1], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0, 1 + 1e-9], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0.5, 0.5], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0.6, 0.4], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0.5, 0.5 + 9.9999998e-8], "y": [0, 1]}},
+        {"domain": {"mode": "view", "x": [0.0, 1e-8], "y": [0, 1]}},
+    ],
+)
+def test_v2_request_rejects_malformed_shapes_axes_and_view_bounds(patch):
+    population = query_population([row(1, 1, 10), row(2, 10, 20)], {"y_metric": MEAN}, BINDING)
+    with pytest.raises(ValueError):
+        figure.checked_request(request_v2_for(population, **patch))
+
+
+def test_v2_request_requires_axes_and_accepts_js_min_view_span_rounding():
+    population = query_population([row(1, 1, 10), row(2, 10, 20)], {"y_metric": MEAN}, BINDING)
+    missing_axes = request_v2_for(population)
+    missing_axes.pop("axes")
+    with pytest.raises(ValueError):
+        figure.checked_request(missing_axes)
+    # JS boundedView at the upper edge produces [1 - 1e-7, 1], whose span is ~9.999999995e-8.
+    edge_request = request_v2_for(
+        population,
+        domain={"mode": "view", "x": [1.0 - 1e-7, 1.0], "y": [0.0, 9.9999999e-8]},
+    )
+    assert figure.checked_request(edge_request) is edge_request
+    # v1 output stays untouched without v2 fields.
+    _, _, _, v1_manifest = rendered(
+        [row(1, 1, 10), row(2, 10, 20)], query={"y_metric": MEAN}, chart="scatter"
+    )
+    assert v1_manifest["schema_version"] == "loci.statistics-figure/v1"
+    for absent in ("axes", "log_omitted_count", "view_excluded_count", "log_minimum_from_points"):
+        assert absent not in v1_manifest
+    assert "display" not in v1_manifest["domains"]
+
+
+def test_v2_mixed_and_dual_log_axes_omit_nonpositive_once_and_preserve_raw_state():
+    # Signed intensity channels allow negative, zero, and positive values on both axes;
+    # measure (Area, um^2) also tests physical unit preservation inside log10(...) labels.
+    ch_y = "Channel B"
+    mean_y = intensity_metric_id(ch_y, "mean")
+
+    def signed_row(label, area, x_val, y_val):
+        item = row(label, area, x_val)
+        item["intensity"][ch_y] = {"mean": y_val}
+        return item
+
+    rows = [
+        signed_row(1, 0, -5, -10),
+        signed_row(2, 0, 0, 50),
+        signed_row(3, 0.5, 0.5, 0),
+        signed_row(4, 1, 1, 10),
+        signed_row(5, 10, 10, 100),
+        signed_row(6, 100, 100, 1000),
+        signed_row(7, 50, 50, None),
+    ]
+    # Mixed: X log10 (Area, um^2), Y linear (Channel B, negative values preserved).
+    pop_area, _, _, manifest_area = rendered_v2(
+        rows, query={"x_metric": "measure", "y_metric": mean_y}, axes={"x": "log10", "y": "linear"}
+    )
+    assert manifest_area["schema_version"] == "loci.statistics-figure/v2"
+    assert manifest_area["axes"] == {"x": "log10", "y": "linear"}
+    assert manifest_area["log_omitted_count"] == 2
+    assert manifest_area["view_excluded_count"] == 0
+    assert manifest_area["log_minimum_from_points"] == ["x"]
+    assert manifest_area["visible_primitives"] == [3, 4, 5, 6]
+    assert manifest_area["domains"]["raw"] == {"x": [0, 100], "y": [-10, 1000]}
+    assert manifest_area["domains"]["display"] == {"x": [math.log10(0.5), 2.0], "y": [-10, 1000]}
+    assert manifest_area["domains"]["effective"] == manifest_area["domains"]["display"]
+    assert manifest_area["domains"]["requested"] == {"mode": "full"}
+    assert manifest_area["scatter"] == pop_area["scatter"]
+    assert manifest_area["summaries"] == pop_area["summaries"]
+    assert manifest_area["accounting"]["scatter_missing_count"] == 1
+    assert manifest_area["figure"]["axis_labels"] == {
+        "x": "log10(Area (µm²))",
+        "y": f"{ch_y} mean (source units)",
+    }
+    assert manifest_area["metrics"]["x"]["unit"] == "um^2"
+    assert manifest_area["metrics"]["y"]["unit"] == "source-intensity"
+
+    # Mixed: X linear (signed intensity), Y log10 (Channel B).
+    _, _, _, manifest_y = rendered_v2(
+        rows, query={"x_metric": MEAN, "y_metric": mean_y}, axes={"x": "linear", "y": "log10"}
+    )
+    assert manifest_y["axes"] == {"x": "linear", "y": "log10"}
+    assert manifest_y["log_omitted_count"] == 2
+    assert manifest_y["view_excluded_count"] == 0
+    assert manifest_y["log_minimum_from_points"] == ["y"]
+    assert manifest_y["visible_primitives"] == [2, 4, 5, 6]
+    assert manifest_y["domains"]["display"] == {"x": [-5, 100], "y": [1.0, 3.0]}
+    assert manifest_y["figure"]["axis_labels"] == {
+        "x": f"{CHANNEL} mean (source units)",
+        "y": f"log10({ch_y} mean (source units))",
+    }
+
+    # Dual log10: pair (1, -5, -10) has both coordinates negative and is omitted once;
+    # pair (3, 0.5, 0) is omitted for y<=0 so it must NOT set the x lower fallback.
+    _, _, _, manifest_xy = rendered_v2(
+        rows, query={"x_metric": MEAN, "y_metric": mean_y}, axes={"x": "log10", "y": "log10"}
+    )
+    assert manifest_xy["log_omitted_count"] == 3
+    assert manifest_xy["view_excluded_count"] == 0
+    assert manifest_xy["log_minimum_from_points"] == ["x", "y"]
+    assert manifest_xy["visible_primitives"] == [4, 5, 6]
+    assert manifest_xy["domains"]["raw"] == {"x": [-5, 100], "y": [-10, 1000]}
+    assert manifest_xy["domains"]["display"] == {"x": [0.0, 2.0], "y": [1.0, 3.0]}
+    assert manifest_xy["figure"]["axis_labels"] == {
+        "x": f"log10({CHANNEL} mean (source units))",
+        "y": f"log10({ch_y} mean (source units))",
+    }
+
+
+def test_v2_sampled_scatter_bounds_use_full_summary_and_surviving_fallback():
+    # Case 1: all positive raw values; unsampled min and max outliers control full log display.
+    pos_rows = [
+        row(1, 10, 10),
+        row(2, 0.1, 0.01),
+        row(3, 10000, 1000),
+        row(4, 100, 100),
+    ]
+    pop_pos, _, _, man_pos = rendered_v2(
+        pos_rows,
+        query={"y_metric": MEAN, "plot_limit": 2},
+        axes={"x": "log10", "y": "log10"},
+    )
+    assert pop_pos["scatter"]["sampled"] is True
+    assert [p["label"] for p in pop_pos["scatter"]["points"]] == [1, 4]
+    assert man_pos["log_minimum_from_points"] == []
+    assert man_pos["log_omitted_count"] == 0
+    assert man_pos["domains"]["raw"] == {"x": [0.1, 10000], "y": [0.01, 1000]}
+    assert man_pos["domains"]["display"] == {
+        "x": [pytest.approx(-1.0), pytest.approx(4.0)],
+        "y": [pytest.approx(-2.0), pytest.approx(3.0)],
+    }
+
+    # Case 2: unsampled nonpositive minimum triggers surviving sample lower bound;
+    # upper bound still comes from the full filtered summary including the unsampled max outlier.
+    neg_rows = [
+        row(1, 10, 10),
+        row(2, 0, -50),
+        row(3, 10000, 1000),
+        row(4, 100, 100),
+    ]
+    pop_neg, _, _, man_neg = rendered_v2(
+        neg_rows,
+        query={"y_metric": MEAN, "plot_limit": 2},
+        axes={"x": "log10", "y": "log10"},
+    )
+    assert [p["label"] for p in pop_neg["scatter"]["points"]] == [1, 4]
+    assert man_neg["log_minimum_from_points"] == ["x", "y"]
+    assert man_neg["log_omitted_count"] == 0
+    assert man_neg["domains"]["raw"] == {"x": [0, 10000], "y": [-50, 1000]}
+    assert man_neg["domains"]["display"] == {
+        "x": [pytest.approx(1.0), pytest.approx(4.0)],
+        "y": [pytest.approx(1.0), pytest.approx(3.0)],
+    }
+    assert man_neg["visible_primitives"] == [1, 4]
+
+
+def test_v2_zoom_view_bounds_endpoint_tolerance_clamping_and_empty_view():
+    rows = [
+        row(1, 1, 0),
+        row(2, 10, 10),
+        row(3, 100, 20),
+        row(4, 1000, 30),
+    ]
+    # Zoom onto log10(x) in [1, 2] (fractions [1/3, 2/3]) and linear y in [7.5, 22.5].
+    _, _, files, manifest = rendered_v2(
+        rows,
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [1 / 3, 2 / 3], "y": [0.25, 0.75]},
+    )
+    assert manifest["domains"]["display"] == {"x": [0.0, 3.0], "y": [0, 30]}
+    assert manifest["domains"]["effective"]["x"] == pytest.approx([1.0, 2.0])
+    assert manifest["domains"]["effective"]["y"] == pytest.approx([7.5, 22.5])
+    assert manifest["visible_primitives"] == [2, 3]
+    assert manifest["view_excluded_count"] == 2
+    assert manifest["log_omitted_count"] == 0
+
+    # Endpoint tolerance [-1e-9, 1+1e-9]: include tiny endpoint roundoff and clamp to plot edge,
+    # exclude points beyond 1e-9.
+    tol_rows = [
+        row(1, 1, 0),
+        row(2, 10 ** (1.0 - 2e-9), 15),  # displayedFraction = -2e-9 -> excluded
+        row(3, 10 ** (1.0 - 5e-10), 15),  # displayedFraction = -5e-10 -> clamp left
+        row(4, 10 ** (2.0 + 5e-10), 15),  # displayedFraction = 1+5e-10 -> clamp right
+        row(5, 10 ** (2.0 + 2e-9), 15),  # displayedFraction = 1+2e-9 -> excluded
+        row(6, 1000, 30),
+    ]
+    _, _, tol_files, tol_manifest = rendered_v2(
+        tol_rows,
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [1 / 3, 2 / 3], "y": [0.0, 1.0]},
+    )
+    assert tol_manifest["visible_primitives"] == [3, 4]
+    assert tol_manifest["view_excluded_count"] == 4
+    left, _, plot_width, _ = _plot_rect(tol_files["figure.svg"])
+    circles = ET.fromstring(tol_files["figure.svg"]).findall(".//{*}circle")
+    assert [float(c.attrib["cx"]) for c in circles] == [left, left + plot_width]
+
+    # Empty zoomed sub-region still succeeds when eligible points exist.
+    _, _, empty_files, empty_manifest = rendered_v2(
+        rows,
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [0.05, 0.25], "y": [0.05, 0.25]},
+    )
+    assert empty_manifest["visible_primitives"] == []
+    assert empty_manifest["view_excluded_count"] == 4
+    assert len(ET.fromstring(empty_files["figure.svg"]).findall(".//{*}circle")) == 0
+
+
+def test_v2_constant_subnormal_zero_extreme_and_fail_closed_precision_cases():
+    # No log-eligible points fails closed (all nonpositive, or every pair fails one log axis).
+    with pytest.raises(ValueError, match="no positive scatter pairs"):
+        rendered_v2([row(1, 5, 0), row(2, 10, -3)], axes={"x": "linear", "y": "log10"})
+    with pytest.raises(ValueError, match="no positive scatter pairs"):
+        rendered_v2([row(1, 0, 5), row(2, 5, 0)], axes={"x": "log10", "y": "log10"})
+
+    # Constant positive log axis maps to center; view [0, 1] allowed, non-full view fails closed.
+    const_rows = [row(1, 10, 1), row(2, 10, 10), row(3, 10, 100)]
+    _, _, const_files, const_man = rendered_v2(const_rows, axes={"x": "log10", "y": "linear"})
+    left, _, plot_width, _ = _plot_rect(const_files["figure.svg"])
+    circles = ET.fromstring(const_files["figure.svg"]).findall(".//{*}circle")
+    assert all(float(c.attrib["cx"]) == pytest.approx(left + plot_width / 2) for c in circles)
+    assert const_man["domains"]["display"]["x"] == [1.0, 1.0]
+    rendered_v2(
+        const_rows,
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [0, 1], "y": [0.2, 0.8]},
+    )
+    with pytest.raises(ValueError, match="constant"):
+        rendered_v2(
+            const_rows,
+            axes={"x": "log10", "y": "linear"},
+            domain={"mode": "view", "x": [0.1, 0.9], "y": [0, 1]},
+        )
+
+    # Constant zero linear axis is valid when the other axis is log10; non-full view on it fails.
+    zero_y_rows = [row(1, 1, 0), row(2, 10, 0), row(3, 100, 0)]
+    _, _, zero_files, _ = rendered_v2(zero_y_rows, axes={"x": "log10", "y": "linear"})
+    _, top, _, plot_height = _plot_rect(zero_files["figure.svg"])
+    zero_circles = ET.fromstring(zero_files["figure.svg"]).findall(".//{*}circle")
+    assert all(float(c.attrib["cy"]) == pytest.approx(top + plot_height / 2) for c in zero_circles)
+    with pytest.raises(ValueError, match="constant"):
+        rendered_v2(
+            zero_y_rows,
+            axes={"x": "log10", "y": "linear"},
+            domain={"mode": "view", "x": [0, 1], "y": [0.2, 0.8]},
+        )
+
+    # Fallback producing a constant transformed axis centers in full mode and rejects zoom.
+    fallback_const = [row(1, 0, 1), row(2, 10, 2)]
+    _, _, fb_files, fb_man = rendered_v2(fallback_const, axes={"x": "log10", "y": "linear"})
+    assert fb_man["log_minimum_from_points"] == ["x"]
+    assert fb_man["domains"]["display"]["x"] == [1.0, 1.0]
+    fb_left, _, fb_w, _ = _plot_rect(fb_files["figure.svg"])
+    fb_circles = ET.fromstring(fb_files["figure.svg"]).findall(".//{*}circle")
+    assert len(fb_circles) == 1
+    assert float(fb_circles[0].attrib["cx"]) == pytest.approx(fb_left + fb_w / 2)
+    with pytest.raises(ValueError, match="constant"):
+        rendered_v2(
+            fallback_const,
+            axes={"x": "log10", "y": "linear"},
+            domain={"mode": "view", "x": [0.1, 0.9], "y": [0, 1]},
+        )
+
+    # Subnormal constant, subnormal nonconstant, and extreme ranges remain finite.
+    small = math.ulp(0.0)
+    _, _, sub_const_files, _ = rendered_v2(
+        [row(1, small, small), row(2, small, small)], axes={"x": "log10", "y": "log10"}
+    )
+    assert b"NaN" not in sub_const_files["figure.svg"]
+    assert b"Infinity" not in sub_const_files["figure.svg"]
+
+    _, _, sub_span_files, sub_span_man = rendered_v2(
+        [row(1, small, -sys.float_info.max), row(2, sys.float_info.max, sys.float_info.max)],
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [0.1, 0.9], "y": [0.25, 0.75]},
+    )
+    assert b"NaN" not in sub_span_files["figure.svg"]
+    assert b"Infinity" not in sub_span_files["figure.svg"]
+    assert sub_span_man["domains"]["effective"]["y"] == [
+        -sys.float_info.max * 0.75 + sys.float_info.max * 0.25,
+        -sys.float_info.max * 0.25 + sys.float_info.max * 0.75,
+    ]
+
+    # Collapsed precision of a nonconstant log domain fails closed (both direct and fallback).
+    collapsed = math.nextafter(10.0, math.inf)
+    assert collapsed > 10.0 and math.log10(10.0) == math.log10(collapsed)
+    with pytest.raises(ValueError, match="collapsed"):
+        rendered_v2([row(1, 10.0, 1), row(2, collapsed, 2)], axes={"x": "log10", "y": "linear"})
+    with pytest.raises(ValueError, match="collapsed"):
+        rendered_v2(
+            [row(1, 0.0, 1), row(2, 10.0, 2), row(3, collapsed, 3)],
+            axes={"x": "log10", "y": "linear"},
+        )
+
+    # View bounds rounding together fails closed on both linear subnormal and 1-ULP log10 domains.
+    with pytest.raises(ValueError, match="collapses"):
+        rendered_v2(
+            [row(1, 1.0, small), row(2, 10.0, 2 * small)],
+            axes={"x": "log10", "y": "linear"},
+            domain={"mode": "view", "x": [0.0, 1.0], "y": [0.0, 0.25]},
+        )
+    one_ulp_log = 10.000000000000004
+    assert math.log10(10.0) < math.log10(one_ulp_log)
+    with pytest.raises(ValueError, match="collapses"):
+        rendered_v2(
+            [row(1, 10.0, 1.0), row(2, one_ulp_log, 2.0)],
+            axes={"x": "log10", "y": "linear"},
+            domain={"mode": "view", "x": [0.0, 0.25], "y": [0.0, 1.0]},
+        )
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_v2_distinct_tick_labels_follow_representable_point_positions(axis):
+    # Interpolating between adjacent doubles repeats the upper log value at 3/4.
+    low, high = 10.0, 10.000000000000004
+    assert math.nextafter(math.log10(low), math.inf) == math.log10(high)
+    _, _, files, manifest = rendered_v2(
+        [row(1, low, low), row(2, high, high)], axes={"x": "log10", "y": "log10"}
+    )
+    svg = files["figure.svg"]
+    root = ET.fromstring(svg)
+    left, top, width, height = _plot_rect(svg)
+    is_x = axis == "x"
+    expected = [left, left + width] if is_x else [top + height, top]
+    ticks = [
+        float(line.attrib[f"{axis}1"])
+        for line in root.findall(".//{*}line")
+        if (
+            float(line.attrib["y2"]) == top + height + 20
+            if is_x
+            else float(line.attrib["x1"]) == left - 20
+        )
+    ]
+    assert ticks == pytest.approx(expected)
+    assert [float(dot.attrib["c" + axis]) for dot in root.findall(".//{*}circle")] == pytest.approx(
+        ticks
+    )
+    assert manifest["visible_primitives"] == [1, 2]
+
+
+def test_v2_svg_and_png_geometry_match_independent_log10_coordinates():
+    rows = [
+        row(1, 0, 50),  # omitted on log x
+        row(2, 1, 1),
+        row(3, 10, 100),
+        row(4, 100, 10),
+        row(5, 1000, 1000),
+    ]
+    _, _, files, manifest = rendered_v2(rows, axes={"x": "log10", "y": "log10"})
+    left, top, plot_width, plot_height = _plot_rect(files["figure.svg"])
+    bottom = top + plot_height
+    root = ET.fromstring(files["figure.svg"])
+    circles = root.findall(".//{*}circle")
+    assert len(circles) == 4
+
+    # Independently compute expected log10 geometry for [1, 1000] -> [0, 3] on both axes.
+    expected_points = [
+        (0.0 / 3.0, 0.0 / 3.0),  # (1, 1)
+        (1.0 / 3.0, 2.0 / 3.0),  # (10, 100)
+        (2.0 / 3.0, 1.0 / 3.0),  # (100, 10)
+        (3.0 / 3.0, 3.0 / 3.0),  # (1000, 1000)
+    ]
+    expected_coords = [
+        (left + fx * plot_width, bottom - fy * plot_height) for fx, fy in expected_points
+    ]
+    for circle, (exp_x, exp_y) in zip(circles, expected_coords, strict=True):
+        assert float(circle.attrib["cx"]) == pytest.approx(exp_x, abs=1e-9)
+        assert float(circle.attrib["cy"]) == pytest.approx(exp_y, abs=1e-9)
+
+    with Image.open(io.BytesIO(files["figure.png"])) as png:
+        rgb = png.convert("RGB")
+        # Interior points (10, 100) and (100, 10) must be painted #303030 at exact log positions.
+        for exp_x, exp_y in expected_coords[1:3]:
+            assert rgb.getpixel((round(exp_x), round(exp_y))) == (48, 48, 48)
+        # Where (10, 100) would have landed linearly (fx=0.01, fy=0.1), the PNG must stay white.
+        linear_x = round(left + (10 / 1000) * plot_width)
+        linear_y = round(bottom - (100 / 1000) * plot_height)
+        assert rgb.getpixel((linear_x, linear_y)) == (255, 255, 255)
+
+    # Now verify zoomed view SVG and PNG coordinates independently.
+    view_x, view_y = [0.2, 0.8], [0.2, 0.8]
+    _, _, zoomed_files, zoomed_manifest = rendered_v2(
+        rows,
+        axes={"x": "log10", "y": "log10"},
+        domain={"mode": "view", "x": view_x, "y": view_y},
+    )
+    assert zoomed_manifest["visible_primitives"] == [3, 4]
+    assert zoomed_manifest["log_omitted_count"] == 1
+    assert zoomed_manifest["view_excluded_count"] == 2
+    z_left, z_top, z_w, z_h = _plot_rect(zoomed_files["figure.svg"])
+    z_bottom = z_top + z_h
+    z_circles = ET.fromstring(zoomed_files["figure.svg"]).findall(".//{*}circle")
+    assert len(z_circles) == 2
+    zoomed_expected = [
+        (
+            z_left + ((1.0 / 3.0 - view_x[0]) / (view_x[1] - view_x[0])) * z_w,
+            z_bottom - ((2.0 / 3.0 - view_y[0]) / (view_y[1] - view_y[0])) * z_h,
+        ),
+        (
+            z_left + ((2.0 / 3.0 - view_x[0]) / (view_x[1] - view_x[0])) * z_w,
+            z_bottom - ((1.0 / 3.0 - view_y[0]) / (view_y[1] - view_y[0])) * z_h,
+        ),
+    ]
+    for circle, (exp_x, exp_y) in zip(z_circles, zoomed_expected, strict=True):
+        assert float(circle.attrib["cx"]) == pytest.approx(exp_x, abs=1e-9)
+        assert float(circle.attrib["cy"]) == pytest.approx(exp_y, abs=1e-9)
+    with Image.open(io.BytesIO(zoomed_files["figure.png"])) as png:
+        rgb = png.convert("RGB")
+        for exp_x, exp_y in zoomed_expected:
+            assert rgb.getpixel((round(exp_x), round(exp_y))) == (48, 48, 48)
+        # Center of plot has no points (marks are at ~0.222, ~0.778) and must remain white.
+        assert rgb.getpixel((round(z_left + z_w / 2), round(z_top + z_h / 2))) == (255, 255, 255)
+
+
+def test_v2_real_project_export_receipt_dispatch_and_reverification(tmp_path, monkeypatch):
+    import json
+
+    from loci_engine.research_rpc import dispatch_research
+
+    project, v1_request, source = real_project(tmp_path)
+    population = figure.canonical_population(project, v1_request)
+    request = request_v2_for(
+        population,
+        axes={"x": "log10", "y": "linear"},
+        domain={"mode": "view", "x": [0.1, 0.9], "y": [0.0, 1.0]},
+    )
+    destination = tmp_path / "LogScatter.loci-figure"
+    receipt = figure.export_statistics_figure(project, request, str(destination), "test")
+
+    expected_receipt_keys = {
+        "schema_version",
+        "basename",
+        "width_mm",
+        "height_mm",
+        "width_px",
+        "height_px",
+        "dpi",
+        "artifacts",
+        "axes",
+        "domain",
+        *figure.BINDINGS,
+    }
+    assert set(receipt) == expected_receipt_keys
+    assert receipt["schema_version"] == "loci.statistics-figure-receipt/v2"
+    assert receipt["basename"] == "LogScatter.loci-figure"
+    assert receipt["axes"] == request["axes"]
+    assert receipt["domain"] == request["domain"]
+    assert str(tmp_path) not in canonical_json(receipt)
+
+    manifest_bytes = (destination / "manifest.json").read_bytes()
+    assert str(tmp_path) not in manifest_bytes.decode("utf-8")
+    manifest = json.loads(manifest_bytes)
+    assert manifest["schema_version"] == "loci.statistics-figure/v2"
+    assert manifest["axes"] == request["axes"]
+    assert manifest["domains"]["requested"] == request["domain"]
+    assert "display" in manifest["domains"]
+    assert manifest["scientific_scope"]["selection_status"] == "recorded"
+    for name, metadata in receipt["artifacts"].items():
+        assert hashlib.sha256((destination / name).read_bytes()).hexdigest() == metadata["sha256"]
+
+    # RPC dispatch supports v2 seamlessly.
+    dispatched = dispatch_research(
+        "research_statistics_figure_export",
+        {
+            "project": str(project.root),
+            "request": request,
+            "destination": str(tmp_path / "DispatchedLog.loci-figure"),
+            "application_version": "test",
+        },
+    )
+    assert dispatched["schema_version"] == "loci.statistics-figure-receipt/v2"
+    assert dispatched["axes"] == request["axes"]
+    assert dispatched["domain"] == request["domain"]
+
+    # Stale binding fails closed before writing.
+    stale = {**request, "membership_sha256": "9" * 64}
+    with pytest.raises(ValueError, match="changed"):
+        figure.export_statistics_figure(project, stale, str(tmp_path / "Stale.loci-figure"), "test")
+    assert not (tmp_path / "Stale.loci-figure").exists()
+    assert not list(tmp_path.glob(".loci-statistics-figure-*"))
+
+    # Source mutation at publication fails closed on v2 and cleans staging.
+    original = figure._verify_files
+    mutated = False
+
+    def mutate(stage_files, expected):
+        nonlocal mutated
+        original(stage_files, expected)
+        if not mutated:
+            mutated = True
+            source.write_bytes(b"mutated during v2 figure publication")
+
+    monkeypatch.setattr(figure, "_verify_files", mutate)
+    with pytest.raises(ValueError, match="source changed|Registered source changed"):
+        figure.export_statistics_figure(
+            project, request, str(tmp_path / "Mutated.loci-figure"), "test"
+        )
+    assert not (tmp_path / "Mutated.loci-figure").exists()
+    assert not list(tmp_path.glob(".loci-statistics-figure-*"))

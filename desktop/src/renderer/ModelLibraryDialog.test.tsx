@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MODEL_LIBRARY_ENTRIES } from "../shared/model-library";
 import ModelLibraryDialog from "./ModelLibraryDialog";
+import { tileGroup } from "./model-zoo/tiles";
 import ResearchWorkbench from "./ResearchWorkbench";
 import {
   BUNDLED_MODEL_ZOO_EXAMPLES,
@@ -257,7 +258,7 @@ describe("Model Zoo dialog", () => {
           expect(row).toHaveTextContent("5.0 MiB – 5.1 MiB");
           expect(row).toHaveTextContent("2 checkpoints");
         }
-        if (entry.id === "micro-sam-vit-b-lm") expect(row).toHaveTextContent("3 checkpoints");
+        if (entry.id === "micro-sam-vit-b-lm") expect(row).toHaveTextContent("6 checkpoints");
       });
     }
   });
@@ -272,6 +273,17 @@ describe("Model Zoo dialog", () => {
       .filter(entry => entry.filterGroup === group)
       .map(entry => ({ id: entry.id, size: entry.catalogInstall?.downloadBytes ?? entry.artifact.sizeBytes }));
     const local = bySize("local");
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "General" } });
+    const results = order();
+    expect(results[0]).toBe("spotiflow-fluo-live");
+    fireEvent.click(sort);
+    fireEvent.click(sort);
+    expect(order()).toEqual(local.filter(e => results.includes(e.id))
+      .toSorted((a, b) => (b.size ?? -1) - (a.size ?? -1)).map(e => e.id));
+    fireEvent.click(sort);
+    expect(order()).toEqual(results);
+    fireEvent.change(search, { target: { value: "" } });
     fireEvent.click(sort);
     expect(order()).toEqual(local.toSorted((a, b) => (a.size ?? Infinity) - (b.size ?? Infinity)).map(e => e.id));
     fireEvent.click(sort);
@@ -343,6 +355,80 @@ describe("Model Zoo dialog", () => {
     expect(within(figure).queryByRole("radio", { name: "Overlay" })).toBeNull();
   });
 
+  it.each([
+    ["Mesmer for multiplex tissue", "InstanSeg for fluorescence", "instanseg-fluorescence"],
+    ["Noise2Void 2 for SEM", "N2V2 for SEM", "n2v2-sem-torch"],
+  ])("keeps imports available and opens a distinct local model from %s", (title, alternative, modelId) => {
+    const onOpenLink = vi.fn();
+    const onSelectWorkbenchRoute = vi.fn();
+    render(<ModelLibraryDialog onClose={vi.fn()} {...{onOpenLink, onSelectWorkbenchRoute}} />);
+    browseImports();
+    fireEvent.click(screen.getByRole("button", {name:title}));
+    fireEvent.click(screen.getByRole("button", {name:`Explore ${alternative} in Loci`}));
+    expect(document.querySelector(".model-zoo-detail")).toHaveAttribute("data-model-id", modelId);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    expect(onSelectWorkbenchRoute).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {key:"Escape"});
+    expect(screen.getByRole("button", {name:title})).toHaveFocus();
+  });
+
+  it("reveals a registered pair on interest, gives priority to a deliberate choice and keeps list images still", () => {
+    const { container, rerender } = render(<ModelLibraryDialog reducedMotion={false} onClose={vi.fn()} />);
+    const card = () => container.querySelector<HTMLElement>('article[data-model-id="livecell-phase-contrast"]')!;
+    const pair = () => card().querySelector(".model-zoo-reveal");
+    expect(pair()).toBeNull();
+    fireEvent.pointerEnter(card());
+    const [prediction, original] = card().querySelectorAll<HTMLImageElement>(".model-zoo-reveal img");
+    expect(pair()).toHaveAttribute("aria-hidden", "true");
+    expect(prediction).toHaveAttribute("src", BUNDLED_MODEL_ZOO_EXAMPLES["livecell-phase-contrast"]!.overlayUrl);
+    expect(original).toHaveAttribute("src", BUNDLED_MODEL_ZOO_EXAMPLES["livecell-phase-contrast"]!.originalUrl);
+    setNaturalDimensions(prediction, 384, 240);
+    setNaturalDimensions(original, 320, 200);
+    fireEvent.load(prediction);
+    expect(pair()).toHaveAttribute("data-ready", "false");
+    setNaturalDimensions(original, 384, 240);
+    fireEvent.load(original);
+    expect(pair()).toHaveAttribute("data-ready", "true");
+    fireEvent.click(within(card()).getByRole("button", { name: /Show original input/ }));
+    expect(pair()).toBeNull();
+    fireEvent.pointerLeave(card());
+    fireEvent.pointerEnter(card());
+    expect(card()).toHaveAttribute("data-preview-layer", "original");
+    expect(pair()).toBeNull();
+    fireEvent.click(within(card()).getByRole("button", { name: /Show original input/ }));
+    rerender(<ModelLibraryDialog reducedMotion={true} onClose={vi.fn()} />);
+    fireEvent.pointerEnter(card());
+    expect(pair()).toBeNull();
+    fireEvent.click(screen.getByRole("radio", {name: "List view"}));
+    rerender(<ModelLibraryDialog reducedMotion={false} onClose={vi.fn()} />);
+    fireEvent.pointerEnter(card());
+    expect(pair()).toBeNull();
+    expect(within(card()).getAllByRole("img")).toHaveLength(1);
+  });
+
+  it("keeps the chosen model separate from the same-field comparison and restores the originating tile", () => {
+    const run = vi.fn();
+    render(<ModelLibraryDialog onClose={vi.fn()} onSelectWorkbenchRoute={run} />);
+    const tile = screen.getByRole("button", {name:"DeepD3"});
+    expect(tile.closest("article")).toHaveTextContent("6 checkpoints");
+    expect(document.querySelectorAll('article[data-model-id^="deepd3-"]')).toHaveLength(1);
+    fireEvent.click(tile);
+    const select = screen.getByRole("combobox", {name:"DeepD3 checkpoint"});
+    select.focus();
+    fireEvent.change(select, {target:{value:"deepd3-32f-94nm"}});
+    expect(select).toHaveFocus();
+    const compare = screen.getByRole("combobox", {name:"Compare with another example"});
+    fireEvent.change(compare, {target:{value:"deepd3-8f-mixed"}});
+    expect(select).toHaveValue("deepd3-32f-94nm");
+    fireEvent.click(screen.getByRole("button", {name:"Map dendrites"}));
+    expect(run).toHaveBeenCalledExactlyOnceWith("specialist", "deepd3-32f-94nm");
+    fireEvent.keyDown(window, {key:"Escape"});
+    expect(screen.getByRole("button", {name:"DeepD3"})).toHaveFocus();
+    fireEvent.change(screen.getByRole("searchbox"), {target:{value:"deepd3-32f-94nm"}});
+    fireEvent.click(screen.getByRole("button", {name:"DeepD3 32F (94 nm)"}));
+    expect(screen.getByRole("combobox", {name:"DeepD3 checkpoint"})).toHaveValue("deepd3-32f-94nm");
+  });
+
   it.each(MODEL_LIBRARY_ENTRIES)("discloses the bundled image rights offline for $id", (entry) => {
     const credit = BUNDLED_MODEL_ZOO_EXAMPLES[entry.id]!.credit;
     const onOpenLink = vi.fn();
@@ -350,10 +436,18 @@ describe("Model Zoo dialog", () => {
     if (entry.filterGroup === "external") browseImports();
     const familyTitles: Record<string, string> = {
       "cellpose-sam-v2": "Cellpose-SAM",
+      "micro-sam-vit-b-lm": "μSAM for light and electron microscopy",
       "stardist-2d-versatile-fluo": "StarDist 2D · Fluorescence nuclei",
       "spotiflow-fluo-live": "Spotiflow · Fluorescent spots",
     };
-    fireEvent.click(screen.getByRole("button", { name: familyTitles[entry.id] ?? entry.title }));
+    const group = tileGroup(entry.id);
+    fireEvent.click(screen.getByRole("button", { name: group?.title ?? familyTitles[entry.id] ?? entry.title }));
+    if (group) {
+      const select = screen.getByRole("combobox", { name: group.title + " checkpoint" });
+      fireEvent.change(select, { target: { value: entry.id } });
+      expect(select).toHaveValue(entry.id);
+      expect(document.querySelector(".model-zoo-detail")).toHaveAttribute("data-model-id", entry.id);
+    }
     const disclosure = screen.getByText("Rights, reference & provenance").closest("details")!;
     expect(disclosure).not.toHaveAttribute("open");
     fireEvent.click(disclosure.querySelector("summary")!);
@@ -363,6 +457,12 @@ describe("Model Zoo dialog", () => {
     expect(disclosure).toHaveTextContent(entry.rights.redistribution);
     const notices = readFileSync("../THIRD_PARTY_NOTICES.md", "utf8");
     expect(notices).toContain(credit.sourceUrl);
+    if (entry.id === "trailmap-axon-210409") {
+      const notice = String(credit.extraMetadata.licenseNotice);
+      expect(notice).toContain("Battelle Memorial Institute");
+      expect(within(section).getByText("Image licence notice").nextElementSibling?.textContent).toBe(notice);
+      expect(notices).toContain(notice.trim());
+    }
     if (entry.id === "mouse-embryo-live-3d") {
       const notice = String(credit.extraMetadata.licenseNotice);
       expect(notice).toContain("Permission is hereby granted");
@@ -425,7 +525,7 @@ describe("Model Zoo dialog", () => {
     // Existing gallery models keep their titles
     expect(screen.getByRole("heading", { name: "Cellpose-SAM" })).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
+      screen.getByRole("heading", { name: "μSAM for light and electron microscopy" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "StarDist 2D · Fluorescence nuclei" }),
@@ -481,13 +581,21 @@ describe("Model Zoo dialog", () => {
       syntheticOriginal,
     );
 
-    // Toggling back returns to overlay
+    const original = within(cellposeCard).getByRole("img");
+    expect(original).not.toBe(cellposeImg);
+    expect(cellposeImg).not.toBeVisible();
     fireEvent.click(toggleBtn);
+    expect(within(cellposeCard).getByRole("img")).toBe(cellposeImg);
+    expect(original).not.toBeVisible();
     expect(cellposeCard).toHaveAttribute("data-preview-layer", "overlay");
     expect(within(cellposeCard).getByRole("img")).toHaveAttribute(
       "src",
       syntheticThumbOverlay,
     );
+
+    fireEvent.click(toggleBtn);
+    expect(within(cellposeCard).getByRole("img")).toBe(original);
+    fireEvent.click(toggleBtn);
 
     const usamCard = document.querySelector<HTMLElement>(
       '[data-model-id="micro-sam-vit-b-lm"]',
@@ -534,7 +642,7 @@ describe("Model Zoo dialog", () => {
   });
 
   it.each([
-    ["box prompt", "μSAM Light Microscopy Generalist", "Segment with a box", "microsam-segment", "micro-sam-vit-b-lm"],
+    ["box prompt", "μSAM for light and electron microscopy", "Segment with a box", "microsam-segment", "micro-sam-vit-b-lm"],
     ["ovule confocal", "PlantSeg for Arabidopsis ovules", "Segment 3D plant cells", "plantseg-segment", "plantseg-ovules-ds1x"],
     ["multiplex tissue", "Mesmer for multiplex tissue", "Open plane label importer", "labels-import", "mesmer-multiplex-tissue"],
     ["Phase3D", "DynaCell iPSC nuclear virtual stain", "Open virtual stain control", "virtual-stain", "dynacell-ipsc-nucleus"],
@@ -609,7 +717,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("heading", { name: "StarDist 2D · Fluorescence nuclei" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
+      screen.getByRole("heading", { name: "μSAM for light and electron microscopy" }),
     ).toBeInTheDocument();
 
     expect(
@@ -618,7 +726,7 @@ describe("Model Zoo dialog", () => {
     fireEvent.keyDown(filterGroup, { key: "ArrowRight" });
     expect(externalRadio).toHaveAttribute("aria-checked", "true");
     expect(
-      screen.queryByRole("heading", { name: "μSAM Light Microscopy Generalist" }),
+      screen.queryByRole("heading", { name: "μSAM for light and electron microscopy" }),
     ).not.toBeInTheDocument();
 
     expect(
@@ -685,6 +793,45 @@ describe("Model Zoo dialog", () => {
     expect(container.querySelector('figure img[data-layer="reference"]')).toBeNull();
   });
 
+  it("routes the selected 3D detector and compares only overlays on the identical MDN1 crop", () => {
+    const run = vi.fn(), available = vi.fn(() => null);
+    const { container } = render(<ModelLibraryDialog onClose={vi.fn()} onSelectWorkbenchRoute={run}
+      getWorkbenchRouteUnavailableReason={available} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "smFISH" } });
+    fireEvent.click(screen.getByRole("button", { name: "Spotiflow · Fluorescent spots" }));
+    const selector = screen.getByRole("combobox", { name: "Spotiflow checkpoint" });
+    expect(selector).toHaveValue("spotiflow-smfish-3d");
+    const detail = container.querySelector(".model-zoo-detail");
+    expect(detail).toHaveTextContent("smfish_3d.zip");
+    expect(detail).toHaveTextContent("99 and 24");
+    const compare = screen.getByRole("combobox", { name: "Compare with another example" }) as HTMLSelectElement;
+    expect(Array.from(compare.options, o => o.value)).toEqual(["", "spotiflow-synth-3d"]);
+    fireEvent.change(compare, { target: { value: "spotiflow-synth-3d" } });
+    expect(container.querySelector('figure img[data-layer="reference"]')).not.toBeNull();
+    fireEvent.change(selector, { target: { value: "spotiflow-synth-3d" } });
+    expect(detail).toHaveTextContent("synth_3d.zip");
+    expect(available).toHaveBeenLastCalledWith("spotiflow-points", "spotiflow-synth-3d");
+    fireEvent.click(screen.getByRole("button", { name: "Detect in Z stack" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith("spotiflow-points", "spotiflow-synth-3d");
+  });
+
+  it("opens the named checkpoint from the first match and remembers it for a family search", () => {
+    render(<ModelLibraryDialog onClose={vi.fn()} />);
+    function openFirst(query: string, id: string) {
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: query } });
+      const first = screen.getAllByRole("article")[0];
+      fireEvent.click(first.querySelector(".model-zoo-card__select")!);
+      expect(screen.getByRole("combobox", { name: / checkpoint$/ })).toHaveValue(id);
+      fireEvent.click(screen.getByRole("button", { name: "Model Zoo" }));
+    }
+    openFirst("General", "spotiflow-general");
+    openFirst("Spotiflow", "spotiflow-general");
+    openFirst("Live cells", "spotiflow-fluo-live");
+    openFirst("Ｇｅｎｅｒａｌ", "spotiflow-general");
+    openFirst("micro-sam-vit-l-lm", "micro-sam-vit-l-lm");
+    openFirst("μSAM for light and electron microscopy", "micro-sam-vit-l-lm");
+  });
+
   it("finds a Spotiflow checkpoint by acquisition and keeps the action bound to the displayed detector", () => {
     const run = vi.fn();
     const { container } = render(<ModelLibraryDialog onClose={vi.fn()} onSelectWorkbenchRoute={run} />);
@@ -730,6 +877,48 @@ describe("Model Zoo dialog", () => {
       fireEvent.click(screen.getByRole("button", { name: "Segment with a box" }));
       expect(run).toHaveBeenLastCalledWith("microsam-segment", id);
     }
+  });
+
+  it("keeps EM installs, links and example comparisons on the selected organelle checkpoint", () => {
+    const run = vi.fn(), link = vi.fn();
+    const { container } = render(<ModelLibraryDialog onClose={vi.fn()} onSelectWorkbenchRoute={run} onOpenLink={link} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "electron microscopy mitochondrion" } });
+    expect(screen.getByRole("img", { name: /U2-OS/ })).not.toHaveAccessibleName(/Light Microscopy Generalist/);
+    expect(screen.getByRole("img", { name: /U2-OS/ })).toHaveAttribute("src",
+      BUNDLED_MODEL_ZOO_EXAMPLES["micro-sam-vit-b-em-organelles"]!.thumbnailUrl);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "vit_t_em_organelles" } });
+    expect(screen.getByRole("img", { name: /U2-OS/ })).toHaveAttribute("src",
+      BUNDLED_MODEL_ZOO_EXAMPLES["micro-sam-vit-t-em-organelles"]!.thumbnailUrl);
+    fireEvent.click(screen.getByRole("button", { name: "μSAM for light and electron microscopy" }));
+    const selector = screen.getByRole("combobox", { name: "µSAM checkpoint" });
+    expect(selector).toHaveValue("micro-sam-vit-t-em-organelles");
+    for (const [letter, repo, sourceId] of [
+      ["t", "greedy-whale", "micro-sam-em-tiny-card"],
+      ["b", "noisy-ox", "micro-sam-em-base-card"],
+      ["l", "humorous-crab", "micro-sam-em-large-card"],
+    ] as const) {
+      const id = `micro-sam-vit-${letter}-em-organelles` as const;
+      fireEvent.change(selector, { target: { value: id } });
+      const detail = container.querySelector(".model-zoo-detail");
+      expect(detail).toHaveAttribute("data-variant", id);
+      expect(detail).toHaveTextContent(`vit_${letter}_em_organelles`);
+      expect(detail).toHaveTextContent("U2-OS");
+      expect(detail).toHaveTextContent("MitoEM");
+      expect(detail).not.toHaveTextContent(/DAPI|TIFF handoff|diplomatic-bug|vit_b_lm/);
+      expect(screen.queryByRole("button", { name: /handoff in Analyze/ })).toBeNull();
+      const reference = screen.getByRole("combobox", { name: "Compare with another example" });
+      expect(within(reference).getAllByRole("option").map(o => o.getAttribute("value"))).toEqual([
+        "", ...["t", "b", "l"].filter(key => key !== letter).map(key => `micro-sam-vit-${key}-em-organelles`),
+      ]);
+      expect(container.querySelector('figure img[data-layer="overlay"]')).toHaveAttribute("src", BUNDLED_MODEL_ZOO_EXAMPLES[id]!.overlayUrl!);
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(repo) }));
+      expect(link).toHaveBeenLastCalledWith(sourceId);
+      fireEvent.click(screen.getByRole("button", { name: "Segment with a box" }));
+      expect(run).toHaveBeenLastCalledWith("microsam-segment", id);
+    }
+    fireEvent.change(selector, { target: { value: "micro-sam-vit-b-lm" } });
+    expect(screen.getByRole("button", { name: /handoff in Analyze/ })).toBeInTheDocument();
+    expect(container.querySelector(".model-zoo-detail")).toHaveTextContent("DAPI");
   });
 
   it("binds both selectable Cellpose checkpoints to their own native routes, identifiers and official source links", () => {
@@ -781,7 +970,11 @@ describe("Model Zoo dialog", () => {
 
     expect(screen.getByRole("button", { name: "CARE for low-light 3D planaria" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "OrganoidTracker 2.0" })).toBeNull();
-    expect(within(execution).getByRole("radio", { name: "Runs in Loci (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Noise2Void for actin" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "NAFNet for nuclei" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "NAFNet for Poisson–Gaussian noise" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "scSplit Golgi and SOX2" })).toBeVisible();
+    expect(within(execution).getByRole("radio", { name: "Runs in Loci (5)" })).toBeInTheDocument();
     fireEvent.click(within(execution).getByRole("radio", { name: "Import results (0)" }));
     expect(screen.getByRole("status")).toHaveTextContent(/no models match/i);
 
@@ -955,7 +1148,7 @@ describe("Model Zoo dialog", () => {
       screen.getByRole("button", { name: "PUMA tissue nnU-Net (fold 4)" }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "μSAM Light Microscopy Generalist" }));
+    fireEvent.click(screen.getByRole("button", { name: "μSAM for light and electron microscopy" }));
     const usamStage = document.querySelector<HTMLElement>(".model-zoo-detail-stage")!;
     for (const layer of ["original", "overlay"]) {
       const img = usamStage.querySelector<HTMLImageElement>(`img[data-layer="${layer}"]`)!;
@@ -1190,7 +1383,7 @@ describe("ResearchWorkbench Model Zoo integration on a loaded study", () => {
     });
     fireEvent.click(
       within(reopenedDialog).getByRole("button", {
-        name: "μSAM Light Microscopy Generalist",
+        name: "μSAM for light and electron microscopy",
       }),
     );
     openWorkflowDetails();

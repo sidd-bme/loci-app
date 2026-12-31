@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource, ResearchWorkspaceChange } from "../shared/research-contracts";
 
 import { RecordPage } from "./ResultHistoryPage";
@@ -6,21 +6,27 @@ import { ResultSearchDialog, type SearchNavigation } from "./ResultSearchDialog"
 import { resultSummary } from "./result-presentation";
 import { resultTitle } from "./result-title";
 
+export type WorkspaceActions = { closeImages(ids: readonly string[]): Promise<boolean> };
+
 /** Closing/clearing changes the working list; original files and history remain. */
-export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, onChange, onError, finder }: {
+export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, onChange, onError, finder, actionsRef, comparison }: {
+  comparison?: React.ReactNode;
+  actionsRef?: Ref<WorkspaceActions>;
   finder?: SearchNavigation;
   api: Pick<ResearchDesktopApi, "updateWorkspace" | "searchResults" | "cancelResultSearch">; snapshot: ResearchSnapshot; source: ResearchSource | null; busy: boolean;
   onBusy: (value: string | null) => void; onChange: (snapshot: ResearchSnapshot) => void;
   onError: (message: string) => void;
 }) {
   const [undo, setUndo] = useState<{ request: ResearchWorkspaceChange; message: string } | null>(null);
+  const updating = useRef(false);
   const [working, setWorking] = useState(false);
   const workspace = snapshot.workspace ?? { revision: 0, closed_sources: [], hidden_results: [] };
   const results = snapshot.results.filter((item) => item.source_id === source?.id);
   const hidden = workspace.hidden_results.filter((item) => item.source_id === source?.id);
   const disabled = busy || working || !api.updateWorkspace;
   const change = async (request: ResearchWorkspaceChange, message: string, isUndo = false) => {
-    if (disabled || !api.updateWorkspace) return false;
+    if (updating.current || disabled || !api.updateWorkspace || request.expected_revision !== workspace.revision) return false;
+    updating.current = true;
     setWorking(true); onBusy("Updating working list");
     try {
       const next = await api.updateWorkspace(request);
@@ -32,16 +38,27 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
         results: request.results.map((item) => ({ ...item, visible: !item.visible })) } });
       return true;
     } catch (error) { onError(error instanceof Error ? error.message : "Could not update the working list."); return false; }
-    finally { setWorking(false); onBusy(null); }
+    finally { updating.current = false; setWorking(false); onBusy(null); }
   };
+  const closeImages = (ids: readonly string[]) => {
+    const selected = new Set(ids);
+    const targets = snapshot.sources.filter(item => selected.has(item.id));
+    if (!targets.length || targets.length !== selected.size) return Promise.resolve(false);
+    return change({
+      expected_revision: workspace.revision, results: [],
+      sources: targets.map(item => ({ id: item.id, sha256: item.sha256, visible: false })),
+    }, targets.length === 1 ? `Closed "${targets[0].name}".` : `Closed ${targets.length} images.`);
+  };
+  // The rail and Manage have different targets, but one revision-bound inverse.
+  useImperativeHandle(actionsRef, () => ({ closeImages }));
   return <div className="workspace-record-actions">
     {finder && <ResultSearchDialog {...finder} api={api} sourceId={source?.id ?? null}
       snapshot={snapshot} disabled={busy || working}
       restore={api.updateWorkspace && (request => change(request, request.sources.length ? "Image reopened and result restored." : "Result restored."))} />}
     <details><summary>Manage images & results</summary><div>
+      {comparison}
       {source && <>
-        <button disabled={disabled} onClick={() => void change({ expected_revision: workspace.revision,
-          sources: [{ id: source.id, sha256: source.sha256, visible: false }], results: [] }, "Image closed.")}>Close image</button>
+        <button disabled={disabled} title={`Close ${source.name}`} onClick={() => void closeImages([source.id])}>Close image</button>
         <button disabled={disabled || !results.length} onClick={() => void change({ expected_revision: workspace.revision,
           sources: [], results: results.map((item) => ({ id: item.id, revision_hash: item.revision_hash, visible: false })) }, "Results cleared from list.")}>Clear image results</button>
       </>}
@@ -77,7 +94,7 @@ export function WorkspaceRecordActions({ api, snapshot, source, busy, onBusy, on
         </RecordPage>
       </div>}
     </div></details>
-    {undo && <div className="workspace-change-receipt" role="status"><span>{undo.message}</span>
-      <button disabled={disabled || workspace.revision !== undo.request.expected_revision} onClick={() => void change(undo.request, "", true)}>Undo</button></div>}
+    {undo && workspace.revision === undo.request.expected_revision && <div className="workspace-change-receipt" role="status"><span>{undo.message}</span>
+      <button disabled={disabled} onClick={() => void change(undo.request, "", true)}>Undo</button></div>}
   </div>;
 }

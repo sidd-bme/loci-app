@@ -250,7 +250,8 @@ def test_invalid_processing_and_unknown_requests_are_rejected(workbench, tmp_pat
         workbench.execute("shell", {"source_id": source["id"]})
     with pytest.raises(ValueError, match="working-memory"):
         workbench.execute(
-            "validate_recipe", {"source_id": source["id"], "recipe": {"working_bytes": 1024}}
+            "validate_recipe",
+            {"source_id": source["id"], "selection": {"z": 0}, "recipe": {"working_bytes": 1024}},
         )
     with pytest.raises(ValueError):
         workbench.execute("view", {"source_id": source["id"], "selection": {"c": 99}})

@@ -304,6 +304,10 @@ def _aggregate(fields, checked, phenotype_name, stratum, condition_pair, *, comp
             }
             if contract is None:
                 contract = current
+            elif contract["rules"] != current["rules"]:
+                raise ValueError(
+                    "Distance calculations differ. Remeasure older fields before combining them."
+                )
             elif canonical_json(contract) != canonical_json(current):
                 raise ValueError("Spatial units, band edges or endpoint/exclusion policies differ")
             for other, os in spatial_fields:
@@ -535,6 +539,7 @@ def project_spatial_density_field(field):
 
 
 def _checked_projection(field):
+    from .research_spatial import LEGACY_RULES
     from .research_spatial import RULES as SPATIAL_RULES
     from .workbench import geometry_from_dict
 
@@ -598,7 +603,7 @@ def _checked_projection(field):
     if (
         c["distance_unit"] != geometry.unit
         or c["area_unit"] != f"{geometry.unit}^2"
-        or c["rules"] != SPATIAL_RULES
+        or c["rules"] not in (SPATIAL_RULES, LEGACY_RULES)
         or type(c["exclude_crop_border"]) is not bool
     ):
         raise ValueError("Density projection units or endpoint policies disagree")

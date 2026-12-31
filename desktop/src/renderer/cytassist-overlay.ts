@@ -1,4 +1,5 @@
 import type {
+  CytAssistCountRef,
   CytAssistGenePage,
   CytAssistGeneRequest,
   CytAssistSection,
@@ -30,9 +31,15 @@ export interface ViewportSpotItem {
   strokeColor: string;
   inRegion?: boolean;
   onRegionBoundary?: boolean;
+  change?: "entered" | "left";
 }
 
+type Boundary = ReadonlyArray<{ x: number; y: number }>;
+
 export interface CytAssistActiveRegionOverlay {
+  countRef?: CytAssistCountRef;
+  boundary?: Boundary;
+  comparison?: { id: string; points: Boundary; hash: string; entered: ReadonlySet<string>; left: ReadonlySet<string> };
   studyScope: string;
   sectionRecordId: string;
   sourceId: string;
@@ -46,6 +53,7 @@ export interface CytAssistActiveRegionOverlay {
 }
 
 export interface ViewportSpotOverlay {
+  revealSelection?: object;
   key: string;
   sectionRecordId: string;
   sectionId: string;
@@ -62,6 +70,9 @@ export interface ViewportSpotOverlay {
   regionAnnotationId?: string | null;
   regionRevision?: number | null;
   regionSelectedCount?: number;
+  regionBoundary?: Boundary;
+  comparisonBoundary?: Boundary;
+  comparisonAnnotationId?: string;
 }
 
 export interface LoadedCytAssistGene {
@@ -266,6 +277,9 @@ export interface CytAssistBaseSpots {
   regionAnnotationId: string | null;
   regionRevision: number | null;
   regionSelectedCount?: number;
+  regionBoundary?: Boundary;
+  comparisonBoundary?: Boundary;
+  comparisonAnnotationId?: string;
 }
 
 export function buildCytAssistBaseSpots({
@@ -329,6 +343,8 @@ export function buildCytAssistBaseSpots({
       ? validRegion.boundaryBarcodes.has(row.barcode)
       : undefined;
     if (inRegion) regionSelectedCount += 1;
+    const change = validRegion?.comparison?.entered.has(row.barcode) ? "entered"
+      : validRegion?.comparison?.left.has(row.barcode) ? "left" : undefined;
     spots.push({
       barcode: row.barcode,
       x: row.x,
@@ -340,6 +356,7 @@ export function buildCytAssistBaseSpots({
       umi: row.umi,
       fillColor,
       strokeColor,
+      ...(change ? { change } : {}),
       ...(inRegion !== undefined ? { inRegion } : {}),
       ...(onRegionBoundary !== undefined ? { onRegionBoundary } : {}),
     });
@@ -355,7 +372,8 @@ export function buildCytAssistBaseSpots({
       showExcluded ? "all" : "measured",
     ].join(":"),
     regionSuffix: validRegion
-      ? `:${validRegion.annotationId}@${validRegion.annotationRevision}:${validRegion.regionSha256}`
+      ? `:${validRegion.annotationId}@${validRegion.annotationRevision}:${validRegion.regionSha256}` +
+        (validRegion.comparison ? `:${validRegion.comparison.hash}` : "")
       : "",
     sectionRecordId: section.id,
     sectionId: section.section_id,
@@ -369,7 +387,8 @@ export function buildCytAssistBaseSpots({
     spots,
     regionAnnotationId: validRegion ? validRegion.annotationId : null,
     regionRevision: validRegion ? validRegion.annotationRevision : null,
-    ...(validRegion ? { regionSelectedCount } : {}),
+    ...(validRegion ? { regionSelectedCount, regionBoundary: validRegion.boundary,
+      comparisonAnnotationId: validRegion.comparison?.id, comparisonBoundary: validRegion.comparison?.points } : {}),
   };
 }
 
@@ -396,6 +415,9 @@ export function finalizeCytAssistSpotOverlay(
     selectedBarcode,
     regionAnnotationId: base.regionAnnotationId,
     regionRevision: base.regionRevision,
+    regionBoundary: base.regionBoundary,
+    comparisonBoundary: base.comparisonBoundary,
+    comparisonAnnotationId: base.comparisonAnnotationId,
     ...(base.regionSelectedCount !== undefined
       ? { regionSelectedCount: base.regionSelectedCount }
       : {}),

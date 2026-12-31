@@ -41,6 +41,7 @@ export const QUEUED_VIEW_OPERATIONS: ReadonlySet<string> = new Set([
   "volume_labels",
   "large_result_view",
   "large_result_locate",
+  "viewer_stack_profile",
 ]);
 
 /**

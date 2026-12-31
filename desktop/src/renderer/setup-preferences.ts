@@ -12,12 +12,12 @@ export function useSetupPreferences(): SetupChoice | null {
       setChoice(saved);
     };
     window.addEventListener("loci-setup-changed", changed);
-    // Let StrictMode replay the effect before requesting a snapshot. A later save wins.
+    // Let StrictMode replay the effect before reading the local choice. A later save wins.
     void Promise.resolve().then(async () => {
       if (!acceptRead) return;
       try {
-        const snapshot = await window.lociSetup?.read();
-        if (acceptRead && snapshot) setChoice(snapshot.saved);
+        const preferences = await window.lociSetup?.preferences();
+        if (acceptRead && preferences) setChoice(preferences.saved);
       } catch {
         // Tool discovery remains available in its standard order without setup.
       }

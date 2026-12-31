@@ -632,6 +632,55 @@ def _validate_limits(heap_mib: int, timeout_seconds: int) -> None:
         raise VendorConversionError(f"timeout_seconds must be within 1..{MAX_TIMEOUT_SECONDS}.")
 
 
+def inspect_lif(
+    source: str | Path,
+    *,
+    roi: list[int] | None = None,
+    expected_sha256: str | None = None,
+    preview: bool = True,
+) -> dict[str, Any] | None:
+    """Read a verified spectral preview or defer an ordinary LIF to Bio-Formats."""
+    from .lif_spectrum import LifScanError, read_lif
+
+    if (
+        not isinstance(source, (str, Path))
+        or "\0" in str(source)
+        or Path(source).suffix.lower() != ".lif"
+    ):
+        raise VendorConversionError("Select a Leica LIF file.")
+    if (roi is None) != (expected_sha256 is None) or (
+        expected_sha256 is not None
+        and (
+            not isinstance(expected_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)
+        )
+    ):
+        raise VendorConversionError("Choose the original Leica scan before measuring a region.")
+    with ExitStack() as pins:
+        path, identity = _regular_file(source, "Leica file", pins=pins)
+        try:
+            with path.open("rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (info.st_dev, info.st_ino) != (identity.device, identity.inode):
+                    raise VendorConversionError("The selected Leica file changed while opening.")
+                scan = read_lif(stream, identity.size, preview=preview, roi=roi)
+                if scan is not None:
+                    stream.seek(0)
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    if expected_sha256 is not None and digest != expected_sha256:
+                        raise VendorConversionError(
+                            "The Leica source changed. Choose the original file again."
+                        )
+                    scan["source_sha256"] = digest
+            if _identity(path) != identity:
+                raise VendorConversionError("The selected Leica file changed during inspection.")
+            return scan
+        except LifScanError as exc:
+            raise VendorConversionError(str(exc)) from exc
+        except OSError:
+            raise VendorConversionError("The selected Leica file could not be read.") from None
+
+
 def _inspect(
     runtime: _Runtime,
     *,
@@ -639,6 +688,9 @@ def _inspect(
     timeout_seconds: int,
     request: VendorConversionRequest | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
+    if runtime.source.suffix.lower() == ".lif":
+        # Bio-Formats 8.5 can fold extra axes into T or Z. Check on both read paths.
+        inspect_lif(runtime.source, preview=False)
     with tempfile.TemporaryDirectory(prefix="loci-vendor-inspect-") as scratch_value:
         scratch = Path(scratch_value)
         execution_runtime = _private_jar_copy(runtime, scratch)

@@ -7,7 +7,10 @@ import type {
   ResearchAgentSessionsSnapshot, ResearchSnapshot,
 } from "../shared/research-contracts";
 import { sourceLabelForId } from "./source-browser";
-import { AgentActivityTimeline, AgentApprovalDetails, RecordedTime, type AgentActivityNavigation } from "./AgentActivityTimeline";
+import { endedAccessLabel, PERMISSION_LABELS } from "./agent-permissions";
+import { selectionLabel } from "../shared/instrument";
+import { activeAgentJobLabel, AgentActivityTimeline, AgentApprovalDetails, operationLabel, type AgentActivityNavigation } from "./AgentActivityTimeline";
+import { RecordedTime } from "./RecordedTime";
 import { AgentTaskPanel } from "./AgentTaskPanel";
 import type { AgentWorkspacePresentation } from "../shared/agent-workspace-api";
 import type { PanelOpenOptions } from "../shared/panel-open-options";
@@ -49,12 +52,6 @@ const LIVE_SESSION_STATES = new Set<ResearchAgentSessionState>([
   "paused",
 ]);
 
-const PERMISSION_LABELS: Record<ResearchAgentPermissionMode, string> = {
-  inspect_only: "Read-only",
-  ask_approval: "Ask for approval",
-  full_access: "Full access within grant",
-};
-
 export function stateTone(
   state: ResearchAgentSessionState | "none" | "revoked",
 ): "neutral" | "connected" | "processing" | "warning" | "danger" {
@@ -74,19 +71,17 @@ export function stateTone(
   }
 }
 
-export function pillSummary(
-  overallState: ResearchAgentSessionState | "none",
-  activeOperation: string | null,
-): string {
-  switch (overallState) {
+export function pillSummary(sessions: ResearchAgentSessionsSnapshot = EMPTY_SESSIONS): string {
+  switch (sessions.status) {
     case "configuration_ready":
       return "Agent bundle ready (not connected)";
     case "connected_idle":
       return "MCP connected and idle";
-    case "executing":
-      return activeOperation
-        ? `Agent executing ${activeOperation}`
-        : "Agent executing";
+    case "executing": {
+      const active = sessions.sessions.filter(session => session.state === "executing");
+      const operation = active.length === 1 ? active[0].current_operation : null;
+      return `Agent ${operationLabel(operation, "live") ?? "working"}`;
+    }
     case "awaiting_approval":
       return "Approval needed";
     case "paused":
@@ -106,13 +101,11 @@ function policyStateLabel(
   policy: ResearchAgentPolicyRecord,
   liveSessions: ResearchAgentSessionRecord[],
 ): string {
-  if (policy.revoked) return policy.revoke_reason === "Access expired" ? "Expired" : "Revoked";
+  if (policy.revoked) return endedAccessLabel(policy.revoke_reason);
   if (liveSessions.length > 0) {
     const primary = liveSessions[0];
     if (primary.state === "executing") {
-      return primary.current_operation
-        ? `Executing ${primary.current_operation}`
-        : "Executing";
+      return (operationLabel(primary.current_operation, "live") ?? "working").replace(/^./, letter => letter.toUpperCase());
     }
     if (primary.state === "awaiting_approval") return "Awaiting your approval";
     if (primary.state === "paused") return "Paused";
@@ -171,6 +164,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
     LIVE_SESSION_STATES.has(session.state),
   );
   const primarySession = liveSessions.length === 1 ? liveSessions[0] : null;
+  const clientName = primarySession?.client_id.trim();
   const primaryPolicy = activePolicies.length === 1 ? activePolicies[0] : null;
   const permissionModes = new Set(liveSessions.length > 0
     ? liveSessions.map((session) => session.permission_mode)
@@ -178,16 +172,20 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
   const permissionSummary = permissionModes.size > 1 ? "Mixed permission modes"
     : permissionModes.size === 1 ? PERMISSION_LABELS[[...permissionModes][0]] : "No access grant";
   const followDescription = "Open inspected views and completed results while you are idle. Editing and drafts take priority.";
-  const activeOperation =
-    liveSessions.find((session) => session.current_operation)?.current_operation ??
-    null;
   const runningJobs = snapshot.jobs.filter(
     (job) => job.state === "running" || job.state === "queued",
   );
-  const tone = refreshError ? "warning" : stateTone(overallState);
+  const running = !refreshError && activeAgentJobLabel(snapshot);
+  const tone = refreshError ? "warning" : running ? "processing" : stateTone(overallState);
   const label = refreshError ? "Agent status unavailable"
     : overallState === "awaiting_approval" && liveSessions.length > 0 ? "MCP connected and awaiting approval"
-    : pillSummary(overallState, activeOperation);
+    : running || pillSummary(agentSessions);
+
+  const hasPlan = Boolean(agentSessions.tasks?.length || currentPresentation.draft);
+  const hasWork = overallState === "executing" || Boolean(running) || pendingApprovals.length > 0 ||
+    agentSessions.events.some(event => event.kind !== "access_bundle_created" && event.kind !== "session_connected");
+  const showPlan = currentPresentation.section === "plan" ||
+    (currentPresentation.section === "overview" && (hasPlan || !hasWork));
 
   useEffect(() => {
     if (!decidingApproval.current || pendingApprovals.some((approval) => approval.id === decidingApproval.current)) return;
@@ -228,7 +226,10 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
     const setup = approval.operation === "request_model_setup" && approval.parameters_summary.model_id === "cellpose-sam-v2";
     const setupInfo = approval.parameters_summary;
     const target = inspectModel ? modelApprovalTarget(approval, snapshot) : null;
-    const sourceLabel = approval.source_id
+    const sourceLabel = approval.source_sha256 && !snapshot.sources.some(source =>
+      source.id === approval.source_id && source.sha256 === approval.source_sha256)
+      ? "Recorded source unavailable"
+      : approval.source_id
       ? sourceLabelForId(snapshot.sources, approval.source_id)
       : null;
     return (
@@ -238,7 +239,9 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
         aria-label={`${approval.state === "pending" ? "Pending approval" : "Approval record"} for ${approval.operation}`}
       >
         <div className="agent-approval-card__header">
-          <strong>{approval.summary}</strong>
+          <strong>{approval.operation === "submit_recipe"
+            ? approval.summary.replace(/^submit_recipe on source [a-f0-9]{8}\b/, "Run analysis recipe")
+            : approval.summary}</strong>
           <span className={`agent-session-badge${approval.state === "pending" ? " tone-warning" : ""}`}>
             {approval.state === "pending" ? "Single-use approval" : approval.state === "approved" ? "Awaiting execution" : approval.state}
           </span>
@@ -313,7 +316,9 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
               <div className="agent-workspace-title"><h2 ref={workspaceTitle}>Agent workspace</h2><p className="agent-workspace-study" title={snapshot.project.title}>{snapshot.project.title}</p></div>
               <div className="agent-workspace-session">
                 <p className={`agent-session-drawer__status tone-${tone}`}><span className="agent-session-pill__dot" aria-hidden="true" />{label}</p>
-                {!refreshError && primarySession && <span className="agent-workspace-client" title={`${primarySession.client_id} (declared client)`}>{primarySession.client_id}</span>}
+                {!refreshError && clientName && clientName.toLowerCase() !== "mcp" && (
+                  <span className="agent-workspace-client" title={`${clientName} (declared client)`}>{clientName}</span>
+                )}
                 {!refreshError && liveSessions.length > 1 && <span className="agent-workspace-client">{liveSessions.length} connected sessions</span>}
                 {!refreshError && <button type="button" className="agent-workspace-scope" aria-controls={permissionsId}
                   aria-label={`Connection and permissions, ${permissionSummary}`} onClick={() => {
@@ -376,13 +381,14 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
 
             {pendingApprovals.length === 0 && currentPresentation.section === "approvals" && <p className="agent-workspace-empty">No pending approvals.</p>}
             <div className="agent-workspace-columns">
-              <div className="agent-workspace-plan" hidden={!["overview", "plan"].includes(currentPresentation.section)}>
-                {(agentSessions.tasks?.length ?? 0) === 0 && <section className="agent-workspace-empty" aria-label="No agent plan">
+              <div className="agent-workspace-plan" hidden={!showPlan}>
+                {showPlan && !hasPlan && <section className="agent-workspace-empty" aria-label="No agent plan">
                   <h3>No agent plan yet</h3>
                   {liveSessions.length ? <p>{activePolicies.some(policy => policy.operations.includes("agent_task_write"))
                     ? "Ask your connected assistant to share a plan for this image."
                     : "This connection can record activity. Choose Analyze to share a plan."}</p>
                     : activePolicies.length ? <p>Open your saved setup in the assistant and send its first prompt.</p> : null}
+                  {!activePolicies.length && !onConfigureAccess && !snapshot.sources.length && <p>Open an image to connect an assistant.</p>}
                   {!activePolicies.length && onConfigureAccess && <button type="button" disabled={locked} onClick={onConfigureAccess}>Connect an assistant</button>}
                 </section>}
                 <AgentTaskPanel tasks={agentSessions.tasks ?? []} sessionId={primarySession?.session_id}
@@ -398,7 +404,8 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
 
             <details className="agent-session-disclosure" ref={permissions} id={permissionsId}>
               <summary>Connection and permissions</summary>
-              {onConfigureAccess && <button type="button" disabled={locked} onClick={onConfigureAccess}>Configure access</button>}
+              {onConfigureAccess && (activePolicies.length > 0 || hasPlan || !showPlan) &&
+                <button type="button" disabled={locked} onClick={onConfigureAccess}>Configure access</button>}
             <section
               className="agent-session-section"
               aria-label="Active agent sessions and policies"
@@ -409,6 +416,10 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
               {(activePolicies.length ? activePolicies : agentSessions.policies).map(
                 (policy, index) => {
                   const tableOnly = policy.schema === "loci.agent-policy/v10";
+                  const fieldOnly = policy.schema === "loci.agent-policy/v11";
+                  const groupAccess = policy.schema === "loci.agent-policy/v13";
+                  const assayAccess = policy.schema === "loci.agent-policy/v14";
+                  const instrumentOnly = assayAccess || groupAccess || policy.schema === "loci.agent-policy/v12";
                   const policySessions = agentSessions.sessions.filter(
                     (session) => session.policy_sha256 === policy.policy_sha256,
                   );
@@ -445,6 +456,10 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                             ? clientDisplay
                             : `${clientDisplay} (not connected)`}
                         </dd>
+                        {instrumentOnly && <>
+                          <dt>Read only</dt><dd>{selectionLabel(policy.instrument_selection)}</dd>
+                          {!policy.revoked && policy.expires_at && <><dt>Expires</dt><dd><RecordedTime value={policy.expires_at} /></dd></>}
+                        </>}
                         {latestSession?.last_error && (
                           <>
                             <dt>Last error</dt>
@@ -458,6 +473,8 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                           <dt>Policy SHA-256</dt><dd><code>{policy.policy_sha256}</code></dd>
                           {policyLiveSessions.map((session) => <div className="agent-session-technical" key={session.session_id}>
                             <dt>Session</dt><dd><code>{session.session_id}</code></dd>
+                            {session.state === "executing" && operationLabel(session.current_operation) &&
+                              <><dt>Operation</dt><dd><code>{session.current_operation}</code></dd></>}
                             <dt>Last activity</dt><dd><RecordedTime value={session.last_heartbeat_at} /></dd>
                           </div>)}
                         </dl>
@@ -465,7 +482,16 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                       <details>
                         <summary>Granted scope</summary>
                         <dl className="agent-policy-meta">
-                          {tableOnly ? <><dt>Saved Cells table only</dt><dd><code>{policy.saved_table_sha256}</code></dd></>
+                          {instrumentOnly ? <>
+                            <dt>Saved view</dt><dd>{assayAccess
+                              ? "Assigned wells including omitted readings, source positions, roles, levels, calibration and estimates. No codes, specimen links or group comparisons."
+                              : groupAccess
+                              ? "Each group well, including omissions, and both means at this round or endpoint. No other readings."
+                              : "All points and numeric results for this selection only."}</dd>
+                            <dt>Run</dt><dd><code>{policy.instrument_view?.sha256}</code></dd>
+                            <dt>Revision {policy.instrument_view?.revision}</dt><dd><code>{policy.instrument_view?.view_sha256}</code></dd>
+                          </> : fieldOnly ? <><dt>Saved field counts only</dt><dd><code>{policy.boundary_sha256}</code></dd></>
+                            : tableOnly ? <><dt>Saved Cells table only</dt><dd><code>{policy.saved_table_sha256}</code></dd></>
                             : <><dt>Sources</dt><dd>{policy.source_ids.length ? policy.source_ids.map((id) => sourceLabelForId(snapshot.sources, id)).join(", ") : "None recorded"}</dd></>}
                           <dt>Operations</dt><dd><code>{policy.operations.join(", ") || "None recorded"}</code></dd>
                           {policy.actions.length > 0 && <><dt>Actions</dt><dd><code>{policy.actions.join(", ")}</code></dd></>}
@@ -482,7 +508,7 @@ export function AgentWorkspaceSurface({ snapshot, followAgent, onFollowAgentChan
                                   ? "Agent permission mode"
                                   : `Permission mode for ${policy.policy_sha256.slice(0, 8)}`
                               }
-                              disabled={locked || !onControl || tableOnly}
+                              disabled={locked || !onControl || tableOnly || fieldOnly || instrumentOnly}
                               value={policy.permission_mode}
                               onChange={(event) =>
                                 void dispatchControl({

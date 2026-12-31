@@ -148,7 +148,14 @@ from loci_engine.cli import main
 assert main(sys.argv[1:]) == 0
 assert not any(name in sys.modules for name in ('numpy', 'scipy', 'loci_engine.workbench'))
 """
-    for arguments in ([], ["--help"], ["--json", "guide", "recipe"], ["guide", "models"]):
+    for arguments in (
+        [],
+        ["--help"],
+        ["--json", "guide", "recipe"],
+        ["guide", "models"],
+        ["guide", "models", "--find", "gelgenie-universal-v1"],
+        ["guide", "models", "spotiflow-smfish-3d"],
+    ):
         result = subprocess.run(
             [sys.executable, "-c", script, *arguments], capture_output=True, text=True, timeout=10
         )
@@ -201,6 +208,51 @@ def test_model_guide_round_trips_local_and_external_profiles_without_a_study():
     assert "external" in plain and "arXiv preprint" in plain
     assert invoke("guide", "models", "unknown-model", check=False).returncode == 1
     assert invoke("guide", "recipe", "mindgrab", check=False).returncode == 1
+
+
+def test_direct_checkpoint_id_shows_its_own_guide_without_changing_the_parent():
+    from loci_engine.model_discovery import find_models
+
+    key = "spotiflow-smfish-3d"
+    detail = receipt("guide", "models", key)
+    assert detail == find_models(key)
+    (model,) = detail["models"]
+    assert model["dimensions"] == "3D" and model["profile_id"] == "spotiflow-fluo-live"
+    assert model["usage"]["variant"]["id"] == key
+    assert not detail["availability_checked"] and not detail["grants_disclosed"]
+    text = invoke("guide", "models", key, "--plain").stdout
+    assert "smFISH 3D" in text and "fluo_live.zip" not in text
+    assert "loci guide models spotiflow-fluo-live" in text
+    assert invoke("guide", "models", "smfish", check=False).returncode == 1
+
+
+def test_compact_model_search_and_individual_variant_usage():
+    from loci_engine.model_discovery import find_models
+
+    assert "--find" in invoke("guide", "--help").stdout
+    assert receipt("guide", "models", "--find") == find_models()
+    args = ("guide", "models", "--find", "µSAM", "--limit", "2", "--offset", "1")
+    assert receipt(*args) == find_models("µSAM", limit=2, offset=1)
+    text = invoke(*args, "--plain").stdout
+    assert "--offset 3" in text and "--find ID" in text
+    args = ("guide", "models", "--find", "spotiflow-hybiss")
+    assert receipt(*args, "--json") == find_models("spotiflow-hybiss")
+    text = invoke(*args, "--plain").stdout
+    assert "hybiss.zip" in text and "Detected points" in text and "prob_thresh" in text
+    assert "Recipe examples" not in text and "fluo_live.zip" not in text
+    assert "No models" in invoke("guide", "models", "--find", "no-such", "--plain").stdout
+    for invalid in (
+        ("models", "--limit", "1"),
+        ("models", "mindgrab", "--find", "track"),
+        ("tools", "--find", "brain"),
+        ("recipe", "--offset", "0"),
+        ("models", "--find", "--limit", "0"),
+        ("models", "--find", "--offset", "-1"),
+        ("models", "--find", "--granted-only"),
+    ):
+        failed = invoke("guide", *invalid, check=False)
+        assert failed.returncode != 0 and not failed.stdout
+        assert "error" in json.loads(failed.stderr)
 
 
 def test_no_args_pipes_structured_help_and_conflicting_format_flags():
@@ -284,6 +336,7 @@ assert not any(name in sys.modules for name in ('numpy', 'scipy', 'tifffile', 'c
     for arguments in (
         ["discover", "calibrated"],
         ["operation", "large_result_export"],
+        ["operation", "remote_profile_save"],
         ["examples"],
         ["doctor"],
         ["--version"],
@@ -296,6 +349,19 @@ assert not any(name in sys.modules for name in ('numpy', 'scipy', 'tifffile', 'c
         assert result.returncode == 0, result.stderr
         assert "\x1b" not in result.stdout + result.stderr
     assert receipt("operation", "large_result_export")["route"] == "submit"
+    profile = " ".join(receipt("operation", "remote_profile_save")["guidance"])
+    assert all(k in profile for k in ("expected_revision", "remote_profile_list", "memory_mb"))
+    assert "request_key" in " ".join(receipt("operation", "remote_stage")["guidance"])
+    assert "remote_run_list" in " ".join(receipt("operation", "remote_retrieve")["guidance"])
+    assert "csv_text" in " ".join(receipt("operation", "sample_sheet_template")["guidance"])
+    assert "can_apply" in " ".join(receipt("operation", "sample_sheet_preview")["guidance"])
+    assert "report_json" in " ".join(receipt("operation", "intensity_save")["guidance"])
+    export = receipt("operation", "intensity_export")
+    assert export["route"] == "submit"
+    assert all(
+        value in " ".join(export["guidance"])
+        for value in ("grant_id", "plan_hash", "export-intensity-report", "--report-id")
+    )
     assert receipt("operation", "channels")["route"] == "execute"
     assert receipt("operation", "model_preview")["preview"] is True
     assert receipt("operation", "workflow_validate")["request_schema"] is None

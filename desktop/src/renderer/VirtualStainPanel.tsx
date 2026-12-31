@@ -5,7 +5,7 @@ import type { ResearchDesktopApi, ResearchSource } from "../shared/research-cont
 import type { VirtualStainInstallState, VirtualStainRequest } from "../shared/dynacell";
 import { sanitizeRendererError } from "./ContextHelp";
 
-function unavailableReason(source: ResearchSource, channel: number) {
+export function virtualStainUnavailable(source: ResearchSource, channel: number) {
   const { format, dimensions, physical_calibration: calibration, sample_semantics, channel_dtypes } = source.metadata;
   if (source.locator_state === "relink-required") return "Relink this image before running a prediction.";
   if (format !== "OME-TIFF" || sample_semantics !== "none" || !dimensions ||
@@ -75,7 +75,7 @@ export function VirtualStainPanel({ previewJobs, api, source, timepoint, busy, o
       if (mounted.current) { setState("checking"); setCheck(value => value + 1); }
     }
   };
-  const reason = unavailableReason(source, channel);
+  const reason = virtualStainUnavailable(source, channel);
   const ready = state === "ready";
   const request: VirtualStainRequest = { source_id: source.id, source_sha256: source.sha256, channel, timepoint, phase_confirmed: true };
   const canPredict = !reason && ready && !busy && !running;

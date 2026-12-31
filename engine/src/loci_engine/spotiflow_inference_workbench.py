@@ -22,14 +22,14 @@ def _selection(request):
 
 
 def _job_selection(job):
+    """Verify cache identity for both owners. Execution and adoption have separate guards."""
     expected = tables._digest({"operation": "spotiflow_preview", "request": job["request"]})
-    if (
-        job["operation"] != "spotiflow_preview"
-        or job.get("owner") is not None
-        or job["request_hash"] != expected
-    ):
-        raise ValueError("Spotiflow preview requires an unchanged manual job")
-    return _selection(job["request"].get("task_request"))
+    if job["operation"] != "spotiflow_preview" or job["request_hash"] != expected:
+        raise ValueError("Spotiflow preview requires an unchanged job")
+    binding, model_id = _selection(job["request"].get("task_request"))
+    if job["request"].get("source_id") != binding["source_id"]:
+        raise ValueError("Spotiflow preview source changed")
+    return binding, model_id
 
 
 def _source(w, binding, check=None):
@@ -107,9 +107,6 @@ def validate_cached_preview(job, public, csv):
 def preview(w, request, job_id, publication_guard=None):
     if not job_id:
         raise ValueError("Submit a Spotiflow preview job before inference")
-    job = w.project.job(job_id)
-    if job["state"] != "running" or _job_selection(job) != _selection(request):
-        raise ValueError("Spotiflow inference requires its exact running manual preview")
     last_poll = 0.0
 
     def check(*, force=False):
@@ -120,6 +117,12 @@ def preview(w, request, job_id, publication_guard=None):
             if publication_guard:
                 publication_guard()
             current = w.project.job(job_id)
+            if current.get("owner") is not None:
+                from .agent_zoo_native import require_owned_native_job
+
+                require_owned_native_job(current, publication_guard, "spotiflow_preview", request)
+            if _job_selection(current) != _selection(request):
+                raise ValueError("Spotiflow inference requires its exact running preview")
             if current["state"] != "running" or current["cancel_requested"]:
                 raise InterruptedError("Spotiflow preview was cancelled")
 
@@ -151,7 +154,7 @@ def adopt(w, binding, preview_id, preview_sha256, *, model_id=backend.MODEL_ID):
 
     def retained():
         job = w.project.job(preview_id)
-        if _job_selection(job) != (binding, model_id):
+        if job.get("owner") is not None or _job_selection(job) != (binding, model_id):
             raise ValueError("Choose the exact Spotiflow preview for this native plane")
         cached = get_preview(w.project, preview_id, include_spotiflow_csv=True)
         record = cached["preview"]

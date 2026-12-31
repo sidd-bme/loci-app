@@ -1,3 +1,5 @@
+import { Bot } from "lucide-react";
+import { activeAgentJobLabel } from "./AgentActivityTimeline";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchSnapshot } from "../shared/research-contracts";
 import {
@@ -11,12 +13,13 @@ export type AgentSessionIndicatorProps = Omit<AgentWorkspaceSurfaceProps, "onCon
   onSnapshot: (next: ResearchSnapshot) => void;
   detached?: boolean;
   onFocusDetached?: () => void;
+  onOpen?: () => void;
   /** Increment after a completed native dock/close handoff to reopen the shared surface. */
   openRequest?: number;
 };
 
 /** The status entry remains mounted while its surface moves between hosts. */
-export function AgentSessionIndicator({ api, onSnapshot, detached = false, onFocusDetached, openRequest = 0,
+export function AgentSessionIndicator({ api, onSnapshot, detached = false, onFocusDetached, onOpen, openRequest = 0,
   presentation, onPresentationChange, ...surface }: AgentSessionIndicatorProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [localPresentation, setLocalPresentation] = useState<AgentWorkspacePresentation>(EMPTY_AGENT_PRESENTATION);
@@ -48,18 +51,22 @@ export function AgentSessionIndicator({ api, onSnapshot, detached = false, onFoc
 
   const sessions = surface.snapshot.agent_sessions;
   const pending = sessions?.approvals.filter(item => item.state === "pending").length ?? 0;
-  const activeOperation = sessions?.sessions.find(session => ["connected_idle", "executing", "awaiting_approval", "paused"].includes(session.state) && session.current_operation)?.current_operation ?? null;
-  const label = surface.refreshError ? "Agent status unavailable" : pillSummary(sessions?.status ?? "none", activeOperation);
-  const tone = surface.refreshError ? "warning" : stateTone(sessions?.status ?? "none");
+  const running = !surface.refreshError && activeAgentJobLabel(surface.snapshot);
+  const label = surface.refreshError ? "Agent status unavailable" : running || pillSummary(sessions);
+  const tone = surface.refreshError ? "warning" : running ? "processing" : stateTone(sessions?.status ?? "none");
+  const idle = !surface.refreshError && (!sessions || sessions.status === "none") && !pending;
   const pendingDescription = `${pending} pending ${pending === 1 ? "approval" : "approvals"}${surface.refreshError ? " in last received state" : ""}`;
   return <div className="agent-session-indicator" ref={container}>
     <button ref={trigger} type="button" className={`agent-session-pill tone-${tone}${pending > 0 ? " has-pending" : ""}`}
       aria-label="Agent session status" aria-describedby={statusId} aria-expanded={open && !detached}
       aria-controls={open && !detached ? drawerId : undefined}
       title={detached ? "Focus the detached agent workspace" : "Open agent workspace"}
-      onClick={() => { if (detached) onFocusDetached?.(); else setOpen(value => !value); }}>
-      <span className="agent-session-pill__dot" aria-hidden="true" />
-      <span className="agent-session-pill__label" aria-hidden="true">{label}</span>
+      onClick={() => {
+        if (detached || !open) onOpen?.();
+        if (detached) onFocusDetached?.(); else setOpen(value => !value);
+      }}>
+      {idle ? <Bot size={15} aria-hidden="true" /> : <span className="agent-session-pill__dot" aria-hidden="true" />}
+      <span className="agent-session-pill__label" aria-hidden="true">{idle ? "Agent" : label}</span>
       {pending > 0 && <span className="agent-session-pill__badge" aria-hidden="true">{pending}</span>}
     </button>
     <span id={statusId} className="agent-session-pill__description" role="status">{label}{pending > 0 ? `. ${pendingDescription}.` : ""}</span>

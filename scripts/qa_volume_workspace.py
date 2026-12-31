@@ -18,8 +18,8 @@ import numpy as np
 import tifffile
 
 REPO = Path(__file__).resolve().parents[1]
-PUBLIC = REPO / ".loci/fixtures/cellseg3d"
-KIDNEY = REPO / ".loci/fixtures/kidney"
+PUBLIC = REPO / ".loci/evidence/2026-10-30/research-program/public-data"
+KIDNEY = REPO / ".loci/archive/qualification/2026-09-08/image-first/public-fixtures"
 PINS = {
     "c5image.tif": "7aadf9c004aa4c89573bfe1d9d4e5d3d5bd0f8f50c5ddffc3ed4c22b1c0a1cff",
     "c5labels_new_label.tif": "61c2fd06391622264e48bb8c1cc796ccce88e7929d17e1b5fb98a44c9e003e18",

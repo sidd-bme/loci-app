@@ -1,8 +1,11 @@
+import { requireSpotiflow3D } from "./shared/spotiflow3d";
+import { requireSpecialist } from "./shared/specialists";
 import { nativeZooKey } from "./shared/native-zoo";
 import type { UpdateApi } from "./shared/update-api";
 import type { ImageWindowApi } from "./shared/image-window-api";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createDisplayInspectorOwnerApi } from "./display-inspector-bridge";
+import { createPresentationOwnerApi } from "./presentation-bridge";
 import { createStudyNavigatorOwnerApi } from "./study-navigator-bridge";
 import { createAgentWorkspaceApi } from "./agent-workspace-preload";
 
@@ -274,17 +277,6 @@ const api: LociDesktopApi = {
   },
   updateSessionState: (state) => ipcRenderer.send("loci:session-state", state),
   requestQuit: () => ipcRenderer.send("loci:request-quit"),
-  getWindowPresentation: () =>
-    ipcRenderer.invoke("loci:get-window-presentation"),
-  onWindowPresentationChanged: (callback) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      state: { fullscreen: boolean; maximized: boolean },
-    ) => callback(state);
-    ipcRenderer.on("loci:window-presentation-changed", listener);
-    return () =>
-      ipcRenderer.removeListener("loci:window-presentation-changed", listener);
-  },
   platform: process.platform,
 };
 
@@ -312,6 +304,12 @@ const researchApi: ResearchDesktopApi = {
   microsamStatus: (modelId) => modelId === undefined
     ? ipcRenderer.invoke("loci-research:microsam-status")
     : ipcRenderer.invoke("loci-research:microsam-status", modelId),
+  spotiflow3DStatus: id => ipcRenderer.invoke("loci-research:spotiflow3d-status", requireSpotiflow3D(id)),
+  installSpotiflow3D: id => ipcRenderer.invoke("loci-research:spotiflow3d-install", requireSpotiflow3D(id)),
+  cancelSpotiflow3DDownload: id => ipcRenderer.invoke("loci-research:spotiflow3d-cancel-download", requireSpotiflow3D(id)),
+  specialistStatus: id => ipcRenderer.invoke("loci-research:specialist-status", requireSpecialist(id)),
+  setupSpecialist: id => ipcRenderer.invoke("loci-research:specialist-setup", requireSpecialist(id)),
+  cancelSpecialistDownload: id => ipcRenderer.invoke("loci-research:specialist-cancel-download", requireSpecialist(id)),
   nativeZooStatus: model => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-status`),
   setupNativeZoo: (model, mode) => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-setup`, mode),
   cancelNativeZooDownload: model => ipcRenderer.invoke(`loci-research:${nativeZooKey(model)}-cancel-download`),
@@ -376,10 +374,17 @@ const researchApi: ResearchDesktopApi = {
   upgradeStudyCopy: () => ipcRenderer.invoke("loci-research:upgrade-study-copy"),
   saveAs: () => ipcRenderer.invoke("loci-research:save-as"),
   recoveryList: () => ipcRenderer.invoke("loci-research:recovery-list"),
-  recoveryKeep: (sessionId) => ipcRenderer.invoke("loci-research:recovery-keep", sessionId),
+  recoveryKeep: (sessionId, copy) => ipcRenderer.invoke("loci-research:recovery-keep", sessionId, copy),
   recoveryDiscard: (sessionId) => ipcRenderer.invoke("loci-research:recovery-discard", sessionId),
   recoveryUndo: (undoToken) => ipcRenderer.invoke("loci-research:recovery-undo", undoToken),
   cancelView: () => ipcRenderer.invoke("loci-research:cancel-view"),
+  previewAcquisition: (request) => ipcRenderer.invoke("loci-research:acquisition-preview", request),
+  openAcquisition: (selection) => ipcRenderer.invoke("loci-research:open-acquisition", selection),
+  closeAcquisition: (id) => ipcRenderer.invoke("loci-research:close-acquisition", id),
+  closeLifPreview: (id) => ipcRenderer.invoke("loci-research:close-lif-preview", id),
+  measureLifRegion: (region) => ipcRenderer.invoke("loci-research:measure-lif-region", region),
+  unmixLif: (request) => ipcRenderer.invoke("loci-research:unmix-lif", request),
+  exportLifMaps: (request) => ipcRenderer.invoke("loci-research:export-lif-maps", request),
   inspectVendor: () => ipcRenderer.invoke("loci-research:vendor-inspect"),
   convertVendor: (request) => ipcRenderer.invoke("loci-research:vendor-convert", request),
   exportStudy: (includeCytAssist?: boolean, includeIndexed?: boolean) => ipcRenderer.invoke("loci-research:export-study", includeCytAssist, includeIndexed),
@@ -445,6 +450,32 @@ const researchApi: ResearchDesktopApi = {
   lineageReview: binding => ipcRenderer.invoke("loci-research:lineage-review", binding),
   appendLineageEdit: (binding, expected, action) => ipcRenderer.invoke("loci-research:lineage-append", binding, expected, action),
   exportLineageAudit: (binding, expected) => ipcRenderer.invoke("loci-research:lineage-export", binding, expected),
+  openData: (...args) => ipcRenderer.invoke("loci-instrument:open", ...args),
+  dropData: files => ipcRenderer.invoke("loci-instrument:drop-from-study", files.map(file => webUtils.getPathForFile(file))),
+  instrumentRuns: study => ipcRenderer.invoke("loci-instrument:list", study),
+  onAssayImageLookup: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, lookup: import("./shared/assay-image-lookup").AssayImageLookup | null) => listener(lookup);
+    ipcRenderer.on("loci-instrument:assay-images", handler);
+    return () => { ipcRenderer.removeListener("loci-instrument:assay-images", handler); };
+  },
+  checkAssayImageLookup: id => ipcRenderer.invoke("loci-instrument:check-images", id),
+  onInstrumentStudyChanged: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, id: string) => listener(id);
+    ipcRenderer.on("loci-instrument:study-changed", handler);
+    return () => { ipcRenderer.removeListener("loci-instrument:study-changed", handler); };
+  },
+  openMolecular: (...args) => ipcRenderer.invoke("loci-molecular:open", ...args),
+  openCytometry: () => ipcRenderer.invoke("loci-cytometry:open"),
+  onMolecularStudyChanged: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, id: string) => listener(id);
+    ipcRenderer.on("loci-molecular:study-changed", handler);
+    return () => { ipcRenderer.removeListener("loci-molecular:study-changed", handler); };
+  },
+  onMolecularLocation: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, value: import("./shared/molecular").MolecularLocation) => listener(value);
+    ipcRenderer.on("loci-molecular:location", handler);
+    return () => { ipcRenderer.removeListener("loci-molecular:location", handler); };
+  },
   listCytAssistSections: () => ipcRenderer.invoke("loci-research:cytassist-list"),
   getCytAssistView: () => ipcRenderer.invoke("loci-research:cytassist-get-view"),
   saveCytAssistView: (request) => ipcRenderer.invoke("loci-research:cytassist-save-view", request),
@@ -457,6 +488,8 @@ const researchApi: ResearchDesktopApi = {
     ? ipcRenderer.invoke("loci-research:cytassist-gene", request, scope)
     : ipcRenderer.invoke("loci-research:cytassist-gene", request),
   cancelCytAssistGene: (scope) => ipcRenderer.invoke("loci-research:cytassist-cancel-gene", scope),
+  findCytAssistRegions: (request, readId) => ipcRenderer.invoke("loci-research:cytassist-find-regions", request, readId),
+  cancelCytAssistRegionSearch: (readId) => ipcRenderer.invoke("loci-research:cytassist-cancel-region-search", readId),
   lookupCytAssistSpot: (request) => ipcRenderer.invoke("loci-research:cytassist-lookup", request),
   listCytAssistRegions: (request) => ipcRenderer.invoke("loci-research:cytassist-regions", request),
   getCytAssistRegion: (request) => ipcRenderer.invoke("loci-research:cytassist-region", request),
@@ -512,6 +545,7 @@ const researchApi: ResearchDesktopApi = {
   cancelDataExport: (key) => ipcRenderer.invoke("loci-research:data-export-cancel", key),
   reviewResult: (id, revision, disposition) =>
     ipcRenderer.invoke("loci-research:review", id, revision, disposition),
+  exportWorkingLayers: (id, revision) => ipcRenderer.invoke("loci-research:export-working-layers", id, revision),
   exportResult: (id, revision, workflowRunId) =>
     workflowRunId === undefined
       ? ipcRenderer.invoke("loci-research:export", id, revision)
@@ -537,6 +571,7 @@ const imageWindows: ImageWindowApi = {
   presentation: () => ipcRenderer.invoke("loci-image:presentation"),
   interact: (target, interaction) => ipcRenderer.invoke("loci-image:interact", target, interaction),
   execute: (target, operation, request, options) => ipcRenderer.invoke("loci-image:execute", target, operation, request, options),
+  readZarrTiles: (target, group, lane) => ipcRenderer.invoke("loci-image:zarr-display-tiles", target, group, lane),
   cancel: (target) => ipcRenderer.invoke("loci-image:cancel", target),
   exportFigure: (target, request) => ipcRenderer.invoke("loci-image:export-figure", target, request),
   onState: (listener) => {
@@ -560,6 +595,7 @@ contextBridge.exposeInMainWorld("lociAgentWorkspace", createAgentWorkspaceApi(ip
 
 if (process.argv.includes("--loci-main-workspace")) {
   const setup: import("./shared/setup").SetupApi = {
+    preferences: () => ipcRenderer.invoke("loci:setup:preferences"),
     read: () => ipcRenderer.invoke("loci:setup:read"),
     save: choice => ipcRenderer.invoke("loci:setup:save", choice),
     runtime: action => ipcRenderer.invoke("loci:setup:runtime", action),
@@ -578,6 +614,9 @@ if (process.argv.includes("--loci-main-workspace")) {
   };
   contextBridge.exposeInMainWorld("lociSetup", setup);
   contextBridge.exposeInMainWorld("lociDisplayInspectorOwner", createDisplayInspectorOwnerApi(ipcRenderer));
+  if (process.isMainFrame) {
+    contextBridge.exposeInMainWorld("lociPresentationOwner", createPresentationOwnerApi(ipcRenderer));
+  }
   contextBridge.exposeInMainWorld("lociStudyNavigatorOwner", createStudyNavigatorOwnerApi(ipcRenderer));
   const updates: UpdateApi = {
     getState: () => ipcRenderer.invoke("loci:updates:state"),

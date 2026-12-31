@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchResultCliRecipe, ResearchResultContext, ResearchResultContextField } from "../shared/research-contracts";
+import { formatProcessingStep, PREPROCESS_LABELS, stepParameterFor } from "./processing-step";
+import { UNVERIFIED_DISTANCE_UNIT } from "./puncta-distance-unit";
 import "./ResultContextPanel.css";
 
 const CLI_RECIPE_ROUTE = "native-2d-level0-cpu-components-run-recipe";
@@ -77,8 +79,36 @@ function Fields({ fields }: { fields: ResearchResultContextField[] }) {
   })}</dl>;
 }
 
+/** Only the exact, saved steps belong here. Current editor values may have changed. */
+function SavedProcessingSteps({ fields }: { fields: ResearchResultContextField[] }) {
+  const steps = new Map<number, Record<string, unknown>>();
+  for (const field of fields) {
+    const match = /^provenance\.processing\[(\d+)\]\.(op|sigma|radius|value|unit|clip_negative)$/u.exec(field.source);
+    if (!match || match[2] !== field.name) continue;
+    const index = Number(match[1]);
+    const step = steps.get(index) ?? {};
+    step[field.name] = field.value;
+    steps.set(index, step);
+  }
+  if (!steps.size) return null;
+  return <dl aria-label="Applied processing" className="result-context-fields">
+    {[...steps].sort(([a], [b]) => a - b).map(([index, step]) => {
+      const op = typeof step.op === "string" ? step.op : "";
+      if (!Object.hasOwn(PREPROCESS_LABELS, op)) return <div key={index}><dt>Step {index + 1}</dt><dd>See analysis details</dd></div>;
+      const parameter = stepParameterFor(step);
+      const value = parameter && step[parameter];
+      const unit = step.unit === "pixel" ? "px" : step.unit === "um" ? "µm" : typeof step.unit === "string" ? step.unit : UNVERIFIED_DISTANCE_UNIT;
+      const summary = formatProcessingStep({ op, parameter, value: typeof value === "number" ? value : NaN,
+        clipNegative: step.clip_negative === true }, unit);
+      return <div key={index}><dt>{PREPROCESS_LABELS[op]}</dt><dd>{summary}</dd></div>;
+    })}
+  </dl>;
+}
+
 export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; result: ResearchResult }) {
   const [open, setOpen] = useState(false);
+  const processed = result.kind === "processed";
+  const load = open || processed;
   const [response, setResponse] = useState<{ key: string; context?: ResearchResultContext; error?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -103,7 +133,7 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
     copyTokenRef.current += 1;
     setCopied(false); setCopyError(null);
     setCliCopyBusy(false); setCliCopied(false); setCliCopyError(null);
-    if (!open) return;
+    if (!load) return;
     void api.execute("describe_result", { result_id: result.id, revision_hash: result.revision_hash }).then((value) => {
       if (!current) return;
       const context = validateContext(value, result);
@@ -115,7 +145,7 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
       current = false;
       copyTokenRef.current += 1;
     };
-  }, [api, key, open, result.id, result.revision_hash, result.source_id, result.source_sha256]);
+  }, [api, key, load, result.id, result.revision_hash, result.source_id, result.source_sha256]);
   const current = response?.key === key ? response : null;
   const context = current?.context;
   const channelName = (index: number) => context?.channels.names?.find((entry) => entry.index === index)?.name ?? `Channel ${index + 1}`;
@@ -177,7 +207,9 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
   };
   const cliRecipeAvailable = hasCliRecipe(context);
   const windows = window.loci?.platform === "win32";
-  return <details className="result-context" onToggle={(event) => {
+  return <>
+    {processed && context?.kind === "processed" && <SavedProcessingSteps fields={context.settings} />}
+    <details className="result-context" onToggle={(event) => {
     const nextOpen = event.currentTarget.open;
     if (!nextOpen) copyTokenRef.current += 1;
     setOpen(nextOpen);
@@ -190,7 +222,7 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
         <dl className="result-context-fields">
           <div><dt>Method</dt><dd>{context.producing_method_label}</dd></div>
           {context.channels.segmentation !== null && <div><dt>Segmentation channel</dt><dd>{channelName(context.channels.segmentation)}</dd></div>}
-          {context.channels.measurement && <div><dt>Measurement channels</dt><dd>{context.channels.measurement.map(channelName).join(", ")}</dd></div>}
+          {context.channels.measurement && context.channels.measurement.length > 0 && <div><dt>Measurement channels</dt><dd>{context.channels.measurement.map(channelName).join(", ")}</dd></div>}
           {context.measurement_basis && <div><dt>Measurements</dt><dd>{context.measurement_basis.replaceAll("-", " ")}</dd></div>}
           {context.selection && <div><dt>Region</dt><dd>{context.selection.width} × {context.selection.height}{context.selection.z_stop !== undefined ? ` × ${context.selection.z_stop - context.selection.z}` : ""}; X {context.selection.x}, Y {context.selection.y}; T {context.selection.t + 1}, Z {context.selection.z + 1}</dd></div>}
           {context.calibration && <div><dt>Coordinates</dt><dd>{context.calibration.axes}, {context.calibration.unit}, {context.calibration.frame}</dd></div>}
@@ -226,5 +258,5 @@ export function ResultContextPanel({ api, result }: { api: ResearchDesktopApi; r
         </details>
       </>}
     </div>}
-  </details>;
+  </details></>;
 }

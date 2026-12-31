@@ -571,6 +571,23 @@ def test_compact_runs_all_supported_patch_sizes(patch_size: int) -> None:
     assert np.isfinite(logits).all()
 
 
+@pytest.mark.parametrize("architecture", ["compact", "large"])
+def test_shared_cpu_session_preserves_every_stitched_logit(architecture):
+    pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    from loci_engine.training_models import tile_predictor
+    from loci_engine.training_pixels import tiled_logits
+
+    cfg = {"architecture": architecture, "patch_size": 64}
+    forward = tile_predictor(cfg, _random_weights(architecture))
+    plane = np.random.default_rng(2026).random((81, 143), dtype=np.float32)
+    expected = tiled_logits(plane, 64, forward)
+    assert np.ptp(expected) > 0
+    for workers in (2, 3):
+        actual = tiled_logits(plane, 64, forward, concurrent_tiles=workers)
+        assert expected.tobytes() == actual.tobytes()
+
+
 def test_all_loci_runtime_factories_disable_platform_telemetry(monkeypatch):
     pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")

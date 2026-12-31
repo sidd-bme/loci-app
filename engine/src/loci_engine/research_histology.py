@@ -28,7 +28,7 @@ def execute_tissue(
 
     exact_keys(request, {"source_id", "selection", "settings", "working_bytes"}, "tissue mask")
     source_id = checked_id(request.get("source_id"))
-    selection = workbench.selection(source_id, request.get("selection"))
+    selection = workbench.quantitative_selection(source_id, request.get("selection"))
     source = workbench.project.source(source_id)
     if (
         source.get("source_kind") not in {"native", "whole_slide"}

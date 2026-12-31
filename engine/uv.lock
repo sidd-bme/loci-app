@@ -432,6 +432,41 @@ wheels = [
 ]
 
 [[package]]
+name = "flowio"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/67/61/5af8df9c7c2c96bd1a2cb758b278d467300e5f4714769ba70e4351da1a4f/flowio-1.4.0.tar.gz", hash = "sha256:c205efcecd1da7da29a1a55c30e09daa7fc132b997cd88910ef06a490755ecf7", size = 19638, upload-time = "2025-05-09T01:28:35.428Z" }
+
+[[package]]
+name = "flowutils"
+version = "1.2.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/18/e8/4e19097edc3471259be5eebdfae5b729a086d38eec176e6824c00bdbad45/flowutils-1.2.2.tar.gz", hash = "sha256:73f66c9e76eaf36b1b6e02607c5a9504739eca4cf4392f2b000e0881fe07e860", size = 15941, upload-time = "2025-11-04T21:04:00.885Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/79/68/701adafbcf0493d727745568768333ffae805afc0e029c333eff60490704/flowutils-1.2.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:1409db86b8995daa82e80793bd205a36378fef42a5838d5d40dc6b66a3eaca08", size = 22133, upload-time = "2025-11-04T21:03:38.576Z" },
+    { url = "https://files.pythonhosted.org/packages/76/0c/53fa8acfaf9563ffd1730f0b9158b0ab52efa75af80d9a1dfb604eb9e38d/flowutils-1.2.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:68f63e52497534799640f4b7ff1da266a03051cd22bfb803a5a7f8b7baf5a071", size = 21629, upload-time = "2025-11-04T21:03:39.289Z" },
+    { url = "https://files.pythonhosted.org/packages/05/1a/01a32a65ab5b03b8dd32732a5407e9e13222a22831c62c6b368e55471e0e/flowutils-1.2.2-cp311-cp311-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:b7e6badfd575f2dfbb61e17886ebbba7ffc21356c71ef8abdfbf1473c643b5d2", size = 52297, upload-time = "2025-11-04T21:03:40.063Z" },
+    { url = "https://files.pythonhosted.org/packages/61/f9/0fe86eaaa3e4f1fb7205cff6b1c449121c246481a331d10f2351263f0f2e/flowutils-1.2.2-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6c5ce6dc1e4d3c5166c3dd7e174756200022b02c94f2fc94a593d1d70c170b03", size = 53188, upload-time = "2025-11-04T21:03:40.857Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/8b/dab86a0084b51cb67bd91577e03a81c3271a4e05b6e43853fbc741d9023f/flowutils-1.2.2-cp311-cp311-win_amd64.whl", hash = "sha256:7fd34d973c9f5dfa7e5c0db7afd9e07be83184cb35d38565ca347b25c7e4a1ed", size = 28974, upload-time = "2025-11-04T21:03:41.647Z" },
+    { url = "https://files.pythonhosted.org/packages/49/2d/bd9c6075e6cd45e5a93baa6ff454a42e51a17ce971b2be841f9cad8d876f/flowutils-1.2.2-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:b14912c8cd2f853b06c4e0f4f3809199de3951b35f977f54ffb76c2890b857e3", size = 22248, upload-time = "2025-11-04T21:03:42.46Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/2a/34eab9c5810d9dfb5b9aaa4c8cadca0367bc608eb203ff59f479581ba6ee/flowutils-1.2.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:a4cf9558c0bf7cc549c5462f40dc7c868f76ed0f900161c310cd5a7078b714cf", size = 21652, upload-time = "2025-11-04T21:03:43.286Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/9d/a9e131e8239f657195f1e34901672e5e2eaa5231b1d7950df774cf30043c/flowutils-1.2.2-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:912c5e7c9370e6a8110c7c2e6b1ea60b095c6e56a564c5cf8d92c2dc726245d5", size = 53111, upload-time = "2025-11-04T21:03:44.063Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/8f/6e88b3b8a2637c6833bda17755c5123ea84725cc60c9762630e03ffb6d9a/flowutils-1.2.2-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:be298188aa7cbb11054a269066250770a99b6ea2c8893daec47afdc0b4dd9763", size = 54005, upload-time = "2025-11-04T21:03:44.835Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/74/7527f5450e96cdb2098c25815973178961274fe989cd53bf06fd7c5f2987/flowutils-1.2.2-cp312-cp312-win_amd64.whl", hash = "sha256:3d9501f6d914fdfc390d963bd3db972aeb2329d09915d05b7b76a638931b5d0d", size = 29020, upload-time = "2025-11-04T21:03:45.742Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/88/be3ae0ea2f0ccb568c2bb1db2e525dcbfae72854039b5bab3e246f258505/flowutils-1.2.2-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:a311cd2868d0a0decf9d50c6bc724be6b5fbe4314b4b425f1583fa748e4c8c1f", size = 22246, upload-time = "2025-11-04T21:03:46.443Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/c4/5d56b8570492bb95d02d9685ccbf858085dae21380c0e24963554af1dee3/flowutils-1.2.2-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:ba17680cdb4bc722d59818c0861d795878986a5779679448007ee8a12aa9c7f6", size = 21653, upload-time = "2025-11-04T21:03:47.481Z" },
+    { url = "https://files.pythonhosted.org/packages/00/26/ecb78bbe796fa6399d586133268fc7faef2e45db15117dc9c8141775dad4/flowutils-1.2.2-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:34b6fb0b312ca829f2bb75aea00f188c4c3982f1d651216a79066167ff6ef285", size = 53155, upload-time = "2025-11-04T21:03:48.642Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/fb/6977b0bb812030d006218352f2cb566d183a3aed9938c169a12ec72d8052/flowutils-1.2.2-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2f4af662b91e9190158d478f4a6167dce542e919aec695d177866d656ad515f4", size = 54035, upload-time = "2025-11-04T21:03:49.431Z" },
+    { url = "https://files.pythonhosted.org/packages/64/d4/364a2ef53dbbbbf57a68094862e400e38f00408e578a1aa4b70d63680e89/flowutils-1.2.2-cp313-cp313-win_amd64.whl", hash = "sha256:9de761c5a29e00d5baa02f452cf0eacc16e19c013d9d8bb77191749090b0099d", size = 29014, upload-time = "2025-11-04T21:03:50.194Z" },
+]
+
+[[package]]
 name = "fsspec"
 version = "2026.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -699,12 +734,20 @@ dependencies = [
 
 [package.optional-dependencies]
 bundle = [
+    { name = "flowio" },
+    { name = "flowutils" },
     { name = "pyinstaller" },
 ]
 cellpose = [
     { name = "cellpose" },
 ]
+cytometry = [
+    { name = "flowio" },
+    { name = "flowutils" },
+]
 dev = [
+    { name = "flowio" },
+    { name = "flowutils" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -723,8 +766,12 @@ onnx = [
 requires-dist = [
     { name = "bioimage-cpp", marker = "extra == 'livecell'", specifier = "==0.10.0" },
     { name = "cellpose", marker = "extra == 'cellpose'", specifier = "==4.2.1.1" },
+    { name = "flowio", marker = "extra == 'cytometry'", specifier = "==1.4.0" },
+    { name = "flowutils", marker = "extra == 'cytometry'", specifier = "==1.2.2" },
     { name = "h5py", specifier = ">=3.12,<4" },
     { name = "imagecodecs", specifier = ">=2024.9.22,<2027" },
+    { name = "loci-engine", extras = ["cytometry"], marker = "extra == 'bundle'" },
+    { name = "loci-engine", extras = ["cytometry"], marker = "extra == 'dev'" },
     { name = "mcp", specifier = ">=2.2,<3" },
     { name = "numpy", specifier = ">=2.1,<2.5" },
     { name = "onnx", marker = "extra == 'onnx'", specifier = ">=1.22,<2" },
@@ -746,7 +793,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'livecell'", specifier = "==2.13.0" },
     { name = "zarr", specifier = "==3.1.6" },
 ]
-provides-extras = ["dev", "bundle", "cellpose", "livecell", "onnx"]
+provides-extras = ["cytometry", "dev", "bundle", "cellpose", "livecell", "onnx"]
 
 [[package]]
 name = "macholib"

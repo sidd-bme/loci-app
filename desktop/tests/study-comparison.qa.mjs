@@ -279,7 +279,7 @@ async function runRecipe(page, sourceName, sourceId) {
 
 async function setReview(page, result, disposition) {
   await selectWorkbenchTool(page, "Study");
-  await page.getByLabel(`Mark ${result.id} ${disposition}`).click();
+  await page.locator(`[data-run-result="${result.id}"] button[data-review="${disposition}"]`).click();
   await waitForValue(
     () => snapshot(page),
     (state) => state.results.some(
@@ -292,9 +292,9 @@ async function setReview(page, result, disposition) {
 async function selectComparison(page, left, right) {
   await selectWorkbenchTool(page, "Study");
   for (const result of left)
-    await page.getByLabel(`Include ${result.id} in run A`).check();
+    await page.locator(`[data-run-result="${result.id}"] input[data-run="A"]`).check();
   for (const result of right)
-    await page.getByLabel(`Include ${result.id} in run B`).check();
+    await page.locator(`[data-run-result="${result.id}"] input[data-run="B"]`).check();
   await page.getByRole("button", { name: "Compare run A with run B", exact: true }).click();
   const table = page.getByRole("table", { name: "Study run comparison", exact: true });
   await table.waitFor({ state: "visible", timeout: 120_000 });

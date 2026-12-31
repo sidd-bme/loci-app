@@ -1,0 +1,97 @@
+{
+  "modelId": "mouse-embryo-fixed-3d",
+  "modelVersion": "BioImage.IO loyal-squid v0 · Zenodo 7774505",
+  "kind": "prediction",
+  "subject": "Nuclei in a confocal section of a fixed mouse embryo",
+  "attribution": "Vladyslav Bondarenko and Adrian Wolny, 3D UNet Mouse Embryo Fixed.",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7774505",
+  "publicationUrl": "https://doi.org/10.15252/embj.2022113280",
+  "displayTransform": "Native XY at Z index 10 (zero-based). Grayscale spans 3500 to 41000 input units. Blue shows the nuclear foreground score and orange the boundary score. Pale areas have high scores in both channels.",
+  "predictionOrigin": "Loci ran the 3D U-Net on the publisher’s complete test input. The two uncalibrated scores follow the channel order in the fixed embryo methods.",
+  "sourceAssetUrl": "https://zenodo.org/records/7774505/files/test_input.npy",
+  "sourceFiles": {
+    "test_input.npy": "267a77ef48438518b73f9001b9b29b77379f318bb38dc07f11d0c63777d67779",
+    "test_output.npy": "5d893de75b71b900d7cf85f2896f9246e4fcd327706d822924a3d25f9c6914a0"
+  },
+  "sourceMd5": "8682e0a06968ade6c53027d60495d378",
+  "sourceScope": "The Zenodo record lists this test input under the release licence. The training reference gives context. The original acquisition and split of this example are unverified.",
+  "trainingReferenceUrl": "https://doi.org/10.5281/zenodo.6546550",
+  "modelLicense": "MIT",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-squid/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "05ced0c01083af088ec03ee9038538d11136c20b46c6d686c9d09ce002ef419f",
+  "modelCheckpointSha256": "c7c73485fd17273f8018e7e8ba76c030d7b0c8553a242ac1303b23904f6303ef",
+  "engineRevision": "b5ba2db53c38e52c0adeb91160b5092f2b605a2d",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    32,
+    128,
+    128
+  ],
+  "sourceDtype": "float32",
+  "zeroBasedZ": 10,
+  "cropYXHW": [
+    0,
+    0,
+    128,
+    128
+  ],
+  "displayWindow": [
+    3500,
+    41000
+  ],
+  "displayPower": 1,
+  "scoreRgb": {
+    "nucleus": [
+      36,
+      121,
+      223
+    ],
+    "boundary": [
+      187,
+      102,
+      0
+    ]
+  },
+  "scoreSha256": {
+    "nucleus": "7db55d1345c5f0e28cfc2d72e1e2b35af62027d01a3bb512e80960cea298d773",
+    "boundary": "1d9d2c65a66b9a11835e098b773bbcd6753d918c781e88ea34ae2f37d1131afc"
+  },
+  "reproduction": "scripts/qa/gallery_tissue.py replays the complete block. Map hashes cover C-order little-endian float32 scores. The view adds each score times its RGB triplet to 32 times the windowed grayscale fraction, then rounds to uint8. Thumbnails fit within 320 × 320 using Lanczos.",
+  "licenseNotice": "MIT License\n\nCopyright the model record authors, Vladyslav Bondarenko and Adrian Wolny.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "files": {
+    "original.webp": {
+      "sha256": "fc01b08324ef7b34a2f40c8376f949ee462582edc940f6d633b2e76a56677ad3",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "98c5ddc6376cb8bb20afda265460e7acec6fc3b7e9422daf9ce5e9add07e3850",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "98c5ddc6376cb8bb20afda265460e7acec6fc3b7e9422daf9ce5e9add07e3850",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  }
+}

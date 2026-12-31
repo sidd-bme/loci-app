@@ -50,7 +50,15 @@ export interface CytAssistSection {
 
 export type CytAssistViewBinding = Pick<CytAssistSection, "id" | "source_id" | "source_sha256">;
 
+export interface CytAssistCountRef {
+  annotation_id: string;
+  annotation_revision: number;
+  region_sha256: string;
+  count_sha256: string;
+}
+
 export interface CytAssistView {
+  region?: CytAssistCountRef;
   active: CytAssistViewBinding;
   comparison: CytAssistViewBinding | null;
   feature_id: string;
@@ -175,9 +183,22 @@ function viewBinding(value: unknown): CytAssistViewBinding {
   return { id: value.id, source_id: value.source_id, source_sha256: value.source_sha256 };
 }
 
+export function checkedCountRef(value: unknown): CytAssistCountRef {
+  if (!isPlainRecord(value) || !exactKeys(value, "annotation_id,annotation_revision,count_sha256,region_sha256")) {
+    throw new Error("Invalid saved region count.");
+  }
+  return {
+    annotation_id: requireHex32(value.annotation_id, "region annotation ID"),
+    annotation_revision: requirePositiveInt(value.annotation_revision, "Invalid region revision."),
+    region_sha256: requireHex64(value.region_sha256, "region provenance SHA-256"),
+    count_sha256: requireHex64(value.count_sha256, "saved count SHA-256"),
+  };
+}
+
 export function checkedCytAssistView(value: unknown): CytAssistView {
   if (!isPlainRecord(value) || !exactKeys(value,
-    "active,barcode,color_transform,comparison,feature_id,opacity,scale_scope,show_excluded,show_overlay",
+    "active,barcode,color_transform,comparison,feature_id,opacity," +
+    ("region" in value ? "region," : "") + "scale_scope,show_excluded,show_overlay",
   )) throw new Error("Invalid saved spatial view.");
   const active = viewBinding(value.active);
   const comparison = value.comparison === null ? null : viewBinding(value.comparison);
@@ -191,6 +212,7 @@ export function checkedCytAssistView(value: unknown): CytAssistView {
     typeof value.show_overlay !== "boolean" || typeof value.show_excluded !== "boolean"
   ) throw new Error("Invalid saved spatial view selection or display settings.");
   return {
+    ...("region" in value ? { region: checkedCountRef(value.region) } : {}),
     active, comparison, feature_id, barcode, color_transform: value.color_transform,
     scale_scope: value.scale_scope, opacity: value.opacity,
     show_overlay: value.show_overlay, show_excluded: value.show_excluded,

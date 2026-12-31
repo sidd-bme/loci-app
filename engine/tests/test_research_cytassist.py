@@ -856,3 +856,151 @@ def test_cytassist_rechecks_same_size_overwrite_at_original_mtime(inputs):
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with pytest.raises(ValueError, match="changed"):
         spatial.verify_inputs(project, sec, paths)
+
+
+def test_count_survives_branched_history_and_portable_reopen(inputs, tmp_path, monkeypatch):
+    from loci_engine import cytassist_counts
+    from loci_engine.research_interchange import export_project, import_project
+    from loci_engine.workbench import Workbench
+
+    project, req = inputs
+    image = tmp_path / "registered.png"
+    image.write_bytes((tmp_path / "hires.png").read_bytes())
+    wb = Workbench(project)
+    try:
+        source = wb.import_native(str(image))
+        section = spatial.import_section(project, dict(req, source_id=source["id"]))["section"]
+        sid = section["id"]
+        binding = {k: section[k] for k in ("source_id", "source_sha256")}
+        wb.execute(
+            "annotate_source",
+            dict(
+                **binding,
+                action="add",
+                expected_revision=0,
+                annotation_id=None,
+                annotation=dict(
+                    kind="rectangle",
+                    z=0,
+                    t=0,
+                    label="Field",
+                    color="#446677",
+                    points=[dict(x=x, y=y) for x, y in [(7, 5), (60, 5), (60, 40), (7, 40)]],
+                ),
+            ),
+        )
+        region = spatial.dispatch(project, "regions", {"id": sid})["regions"][0]
+        target = {k: region[k] for k in ("annotation_id", "annotation_revision", "region_sha256")}
+        live = dict(id=sid, feature_id="g1", **target)
+        result = spatial.dispatch(project, "region", live)
+        assert [(r["barcode"], r["umi"]) for r in result["rows"]] == [
+            ("A", 9),
+            ("B", 0),
+            ("X", None),
+        ]
+        assert result["rows"][1]["on_boundary"]
+        ref = dict(target, count_sha256=result["count_sha256"])
+        historical = dict(live, count_sha256=result["count_sha256"])
+        view = dict(
+            active=dict(id=sid, **binding),
+            comparison=None,
+            feature_id="g1",
+            barcode="B",
+            color_transform="per_10000",
+            scale_scope="section",
+            opacity=0.5,
+            show_excluded=False,
+            show_overlay=True,
+            region=ref,
+        )
+
+        def save(revision, value):
+            return spatial.dispatch(
+                project, "save_view", dict(expected_revision=revision, view=value)
+            )
+
+        with pytest.raises(ValueError, match="count changed"):
+            save(0, dict(view, region=dict(ref, count_sha256="1" * 64)))
+        with monkeypatch.context() as patch:
+
+            def changed(*args):
+                raise ValueError("changed during save")
+
+            patch.setattr(cytassist_counts, "verify_inputs", changed)
+            with pytest.raises(ValueError, match="changed during save"):
+                save(0, view)
+        assert not project.documents(cytassist_counts.KIND)
+        assert spatial.dispatch(project, "get_view", {})["revision"] == 0
+        saved = save(0, view)
+        with pytest.raises(ValueError, match="changed"):
+            save(0, view)
+        wb.execute("annotate_source", dict(**binding, action="undo", expected_revision=1))
+        wb.execute(
+            "annotate_source",
+            dict(
+                **binding,
+                action="add",
+                expected_revision=2,
+                annotation_id=None,
+                annotation=dict(
+                    kind="polygon",
+                    z=0,
+                    t=0,
+                    label="Field",
+                    color="#446677",
+                    points=[dict(x=x, y=y) for x, y in [(1, 1), (15, 1), (7, 23)]],
+                ),
+            ),
+        )
+    finally:
+        wb.close()
+    with pytest.raises(ValueError, match="changed"):
+        spatial.dispatch(project, "region", live)
+    with pytest.raises(ValueError, match="another section"):
+        spatial.dispatch(project, "region", dict(historical, feature_id="g2"))
+    assert spatial.dispatch(project, "get_view", {}) == saved
+    assert spatial.dispatch(project, "region", historical) == result
+    assert save(1, dict(view, opacity=0.2))["revision"] == 2
+    assert len(project.documents(cytassist_counts.KIND)) == 1
+    other = dict(view, feature_id="g2")
+    del other["region"]
+    save(2, other)
+    assert spatial.dispatch(project, "regions", {"id": sid})["saved_counts"] == [
+        dict(ref, feature_id="g1", label="Field", symbol="shared")
+    ]
+    save(3, view)
+    archive = tmp_path / "with-count.zip"
+    export_project(project, archive, include_cytassist=True)
+    image.unlink()
+    with pytest.raises(ValueError):
+        spatial.dispatch(project, "region", historical)
+    reopened = import_project(archive, tmp_path / "reopened")
+    assert spatial.dispatch(reopened, "get_view", {})["view"] == view
+    assert spatial.dispatch(reopened, "region", historical) == result
+    with monkeypatch.context() as patch:
+        used = reopened.database.stat().st_size + reopened.artifact_bytes_used()
+        patch.setitem(reopened.meta, "disk_budget_bytes", used + 1)
+        with pytest.raises(ValueError, match="storage budget"):
+            spatial.dispatch(
+                reopened, "save_view", dict(expected_revision=4, view=dict(view, opacity=0.9))
+            )
+        assert spatial.dispatch(reopened, "get_view", {}) == {"revision": 4, "view": view}
+    dest = tmp_path / "original.json"
+    spatial.dispatch(reopened, "region_export", dict(historical, **binding, destination=str(dest)))
+    exported = json.loads(dest.read_text())
+    assert exported["provenance"]["saved_count_sha256"] == ref["count_sha256"]
+    assert exported["summary"] == result["summary"]
+    (doc,) = reopened.documents(cytassist_counts.KIND)
+    data = doc["data"]
+    assert exported["provenance"]["saved_count_software"] == data["software"]
+    data["count"]["members"][1][1] = False  # A boolean must never substitute for measured zero.
+    data["record_sha256"] = spatial.digest([data["schema"], data["count"], data["software"]])
+    with reopened.connection() as db:
+        db.execute(
+            "UPDATE documents SET record=? WHERE kind=?", (json.dumps(doc), cytassist_counts.KIND)
+        )
+    with pytest.raises(ValueError, match="original measurements"):
+        spatial.dispatch(reopened, "region", historical)
+    with pytest.raises(ValueError, match="original measurements"):
+        export_project(reopened, tmp_path / "bad.zip", include_cytassist=True)
+    assert not (tmp_path / "bad.zip").exists()

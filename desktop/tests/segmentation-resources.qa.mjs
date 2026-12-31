@@ -272,7 +272,7 @@ try {
 
   // 5. Review and Export
   await selectWorkbenchTool(page, "Info");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await selectResultSection(page, "Export"); await page.getByRole("button", { name: "Export result", exact: true }).click();
 
   await until(() => fs.stat(path.join(exported, "manifest.json")).then(() => true, () => false), "atomic reviewed export");

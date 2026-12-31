@@ -95,7 +95,7 @@ try {
       run.setup = await downloadFromZoo(page, zoo, root, {
         variant: { label: "Spotiflow checkpoint", id: m.id }, storage: new RegExp("Spotiflow · " + m.label), runtime: index === 0,
       });
-      assert.doesNotMatch(run.setup.summary, /Partial count/);
+      assert.doesNotMatch(run.setup.summary, /partial count/i);
       for (const visible of models.slice(0, index + 1)) assert.ok(run.setup.summary.includes("Spotiflow · " + visible.label));
     });
     stage("Preview " + m.label);

@@ -11,6 +11,7 @@ import { crc32, deflateSync } from "node:zlib";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STARDIST2D_DEFAULT_ID, starDist2DIdentity } from "../shared/stardist2d";
+import { SPOTIFLOW_3D } from "../shared/spotiflow3d";
 import { SPOTIFLOW_DEFAULT_ID, SPOTIFLOW_MODELS, spotiflowArchive, spotiflowIdentity } from "../shared/spotiflow";
 
 const mocks = vi.hoisted(() => ({
@@ -26,8 +27,17 @@ const mocks = vi.hoisted(() => ({
   openCodexDesktop: vi.fn(),
   prepareLegacy: vi.fn(),
   prepareNuclei: vi.fn(),
-  clients: [] as Array<{ request: ReturnType<typeof vi.fn>; cancelCurrent: ReturnType<typeof vi.fn>;
-    dispose: ReturnType<typeof vi.fn>; forceDispose: ReturnType<typeof vi.fn> }>,
+  clients: [] as Array<{
+    request: ReturnType<typeof vi.fn>;
+    cancelCurrent: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
+    forceDispose: ReturnType<typeof vi.fn>;
+    activeGeneration: ReturnType<typeof vi.fn>;
+    holdIdleUntil: ReturnType<typeof vi.fn>;
+    clearIdleHold: ReturnType<typeof vi.fn>;
+    retireIfIdle: ReturnType<typeof vi.fn>;
+    onInvalidated: ReturnType<typeof vi.fn>;
+  }>,
 }));
 
 vi.mock("electron", () => ({
@@ -51,6 +61,11 @@ vi.mock("./worker-client", async (importOriginal) => ({
     cancelCurrent = vi.fn(() => true);
     dispose = vi.fn(async () => undefined);
     forceDispose = vi.fn();
+    activeGeneration = vi.fn(() => 1);
+    holdIdleUntil = vi.fn(() => true);
+    clearIdleHold = vi.fn();
+    retireIfIdle = vi.fn(() => true);
+    onInvalidated = vi.fn(() => () => undefined);
     constructor() { mocks.clients.push(this); }
   },
   sanitizedWorkerErrorMessage: (message: string) => message.replace(/\/[^\s]+/g, "<local path>"),
@@ -491,6 +506,10 @@ describe("native research bridge", () => {
       ["tapenade", { ...supported, model_id: "stardist-tapenade-3d" }, "stardist-install-tapenade-weights"],
     ];
     for (const id of Object.keys(MICROSAM_VARIANTS)) checkpoints.push(["microsam", { ...ready, model_id: id }, undefined, id]);
+    for (const [id, model] of Object.entries(SPOTIFLOW_3D)) {
+      checkpoints.push(["spotiflow3d", { ...ready, platform_supported: true, model_id: id,
+        sha256: model.sha256, size_bytes: model.sizeBytes }, "spotiflow3d-install", id]);
+    }
     for (const id of spotiflowIds) {
       checkpoints.push(["spotiflow", { ...supported, ...spotiflowIdentity(id) }, "spotiflow-install-weights", id]);
     }
@@ -516,6 +535,15 @@ describe("native research bridge", () => {
         const installed = managed ? call(managed, ...args) : call(key + "-setup", "download", ...args);
         await expect(installed, key).resolves.toMatchObject({ model_ready: true });
         expect(mocks.request).toHaveBeenLastCalledWith(rpc + "_install", expect.objectContaining(selector), 0);
+        if (key === "spotiflow3d") {
+          const target = transfer.mock.calls.at(-1)![2];
+          const { url, sha256, sizeBytes } = SPOTIFLOW_3D[id as keyof typeof SPOTIFLOW_3D];
+          expect(transfer).toHaveBeenLastCalledWith(id, [{ id, url, sha256, sizeBytes,
+            redirectOrigins: ["https://release-assets.githubusercontent.com"] }], target, { signal: expect.any(AbortSignal) });
+          expect(mocks.request).toHaveBeenLastCalledWith(rpc + "_install", { ...selector, checkpoint_path: target }, 0);
+          await expect(call("spotiflow3d-install", id, "/tmp/picked.zip")).rejects.toThrow(/Invalid/);
+          await expect(call("spotiflow3d-status", "spotiflow-general")).rejects.toThrow(/registered/);
+        }
         if (key === "spotiflow") {
           const detector = spotiflowIds.find(value => value === id) ?? SPOTIFLOW_DEFAULT_ID;
           const target = transfer.mock.calls.at(-1)![2];
@@ -593,6 +621,138 @@ describe("native research bridge", () => {
     await call("create");
     await expect(call("annotation-drafts", keep)).rejects.toThrow(/active study changed/);
     expect(await call("annotation-drafts", { ...binding, action: "list" })).toMatchObject({ drafts: [] });
+  });
+
+  it("keeps a spot comparison on a bound pair and returns only the picked export receipt", async () => {
+    const project = path.join(root, "Spots.loci-study"), destination = path.join(root, "comparison.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const a = { result_id: "b".repeat(32), revision_hash: sha };
+    const b = { result_id: "c".repeat(32), revision_hash: "d".repeat(64) };
+    const request = { a, b, radius: 0.25, unit: "um" };
+    const read = (input: object) => call("execute", "stack_spots_compare", input);
+    mocks.request.mockClear();
+    for (const extra of [{ radius: -1 }, { radius: Infinity }, { unit: "inch" }, { a: b },
+      { b: { ...b, path: destination } }, { a: { result_id: a.result_id } }, { destination }])
+      await expect(read({ ...request, ...extra })).rejects.toThrow("saved spot detections");
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce({ comparison_sha256: sha });
+    await expect(read(request)).resolves.toEqual({ comparison_sha256: sha });
+    const pinned = { ...request, comparison_sha256: sha };
+    const save = (input: object) => call("execute", "stack_spots_export", input);
+    await expect(save(request)).rejects.toThrow("saved spot detections");
+    await expect(save({ ...pinned, destination })).rejects.toThrow("saved spot detections");
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(save(pinned)).resolves.toBeNull();
+    const receipt = { comparison_sha256: sha, sha256: sha, rows: 0 };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, comparison_sha256: b.revision_hash });
+    await expect(save(pinned)).rejects.toThrow("does not match");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, private_path: destination });
+    await expect(save(pinned)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stack_spots_export", { project, request: pinned, destination }, 0);
+  });
+
+  it("binds spot counts to one grid and lets the OS choose the only export path", async () => {
+    const project = path.join(root, "Peak study.loci-study"), destination = path.join(root, "counts.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const spots = { result_id: "b".repeat(32), revision_hash: sha };
+    const labels = { result_id: "c".repeat(32), revision_hash: "d".repeat(64) };
+    const request = { spots, labels, mode: "footprint" };
+    const outline = { labels, label_sha256: sha, object_id: 7, z_index: null };
+    const read = (input: object) => call("execute", "stack_spots_count", input);
+    const save = (input: object) => call("execute", "stack_spots_counts_export", input);
+    mocks.request.mockClear();
+    const pinned = { ...request, counts_sha256: sha };
+    for (const extra of [{ mode: "project" }, { mode: null }, { labels: spots }, { spots: { ...spots, file: destination } }, { destination }])
+      await expect(read({ ...request, ...extra })).rejects.toThrow("matching object grid");
+    for (const extra of [{ object_id: 0 }, { z_index: -1 }, { destination }, { label_sha256: "" }])
+      await expect(call("execute", "stack_spots_outline", { ...outline, ...extra })).rejects.toThrow("counted object");
+    await expect(save(request)).rejects.toThrow("matching object grid");
+    await expect(save({ ...pinned, destination })).rejects.toThrow("matching object grid");
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce({ counts_sha256: sha });
+    await expect(read(request)).resolves.toEqual({ counts_sha256: sha });
+    mocks.request.mockResolvedValueOnce({ ...outline, edges: [] });
+    await expect(call("execute", "stack_spots_outline", outline)).resolves.toEqual({ ...outline, edges: [] });
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(save(pinned)).resolves.toBeNull();
+    const receipt = { counts_sha256: sha, sha256: sha, objects: 12, peaks: 11 };
+    for (const extra of [{ peaks: 4097 }, { objects: -1 }, { counts_sha256: labels.revision_hash }]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      mocks.request.mockResolvedValueOnce({ ...receipt, ...extra });
+      await expect(save(pinned)).rejects.toThrow("does not match");
+    }
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, private_path: destination });
+    await expect(save(pinned)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_stack_spots_counts_export", { project, request: pinned, destination }, 0);
+  });
+
+  it("exports a pinned radial profile only to the picked destination and checks the returned rows", async () => {
+    const project = path.join(root, "Moving.loci-study"), destination = path.join(root, "rings.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const settings = { start_frame_id: "d".repeat(32), start_label: 30, unit: "um", width: 0.75, rings: 5, channel: 0 };
+    const request = { result_id: "b".repeat(32), revision_hash: sha, radial_profile: settings, profile_sha256: sha };
+    const save = (input: object) => call("execute", "radial_profile_export", input);
+    mocks.request.mockClear();
+    mocks.save.mockClear();
+    await expect(save({ ...request, destination })).rejects.toThrow("exact radial profile");
+    await expect(save({ ...request, profile_sha256: "" })).rejects.toThrow("exact radial profile");
+    for (const invalid of [{ channel: -1 }, { unit: "px" }, { width: NaN }, { rings: 0 }, { destination }]) {
+      await expect(save({ ...request, radial_profile: { ...settings, ...invalid } })).rejects.toThrow("exact radial profile");
+    }
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(save(request)).resolves.toBeNull();
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(save({ ...request, radial_profile: { ...settings, unit: "pixel" } })).resolves.toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    const receipt = { profile_sha256: sha, sha256: sha, rows: 45 };
+    for (const wrong of [{ rows: 44 }, { rows: 5005 }, { profile_sha256: "1".repeat(64) }, { sha256: "" }]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      mocks.request.mockResolvedValueOnce({ ...receipt, ...wrong });
+      await expect(save(request)).rejects.toThrow("does not match");
+    }
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, private_path: destination });
+    await expect(save(request)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_radial_profile_export", { project, request, destination }, 0);
+  });
+
+  it("limits motion export to a pinned track and checks the bounded receipt before reporting success", async () => {
+    const project = path.join(root, "Moving.loci-study"), destination = path.join(root, "motion.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const settings = { start_frame_id: "d".repeat(32), start_label: 30, unit: "pixel", lag_by: "seconds" };
+    const request = { result_id: "b".repeat(32), revision_hash: sha, particle_motion: settings, motion_sha256: sha };
+    const save = (input: object) => call("execute", "particle_motion_export", input);
+    mocks.request.mockClear();
+    mocks.save.mockClear();
+    for (const invalid of [{ destination }, { motion_sha256: "" }, { revision_hash: null }, { result_id: 1 }])
+      await expect(save({ ...request, ...invalid })).rejects.toThrow("Measure particle motion");
+    for (const invalid of [{ start_label: 0 }, { start_frame_id: "x" }, { unit: "px" }, { lag_by: "fps" }, { destination }])
+      await expect(save({ ...request, particle_motion: { ...settings, ...invalid } })).rejects.toThrow("Measure particle motion");
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(save(request)).resolves.toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    const receipt = { motion_sha256: sha, sha256: sha, frames: 9, lags: 34 };
+    for (const wrong of [{ lags: 37 }, { frames: 1001 }, { lags: 0 }, { motion_sha256: "1".repeat(64) }, { sha256: "" }]) {
+      mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      mocks.request.mockResolvedValueOnce({ ...receipt, ...wrong });
+      await expect(save(request)).rejects.toThrow("does not match");
+    }
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce(receipt);
+    await expect(save({ ...request, particle_motion: { ...settings, lag_by: "schedule" } })).rejects.toThrow("does not match");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, private_path: destination });
+    await expect(save(request)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_particle_motion_export", { project, request, destination }, 0);
   });
 
   it("exports only the chosen contact revision, with no path returned to the renderer", async () => {
@@ -1351,6 +1511,27 @@ describe("native research bridge", () => {
       result_id: "d".repeat(32), revision_hash: sha, offset: 25, limit: 25 }, 0);
   });
 
+  it("submits only an explicit pinned Spotiflow 3D job with a bounded selection", async () => {
+    const project = path.join(root, "Stack.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const operation = "spotiflow3d_run", id = "3".repeat(32);
+    const request_key = "spotiflow3d-run:12345678-1234-1234-1234-123456789abc";
+    const request = { source_id: "a".repeat(32), source_sha256: sha, series: 0,
+      model_id: "spotiflow-synth-3d", working_bytes: 536870912,
+      selection: { z: 2, z_stop: 12, y: 10, x: 5, height: 40, width: 60, t: 1, c: 0, level: 0 } };
+    mocks.request.mockImplementation(async method => method === "research_submit" ? { id } : { job: { id } });
+    await expect(call("execute", operation, request)).rejects.toThrow(/explicit/);
+    for (const extra of [{ path: "/untrusted" }, { model_id: "spotiflow-general" }, { working_bytes: 0 },
+      { threshold: 0 }, { selection: { ...request.selection, z_stop: 35, height: 256, width: 256 } }]) {
+      await expect(call("execute", operation, { ...request, ...extra }, { request_key })).rejects.toThrow();
+    }
+    expect(mocks.request.mock.calls.filter(([method]) => method === "research_submit")).toHaveLength(0);
+    await expect(call("execute", operation, request, { request_key })).resolves.toEqual({ job: { id } });
+    expect(mocks.request).toHaveBeenCalledWith("research_submit", { project, request, operation, request_key });
+    expect(mocks.request).toHaveBeenCalledWith("research_run", { project, job_id: id }, 0);
+  });
+
   it("runs a manual OrganoidTracker preview and adopts only the current exact source and crop", async () => {
     const project = path.join(root, "Positions.loci-study");
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
@@ -1738,6 +1919,31 @@ describe("native research bridge", () => {
     await expect(call("open")).rejects.toThrow("active study operation");
     closeFolder({ canceled: true });
     expect(await picking).toBeNull();
+
+    // Exporting immediately after reopening can overlap the first tile and view save.
+    mocks.request.mockResolvedValueOnce(pngSnapshot);
+    let closeExport!: (result: unknown) => void;
+    const exportOpened = new Promise<void>(opened => {
+      mocks.save.mockImplementationOnce(() => new Promise(resolve => {
+        closeExport = resolve;
+        opened();
+      }));
+    });
+    const exporting = call("cytassist-region-export", {
+      id: "sec-1", source_id: sourceId, source_sha256: sha, feature_id: "Gad1",
+      annotation_id: "f".repeat(32), annotation_revision: 1,
+      region_sha256: "c".repeat(64), count_sha256: "d".repeat(64),
+    });
+    await exportOpened;
+    await call("execute", "viewer_tile", read);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_execute", { project, operation: "viewer_tile", request: read }, 0);
+    await call("execute", "save_source_view", viewRequest);
+    await expect(call("execute", "save_source_view", { ...viewRequest, source_sha256: "b".repeat(64) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "viewer_tile", { source_id: "c".repeat(32) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "classical_run", read)).rejects.toThrow("finish opening");
+    await expect(call("open")).rejects.toThrow("active study operation");
+    closeExport({ canceled: true });
+    expect(await exporting).toBeNull();
 
     // Cancel at H5 matrix dialog returns null cleanly.
     mocks.request.mockResolvedValueOnce(pngSnapshot);
@@ -2362,6 +2568,32 @@ describe("native research bridge", () => {
     expect(worker).not.toHaveBeenCalled();
   });
 
+  it("exports working layers only to the native picker destination and binds the receipt to the exact result", async () => {
+    const project = path.join(root, "Study.loci-study");
+    const destination = path.join(root, "Images");
+    const id = "a".repeat(32);
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    mocks.request.mockClear(); mocks.save.mockClear();
+    const run = (...args: unknown[]) => call("export-working-layers", id, sha, ...args);
+    await expect(run(destination)).rejects.toThrow(/exact saved/);
+    await expect(call("export-working-layers", id, "stale")).rejects.toThrow(/exact saved/);
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    expect(await run()).toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    const receipt = { result_id: id, revision_hash: sha, manifest_sha256: sha, destination,
+      files: ["raw.ome.tif", "image.ome.tif", "methods.md"].map(name => ({ name })) };
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce(receipt);
+    expect(await run()).toEqual({ layerCount: 2, manifestSha256: sha });
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_export_working_layers",
+      { project, result_id: id, revision_hash: sha, destination }, 0);
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ ...receipt, result_id: "b".repeat(32) });
+    await expect(run()).rejects.toThrow(/invalid layer export receipt/);
+  });
+
   it("exports the exact correction receipt through a trusted native destination and returns only bounded fields", async () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Effect.loci-study") });
     await call("create"); mocks.request.mockClear();
@@ -2383,6 +2615,29 @@ describe("native research bridge", () => {
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.request).not.toHaveBeenCalled();
     mocks.save.mockResolvedValueOnce({ canceled: true });
     expect(await call("export-correction-effect", sha)).toBeNull(); expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["export-correction-effect", sha],
+    ["export-paired-comparison", { table_id: "a".repeat(32), report_hash: sha, comparison_sha256: "b".repeat(64) }],
+    ["export-cell-population", { table_id: "a".repeat(32), report_hash: sha,
+      population_id: "b".repeat(32), population_sha256: "b".repeat(64) }],
+  ] as const)("permits only pending view saves while %s reserves the study", async (route, binding) => {
+    const project = path.join(root, "Report.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    let cancel!: () => void;
+    mocks.save.mockReturnValueOnce(new Promise(resolve => { cancel = () => resolve({ canceled: true }); }));
+    const pending = call(route, binding);
+    const view = { source_id: "b".repeat(32), source_sha256: sha, expected_revision: 4, state: {} };
+    mocks.request.mockResolvedValueOnce({ revision: 5 });
+    await expect(call("execute", "save_source_view", view)).resolves.toEqual({ revision: 5 });
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project, operation: "save_source_view", request: view });
+    await expect(call("execute", "viewer_defaults", { source_id: view.source_id })).rejects.toThrow("finish opening");
+    await expect(call("execute", "run_recipe", { source_id: view.source_id })).rejects.toThrow("finish opening");
+    await expect(call("open")).rejects.toThrow("active study operation");
+    cancel();
+    await expect(pending).resolves.toBeNull();
   });
 
   it("pins the correction report picker to its study and rejects mismatched engine export identities", async () => {
@@ -2490,16 +2745,17 @@ describe("native research bridge", () => {
     expect(mocks.message.mock.calls[1][0]).toMatchObject({ defaultId: 0, cancelId: 0, detail: expect.stringContaining(sha) });
   });
 
-  it("routes method and annotation publication through exact durable jobs", async () => {
+  it("routes method, remeasurement and annotation publication through exact durable jobs", async () => {
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Methods.loci-study") }); await call("create");
     mocks.request.mockClear();
     mocks.request.mockImplementation(async (method: string) => method === "research_submit" ? { id: "c".repeat(32) } : { result: {} });
-    for (const operation of ["method_run", "annotation_reference_run", "annotation_evaluation_run"]) {
-      const request = { result_id: "b".repeat(32), revision_hash: sha };
+    for (const operation of ["method_run", "annotation_reference_run", "annotation_evaluation_run", "remeasure_labels"]) {
+      const request = { result_id: "b".repeat(32), revision_hash: sha,
+        ...(operation === "remeasure_labels" && { measurement_channels: [0, 2] }) };
       await call("execute", operation, request);
       expect(mocks.request).toHaveBeenCalledWith("research_submit", expect.objectContaining({ operation, request }));
     }
-    expect(mocks.request.mock.calls.filter(([method]) => method === "research_run")).toHaveLength(3);
+    expect(mocks.request.mock.calls.filter(([method]) => method === "research_run")).toHaveLength(4);
     expect(mocks.request.mock.calls.some(([method]) => method === "research_execute")).toBe(false);
   });
 
@@ -2877,9 +3133,52 @@ describe("native research bridge", () => {
     expect(events).toEqual([...sources.map((source) => `preflight:${source.id}`), "submit-all"]);
   });
 
+  it("holds the study once while opening a saved comparison and releases it on failure", async () => {
+    const project = path.join(root, "Brain.loci-study");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const index = { project_id: "3".repeat(32), title: "Study",
+      items: [{ target: "aaaaaabc-1", content_sha256: sha, created_at: "2026-01-01T00:00:00Z" }] };
+    let fail!: (error: Error) => void;
+    mocks.request.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const pending = bridge.openComparison(index, sha);
+    expect(mocks.request).toHaveBeenLastCalledWith("research_boundary_get", {
+      project, project_id: index.project_id, content_sha256: sha,
+    }, 0);
+    await expect(bridge.openComparison(index, sha)).rejects.toThrow("Finish the current study operation");
+    fail(new Error("Missing field"));
+    await expect(pending).rejects.toThrow("Missing field");
+    await expect(bridge.withBoundaryStudy(async current => current)).resolves.toBe(project);
+  });
+
+  it("asks about embedded molecular images before choosing a portable destination", async () => {
+    const project = path.join(root, "Brain.loci-study");
+    const destination = path.join(root, "Fields.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
+    await call("create");
+    const index = { project_id: "3".repeat(32), title: "Study",
+      items: [{ target: "aaaaaabc-1", content_sha256: "d".repeat(64), created_at: "2026-01-01T00:00:00Z" }] };
+    mocks.request.mockResolvedValueOnce(index);
+    mocks.message.mockResolvedValueOnce({ response: 0 });
+    mocks.save.mockClear();
+    await expect(call("export-study")).resolves.toBeNull();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.request).toHaveBeenLastCalledWith("research_boundary_list", { project }, 0);
+    expect(mocks.message).toHaveBeenLastCalledWith(expect.objectContaining({ defaultId: 0, cancelId: 0,
+      title: "Include saved molecular fields?", buttons: ["Cancel", "Include saved fields"],
+      detail: expect.stringMatching(/saved images, masks, detections, counts, coordinates, cell IDs and notes.*Whole Xenium and Visium HD sections and assistant permissions stay on this computer/) }));
+    mocks.request.mockResolvedValueOnce(index);
+    mocks.message.mockResolvedValueOnce({ response: 1 });
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await call("export-study");
+    expect(mocks.request).toHaveBeenLastCalledWith("research_project_export",
+      { project, destination, include_boundary_fields: true }, 0);
+  });
+
   it("includes CytAssist originals only after an explicit choice and destination", async () => {
     const project = path.join(root, "Sections.loci-study");
     const destination = path.join(root, "Portable.zip");
+    vi.spyOn(bridge, "savedComparisons").mockResolvedValue({ project_id: "3".repeat(32), title: "Study", items: [] });
     mocks.save.mockResolvedValueOnce({ canceled: false, filePath: project });
     await call("create");
     await expect(call("export-study", "true")).rejects.toThrow("Invalid original inclusion choice");
@@ -3283,9 +3582,17 @@ describe("native research bridge", () => {
         return { source_id: request.source_id, source_sha256: request.source_sha256 };
       throw new Error(`Unexpected engine call: ${method}`);
     });
-    mocks.save.mockResolvedValueOnce({ canceled: true });
-
-    await expect(call("export-volume-figure", request)).resolves.toBeNull();
+    let cancel!: () => void;
+    mocks.save.mockImplementationOnce(() => new Promise(resolve => { cancel = () => resolve({ canceled: true }); }));
+    const saving = call("export-volume-figure", request);
+    await vi.waitFor(() => expect(cancel).toBeTypeOf("function"));
+    const view = { source_id: request.source_id, source_sha256: request.source_sha256, expected_revision: 3, state: {} };
+    mocks.request.mockResolvedValueOnce({ revision: 4 });
+    await expect(call("execute", "save_source_view", view)).resolves.toEqual({ revision: 4 });
+    await expect(call("execute", "save_source_view", { ...view, source_sha256: "1".repeat(64) })).rejects.toThrow("finish opening");
+    await expect(call("new-session")).rejects.toThrow(/active study operation/);
+    cancel();
+    await expect(saving).resolves.toBeNull();
 
     expect(mocks.request.mock.calls.filter(([, params]) =>
       params.operation === "verify_source")).toHaveLength(0);
@@ -3325,12 +3632,25 @@ describe("native research bridge", () => {
     mocks.save.mockImplementationOnce(() => new Promise((resolve) => { closePicker = resolve; }));
     const pending = call("export-statistics-figure", request);
     await vi.waitFor(() => expect(closePicker).toBeTypeOf("function"));
+    const view = { source_id: request.source_id, source_sha256: request.source_sha256, expected_revision: 2, state: {} };
+    mocks.request.mockResolvedValueOnce({ revision: 3 });
+    await expect(call("execute", "save_source_view", view)).resolves.toEqual({ revision: 3 });
+    expect(mocks.request).toHaveBeenCalledWith("research_execute", { project: path.join(root, "Study.loci-study"), operation: "save_source_view", request: view });
+    await expect(call("execute", "save_source_view", { ...view, source_id: "1".repeat(32) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "save_source_view", { ...view, source_sha256: "1".repeat(64) })).rejects.toThrow("finish opening");
+    await expect(call("execute", "run_recipe", { source_id: request.source_id })).rejects.toThrow("finish opening");
     await expect(call("new-session")).rejects.toThrow(/active study operation/);
     closePicker({ canceled: false, filePath: destination });
     await expect(pending).resolves.toEqual(receipt);
     expect(mocks.request.mock.calls.filter(([method, params]) => method === "research_execute" && params.operation === "population_query")).toHaveLength(2);
     expect(mocks.request).toHaveBeenCalledWith("research_statistics_figure_export", expect.objectContaining({ request, destination, application_version: "0.1.0" }), 0);
     await expect(call("export-statistics-figure", { ...request, membership_sha256: "9".repeat(64) })).rejects.toThrow(/changed/);
+    let cancelOpen!: () => void;
+    mocks.open.mockImplementationOnce(() => new Promise(resolve => { cancelOpen = () => resolve({ canceled: true, filePaths: [] }); }));
+    const opening = call("open");
+    await expect(call("execute", "save_source_view", view)).rejects.toThrow("finish opening");
+    cancelOpen();
+    await opening;
   });
 
   it("rejects a volume figure when the post-picker source verification is stale", async () => {
@@ -3417,6 +3737,192 @@ describe("native research bridge", () => {
       Array.isArray(params.artifacts) && params.artifacts.length === 2)).toBe(true);
   });
 
+  const lifScan = {
+    schema: "loci.lif-emission/v1", source_sha256: sha, width: 4, height: 3,
+    display_max: 7, bit_depth: 16, roi: [0, 0, 4, 3],
+    bands: [420, 430].map(start_nm => ({ start_nm, end_nm: start_nm + 20, minimum: 0,
+      maximum: 7, at_ceiling: 0, sum: 12, preview: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==" })),
+  };
+  const lifValues = { ...lifScan, bands: lifScan.bands.map(({ preview: _, ...rest }) => rest) };
+  const selectLif = () => mocks.open.mockResolvedValueOnce({
+    canceled: false, filePaths: [path.join(root, "field.LIF")],
+  });
+
+  it("binds maps to the current spectral preview and its native save dialog", async () => {
+    selectLif();
+    const scan = { ...lifScan, bands: [...lifScan.bands, { ...lifScan.bands[0], start_nm: 440, end_nm: 460 }] };
+    mocks.request.mockResolvedValueOnce({ scan });
+    const { preview_id } = await call("open-images", "files") as { preview_id: string };
+    const areas = { A: [0,0,1,1], B: [1,0,1,1], background: [2,0,1,1], sample: scan.roi };
+    const request = { preview_id, areas };
+    const result_sha256 = "b".repeat(64), archive_sha256 = "a".repeat(64);
+    const save = { ...request, result_sha256 };
+    const png = scan.bands[0].preview;
+    const fit = { areas, source_sha256: sha, result_sha256, sample_pixels: 12, omitted: 0,
+      condition: 1.8, rms: 1, mean_peaks: [1,2], peak_max: 3, rms_max: 1, observed: [-1,2,4],
+      fitted: [0,1,3], band_rms: [1,1,1], maps: { mix: png, A: png, B: png, error: png } };
+    for (const changes of [{ source: "wrong" }, { preview_id: "expired" }, { areas: { ...areas, B: [2,2,2,2] } },
+      { destination: "file" }, { result_sha256 }])
+      await expect(call("unmix-lif", { ...request, ...changes })).rejects.toThrow("current Leica");
+    await expect(call("export-lif-maps", save)).rejects.toThrow("current Leica");
+    expect(mocks.save).not.toHaveBeenCalled();
+    for (const changes of [{ source_sha256: "0".repeat(64) }, { fitted: [1,2] }, { rms: NaN },
+      { areas: { ...areas, B: areas.A } }, { sample_pixels: 13 }, { condition: 11 },
+      { path: root }, { maps: { ...fit.maps, error: "file:///source" } }]) {
+      mocks.request.mockResolvedValueOnce({ ...fit, ...changes });
+      await expect(call("unmix-lif", request)).rejects.toThrow("verify");
+    }
+    mocks.request.mockResolvedValueOnce(fit);
+    await expect(call("unmix-lif", request)).resolves.toEqual(fit);
+    const params = { source: path.join(root, "field.LIF"), expected_sha256: sha, areas };
+    expect(mocks.request).toHaveBeenLastCalledWith("research_lif_unmix", params, 0);
+    await expect(call("export-lif-maps", { ...save, result_sha256: "0".repeat(64) })).rejects.toThrow();
+    mocks.save.mockResolvedValueOnce({ canceled: true });
+    await expect(call("export-lif-maps", save)).resolves.toBeNull();
+    const destination = path.join(root, "maps.zip");
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    mocks.request.mockResolvedValueOnce({ archive_sha256, result_sha256 });
+    await expect(call("export-lif-maps", save)).resolves.toEqual({ archive_sha256 });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_lif_unmix_export",
+      { ...params, destination, result_sha256 }, 0);
+    mocks.save.mockImplementationOnce(async () => {
+      await call("close-lif-preview", preview_id);
+      return { canceled: false, filePath: destination };
+    });
+    await expect(call("export-lif-maps", save)).rejects.toThrow("changed");
+    expect(mocks.request.mock.calls.filter(([m]) => m === "research_lif_unmix_export")).toHaveLength(1);
+    await expect(call("unmix-lif", request)).rejects.toThrow("current Leica");
+  });
+
+  it("opens one emission scan from home without a study, reader dialog or conversion grant", async () => {
+    selectLif();
+    mocks.request.mockResolvedValueOnce({ scan: lifScan });
+    const result = await call("open-images", "files") as { preview_id: string };
+    expect(result).toEqual({ preview_id: expect.any(String), source_name: "field.LIF", scan: lifScan });
+    expect(JSON.stringify(result)).not.toContain(root);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_lif_spectrum", {
+      source: path.join(root, "field.LIF"), roi: null, expected_sha256: null,
+    }, 0);
+    const valid = { preview_id: result.preview_id, roi: [1, 0, 2, 2] };
+    for (const invalid of [{ ...valid, source: "other" }, { ...valid, preview_id: "wrong" },
+      { ...valid, roi: [0, 2, 2, 2] }, { ...valid, roi: [1, 1, true, 1] }, { ...valid, roi: [0.5, 0, 1, 1] }]) {
+      await expect(call("measure-lif-region", invalid)).rejects.toThrow("region");
+    }
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    mocks.request.mockResolvedValueOnce({ scan: { ...lifValues, roi: valid.roi } });
+    await expect(call("measure-lif-region", valid)).resolves.toEqual({ ...lifValues, roi: valid.roi });
+    expect(mocks.request).toHaveBeenLastCalledWith("research_lif_spectrum", {
+      source: path.join(root, "field.LIF"), roi: valid.roi, expected_sha256: sha,
+    }, 0);
+    await call("close-lif-preview", result.preview_id);
+    await expect(call("measure-lif-region", valid)).rejects.toThrow("region");
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+  });
+
+  const directory = {
+    format: "CZI", size_bytes: 1000000, identity: "7".repeat(64),
+    series: [0, 1].map(index => ({ index, field: index, tile: null, width: 2, height: 1,
+      depth: 3, frames: 2, channels: 1, dtype: "uint16", spacing_um: [.4, .5, null], interval_s: null })),
+  };
+
+  it("browses a dropped CZI without a study, then registers exactly the chosen series", async () => {
+    const source = path.join(root, "scope.czi");
+    await fs.writeFile(source, "fixture");
+    const [, control, viewer] = mocks.clients;
+    control.request.mockResolvedValueOnce(directory);
+    const grant = await call("open-dropped", [source]) as { acquisition_id: string };
+    expect(JSON.stringify(grant)).not.toContain(root);
+    expect(grant).not.toHaveProperty("identity");
+    expect(control.request).toHaveBeenCalledExactlyOnceWith("research_acquisition", { source }, 0);
+    const selected = { acquisition_id: grant.acquisition_id, series: 1 };
+    const req = { ...selected, z: 2, t: 1, c: 0, thumbnail: false };
+    for (const changes of [{ z: 3 }, { t: -1 }, { c: false }, { series: .5 }, { source }])
+      await expect(call("acquisition-preview", { ...req, ...changes })).rejects.toThrow();
+    const preview = { series: 1, z: 2, c: 0, t: 1, step: 1, width: 2, height: 1, samples: "AQACAA==" };
+    control.request.mockResolvedValueOnce({ ...preview, z: 1 });
+    await expect(call("acquisition-preview", req)).rejects.toThrow("verify");
+    control.request.mockResolvedValueOnce({ ...preview, extra: root });
+    await expect(call("acquisition-preview", req)).resolves.toEqual(preview);
+    expect(control.request).toHaveBeenLastCalledWith("research_acquisition_preview", {
+      source, identity: directory.identity, z: 2, c: 0, t: 1, thumbnail: false, series: 1,
+    });
+    const detail = { x: 0, y: 0 };
+    for (const invalid of [null, { x: 1, y: 0 }, { x: 0, y: false }, { ...detail, source }])
+      await expect(call("acquisition-preview", { ...req, detail: invalid })).rejects.toThrow("detail");
+    await expect(call("acquisition-preview", { ...req, detail, thumbnail: true })).rejects.toThrow("detail");
+    control.request.mockResolvedValueOnce(preview);
+    await expect(call("acquisition-preview", { ...req, detail })).rejects.toThrow("verify");
+    control.request.mockResolvedValueOnce({ ...preview, detail: { ...detail, extra: root } });
+    await expect(call("acquisition-preview", { ...req, detail })).resolves.toEqual({ ...preview, detail });
+    expect(control.request).toHaveBeenLastCalledWith("research_acquisition_preview", {
+      source, identity: directory.identity, z: 2, c: 0, t: 1, thumbnail: false, series: 1, detail,
+    });
+    expect(viewer.request).not.toHaveBeenCalled();
+    await expect(call("open-acquisition", { ...selected, source })).rejects.toThrow();
+    control.request.mockResolvedValueOnce(directory);
+    const receipt = volumeImportReceipt("scope.czi");
+    receipt.snapshot.sources[0].metadata = { format: "CZI", selected_series: 1 };
+    viewer.request.mockResolvedValueOnce(receipt);
+    await expect(call("open-acquisition", selected)).resolves.toEqual(receipt);
+    expect(viewer.request).toHaveBeenCalledExactlyOnceWith("research_import", expect.objectContaining({
+      paths: [source], relative_paths: ["scope.czi"], kind: "files", include_import_receipt: true,
+      acquisition: { identity: directory.identity, series: 1 },
+    }), 0);
+    await expect(call("acquisition-preview", req)).rejects.toThrow();
+  });
+
+  it("rejects an altered or closed acquisition before an import", async () => {
+    selectLif();
+    const [, control, viewer] = mocks.clients;
+    control.request.mockResolvedValueOnce({ scan: null }).mockResolvedValueOnce({ ...directory, format: "LIF" });
+    const grant = await call("open-images", "files") as { acquisition_id: string };
+    const selected = { acquisition_id: grant.acquisition_id, series: 0 };
+    control.request.mockResolvedValueOnce({ ...directory, identity: "8".repeat(64) });
+    await expect(call("open-acquisition", selected)).rejects.toThrow("changed");
+    await call("close-acquisition", grant.acquisition_id);
+    await expect(call("open-acquisition", selected)).rejects.toThrow();
+    expect(control.request).toHaveBeenCalledTimes(3);
+    expect(viewer.request).not.toHaveBeenCalled();
+  });
+
+  it("rejects an ambiguous mixed file pick before importing anything or creating a study", async () => {
+    mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: ["cells.tif", "sample.lif"] });
+    await expect(call("open-images", "files")).rejects.toThrow("one Leica");
+    expect(mocks.request).not.toHaveBeenCalled();
+    selectLif();
+    mocks.request.mockResolvedValueOnce({ scan: null });
+    await expect(call("open-images", "files")).rejects.toThrow("Convert vendor images");
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("isolates spectral access from conversion, rebinding and changed reader responses", async () => {
+    const old = await createAndInspect();
+    selectLif();
+    mocks.request.mockResolvedValueOnce({ scan: lifScan });
+    const result = await call("vendor-inspect") as { preview_id: string };
+    expect(result).toMatchObject({ source_name: "field.LIF", scan: lifScan });
+    for (const grant_id of [result.preview_id, old.grant_id])
+      await expect(call("vendor-convert", { grant_id })).rejects.toThrow("Inspect");
+    const selection = { preview_id: result.preview_id, roi: [0, 0, 4, 3] };
+    for (const bad of [{ source_sha256: "b".repeat(64) }, { roi: [1, 1, 2, 2] },
+      { original_path: "not-for-renderer" }, { bit_depth: 12 }, { bands: [] },
+      { bands: lifScan.bands.map(b => ({ ...b, preview: "file:///other" })) },
+      { bands: lifValues.bands.map(b => ({ ...b, sum: 1000 })) }]) {
+      mocks.request.mockResolvedValueOnce({ scan: { ...lifValues, ...bad } });
+      await expect(call("measure-lif-region", selection)).rejects.toThrow("verify");
+    }
+    mocks.open.mockResolvedValueOnce({ canceled: true });
+    expect(await call("vendor-inspect")).toBeNull();
+    await expect(call("measure-lif-region", selection)).rejects.toThrow("region");
+    selectLif();
+    for (const file of ["reader.jar", "java"])
+      mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [path.join(root, file)] });
+    mocks.request.mockResolvedValueOnce({ scan: null });
+    await expect(call("vendor-inspect")).resolves.toMatchObject({ source_name: "field.LIF", grant_id: expect.any(String) });
+  });
+
   it("rejects invented and stale grants and preserves cancellation", async () => {
     await expect(call("vendor-convert", { grant_id: "forged" })).rejects.toThrow("Create or open");
     const grant = await createAndInspect();
@@ -3436,6 +3942,66 @@ describe("native research bridge", () => {
     await expect(call("vendor-inspect")).rejects.toThrow("Untrusted sender");
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it.each(["research_instrument_export", "research_share_instrument", "research_share_plate_assay"])(
+    "keeps navigation available during %s and still locks the study", async operation => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: path.join(root, "Data.loci-study") });
+    await call("create");
+    const snapshot = { project: { project_id: "c".repeat(32) }, sources: [], results: [] };
+    let finish!: () => void;
+    const pending = new Promise<void>(done => { finish = done; });
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === operation) { await pending; return { sha256: sha }; }
+      if (method === "research_navigation_snapshot") return snapshot;
+      throw new Error(method);
+    });
+    const first = bridge.getViewSnapshot();
+    const report = operation !== "research_instrument_export"
+      ? bridge.shareInstrument(snapshot.project.project_id, { sha256: sha, revision: 1, view_sha256: sha,
+          ...(operation === "research_share_plate_assay" ? { scope: "plate-assay" } as const : {}) },
+        new Date().toISOString(), path.join(root, "Access"))
+      : bridge.instrumentComparison(snapshot.project.project_id, { sha256: sha, revision: 1 },
+        { destination: path.join(root, "readings.zip"), view_sha256: sha });
+    try {
+      await expect(first).resolves.toEqual(snapshot);
+      await expect(bridge.getViewSnapshot()).resolves.toEqual(snapshot);
+      await expect(call("save-as")).rejects.toThrow("Finish or cancel");
+      await expect(bridge.withBoundaryStudy(async () => {})).rejects.toThrow("Finish the current");
+    } finally { finish(); await report; }
+    await expect(bridge.withBoundaryStudy(async () => {
+      await expect(bridge.getViewSnapshot()).rejects.toThrow("Wait for the study");
+    })).resolves.toBeUndefined();
+  });
+
+  it("adopts an image-free recovery study only after a verified first run", async () => {
+    const project_id = "c".repeat(32), sha256 = "d".repeat(64);
+    const view = { reading: 0, compare: null, cursor: null, window: null };
+    const command = { action: "add" as const, sha256, paths: [path.join(root, "spectra.tsv")], view };
+    const project = { project_id, title: "spectra" };
+    const receipt = { revision: 1, sha256, view };
+    let fail = true;
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "research_instrument_create") {
+        expect(params).toEqual({ path: expect.any(String), title: "spectra", sha256, paths: command.paths, view });
+        if (fail) throw new Error("The export has changed.");
+        await createEngineStudy(params.path as string);
+        return { project_id, receipt };
+      }
+      if (method === "research_navigation_snapshot") return { project };
+      if (method === "research_instrument_list") return { runs: [receipt] };
+      throw new Error(method);
+    });
+    expect(await bridge.instrumentCatalog()).toEqual({ project: null, runs: [] });
+    await expect(bridge.saveInstrument(null, command, () => {})).rejects.toThrow("changed");
+    expect(bridge.getViewDocumentIdentity()).toBeNull();
+    expect(await call("session-state")).toEqual({ status: "empty" });
+    fail = false;
+    const result = await bridge.saveInstrument(null, command, () => {});
+    expect(result).toEqual({ receipt, created: { ...project, saved: false } });
+    expect(await bridge.instrumentCatalog()).toEqual({ project: { ...project, saved: false }, runs: [receipt] });
+    expect(await call("session-state")).toMatchObject({ status: "ready", saved: false });
+    await expect(bridge.saveInstrument(null, command, () => {})).rejects.toThrow("changed");
   });
 
   it("creates a fixed offline example without renderer path authority", async () => {
@@ -3588,11 +4154,21 @@ describe("native research bridge", () => {
     await fs.mkdir(store, { recursive: true });
     await fs.writeFile(history, JSON.stringify({ imageOpen: path.join(root, "unmounted") }));
     mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [store] });
-    await call("open-images", "ome_zarr");
+    const [, control, viewer] = mocks.clients;
+    const receipt = volumeImportReceipt("stack.ome.zarr");
+    viewer.request.mockResolvedValueOnce(receipt);
+    await expect(call("open-images", "ome_zarr")).resolves.toEqual(receipt.snapshot);
     expect(mocks.open.mock.lastCall?.[0]).not.toHaveProperty("defaultPath");
-    expect(mocks.request).toHaveBeenLastCalledWith("research_import", expect.objectContaining({
-      paths: [store], kind: "ome_zarr",
+    expect(viewer.request).toHaveBeenLastCalledWith("research_import", expect.objectContaining({
+      paths: [store], kind: "ome_zarr", include_import_receipt: true,
     }), 0);
+    expect(control.request).not.toHaveBeenCalledWith("research_import", expect.anything(), 0);
+    const [{ id: source_id, sha256: source_sha256 }] = receipt.imported_sources;
+    const request = { source_id };
+    viewer.request.mockResolvedValueOnce({ source_id, source_sha256 });
+    await call("execute", "viewer_defaults", request);
+    expect(viewer.request).toHaveBeenLastCalledWith("research_execute",
+      expect.objectContaining({ operation: "viewer_defaults", request }));
     expect(JSON.parse(await fs.readFile(history, "utf8"))).toEqual({
       imageOpen: await fs.realpath(path.dirname(store)),
     });
@@ -3795,7 +4371,7 @@ describe("native research bridge", () => {
     expect(viewer.request).toHaveBeenCalledOnce();
   });
 
-  it("cancels queued and active reads without aborting a durable direct import or letting jobs start", async () => {
+  it.each(["2D", "3D"])("cancels reads without aborting a durable %s import or letting jobs start", async mode => {
     const selected = path.join(root, "stack.zarr");
     const receipt = volumeImportReceipt("stack.zarr");
     await fs.mkdir(selected);
@@ -3811,7 +4387,7 @@ describe("native research bridge", () => {
     await vi.waitFor(() => expect(finishRead).toBeTypeOf("function"));
     const queued = expect(call("execute", "viewer_volume", read)).rejects.toThrow("View cancelled");
     mocks.open.mockResolvedValueOnce({ canceled: false, filePaths: [selected] });
-    const opening = call("open-volume-image");
+    const opening = mode === "2D" ? call("open-images", "ome_zarr") : call("open-volume-image");
     await vi.waitFor(() => expect(finishImport).toBeTypeOf("function"));
     expect(viewer.request.mock.calls.map(([method]) => method)).toEqual(["research_execute", "research_import"]);
     await Promise.all([queued, expect(call("new-session")).rejects.toThrow("active study operation"),
@@ -3828,7 +4404,7 @@ describe("native research bridge", () => {
     expect(viewer.dispose).not.toHaveBeenCalled();
     finishRead({});
     finishImport(receipt);
-    await expect(opening).resolves.toEqual(receipt);
+    await expect(opening).resolves.toEqual(mode === "2D" ? receipt.snapshot : receipt);
     await closing;
     expect(viewer.dispose).toHaveBeenCalledOnce();
   });
@@ -5987,6 +6563,36 @@ describe("native research bridge", () => {
     mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
     mocks.request.mockResolvedValueOnce({...receipt, comparison_sha256: "f".repeat(64)});
     await expect(call("export-paired-comparison", request)).rejects.toThrow();
+  });
+
+  it("restricts paired figures to the SVG picker and the bound worker receipt", async () => {
+    const study = path.join(root, "Pairs.loci-study");
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: study});
+    await call("create");
+    mocks.request.mockClear();
+    mocks.save.mockClear();
+    const binding = {table_id: "a".repeat(32), report_hash: "a".repeat(64), comparison_sha256: "b".repeat(64)};
+    const request = {...binding, format: "svg"};
+    const destination = path.join(root, "comparison.svg");
+    const exportFigure = (value: unknown) => call("export-paired-comparison", value);
+    for (const extra of [{destination}, {svg: "<svg/>"}, {format: "png"}, {format: undefined}]) {
+      await expect(exportFigure({...request, ...extra})).rejects.toThrow();
+    }
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({canceled: true});
+    await expect(exportFigure(request)).resolves.toBeNull();
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Export paired figure", filters: [{name: "Editable paired figure", extensions: ["svg"]}],
+    }));
+    const receipt = {...request, basename: path.basename(destination), sha256: "d".repeat(64)};
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
+    mocks.request.mockResolvedValueOnce(receipt);
+    await expect(exportFigure(request)).resolves.toEqual(receipt);
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith("research_observation_contrast_export", {project: study, request, destination}, 0);
+    mocks.save.mockResolvedValueOnce({canceled: false, filePath: destination});
+    mocks.request.mockResolvedValueOnce({...binding, basename: receipt.basename, sha256: receipt.sha256});
+    await expect(exportFigure(request)).rejects.toThrow();
   });
 
   it("exports an exact cell population only through the native destination picker", async () => {

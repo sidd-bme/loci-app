@@ -12,7 +12,17 @@
 .transect-class-summaries strong { display: block; margin-bottom: 4px; }
 .transects-summary > button { width: 100%; justify-content: center; }
 
-.source-annotations .annotation-tools-icons button { flex: 0 0 32px; min-width: 32px; padding: 6px; }
+.source-annotations .annotation-tools-icons button { flex: 0 0 32px; min-width: 32px; min-height: 32px; padding: 6px; }
+.source-annotations .annotation-tools button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--accent-wash);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--mineral);
+}
+.source-annotations .annotation-tools button[aria-pressed="true"]:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 19%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 
 .annotation-draft-binding { color: var(--ink-muted); font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 

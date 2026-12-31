@@ -7,7 +7,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 import { researchSourceButtonSelector, reopenStudyFromEmptyState } from "./public-hardening-qa-helpers.mjs";
-import { savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
+import { correctionDraftPointCount, savedStudyLabel, selectResultSection, fileMenuAction, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 import { verifyResearchBatchExports } from "./research-batch-qa-helpers.mjs";
 
 // Core image-first regression. The learned model has its own pinned full-array
@@ -190,10 +190,16 @@ async function changedFrom(parent, label) {
   await assertNavigationOutsideImage();
   return next;
 }
+async function openStudyBundles(page) {
+  await selectWorkbenchTool(page, "Study", "Summary");
+  const summary = page.getByText("Reviewed result bundles", { exact: true });
+  if (!(await summary.evaluate(item => item.closest("details").open))) await summary.click();
+}
+
 async function reviewAndExport(result, destination) {
   await selectResult(result.id); await selectWorkbenchTool(page, "Info");
   if (!(await snapshot()).results.find((r) => r.id === result.id)?.review) {
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   }
   await until(snapshot, (s) => s.results.find((r) => r.id === result.id)?.review?.disposition === "reviewed", "exact review");
@@ -216,9 +222,7 @@ async function imagePoint(u, v, click = true) {
   let priorPoints;
   if (click) {
     await correctionInputReady();
-    const pointStatus = await page.locator('.research-correction').getByText(/\b\d+\s+drawn points$/).textContent();
-    priorPoints = Number(pointStatus?.match(/\b(\d+)\s+drawn points$/)?.[1]);
-    assert.ok(Number.isSafeInteger(priorPoints), "The exact correction draft must report its point count");
+    priorPoints = await correctionDraftPointCount(page);
   }
   const viewport = page.locator('.image-viewport'), b = await viewport.locator("canvas").boundingBox();
   const c = JSON.parse(await viewport.getAttribute('data-camera'));
@@ -230,7 +234,7 @@ async function imagePoint(u, v, click = true) {
     await page.mouse.click(point.x, point.y);
     // Observe the accepted draft before sending another point; never replay a rejected click.
     await page.locator('.research-correction')
-      .getByText(new RegExp(`(?:^|·\\s*)${priorPoints + 1}\\s+drawn points$`)).waitFor();
+      .getByText(new RegExp(`(?:^|\\.\\s+)${priorPoints + 1}\\s+drawn ${priorPoints === 0 ? "point" : "points"}$`)).waitFor();
   }
   return point;
 }
@@ -476,7 +480,7 @@ base=np.load(sys.argv[1],allow_pickle=False); got=np.load(sys.argv[2],allow_pick
   await page.getByRole("button", { name: "Segment image", exact: true }).waitFor();
   await selectWorkbenchTool(page, "Study");
   await selectBatchSources(collection.sources, collection.sources.map(source => source.id));
-  await page.getByRole("button", { name: "Run selected sources sequentially", exact: true }).click();
+  await page.getByRole("button", { name: "Run batch", exact: true }).click();
   const queued = await until(snapshot, (s) => s.jobs.filter((j) => j.request_key.startsWith("loci-batch:")).length === 11, "all batch requests persisted before execution");
   assert.ok(queued.jobs.filter((j) => j.request_key.startsWith("loci-batch:")).some((j) => j.state === "queued"));
   await page.getByRole("button", { name: "Stop batch", exact: true }).click();
@@ -505,12 +509,35 @@ base=np.load(sys.argv[1],allow_pickle=False); got=np.load(sys.argv[2],allow_pick
   await shot("06-durable-batch");
   const exportedResults = batchJobs.map((j) => complete.results.find((r) => r.id === j.result_ids[0]));
   assert.ok(exportedResults.every((r) => r?.object_count === expectedCount));
+  {
+    // All fields have identical pixels. Open a different one directly from the
+    // queue and verify both identities before using the source browser again.
+    const latestBatch = page.getByRole("group", { name: "Latest batch", exact: true });
+    const openResults = latestBatch.getByRole("button", { name: "Open result", exact: true });
+    assert.equal(await openResults.count(), 11);
+    const active = page.getByLabel("Active image", { exact: true });
+    const beforeOpen = await active.textContent();
+    const other = collection.sources.find(s => s.browser_location && !beforeOpen.endsWith(s.name));
+    assert.ok(other);
+    const saved = exportedResults.find(r => r.source_id === other.id);
+    assert.equal(saved.source_sha256, other.sha256);
+    const row = latestBatch.locator(".study-batch-row").filter({ hasText: other.browser_location.relative_path });
+    assert.equal(await row.count(), 1);
+    assert.equal(await row.getByText(`${expectedCount} objects`, { exact: true }).count(), 1);
+    await row.getByRole("button", { name: "Open result", exact: true }).click();
+    await page.locator(`button[data-result-id="${saved.id}"][aria-pressed="true"]`).waitFor();
+    await page.getByRole("region", { name: "Result details", exact: true }).waitFor();
+    await page.locator(".image-viewport[data-result-overlay]").waitFor();
+    assert.ok((await active.textContent()).endsWith(other.name));
+    receipts.batch.opened_from_other_image = { source_id: other.id, result_id: saved.id, revision_hash: saved.revision_hash };
+    await shot("06b-open-batch-result");
+  }
   // Export every exact reviewed item; aggregate/export schema checks are shared
   // with the batch writer's own qualification helper below.
-  for (const result of exportedResults) { await selectResult(result.id); await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click(); await until(snapshot, (s) => s.results.find((r) => r.id === result.id)?.review?.disposition === "reviewed", "review each batch result"); }
+  for (const result of exportedResults) { await selectResult(result.id); await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click(); await until(snapshot, (s) => s.results.find((r) => r.id === result.id)?.review?.disposition === "reviewed", "review each batch result"); }
   receipts.batch.reviewed_result_ids = exportedResults.map((r) => r.id);
-  await selectWorkbenchTool(page, "Study");
-  for (const r of (await snapshot()).results) await page.getByLabel(`Compare ${r.id}`, { exact: true }).setChecked(exportedResults.some((item) => item.id === r.id));
+  await openStudyBundles(page);
+  for (const r of (await snapshot()).results) await page.locator(`input[data-study-result="${r.id}"]`).setChecked(exportedResults.some((item) => item.id === r.id));
   await page.getByLabel("Batch export contents", { exact: true }).selectOption("bundles+summary");
   await fs.mkdir(batchExport); picker.export = batchExport; await installPickers();
   await page.getByRole("button", { name: "Export selected reviewed results", exact: true }).click();
@@ -532,16 +559,16 @@ base=np.load(sys.argv[1],allow_pickle=False); got=np.load(sys.argv[2],allow_pick
   await selectWorkbenchTool(page, "Study");
   await selectBatchSources(formulaOpened.sources, formulaSources.map(source => source.id));
   const beforeIds = new Set(formulaOpened.results.map((r) => r.id));
-  await page.getByRole("button", { name: "Run selected sources sequentially", exact: true }).click();
+  await page.getByRole("button", { name: "Run batch", exact: true }).click();
   const formulaComplete = await until(snapshot, (s) => s.results.filter((r) => !beforeIds.has(r.id)).length === 2 && !s.jobs.some((j) => j.state === 'running'), "two summary source results", 120_000);
   const formulaResults = formulaComplete.results.filter((r) => !beforeIds.has(r.id));
   assert.ok(formulaResults.every((r) => r.object_count === expectedCount));
   for (const r of formulaResults) {
-    await selectResult(r.id); await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+    await selectResult(r.id); await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await until(snapshot, (s) => s.results.find((item) => item.id === r.id)?.review?.disposition === 'reviewed', "review summary source");
   }
-  await selectWorkbenchTool(page, "Study");
-  for (const r of (await snapshot()).results) await page.getByLabel(`Compare ${r.id}`, { exact: true }).setChecked(formulaResults.some((f) => f.id === r.id));
+  await openStudyBundles(page);
+  for (const r of (await snapshot()).results) await page.locator(`input[data-study-result="${r.id}"]`).setChecked(formulaResults.some((f) => f.id === r.id));
   await page.getByLabel("Batch export contents", { exact: true }).selectOption("summary-only");
   await fs.mkdir(summaryExport); picker.export = summaryExport; await installPickers();
   await page.getByRole("button", { name: "Export selected reviewed results", exact: true }).click();

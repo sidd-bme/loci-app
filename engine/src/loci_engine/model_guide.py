@@ -1,9 +1,7 @@
 """Read the installed desktop catalog without opening a study or loading a model."""
 
-import json
-from importlib.resources import files
-
 from .cellpose_backend import CELLPOSE_PACKAGE_VERSION, CELLPOSE_SAM_V2_SPEC, get_cellpose_status
+from .model_discovery import find_models, installed_profiles
 
 CELLPOSE_PUBLISHER_REVISION = "7c61431b5fbb078f3296754bd15d9f51b320f837"
 
@@ -52,8 +50,8 @@ def model_setup_offer(model_id: str, can_request: bool) -> dict:
     }
 
 
-def model_guide(model_id: str | None = None) -> dict:
-    profiles = json.loads(files("loci_engine").joinpath("model_guide.json").read_text("utf-8"))
+def model_guide(model_id: str | None = None, *, allow_checkpoint: bool = False) -> dict:
+    profiles = installed_profiles()
     if model_id is None:
         keys = ("id", "name", "task", "execution", "target", "selection")
         return {
@@ -76,4 +74,12 @@ def model_guide(model_id: str | None = None) -> dict:
     for profile in profiles:
         if profile["id"] == model_id:
             return {"schema": "loci.model-guide-profile/v1", "model": profile}
+    # The CLI accepts IDs copied from a protocol. MCP profile URIs and setup
+    # offers stay profile-only. Never substitute a parent's default checkpoint.
+    if allow_checkpoint and any(
+        variant["id"] == model_id
+        for profile in profiles
+        for variant in profile["selection"]["variants"]
+    ):
+        return find_models(model_id)
     raise ValueError("Unknown Model Zoo profile. Use an exact ID from the Model Zoo catalog.")

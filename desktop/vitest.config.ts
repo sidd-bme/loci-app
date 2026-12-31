@@ -13,9 +13,8 @@ export default defineConfig({
   server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../docs", import.meta.url)),
     fileURLToPath(new URL("../engine/src/loci_engine/workbench_guide.json", import.meta.url))] } },
   test: {
-    // Keep memory-intensive renderer journeys within their existing per-test
-    // budgets on hosted macOS by running test files serially.
-    maxWorkers: workerOverride === undefined ? (process.env.CI ? 1 : 4) : Number(workerOverride),
+    // Hosted macOS provides three CPUs; leave capacity for Vitest coordination.
+    maxWorkers: workerOverride === undefined ? (process.env.CI ? 2 : 4) : Number(workerOverride),
   },
 });
 

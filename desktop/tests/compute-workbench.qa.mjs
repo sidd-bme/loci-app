@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
-import { closeSettings, resolveSettings } from './settings-qa-helpers.mjs';
+import { closeSettings, resolveSettings, selectSettingsTheme } from './settings-qa-helpers.mjs';
 import { selectResultSection, selectWorkbenchTool, setSelectionField } from './workbench-qa-helpers.mjs';
 
 const exec = promisify(execFile);
@@ -118,20 +118,25 @@ async function openJobs() {
   await page.getByRole('region', { name: 'Job center', exact: true }).waitFor();
 }
 async function configure(profile) {
+  assert.ok(['pbs', 'pbspro', 'slurm'].includes(profile.scheduler), 'This journey requires a cluster profile');
   await selectWorkbenchTool(page, 'Remote');
+  await page.getByRole('button', { name: 'Add study connection', exact: true }).click();
+  const editor = page.getByRole('form', { name: 'Study connection' });
+  await editor.getByLabel('Remote scheduler', { exact: true }).selectOption(profile.scheduler);
+  for (const name of ['SSH identity and timeout', 'Existing remote files', 'Scheduler options', 'Job resources'])
+    await editor.getByText(name, { exact: true }).click();
   for (const [label, key] of [
     ['Remote profile alias', 'alias'], ['Known host lookup', 'known_host'], ['Known hosts file', 'known_hosts_file'],
     ['Host key fingerprint', 'host_key_sha256'], ['Remote runtime Python', 'runtime_python'],
     ['Remote project root', 'remote_project_root'], ['Remote output root', 'remote_output_root'],
-    ['Scheduler bin directory', 'scheduler_bin_dir'], ['SSH identity file', 'identity_file'],
-    ['Scheduler queue', 'queue'], ['Scheduler account', 'account'], ['PBS GPU resource', 'pbs_gpu_resource'],
-    ['Connect timeout seconds', 'connect_timeout_seconds'],
-  ]) await page.getByLabel(label, { exact: true }).fill(String(profile[key] ?? ''));
-  await page.getByLabel('Remote scheduler', { exact: true }).selectOption(profile.scheduler);
-  await page.getByLabel('Permitted remote input roots', { exact: true }).fill(profile.remote_input_roots.join('\n'));
+    ['SSH identity file', 'identity_file'], ['Connect timeout seconds', 'connect_timeout_seconds'],
+    ['Scheduler bin directory', 'scheduler_bin_dir'], ['Scheduler queue', 'queue'], ['Scheduler account', 'account'],
+    ...(['pbs', 'pbspro'].includes(profile.scheduler) ? [['PBS GPU resource', 'pbs_gpu_resource']] : []),
+  ]) await editor.getByLabel(label, { exact: true }).fill(String(profile[key] ?? ''));
+  await editor.getByLabel('Permitted remote input roots', { exact: true }).fill(profile.remote_input_roots.join('\n'));
   for (const [label, key] of [['Remote CPUs', 'cpus'], ['Remote memory MiB', 'memory_mb'], ['Remote wall minutes', 'wall_minutes'], ['Remote GPUs', 'gpus']])
-    await page.getByLabel(label, { exact: true }).fill(String(profile.resources[key]));
-  await page.getByRole('button', { name: 'Save cluster profile', exact: true }).click();
+    await editor.getByLabel(label, { exact: true }).fill(String(profile.resources[key]));
+  await editor.getByRole('button', { name: 'Save cluster profile', exact: true }).click();
   await page.getByLabel('Saved remote profile receipt', { exact: true }).waitFor();
   await progress('Checking the remote runtime');
   await page.getByRole('button', { name: 'Check worker readiness', exact: true }).click();
@@ -221,7 +226,7 @@ async function saveGlobalTarget(profile) {
     try {
       for (const theme of ['graphite', 'paper']) {
         await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
-        await settings.getByLabel('Application theme', { exact: true }).selectOption(theme);
+        await selectSettingsTheme(settings, theme);
         await settings.getByRole('tab', { name: 'Compute', exact: true }).click();
         await settings.getByRole('list', { name: 'Saved compute targets' }).getByText(profile.alias, { exact: true }).waitFor();
         const layout = await settings.evaluate(element => ({ width: element.clientWidth, scroll: element.scrollWidth,
@@ -230,7 +235,7 @@ async function saveGlobalTarget(profile) {
         await capture(`01c-global-target-${theme}`, surface.page);
       }
       await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
-      await settings.getByLabel('Application theme', { exact: true }).selectOption('graphite');
+      await selectSettingsTheme(settings, 'graphite');
     } finally {
       await window.evaluate((win, bounds) => win.setBounds(bounds), prior);
       await window.dispose();
@@ -296,7 +301,7 @@ async function reviewRecoveryResult(run, resultId) {
     assert.equal(await page.getByRole('button', { name: 'Export result', exact: true }).isEnabled(), false);
     receipt.unreviewed_export_refused = true;
     await persist();
-    await selectResultSection(page, 'Review');
+    await selectResultSection(page, 'Details');
     await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
   }
   const reviewed = await wait(resultSummary, item => item?.review?.disposition === 'reviewed',
@@ -415,7 +420,9 @@ try {
     ]);
     assert.ok(Math.abs(computeBounds.x - modelBounds.x) <= 1 && Math.abs(computeBounds.width - modelBounds.width) <= 1,
       'Compute choices must align with the surrounding analysis controls');
-    await page.getByRole('button', { name: classical ? 'Run recipe' : `Segment on ${profile.alias}`, exact: true }).click();
+    await page.getByRole('button', { name: classical ? `Run on ${profile.alias}` : `Segment on ${profile.alias}`, exact: true }).click();
+    await control.getByRole('status').filter({ hasText: 'Transferring input and requesting a job' }).waitFor();
+    await capture('02b-requesting-job');
     await progress('Waiting for the one submitted remote identity');
     runs = await wait(readRuns, values => values.length === 1 && values[0].remote_job_id, 'One submitted remote identity', 120000, 500);
   }
@@ -437,7 +444,10 @@ try {
   }
   receipt.request_key = run.request_key; receipt.initial_run = run; await persist();
   console.log(`${kind}: saved remote job ${run.remote_job_id}, request ${run.request_key}, state ${run.state}`);
-  await openJobs(); await capture('03-job-center');
+  await openJobs();
+  const checkJobId = () => page.getByRole('list', { name: 'Remote analysis jobs' }).getByText(run.remote_job_id, { exact: true }).waitFor();
+  await checkJobId();
+  await capture('03-job-center');
   const jobLabel = await page.getByRole('list', { name: 'Remote analysis jobs' }).locator('strong').evaluate(element => ({
     text: element.textContent, width: element.clientWidth, fullWidth: element.scrollWidth,
   }));
@@ -477,6 +487,8 @@ try {
     }
     if (await fs.stat(unavailableHosts()).catch(() => null)) await fs.rename(unavailableHosts(), activeHosts);
     await launch('recovery'); await openJobs();
+    await checkJobId();
+    receipt.checks.push('Job Center displays the original scheduler job ID before and after relaunch');
     let previous = null;
     run = (await wait(readRuns, values => {
       assert.equal(values.length, 1); assert.equal(values[0].request_key, receipt.request_key);
@@ -582,7 +594,7 @@ try {
       })), value => value.tag === 'OPTION' && value.disabled && value.disabled_attribute,
       'Updated GPU resources are unavailable to classical analysis');
       receipt.classical_gpu_option.playwright_is_disabled = await gpuOption.isDisabled();
-      await page.getByRole('button', { name: 'Run recipe', exact: true }).click();
+      await page.getByRole('button', { name: `Run on ${profile.alias}`, exact: true }).click();
       await page.getByText('Choose CPU resources for a classical analysis.', { exact: true }).first().waitFor();
       assert.equal((await readRuns()).length, 1, 'An incompatible resource change must not create another job');
       await capture('05d-classical-gpu-refused');
@@ -604,7 +616,7 @@ try {
       assert.deepEqual(await oracle(parentId), receipt.parent_oracle, 'The remote parent must remain immutable');
       await page.locator(`.research-sources [data-result-id="${child.id}"]`).click();
       await selectWorkbenchTool(page, 'Info');
-      if (child.review === null) { await selectResultSection(page, 'Review'); await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click(); }
+      if (child.review === null) { await selectResultSection(page, 'Details'); await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click(); }
       else {
         assert.equal(child.review.actor, 'human'); assert.equal(child.review.disposition, 'reviewed');
         assert.equal(child.review.revision_hash, child.revision_hash);

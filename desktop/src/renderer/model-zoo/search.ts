@@ -7,13 +7,25 @@ import {
 import type { ModelZooExampleRegistry } from "./examples";
 import { modelSelection } from "../../shared/model-selection";
 
-function entrySearchHaystack(
+export function normalizeModelZooQuery(value: string): string {
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+}
+
+function modelZooMatch(
   entry: Readonly<ModelLibraryEntry>,
+  tokens: readonly string[],
   examples?: ModelZooExampleRegistry,
-): string {
-  const example = examples?.[entry.id];
+): "exact" | "partial" | null {
+  if (!tokens.length) return "partial";
   const selection = modelSelection(entry);
-  return [
+  const name = tokens.join(" ");
+  if (entry.id === name || normalizeModelZooQuery(entry.title) === name ||
+      selection.variants.some(v => v.id === name || normalizeModelZooQuery(v.name) === name ||
+        normalizeModelZooQuery(v.checkpoint) === name)) {
+    return "exact";
+  }
+  const example = examples?.[entry.id];
+  const haystack = [
     selection.evidence_label,
     selection.local_baseline ?? "",
     ...selection.variants.flatMap(variant => [variant.id, variant.name, variant.checkpoint, variant.architecture]),
@@ -49,15 +61,13 @@ function entrySearchHaystack(
     example?.credit.modelVersion ?? "",
   ]
     .join(" ")
+    .normalize("NFKC")
     .toLowerCase();
+  return tokens.every(token => haystack.includes(token)) ? "partial" : null;
 }
 
 export function tokenizeModelZooQuery(query: string): string[] {
-  return query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter((token) => token.length > 0);
+  return normalizeModelZooQuery(query).split(" ").filter(Boolean);
 }
 
 export function matchesModelZooQuery(
@@ -65,10 +75,7 @@ export function matchesModelZooQuery(
   query: string,
   examples?: ModelZooExampleRegistry,
 ): boolean {
-  const tokens = tokenizeModelZooQuery(query);
-  if (tokens.length === 0) return true;
-  const haystack = entrySearchHaystack(entry, examples);
-  return tokens.every((token) => haystack.includes(token));
+  return modelZooMatch(entry, tokenizeModelZooQuery(query), examples) !== null;
 }
 
 export function filterModelZooEntries(
@@ -78,15 +85,15 @@ export function filterModelZooEntries(
   examples?: ModelZooExampleRegistry,
   taskFilter: ModelLibraryTaskFilter = "all",
 ): ReadonlyArray<Readonly<ModelLibraryEntry>> {
-  return entries.filter((entry) => {
-    if (filterGroup !== "all" && entry.filterGroup !== filterGroup) {
-      return false;
-    }
-    if (taskFilter !== "all" && entry.taskCategory !== taskFilter) {
-      return false;
-    }
-    return matchesModelZooQuery(entry, query, examples);
-  });
+  const tokens = tokenizeModelZooQuery(query);
+  const exact: Readonly<ModelLibraryEntry>[] = [], partial: Readonly<ModelLibraryEntry>[] = [];
+  for (const entry of entries) {
+    if (filterGroup !== "all" && entry.filterGroup !== filterGroup) continue;
+    if (taskFilter !== "all" && entry.taskCategory !== taskFilter) continue;
+    const match = modelZooMatch(entry, tokens, examples);
+    if (match) (match === "exact" ? exact : partial).push(entry);
+  }
+  return exact.concat(partial);
 }
 
 export interface ModelZooFilterCounts {
@@ -104,9 +111,10 @@ export function countModelZooEntries(
   let all = 0;
   let local = 0;
   let external = 0;
+  const tokens = tokenizeModelZooQuery(query);
   for (const entry of entries) {
     if (taskFilter !== "all" && entry.taskCategory !== taskFilter) continue;
-    if (!matchesModelZooQuery(entry, query, examples)) continue;
+    if (!modelZooMatch(entry, tokens, examples)) continue;
     all += 1;
     if (entry.filterGroup === "local") local += 1;
     else external += 1;

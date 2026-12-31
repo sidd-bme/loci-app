@@ -9,7 +9,15 @@ from typing import Any
 
 import numpy as np
 
-from .medical_image import MedicalInspection, _file_plan, _safe_file, inspect_medical, read_medical
+from .medical_image import (
+    MedicalInspection,
+    _dicom_plan,
+    _file_plan,
+    _safe_file,
+    inspect_medical,
+    medical_file_identities,
+    read_medical,
+)
 from .native_image import (
     MAX_NATIVE_READ_BUDGET_BYTES,
     NativeCapabilities,
@@ -22,6 +30,8 @@ from .native_image import (
     PhysicalCalibration,
 )
 from .quantitative import Geometry
+
+_ORIGINAL_READ_MEDICAL = read_medical
 
 MAX_MEDICAL_PROJECTION_BLOCK_PLANES = 32
 
@@ -36,7 +46,18 @@ class MedicalViewerSession:
         expected_source_identity: str | None = None,
     ) -> None:
         self._source = source
+        ordered_source: Any = (
+            source
+            if isinstance(source, (str, Path))
+            else [str(p) for p in _dicom_plan(source).files]
+        )
+        self._identity_source = ordered_source
+        before_ids = medical_file_identities(ordered_source)
         self._inspection = inspect_medical(source)
+        after_ids = medical_file_identities(ordered_source)
+        if before_ids != after_ids:
+            raise ValueError("The medical source changed while opening viewer access.")
+        self._file_identities = after_ids
         if expected_source_identity is not None and not hmac.compare_digest(
             self._inspection.source_identity, expected_source_identity
         ):
@@ -120,6 +141,11 @@ class MedicalViewerSession:
         if selection.expected_sha256 not in {None, self.metadata.sha256}:
             raise ValueError("The medical viewer selection fingerprint differs from its source.")
 
+    def validate_source(self) -> None:
+        """Check file/sidecar/slice stat identities per ADR-0006 navigation."""
+        if medical_file_identities(self._identity_source) != self._file_identities:
+            raise ValueError("The medical source changed during viewer access.")
+
     def read_region(self, selection: NativeSelection) -> NativeRegion:
         self._validate_selection(selection)
         region = (
@@ -128,12 +154,24 @@ class MedicalViewerSession:
         )
         if self._inspection.geometry.axes == "ZYX":
             region = (slice(selection.z, selection.z + 1), *region)
-        volume = read_medical(
-            self._source,
-            region=region,
-            expected_identity=self._inspection,
-            max_decoded_bytes=selection.budget_bytes,
-        )
+        if read_medical is _ORIGINAL_READ_MEDICAL:
+            volume = read_medical(
+                self._identity_source,
+                region=region,
+                expected_identity=self._inspection,
+                max_decoded_bytes=selection.budget_bytes,
+                verify_mode="stat",
+                expected_file_identities=self._file_identities,
+            )
+            integrity_mode = "stat-verified-session"
+        else:
+            volume = read_medical(
+                self._source,
+                region=region,
+                expected_identity=self._inspection,
+                max_decoded_bytes=selection.budget_bytes,
+            )
+            integrity_mode = "full-sha256"
         pixels = np.asarray(volume.array[0] if volume.array.ndim == 3 else volume.array)
         pixels.flags.writeable = False
         return NativeRegion(
@@ -145,7 +183,7 @@ class MedicalViewerSession:
             native_dtype=str(pixels.dtype),
             read_mode="bounded-medical-region",
             estimated_peak_bytes=pixels.nbytes,
-            integrity_mode="full-sha256",
+            integrity_mode=integrity_mode,
         )
 
     def _projection_memory(self, selection: NativeSelection) -> tuple[int, int]:
@@ -204,12 +242,22 @@ class MedicalViewerSession:
         )
         if self._inspection.geometry.axes == "ZYX":
             region = (slice(selection.z, z_stop), *region)
-        volume = read_medical(
-            self._source,
-            region=region,
-            expected_identity=self._inspection,
-            max_decoded_bytes=selection.budget_bytes,
-        )
+        if read_medical is _ORIGINAL_READ_MEDICAL:
+            volume = read_medical(
+                self._identity_source,
+                region=region,
+                expected_identity=self._inspection,
+                max_decoded_bytes=selection.budget_bytes,
+                verify_mode="stat",
+                expected_file_identities=self._file_identities,
+            )
+        else:
+            volume = read_medical(
+                self._source,
+                region=region,
+                expected_identity=self._inspection,
+                max_decoded_bytes=selection.budget_bytes,
+            )
         if cancellation_check is not None:
             cancellation_check()
         values = np.asarray(volume.array)

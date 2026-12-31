@@ -1,0 +1,99 @@
+{
+  "modelId": "n2v-sem-torch",
+  "modelVersion": "CAREamics SEM_n2v 0.3.2 · BioImage.IO humorous-fox v1",
+  "kind": "prediction",
+  "subject": "Scanning electron micrograph and denoised estimate",
+  "attribution": "Tim-Oliver Buchholz, Alexander Krull, Réza Shahidi, Gaia Pigino, Gáspár Jékely and Florian Jug. SEM example dataset for Noise2Void (2026). Loci cropped the image, mapped intensities and rendered the model estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.21028053",
+  "sourceAssetUrl": "https://zenodo.org/api/records/21028053/files/validation.tif/content",
+  "publicationUrl": "https://doi.org/10.1109/CVPR.2019.00223",
+  "displayTransform": "Both views use the same 368 × 230 native crop and grayscale curve from 0 to 67,500. The upper limit keeps estimates above 65,535 visible.",
+  "predictionOrigin": "Loci ran the CAREamics N2V checkpoint on the full plane using one CPU thread. This crop comes from validation.tif. Independence from training is unverified.",
+  "imageLabel": "Source image",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "The CAREamics authors at Human Technopole list BSD-3-Clause for this model. The gallery contains no weights.",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/humorous-fox/files/rdf.yaml?version=v1",
+  "modelDescriptorSha256": "188253f5de1b3f7e46f31905e71abce69b1c236982171381dd8b8d49230492c8",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/humorous-fox/files/weights.pth?version=v1",
+  "modelWeightsSha256": "ad866a1d83747aa841eba0b0adaf6a937da496cf862d3cfdd192f3d383688b29",
+  "modelPublicationUrl": "https://doi.org/10.1109/CVPR.2019.00223",
+  "sourceFiles": {
+    "validation.tif": "6f5cd80d4e7f086432458987ee09c7623b2f0c98568bdf2f05b747d804abfabb"
+  },
+  "selection": {
+    "sourceTIFFAxes": "YX",
+    "sourceShape": [
+      471,
+      1690
+    ],
+    "page": 0,
+    "dtype": "float32"
+  },
+  "cropYXHW": [
+    21,
+    335,
+    230,
+    368
+  ],
+  "planeSha256": "a096a1ad71b36895af60df17a0b2be094c2e457799b700905ea2897afed9207d",
+  "predictionFloat32YXSha256": "16acfb0f4bc14841981525c0a6d0fa4de56ff3d43d666848960b3c73963b2e16",
+  "inference": {
+    "method": "loci_engine.zoo_restore.predict_field",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_restore.py": "a7fd33ef240263ad1fbc7d8ccf6f0c26a47aa70abcc1aed05a6ca1e0c871a694",
+      "zoo_restore_profiles.py": "d46a5067d729809c0b1df11884fe193b5aa23b6ef3d6abebacf3562c85cd2477",
+      "zoo_restore_graph.py": "0eced0bb5c5a8a7f6badbab1ee36b068d50723bfd28f836d4ff3c2e69a75ab84"
+    }
+  },
+  "reproduction": "scripts/qa/gallery_restore.py",
+  "displayEncoding": "Monotone piecewise-linear interpolation between [intensity, R, G, B] stops in 8-bit sRGB, rounded to nearest with ties to even. No values in either crop fall outside the window. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the displayed estimate at native crop size.",
+  "displayIntensityRGB": [
+    [0, 0, 0, 0],
+    [16000, 16, 16, 16],
+    [32000, 45, 45, 45],
+    [48000, 110, 110, 110],
+    [60000, 201, 201, 201],
+    [67500, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      0.0,
+      65535.0
+    ],
+    "estimate": [
+      26193.1953125,
+      66095.4140625
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "1f936912c20b47845c68c0a3f6baad4a4c9752cc3ba862e4674159c81370ded2",
+      "dimensionsXY": [
+        368,
+        230
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "444ba2a31e298bcafa3b0550956d105393e269810c3bbfbe1a38be38858b61d1",
+      "dimensionsXY": [
+        368,
+        230
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "444ba2a31e298bcafa3b0550956d105393e269810c3bbfbe1a38be38858b61d1",
+      "dimensionsXY": [
+        368,
+        230
+      ]
+    }
+  }
+}

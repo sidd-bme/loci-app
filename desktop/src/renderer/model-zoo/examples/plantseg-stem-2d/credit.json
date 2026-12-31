@@ -1,0 +1,91 @@
+{
+  "modelId": "plantseg-stem-2d",
+  "modelVersion": "BioImage.IO laid-back-lobster v0 · Zenodo 7805026",
+  "kind": "prediction",
+  "subject": "Arabidopsis shoot apex in a confocal section",
+  "attribution": "Adrian Wolny and Lorenzo Cerrone, 2D UNet Arabidopsis Apical Stem Cells. PlantSeg credits S. H. Jonsson, L. Willis and Y. Refahi for the training images (CC BY 4.0, 10.17863/CAM.7793).",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7805026",
+  "publicationUrl": "https://doi.org/10.7554/eLife.57613",
+  "displayTransform": "Full 512 × 512 field. Grayscale spans −0.76 to 4.1 standardized input units with a 0.75 power curve. Mint shows the cell wall score from 0 to 1 over faint grayscale.",
+  "predictionOrigin": "Loci ran the 2D U-Net on the publisher’s complete test input. Scores are uncalibrated and may be less reliable at the edges.",
+  "sourceAssetUrl": "https://zenodo.org/records/7805026/files/test-input.npy",
+  "sourceFiles": {
+    "test-input.npy": "d70f5d499cacf85e8f4f4462ca124f161f9f1421e08806bc8e6998c97ef78f3b",
+    "test-output.npy": "7cf4558f605bcf83510ac5924197d78b4ec0b4d11a42f6d9abe8dcc7a0a0c8b8"
+  },
+  "sourceMd5": "231cb4a5ff2151680d54e9fb0b44296d",
+  "sourceScope": "The Zenodo record lists this test input under the release licence. The training reference gives context. The original acquisition and split of this example are unverified.",
+  "trainingReferenceUrl": "https://doi.org/10.17863/CAM.7793",
+  "modelLicense": "MIT",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/laid-back-lobster/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "58107098a5d44c20854fe036cf7131116c2017fbf9968f1bfb7afab72a375940",
+  "modelCheckpointSha256": "ce597fc8299061e6d7192ecbe342b142fdbc90664f1f8367039998ee0090e281",
+  "engineRevision": "b5ba2db53c38e52c0adeb91160b5092f2b605a2d",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "sourceAxes": "YX",
+  "sourceShape": [
+    512,
+    512
+  ],
+  "sourceDtype": "float32",
+  "zeroBasedZ": null,
+  "cropYXHW": [
+    0,
+    0,
+    512,
+    512
+  ],
+  "displayWindow": [
+    -0.76,
+    4.1
+  ],
+  "displayPower": 0.75,
+  "scoreRgb": {
+    "wall": [
+      74,
+      208,
+      179
+    ]
+  },
+  "scoreSha256": {
+    "wall": "c3031c1cd08f338b2786670c87cddb638d4cd30e74be8bf02d114d3f58389905"
+  },
+  "reproduction": "scripts/qa/gallery_tissue.py replays the complete block. Map hashes cover C-order little-endian float32 scores. The view adds each score times its RGB triplet to 32 times the windowed grayscale fraction, then rounds to uint8. Thumbnails fit within 320 × 320 using Lanczos.",
+  "trainingLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseNotice": "MIT License\n\nCopyright the model record authors, Adrian Wolny and Lorenzo Cerrone.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "files": {
+    "original.webp": {
+      "sha256": "a6e231ca02192c38129e9f02fd053939808ecf09194e367c171b0a4a850d1fb5",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "e3e2712ba40361e12f0fec41ed340359392da08b275ebe3ae638268d87fcc23d",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "d19d2375f934b26bb3c091b8ec9c8e46183ec9b23ae02937d17e54ea96674934",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    }
+  }
+}

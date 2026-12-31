@@ -277,6 +277,10 @@ describe("DetachedControlPanel", () => {
     const replacement = { ...targets[0], generation: 2 };
     act(() => replaceTarget(replacement, "crashed"));
     expect(screen.getByText(/Reopen the image window to resume/)).toBeVisible();
+    const reopen = screen.getByRole("button", { name: "Reopen View 1, Shared stack" });
+    fireEvent.click(reopen);
+    expect(api.reopen).toHaveBeenCalledWith(replacement);
+    expect(api.focus).not.toHaveBeenCalled();
     expect(vi.mocked(api.execute).mock.calls.some(([target]) => target.generation === 2)).toBe(false);
     act(() => replaceTarget(replacement, "ready"));
     await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
@@ -286,6 +290,69 @@ describe("DetachedControlPanel", () => {
     await waitFor(() => expect(api.publish).toHaveBeenLastCalledWith(replacement, expect.objectContaining({
       channels: [{ ...defaults()[0], low: 10, high: 200 }],
     })));
+  });
+
+  it("keeps invalid Z and time drafts out of the image and restores the last whole plane", async () => {
+    const { api, researchApi } = setupApi();
+    vi.mocked(researchApi.execute).mockResolvedValue(histogram());
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await screen.findByRole("img", { name: "View 1 channel 1 histogram" });
+    const before = vi.mocked(api.publish).mock.calls.length;
+    for (const [name, value] of [["View 1 Z", 2], ["View 1 time", 1]] as const) {
+      const input = screen.getByRole("spinbutton", { name });
+      for (const invalid of ["", "1.5", "0", "100"]) {
+        fireEvent.change(input, { target: { value: invalid } });
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        expect(input).toHaveValue(invalid ? Number(invalid) : null);
+        expect(within(screen.getByRole("region", { name: "Histogram & levels for View 1" }))
+          .getByText("Source plane Z 2, T 1")).toBeVisible();
+        fireEvent.keyDown(input, { key: "Escape" });
+        expect(input).toHaveValue(value);
+        expect(input).toHaveAttribute("aria-invalid", "false");
+      }
+    }
+    expect(api.publish).toHaveBeenCalledTimes(before);
+    expect(researchApi.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a palette stack's selected logical C bound to its one tone record across edits and channel changes", async () => {
+    const palette: ResearchSource = { ...source, metadata: {
+      ...source.metadata, dimensions: { ...source.metadata.dimensions!, c: 2 },
+      sample_semantics: "RGB", channel_dtypes: ["uint16", "uint16"], channel_names: ["Red map", "Green map"],
+    } };
+    const initialPresentation: ImageWindowPresentation = {
+      mode: "plane", projection: "plane", tool: "navigate", draft: [], annotations: [], camera: null,
+      showScaleBar: true, showNavigator: true,
+      selection: { x: 0, y: 0, width: 128, height: 96, t: 0, c: 1, z: 1, level: 0 },
+      channels: [{ ...defaults()[0], channel: 1, high: 65535 }],
+    };
+    const { api, researchApi } = setupApi({ source: palette, initialPresentation });
+    vi.mocked(researchApi.execute).mockImplementation(async (_op, args) => {
+      const response = histogram(1, 0, 3);
+      response.sample_semantics = "RGB";
+      response.sample.c = (args as { c: number }).c;
+      return response;
+    });
+    render(<DetachedControlPanel api={api} researchApi={researchApi} preferences={DEFAULT_PREFERENCES} onReturn={vi.fn()} />);
+    await screen.findByRole("img", { name: "View 1 RGB tone histogram" });
+    const choice = screen.getByLabelText("View 1 image channel");
+    expect(choice).toHaveValue("1");
+    expect(screen.queryByLabelText("View 1 projection")).toBeNull();
+    expect(screen.getByText("Source plane Z 2, T 1, C 2")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Fit sample" }));
+    const gamma = screen.getByRole("textbox", { name: "RGB gamma" });
+    fireEvent.change(gamma, { target: { value: "1.3" } });
+    fireEvent.keyDown(gamma, { key: "Enter" });
+    const expected = { ...defaults()[0], gamma: 1.3, low: 10, high: 202 };
+    await waitFor(() => expect(api.publish).toHaveBeenLastCalledWith(targets[0], expect.objectContaining({
+      channels: [{ ...expected, channel: 1 }], selection: initialPresentation.selection,
+    })));
+    fireEvent.change(choice, { target: { value: "0" } });
+    await screen.findByRole("img", { name: "View 1 RGB tone histogram" });
+    expect(researchApi.execute).toHaveBeenLastCalledWith("viewer_histogram", expect.objectContaining({ c: 0, z: 1 }));
+    expect(api.publish).toHaveBeenLastCalledWith(targets[0], expect.objectContaining({
+      channels: [expected], selection: { ...initialPresentation.selection, c: 0 },
+    }));
   });
 
   it("binds RGB reads to logical C and excludes alpha from the shared tone curve", async () => {
@@ -442,7 +509,12 @@ describe("DetachedControlPanel", () => {
 
     const viewCard = await within(screen.getByLabelText("Detached image windows")).findByText("View 2");
     const article = viewCard.closest("article")!;
-    fireEvent.click(article.querySelector<HTMLButtonElement>(".detached-view-summary")!);
+    // The source itself brings its window forward. With both windows open
+    // there is no disabled third picker or duplicate Show action.
+    expect(screen.queryByLabelText("Open source in a new view")).toBeNull();
+    expect(within(article).getAllByRole("button")).toHaveLength(3);
+    expect(within(article).queryByRole("button", { name: "Show" })).toBeNull();
+    fireEvent.click(within(article).getByRole("button", { name: "Show View 2, Shared stack" }));
     fireEvent.click(Array.from(article.querySelectorAll("button")).find((button) => button.textContent?.includes("Full screen"))!);
 
     expect(api.focus).toHaveBeenCalledWith(targets[1]);

@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { memorySize } from "../shared/recipe-resources";
 import type { ResearchRecipe } from "../shared/research-contracts";
 import type { ResearchAdaptivePanel } from "./ResearchAdaptivePanel";
 import { SegmentationAllowanceControl } from "./SegmentationAllowanceControl";
 import { SegmentationInputControl } from "./SegmentationInputControl";
+import { planeAvailable, selectionKey } from "./source-selection";
 import { TransmittedLightDialog } from "./TransmittedLightDialog";
 import {
-  automaticCenters, checkedPreview, checkedResult, diameterScale, objectCount, planeAvailable, selectionKey,
+  automaticCenters, checkedPreview, checkedResult, diameterScale, objectCount,
   type CellPreview, type Preview, type SeedEdit,
 } from "./TransmittedLightPreview";
 import { useNumericValidity, ValidatedNumberInput } from "./ValidatedNumberInput";
@@ -117,9 +119,9 @@ function PlanePanel({ api, source, selection, busy, onBusy, onError, onResult, w
   }
 
   return <div className="research-panel transmitted-light" data-testid="transmitted-light-panel">
-    <p className="tl-scope">Experimental · Local CPU · 2D · No weights</p>
+    <p className="tl-scope">Experimental 2D method on local CPU</p>
     <div className="research-property-grid">
-      {rgb ? <p>RGB-derived intensity for detection and measurement · Z {selection.z + 1}, T {selection.t + 1}</p> :
+      {rgb ? <p>Detect and measure RGB-derived intensity at Z {selection.z + 1}, T {selection.t + 1}</p> :
         <SegmentationInputControl channelCount={source.metadata.levels?.find(item => item.index === 0)?.dimensions.c ?? source.metadata.dimensions?.c ?? 1}
           channelNames={channelNames ?? source.metadata.channel_names} selection={selection}
           disabled={locked} onChange={onSegmentationChannel} />}
@@ -151,15 +153,12 @@ function PlanePanel({ api, source, selection, busy, onBusy, onError, onResult, w
       <label className="research-check"><input type="checkbox" checked={excludeBorder} disabled={locked}
         onChange={event => { setExcludeBorder(event.target.checked); reset(); }} />Exclude border cells</label>
     </div>
-    <SegmentationAllowanceControl api={api} workingBytes={workingBytes} onWorkingBytesChange={onWorkingBytesChange}
-      busy={locked} accessibleName="Transmitted light memory allowance"
-      estimate={scopeValid ? { requiredBytes, availableBytes: null, checkpointBytes: 0, acceleratorBytes: null } : undefined} />
     <p role="status">{inputUnavailable ? "Wait for the source to be ready or relink it." :
       !scopeValid ? "Choose one 2D plane at level 0 within the source." :
-      !budgetValid ? "Increase the allowance or select a smaller region." :
+      !budgetValid ? "Check the memory limit below." :
       !numbers.valid ? "Correct the highlighted settings." :
       !modality || !polarity ? "Choose the modality and cell interior." :
-      current ? `${objectCount(preview.object_count)} in preview · ${edits.length} seed ${edits.length === 1 ? "edit" : "edits"}` :
+      current ? `${objectCount(preview.object_count)} in preview, ${edits.length} seed ${edits.length === 1 ? "edit" : "edits"}` :
       preview ? "Update preview to check your changes." : "Preview to measure diameter or adjust seeds."}</p>
     {!preview && edits.length > 0 && <button type="button" disabled={locked} onClick={reset}>Clear seed edits</button>}
     <div className="research-actions">
@@ -169,6 +168,12 @@ function PlanePanel({ api, source, selection, busy, onBusy, onError, onResult, w
       <button type="button" className="research-primary" data-testid="transmitted-light-save" disabled={!ready || unverified}
         onClick={() => void execute("save")}>{pending === "save" ? "Saving…" : "Save result"}</button>
     </div>
+    <details className="tl-memory" open={!budgetValid}>
+      <summary>Memory <span>{budgetValid ? memorySize(workingBytes) + " limit" : "Check allowance"}</span></summary>
+      <SegmentationAllowanceControl api={api} workingBytes={workingBytes} onWorkingBytesChange={onWorkingBytesChange}
+        busy={locked} accessibleName="Transmitted light memory allowance"
+        estimate={scopeValid ? { requiredBytes, availableBytes: null, checkpointBytes: 0, acceleratorBytes: null } : undefined} />
+    </details>
     {current && onOpenAgent && <button type="button" disabled={!ready} onClick={onOpenAgent}>
       Set up Agent with this preview
     </button>}

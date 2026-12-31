@@ -137,7 +137,8 @@ it("requires explicit correction and sends the chosen channel indices and scale 
   const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   await screen.findByLabelText("Model package");
   choose("Model package", model.model_id);
-  expect(screen.getByText("raw · 1 × 2 × 64 × 32 BCYX")).toBeVisible();
+  fireEvent.click(screen.getByText("Technical record"));
+  expect(screen.getByText("raw, 1 × 2 × 64 × 32 BCYX")).toBeVisible();
   expect(screen.getByLabelText("Model input 1 source channel")).toHaveValue("1");
   expect(screen.getByLabelText("Model input 2 source channel")).toHaveValue("");
   expect(screen.getByLabelText("Probability channel")).toHaveDisplayValue("inside (index 0)");
@@ -158,9 +159,17 @@ it("requires explicit correction and sends the chosen channel indices and scale 
   choose("Override X scale", "0.25");
   expect(preview).toBeDisabled();
   choose("Override X scale", "0.5");
-  choose("Model measurement channels", "");
-  expect(preview).toBeDisabled();
-  choose("Model measurement channels", "0");
+  const first = screen.getByRole("checkbox", { name: "1: A" });
+  const second = screen.getByRole("checkbox", { name: "2: B" });
+  expect(first).toBeChecked();
+  expect(first).toBeDisabled();
+  expect(second).not.toBeChecked();
+  fireEvent.click(second);
+  expect(first).toBeEnabled();
+  fireEvent.click(first);
+  expect(second).toBeDisabled();
+  fireEvent.click(first);
+  expect(screen.getByText("Preview overlay on 1: A.")).toBeVisible();
   expect(preview).toBeEnabled();
   expect(execute.mock.calls.some(([op]) => op === "model_preview")).toBe(false);
   fireEvent.click(preview);
@@ -172,7 +181,7 @@ it("requires explicit correction and sends the chosen channel indices and scale 
     ],
     scale: { mode: "override", scale_yx: [1, 0.5], scale_unit: "um", declaration: "Synthetic calibration test" },
     postprocessing: expect.objectContaining({ probability_channel: 1 }),
-    measurement_channels: [0], display: expect.objectContaining({ source_channel: 0 }),
+    measurement_channels: [0, 1], display: expect.objectContaining({ source_channel: 0 }),
   }));
   expect(execute.mock.calls.some(([op]) => op === "model_run")).toBe(false);
 });

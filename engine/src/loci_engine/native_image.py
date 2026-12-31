@@ -17,6 +17,7 @@ import os
 import re
 import stat
 import xml.etree.ElementTree as ET
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
@@ -28,9 +29,12 @@ import numpy as np
 import tifffile
 from PIL import Image, ImageCms, UnidentifiedImageError
 
+from .imagej_calibration import IMAGEJ_TIFF, ImageJCalibrationError, ImageJScale, declared_scale
+
 if TYPE_CHECKING:
     import h5py
 
+    from .native_acquisition import AcquisitionReader
     from .quantitative import Geometry
 
 
@@ -49,6 +53,7 @@ _IMS_MAX_CACHED_CHUNKS = 64
 _IMS_CHUNK_CACHE_SLOTS = 257
 # Reserve for the fixed-size HDF5 hash table and per-entry cache bookkeeping.
 _IMS_CHUNK_CACHE_OVERHEAD_BYTES = 64 * 1024
+_TIFF_SCOPED_SEGMENT_CACHE_BYTES = 16 * 1024 * 1024
 
 # Generated once with Pillow 12.3.0 and LittleCMS 2.19 using
 # ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes(). The
@@ -190,7 +195,10 @@ class PhysicalCalibration:
 class NativeTimeCalibration:
     """Declared temporal coordinates without inventing missing frames or cadence."""
 
-    source: Literal["ome-plane-delta-t", "ome-time-increment", "ims-time-info"]
+    source: Literal[
+        "ome-plane-delta-t", "ome-time-increment", "ims-time-info",
+        "lif-time-axis", "czi-time-increment"
+    ]
     timestamps: tuple[str, ...] = ()
     elapsed_times: tuple[float, ...] = ()
     frame_intervals: tuple[float, ...] = ()
@@ -381,7 +389,8 @@ class _FileIdentity:
 @dataclass(frozen=True, slots=True)
 class _Inspection:
     metadata: NativeImageMetadata
-    kind: Literal["tiff", "ims", "ordinary"]
+    kind: Literal["tiff", "ims", "ordinary", "acquisition"]
+    acquisition: AcquisitionReader | None = None
 
 
 def _sha256(path: Path, check: Callable[[], None] | None = None) -> str:
@@ -1302,7 +1311,7 @@ def _tiff_palette(page: tifffile.TiffPage) -> np.ndarray:
 
 
 def _tiff_page_layout(
-    series: tifffile.TiffPageSeries, owner: tifffile.TiffFile
+    series: tifffile.TiffPageSeries, owner: tifffile.TiffFile, imagej: ImageJScale | None = None
 ) -> tuple[int, bool, str]:
     pages = tuple(series.pages)
     if not pages or any(page is None for page in pages):
@@ -1343,9 +1352,11 @@ def _tiff_page_layout(
         raise NativeImageError("An RGB TIFF must declare three or four samples on axis S.")
     if photometric != tifffile.PHOTOMETRIC.RGB and samples != 1:
         raise NativeImageError("Only RGB TIFF data may use a sample axis in native reads.")
-    for page in pages:
+    for index, page in enumerate(pages):
         assert page is not None
         keyframe = _tiff_actual_page(page)
+        if imagej is not None:
+            imagej.check_plane(keyframe, index, series.dataoffset)
         orientation = keyframe.tags.get("Orientation")
         if orientation is not None and int(orientation.value) != 1:
             raise NativeImageError("Native rectangular reads currently require TIFF Orientation 1.")
@@ -1601,9 +1612,23 @@ def _ome_details(
     )
 
 
-def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMetadata:
+def _inspect_tiff(
+    path: Path,
+    sha256: str,
+    series_index: int,
+    *,
+    imagej_calibration: bool | Callable[[], bool] = True,
+) -> NativeImageMetadata:
     try:
         with tifffile.TiffFile(path) as tif:
+            imagej = None
+            if tif.is_imagej and not tif.is_ome:
+                # Defer the study lookup on re-import until a file needs it.
+                enabled = (
+                    imagej_calibration() if callable(imagej_calibration) else imagej_calibration
+                )
+                if enabled:
+                    imagej = declared_scale(tif)
             if not tif.series:
                 raise NativeImageError("The TIFF contains no image series.")
             if series_index >= len(tif.series):
@@ -1611,12 +1636,14 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
                     f"TIFF series {series_index} is outside 0..{len(tif.series) - 1}."
                 )
             series = tif.series[series_index]
+            if imagej is not None:
+                imagej.check_series(tif, series)
             source_axes = str(series.axes)
             source_shape = tuple(int(value) for value in series.shape)
             _validate_tiff_axes(source_axes, source_shape)
             dimensions = _canonical_dimensions(source_axes, source_shape)
             dtype = _validate_dtype(series.dtype, context="TIFF series")
-            samples, tiled, photometric = _tiff_page_layout(series, tif)
+            samples, tiled, photometric = _tiff_page_layout(series, tif, imagej)
             if samples != dimensions.s:
                 raise NativeImageError("The TIFF sample count disagrees with its S axis.")
 
@@ -1628,9 +1655,10 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
                 plane_times,
                 acquisition_display,
             ) = _ome_details(tif, series_index, dimensions)
-            # TIFF resolution tags describe raster presentation density. They
-            # cannot establish specimen spacing, including in an OME-TIFF that
-            # has no PhysicalSize declaration. Keep such sources in pixels.
+            # Only the ImageJ profile defines these unitless ratios as pixels
+            # per declared length. Never complete missing OME sizes from TIFF.
+            if imagej is not None:
+                calibration = PhysicalCalibration("YX", imagej.spacing_yx, "µm")
 
             palette = NativePaletteInfo(str(dtype)) if photometric == "PALETTE" else None
             stored_dimensions = dimensions
@@ -1652,7 +1680,11 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
                     stored_dimensions.s,
                 ):
                     raise NativeImageError("TIFF T, C, or sample dimensions vary between levels.")
-                _, level_tiled, level_photometric = _tiff_page_layout(level, tif)
+                if imagej is not None:
+                    # The sole ImageJ level has already had every actual IFD checked.
+                    level_tiled, level_photometric = tiled, photometric
+                else:
+                    _, level_tiled, level_photometric = _tiff_page_layout(level, tif)
                 if level_photometric != photometric or np.dtype(level.dtype) != np.dtype(
                     series.dtype
                 ):
@@ -1666,7 +1698,9 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
                     NativeLevel(
                         index,
                         level_dimensions,
-                        _scaled_calibration(calibration, dimensions, level_dimensions),
+                        calibration
+                        if imagej is not None
+                        else _scaled_calibration(calibration, dimensions, level_dimensions),
                     )
                 )
             axes, shape = _canonical_shape(dimensions)
@@ -1676,6 +1710,8 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
             elif dimensions.s == 4:
                 sample_semantics = "RGBA"
             format_name = "OME-TIFF" if tif.is_ome else "BigTIFF" if tif.is_bigtiff else "TIFF"
+            if imagej is not None:
+                format_name = IMAGEJ_TIFF
             modes = ["tiff-palette-segments" if palette is not None else "tiff-segments"]
             if palette is None and all(
                 page is not None and page.is_memmappable for page in series.pages
@@ -1716,6 +1752,8 @@ def _inspect_tiff(path: Path, sha256: str, series_index: int) -> NativeImageMeta
             )
     except NativeImageError:
         raise
+    except ImageJCalibrationError as exc:
+        raise NativeImageError(str(exc)) from exc
     except (OSError, RuntimeError, TypeError, ValueError, tifffile.TiffFileError) as exc:
         raise NativeImageError("Loci could not inspect this TIFF safely.") from exc
 
@@ -1794,11 +1832,22 @@ def _inspect_ordinary(path: Path, sha256: str) -> NativeImageMetadata:
         ) from exc
 
 
-def _inspect_source(path: Path, *, series: int, sha256: str) -> _Inspection:
+def _inspect_source(
+    path: Path,
+    *,
+    series: int,
+    sha256: str,
+    imagej_calibration: bool | Callable[[], bool] = True,
+) -> _Inspection:
     if isinstance(series, bool) or not isinstance(series, int) or series < 0:
         raise NativeImageError("series must be a non-negative integer.")
     if not path.is_file():
         raise NativeImageError("The selected native image is not a regular file.")
+    if path.suffix.lower() in {".lif", ".czi"}:
+        from .native_acquisition import inspect_acquisition
+
+        reader = inspect_acquisition(path, series)
+        return _Inspection(reader.metadata(sha256), "acquisition", reader)
     h5py = _h5py()
     if h5py.is_hdf5(path):
         if series != 0:
@@ -1812,7 +1861,7 @@ def _inspect_source(path: Path, *, series: int, sha256: str) -> _Inspection:
         except (OSError, tifffile.TiffFileError):
             is_tiff = False
         if is_tiff:
-            metadata = _inspect_tiff(path, sha256, series)
+            metadata = _inspect_tiff(path, sha256, series, imagej_calibration=imagej_calibration)
             kind = "tiff"
         else:
             if series != 0:
@@ -1974,10 +2023,66 @@ def _validate_tiff_segment_bounds(offsets: Any, bytecounts: Any, file_size: int)
             )
 
 
+class _TiffSegmentCache:
+    """Bounded per-region_reader cache of decoded TIFF segments (cleared on exit)."""
+
+    __slots__ = ("_entries", "_total_bytes")
+
+    def __init__(self) -> None:
+        self._entries: OrderedDict[
+            tuple[int, int, int, int],
+            tuple[np.ndarray, tuple[int, ...], tuple[int, ...]],
+        ] = OrderedDict()
+        self._total_bytes = 0
+
+    @property
+    def total_bytes(self) -> int:
+        return self._total_bytes
+
+    def get(
+        self, key: tuple[int, int, int, int]
+    ) -> tuple[np.ndarray, tuple[int, ...], tuple[int, ...]] | None:
+        entry = self._entries.get(key)
+        if entry is not None:
+            self._entries.move_to_end(key)
+        return entry
+
+    def trim_to(self, max_bytes: int) -> None:
+        while self._entries and self._total_bytes > max_bytes:
+            _, (decoded, _, _) = self._entries.popitem(last=False)
+            self._total_bytes -= decoded.nbytes
+
+    def put(
+        self,
+        key: tuple[int, int, int, int],
+        decoded: np.ndarray,
+        position: tuple[int, ...],
+        segment_shape: tuple[int, ...],
+        *,
+        max_bytes: int,
+    ) -> None:
+        size = decoded.nbytes
+        if size <= 0:
+            return
+        if key in self._entries:
+            old, _, _ = self._entries.pop(key)
+            self._total_bytes -= old.nbytes
+        if size <= max_bytes:
+            self.trim_to(max_bytes - size)
+            decoded.flags.writeable = False
+            self._entries[key] = (decoded, position, segment_shape)
+            self._total_bytes += size
+
+    def clear(self) -> None:
+        self._entries.clear()
+        self._total_bytes = 0
+
+
 def _read_tiff_segments(
     tif: tifffile.TiffFile,
     metadata: NativeImageMetadata,
     selection: NativeSelection,
+    segment_cache: _TiffSegmentCache | None = None,
 ) -> tuple[np.ndarray, str, int]:
     series = tif.series[selection.series].levels[selection.level]
     page_index = _series_plane_index(metadata.source_axes, tuple(series.shape), selection)
@@ -2001,7 +2106,7 @@ def _read_tiff_segments(
         )
     )
     output_bytes = _decoded_bytes(output_shape, dtype)
-    needed: list[tuple[int, int]] = []
+    needed: list[tuple[int, int, bool]] = []
     largest_working = 0
     file_size = int(tif.filehandle.size)
     x0, x1 = selection.x, selection.x + selection.width
@@ -2023,35 +2128,63 @@ def _read_tiff_segments(
             and segment_y + segment_height > y0
         )
         if intersects:
-            decoded = _decoded_bytes((segment_height, segment_width, segment_samples), dtype)
-            if decoded > MAX_DECODED_SEGMENT_BYTES:
+            decoded_est = _decoded_bytes((segment_height, segment_width, segment_samples), dtype)
+            if decoded_est > MAX_DECODED_SEGMENT_BYTES:
                 raise NativeImageError(
                     "A TIFF decoded tile or strip exceeds the 64 MiB segment guard."
                 )
-            largest_working = max(largest_working, decoded + bytecount)
-            needed.append((index, bytecount))
+            largest_working = max(largest_working, decoded_est + bytecount)
+            reusable = (
+                segment_x < x0
+                or segment_x + segment_width > x1
+                or segment_y < y0
+                or segment_y + segment_height > y1
+            )
+            needed.append((index, bytecount, reusable))
     if not needed:
         raise NativeImageError("No TIFF segments cover the requested rectangle.")
     coverage_bytes = math.prod(output_shape)
-    estimated_peak = output_bytes + coverage_bytes + largest_working
+    fixed_bytes = output_bytes + coverage_bytes
     if palette is not None:
         # Indices, RGB output, one component lookup temporary, coverage, LUT,
         # and encoded/decoded strip scratch are all admitted before pixel I/O.
-        estimated_peak += selection.width * selection.height * 8 + palette.nbytes
+        fixed_bytes += selection.width * selection.height * 8 + palette.nbytes
+    estimated_peak = fixed_bytes + largest_working
     _require_budget(estimated_peak, selection.budget_bytes)
+    # Reserve the largest decode even when a strip is currently cached.
+    # An earlier miss can evict it before we reach that strip. For a single
+    # segment the cached buffer replaces the decode, so it may fill that space.
+    cache_cap = min(_TIFF_SCOPED_SEGMENT_CACHE_BYTES, selection.budget_bytes - estimated_peak)
+    if segment_cache is not None:
+        if len(needed) == 1:
+            sole_key = (selection.series, selection.level, page_index, needed[0][0])
+            if segment_cache.get(sole_key) is None:
+                segment_cache.trim_to(cache_cap)
+            cache_cap = min(MAX_DECODED_SEGMENT_BYTES, selection.budget_bytes - fixed_bytes)
+        segment_cache.trim_to(cache_cap)
     output = np.empty(output_shape, dtype=dtype)
     coverage = np.zeros(output_shape, dtype=np.bool_)
     filehandle = tif.filehandle
-    for index, bytecount in needed:
-        filehandle.seek(page.dataoffsets[index])
-        encoded = filehandle.read(bytecount)
-        if len(encoded) != bytecount:
-            raise NativeImageError("A TIFF segment ends before its declared byte count.")
-        decoded, position, segment_shape = page.decode(encoded, index)
-        if decoded is None:
-            raise NativeImageError("A required TIFF segment could not be decoded.")
-        if decoded.ndim != 4 or decoded.nbytes > MAX_DECODED_SEGMENT_BYTES:
-            raise NativeImageError("A TIFF decoder returned an unsafe segment layout.")
+    for index, bytecount, reusable in needed:
+        cache_key = (selection.series, selection.level, page_index, index)
+        cached_entry = segment_cache.get(cache_key) if segment_cache is not None else None
+        encoded: bytes | None = None
+        if cached_entry is not None:
+            decoded, position, segment_shape = cached_entry
+        else:
+            filehandle.seek(page.dataoffsets[index])
+            encoded = filehandle.read(bytecount)
+            if len(encoded) != bytecount:
+                raise NativeImageError("A TIFF segment ends before its declared byte count.")
+            decoded, position, segment_shape = page.decode(encoded, index)
+            if decoded is None:
+                raise NativeImageError("A required TIFF segment could not be decoded.")
+            if decoded.ndim != 4 or decoded.nbytes > MAX_DECODED_SEGMENT_BYTES:
+                raise NativeImageError("A TIFF decoder returned an unsafe segment layout.")
+            if segment_cache is not None and reusable:
+                segment_cache.put(
+                    cache_key, decoded, position, segment_shape, max_bytes=cache_cap
+                )
         separate_sample, _depth, segment_y, segment_x, _contig_sample = position
         _segment_depth, segment_height, segment_width, segment_samples = segment_shape
         source_y0, source_y1 = max(y0, segment_y), min(y1, segment_y + segment_height)
@@ -2095,6 +2228,7 @@ def _read_tiff(
     metadata: NativeImageMetadata,
     selection: NativeSelection,
     opened: tifffile.TiffFile | None = None,
+    segment_cache: _TiffSegmentCache | None = None,
 ) -> tuple[np.ndarray, str, int]:
     try:
         handle = nullcontext(opened) if opened is not None else tifffile.TiffFile(path)
@@ -2109,7 +2243,7 @@ def _read_tiff(
                     raise
                 except (OSError, ValueError):
                     pass
-            return _read_tiff_segments(tif, metadata, selection)
+            return _read_tiff_segments(tif, metadata, selection, segment_cache)
     except NativeImageError:
         raise
     except (OSError, RuntimeError, TypeError, ValueError, tifffile.TiffFileError) as exc:
@@ -2187,7 +2321,10 @@ def _read_ims(
 
 
 def _read_ordinary(
-    path: Path, metadata: NativeImageMetadata, selection: NativeSelection
+    path: Path,
+    metadata: NativeImageMetadata,
+    selection: NativeSelection,
+    ordinary_image: Callable[[], Image.Image] | None = None,
 ) -> tuple[np.ndarray, str, int]:
     dtype = np.dtype(metadata.channel_dtypes[0])
     full_shape = (metadata.dimensions.y, metadata.dimensions.x)
@@ -2199,18 +2336,20 @@ def _read_ordinary(
     output_bytes = _decoded_bytes(output_shape, dtype)
     estimated_peak = full_bytes + 2 * output_bytes
     _require_budget(estimated_peak, selection.budget_bytes)
+    crop_box = (
+        selection.x,
+        selection.y,
+        selection.x + selection.width,
+        selection.y + selection.height,
+    )
     try:
-        with Image.open(path) as image:
-            pixels = np.asarray(
-                image.crop(
-                    (
-                        selection.x,
-                        selection.y,
-                        selection.x + selection.width,
-                        selection.y + selection.height,
-                    )
-                )
-            )
+        if ordinary_image is not None and full_bytes <= MAX_DECODED_SEGMENT_BYTES:
+            pixels = np.asarray(ordinary_image().crop(crop_box))
+        else:
+            with Image.open(path) as image:
+                pixels = np.asarray(image.crop(crop_box))
+    except (NativeImageError, NativeSourceChangedError):
+        raise
     except (OSError, UnidentifiedImageError) as exc:
         raise NativeImageError("Loci could not decode this ordinary image safely.") from exc
     mode = "ordinary-bounded-decode:YXS" if pixels.ndim == 3 else "ordinary-bounded-decode:YX"
@@ -2224,7 +2363,9 @@ def _read_inspected_region(
     *,
     integrity_mode: Literal["full-sha256", "stat-verified-session"],
     tiff: tifffile.TiffFile | None = None,
+    tiff_cache: _TiffSegmentCache | None = None,
     ims_dataset: Callable[[NativeSelection], tuple[h5py.Dataset, int]] | None = None,
+    ordinary_image: Callable[[], Image.Image] | None = None,
 ) -> NativeRegion:
     metadata = inspected.metadata
     if selection.level >= len(metadata.levels):
@@ -2233,12 +2374,14 @@ def _read_inspected_region(
         )
     level_dimensions = metadata.levels[selection.level].dimensions
     _validate_selection(selection, level_dimensions)
-    if inspected.kind == "tiff":
-        pixels, mode, peak = _read_tiff(source, metadata, selection, tiff)
+    if inspected.acquisition is not None:
+        pixels, mode, peak = inspected.acquisition.read(source, selection)
+    elif inspected.kind == "tiff":
+        pixels, mode, peak = _read_tiff(source, metadata, selection, tiff, tiff_cache)
     elif inspected.kind == "ims":
         pixels, mode, peak = _read_ims(source, selection, ims_dataset)
     else:
-        pixels, mode, peak = _read_ordinary(source, metadata, selection)
+        pixels, mode, peak = _read_ordinary(source, metadata, selection, ordinary_image)
     pixels = _freeze_pixels(pixels)
     expected_shape = (selection.height, selection.width)
     axes: Literal["YX", "YXS"] = "YX"
@@ -2363,9 +2506,13 @@ class NativeImageSession:
     modification time, and change time before and after decoding.  Those stat
     checks are explicitly not a cryptographic rehash.  ``verify_strict`` is the
     full-hash boundary intended for a run or export receipt.
+
+    Leave imagej_calibration enabled for new sources. An already registered
+    plain TIFF must retain its original pixel geometry, even on repeat import.
     """
 
     __slots__ = (
+        "__weakref__",
         "_canonical_path",
         "_closed",
         "_identity",
@@ -2380,6 +2527,7 @@ class NativeImageSession:
         series: int = 0,
         expected_sha256: str | None = None,
         check: Callable[[], None] | None = None,
+        imagej_calibration: bool | Callable[[], bool] = True,
     ) -> None:
         # Keep the user-selected link path absolute so a later process cwd
         # change cannot retarget a relative session path accidentally.
@@ -2393,7 +2541,9 @@ class NativeImageSession:
         self._closed = False
         self._identity = _file_identity(self._path)
         fingerprint = _checked_fingerprint(self._path, expected_sha256, check=check)
-        self._inspection = _inspect_source(self._path, series=series, sha256=fingerprint)
+        self._inspection = _inspect_source(
+            self._path, series=series, sha256=fingerprint, imagej_calibration=imagej_calibration
+        )
         self._validate_identity()
 
     @property
@@ -2422,6 +2572,12 @@ class NativeImageSession:
                 "The native source identity or stat metadata changed during the session."
             )
 
+    def verify_acquisition(self, expected: str) -> None:
+        reader = self._inspection.acquisition
+        if reader is None or reader.identity != expected:
+            raise NativeSourceChangedError("The acquisition changed. Open the file again.")
+        self._validate_identity()
+
     def validate_source(self) -> None:
         """Verify the open source still has its inspected path and stat identity."""
 
@@ -2439,11 +2595,15 @@ class NativeImageSession:
 
     @contextmanager
     def region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
-        """Reuse an opened TIFF or IMS for a batch of independently checked regions."""
+        """Reuse an opened TIFF, IMS, or ordinary image across checked regions."""
 
         self._validate_identity()
         if self._inspection.kind == "ims":
             with self._ims_region_reader() as read_region:
+                yield read_region
+            return
+        if self._inspection.kind == "ordinary":
+            with self._ordinary_region_reader() as read_region:
                 yield read_region
             return
         if self._inspection.kind != "tiff":
@@ -2454,19 +2614,77 @@ class NativeImageSession:
         except (OSError, ValueError, tifffile.TiffFileError) as exc:
             self._validate_identity()
             raise NativeImageError("Loci could not open this TIFF safely.") from exc
+        segment_cache = _TiffSegmentCache()
         with tif:
-            if _identity_from_stat(os.fstat(tif.filehandle.fileno())) != self._identity:
-                raise NativeSourceChangedError("The opened TIFF differs from the inspected source.")
+            try:
+                if _identity_from_stat(os.fstat(tif.filehandle.fileno())) != self._identity:
+                    raise NativeSourceChangedError(
+                        "The opened TIFF differs from the inspected source."
+                    )
 
-            def read_scoped(selection: NativeSelection) -> NativeRegion:
-                if tif.filehandle.closed:
-                    raise NativeImageError("This scoped TIFF region reader is closed.")
-                if self._read_region_is_overridden():
-                    return self.read_region(selection)
-                return self._read_region(selection, tiff=tif)
+                def read_scoped(selection: NativeSelection) -> NativeRegion:
+                    if tif.filehandle.closed:
+                        raise NativeImageError("This scoped TIFF region reader is closed.")
+                    if self._read_region_is_overridden():
+                        return self.read_region(selection)
+                    try:
+                        return self._read_region(selection, tiff=tif, tiff_cache=segment_cache)
+                    except NativeSourceChangedError:
+                        segment_cache.clear()
+                        raise
 
+                yield read_scoped
+                self._validate_identity()
+            finally:
+                segment_cache.clear()
+
+    @contextmanager
+    def _ordinary_region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
+        closed = False
+        cached_image: Image.Image | None = None
+
+        def load_image() -> Image.Image:
+            nonlocal cached_image
+            if closed:
+                raise NativeImageError("This scoped ordinary region reader is closed.")
+            if cached_image is not None:
+                return cached_image
+            with self._path.open("rb") as stream:
+                if _identity_from_stat(os.fstat(stream.fileno())) != self._identity:
+                    raise NativeSourceChangedError(
+                        "The opened ordinary image differs from the inspected source."
+                    )
+                loaded = Image.open(stream)
+                try:
+                    loaded.load()
+                except Exception:
+                    loaded.close()
+                    raise
+            cached_image = loaded
+            return cached_image
+
+        def read_scoped(selection: NativeSelection) -> NativeRegion:
+            nonlocal cached_image
+            if closed:
+                raise NativeImageError("This scoped ordinary region reader is closed.")
+            if self._read_region_is_overridden():
+                return self.read_region(selection)
+            try:
+                return self._read_region(selection, ordinary_image=load_image)
+            except NativeSourceChangedError:
+                if cached_image is not None:
+                    cached_image.close()
+                    cached_image = None
+                raise
+
+        try:
             yield read_scoped
             self._validate_identity()
+        finally:
+            closed = True
+            if cached_image is not None:
+                cached_image.close()
+                cached_image = None
 
     @contextmanager
     def _ims_region_reader(self) -> Iterator[Callable[[NativeSelection], NativeRegion]]:
@@ -2532,7 +2750,9 @@ class NativeImageSession:
         selection: NativeSelection,
         *,
         tiff: tifffile.TiffFile | None = None,
+        tiff_cache: _TiffSegmentCache | None = None,
         ims_dataset: Callable[[NativeSelection], tuple[h5py.Dataset, int]] | None = None,
+        ordinary_image: Callable[[], Image.Image] | None = None,
     ) -> NativeRegion:
         self._ensure_open()
         if tiff is not None and tiff.filehandle.closed:
@@ -2556,7 +2776,9 @@ class NativeImageSession:
                 selection,
                 integrity_mode="stat-verified-session",
                 tiff=tiff,
+                tiff_cache=tiff_cache,
                 ims_dataset=ims_dataset,
+                ordinary_image=ordinary_image,
             )
         except Exception:
             self._validate_identity()

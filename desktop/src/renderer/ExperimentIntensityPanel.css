@@ -8,7 +8,7 @@
 .sample-sheet textarea { font-family: var(--font-mono, monospace); font-size: var(--type-sm); }
 .intensity-setup { min-width: 0; margin: 12px 0; padding: 0; border: 0; }
 .intensity-setup > legend { font-weight: 600; color: var(--ink); }
-.intensity-result-choices { display: grid; gap: 8px; max-height: 280px; overflow: auto; margin-block: 12px; scrollbar-color: var(--line-strong) transparent; }
+.intensity-result-choices { display: grid; gap: 8px; max-height: 280px; overflow: auto; margin-block: 12px; }
 .experiment-intensity .intensity-result-choice { display: flex; align-items: flex-start; gap: 8px; margin: 0; min-width: 0; }
 .intensity-result-choice input { flex: 0 0 auto; margin-top: 3px; accent-color: var(--mineral); }
 .intensity-result-choice span { min-width: 0; }
@@ -19,20 +19,25 @@
 .experiment-intensity .intensity-hint, .sample-sheet .intensity-hint { color: var(--ink-secondary); }
 .experiment-intensity .intensity-caution, .sample-sheet .intensity-caution { color: var(--warning); }
 .experiment-intensity [role="alert"], .sample-sheet [role="alert"] { color: var(--error); }
-.intensity-table { max-width: 100%; overflow: auto; margin-block: 12px; scrollbar-color: var(--line-strong) transparent; container-type: inline-size; }
-.intensity-table table { width: 100%; border-collapse: collapse; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
-.intensity-table caption { text-align: left; color: var(--ink-secondary); padding-block: 8px; inline-size: 100cqi; max-inline-size: 100cqi; box-sizing: border-box; position: sticky; left: 0; }
-.intensity-table :is(td, th) { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; min-width: 88px; overflow-wrap: normal; word-break: normal; }
+.intensity-table { margin-block: 12px; }
+.intensity-table :is(td, th) { min-width: 88px; overflow-wrap: normal; word-break: normal; }
 .intensity-table tbody td, .intensity-table code, .intensity-table button { white-space: nowrap; }
-.intensity-table thead th { color: var(--ink-secondary); font-weight: 600; }
 .intensity-table code { display: block; font-size: var(--type-xs); margin-top: 4px; }
-.intensity-table button { margin-top: 8px; }
-.intensity-table th > button { display: block; margin-top: 6px; }
-.intensity-table .intensity-details { white-space: normal; }
-.intensity-table .intensity-details summary { white-space: nowrap; }
+.intensity-images tr > :is(td, th) { padding: 6px; min-width: auto; }
+.intensity-images tr > :nth-child(n+3):nth-child(-n+7) { text-align: end; }
+.intensity-images tbody td { padding-top: 11px; }
+.intensity-image-title {
+  display: grid;
+  grid-template-columns: var(--control-height) minmax(0, 1fr);
+  align-items: start;
+}
+.intensity-image-title > .intensity-details { grid-area: 1 / 1 / auto / -1; margin: 0; white-space: normal; }
+.intensity-image-title > .intensity-details > summary { width: var(--control-height); justify-content: center; }
+.intensity-image-title > :is(button, span) { grid-area: 1 / 2; min-width: 0; z-index: 1; }
+.intensity-image-title > span { display: flex; align-items: center; min-height: var(--control-height); }
 .intensity-details { margin-top: 16px; }
 .intensity-details summary { cursor: pointer; min-height: 28px; padding-block: 4px; color: var(--ink); }
-.intensity-details pre { max-width: 100%; max-height: 320px; overflow: auto; font-size: var(--type-xs); white-space: pre; background: var(--graphite-925); padding: 8px; scrollbar-color: var(--line-strong) transparent; }
+.intensity-details pre { max-width: 100%; max-height: 320px; overflow: auto; font-size: var(--type-xs); white-space: pre; background: var(--graphite-925); padding: 8px; }
 .intensity-hash { display: block; overflow-wrap: anywhere; font-size: var(--type-xs); }
 .intensity-report { margin-top: 16px; border-top: 1px solid var(--line); }
 .intensity-declaration, .sample-sheet-values { margin: 8px 0; }

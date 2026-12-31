@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { specialistIds } from "../shared/specialists";
 import { CELLPOSE_RUNTIME_VERSION } from "../shared/model-registry";
 import { isSpotiflowId, SPOTIFLOW_MODELS, SPOTIFLOW_DEFAULT_ID } from "../shared/spotiflow";
 import { mindGrabArchive } from "../shared/mindgrab";
@@ -13,6 +14,10 @@ const locations: Partial<Record<StorageKey, string>> = {
   "micro-sam-vit-t-lm": "models/microsam-vit-t-lm-v3",
   "micro-sam-vit-b-lm": "models/microsam-vit-b-lm-v3",
   "micro-sam-vit-l-lm": "models/microsam-vit-l-lm-v3",
+  ...Object.fromEntries(specialistIds.map(id => [id, "models/" + id])),
+  "micro-sam-vit-t-em-organelles": "models/microsam-vit-t-em-organelles-v3",
+  "micro-sam-vit-b-em-organelles": "models/microsam-vit-b-em-organelles-v3",
+  "micro-sam-vit-l-em-organelles": "models/microsam-vit-l-em-organelles-v3",
   "livecell-phase-contrast": "models/livecell-phase-contrast",
   "mouse-embryo-live-3d": "models/mouse-embryo-live-3d",
   "instanseg-fluorescence": "models/instanseg-fluorescence-0.1.1",
@@ -21,6 +26,8 @@ const locations: Partial<Record<StorageKey, string>> = {
   "stardist-tapenade-3d": "models/tapenade-zenodo-14748083",
   "stardist-2d-paper-dsb2018": "models/stardist-2d-paper-dsb2018",
   "stardist-2d-versatile-fluo": "models/stardist-2d-versatile-fluo",
+  "spotiflow-synth-3d": "models/spotiflow-synth-3d",
+  "spotiflow-smfish-3d": "models/spotiflow-smfish-3d",
   "spotiflow-fluo-live": "models/spotiflow-fluo-live-0.6.0",
   "plantseg-ovules-ds1x": "models/plantseg-ovules-7772553",
   "puma-tissue-cpu": "models/puma-tissue-store-v1",

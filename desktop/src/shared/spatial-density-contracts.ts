@@ -24,8 +24,11 @@ export interface SpatialDensityInput {
     source_id: string; source_sha256: string; membership_sha256: string; population_sha256: string;
   } | null;
 }
-export interface SpatialDensityField {
+interface DensityIdentity {
   result_id: string; revision_hash: string; source_id: string; source_sha256: string;
+  result_record_sha256: string; sample_snapshot_sha256: string; phenotype_snapshot_sha256: string;
+}
+export interface SpatialDensityField extends DensityIdentity {
   metadata: ResearchSampleData | null; selection: { t: number; z: number };
   included_in_donor_pool: boolean; band_index: number; lower: number; upper: number;
   object_count: number; eligible_object_count: number; sampled_area: number; sampled_pixel_count: number;
@@ -52,7 +55,7 @@ export interface SpatialDensityTables {
   paired_rows: SpatialDensityPair[];
   paired_summary: Array<SpatialDensityDescription & { study: string; left_condition: string; right_condition: string; band_index: number }>;
   unmatched_donors: Array<{ study: string; condition: string; biological_replicate: string; reason: string }>;
-  exclusion_audit: Array<{ result_id: string; revision_hash: string; reasons: string[]; object_exclusions: Record<string, number> }>;
+  exclusion_audit: Array<DensityIdentity & { reasons: string[]; object_exclusions: Record<string, number> }>;
 }
 export const spatialDensityTables = ["input_snapshots", "field_rows", "donor_rows", "condition_rows", "paired_rows", "paired_summary", "unmatched_donors", "exclusion_audit"] as const;
 export type SpatialDensityTable = typeof spatialDensityTables[number];
@@ -141,6 +144,30 @@ function header(report: ReportIdentity, a: SpatialDensityAggregation): void {
        (!Array.isArray(a.condition_pair) || a.condition_pair.length !== 2 || a.condition_pair.some((v) => !text(v)) || a.condition_pair[0] === a.condition_pair[1]))) fail();
 }
 /** Validate visible rows without recalculating scientific endpoints. Hash/arithmetic authority remains in the engine. */
+function densityIdentity(r: DensityIdentity): boolean {
+  return Boolean(r && id(r.result_id) && sha(r.revision_hash) && id(r.source_id) && sha(r.source_sha256) &&
+    sha(r.result_record_sha256) && sha(r.sample_snapshot_sha256) && sha(r.phenotype_snapshot_sha256));
+}
+
+// Both tables identify the original source. Only measurements repeat its selection and sample.
+function checkFieldBinding(table: "field_rows" | "exclusion_audit", row: SpatialDensityField | SpatialDensityTables["exclusion_audit"][number],
+  field: SpatialDensityInput | undefined, stratum: SpatialDensityAggregation["stratum"]) {
+  const r = field?.result;
+  if (!field || !r || row.revision_hash !== r.revision_hash || row.source_id !== r.source_id || row.source_sha256 !== r.source_sha256 ||
+      row.result_record_sha256 !== r.record_sha256 || field.phenotype && row.phenotype_snapshot_sha256 !== field.phenotype.snapshot_sha256) fail();
+  const reasons: string[] = [];
+  if (r.selection.t !== stratum.t || r.selection.z !== stratum.z) reasons.push("outside_explicit_stratum");
+  if (!field.sample) reasons.push("missing_sample_metadata");
+  else if (field.sample.data.biological_replicate == null) reasons.push("missing_biological_replicate");
+  if (table === "exclusion_audit") {
+    if (!("reasons" in row) || !sameData(row.reasons, reasons) || !sameData(row.object_exclusions, r.object_exclusions)) fail();
+  } else {
+    if (!("selection" in row) || !sameData(row.selection, r.selection) || !sameSample(row.metadata, field.sample?.data ?? null) ||
+        row.included_in_donor_pool !== (reasons.length === 0) || row.lower !== r.contract.band_edges[row.band_index] ||
+        row.upper !== r.contract.band_edges[row.band_index + 1]) fail();
+  }
+}
+
 function rows<T extends SpatialDensityTable>(table: T, values: SpatialDensityTables[T], a: SpatialDensityAggregation): void {
   if (!Array.isArray(values) || values.length > tableLimits[table]) fail();
   const band = (v: unknown) => count(v) && v < a.contract.band_edges.length - 1;
@@ -156,8 +183,7 @@ function rows<T extends SpatialDensityTable>(table: T, values: SpatialDensityTab
       if (new Set(v.map((r) => r.result.id)).size !== v.length) fail(); break;
     }
     case "field_rows":
-      for (const r of values as SpatialDensityField[]) if (!r || !id(r.result_id) || !sha(r.revision_hash) || !id(r.source_id) ||
-        !sha(r.source_sha256) || !count(r.band_index) || r.band_index >= 32 || !finite(r.lower) || !finite(r.upper) || r.lower < 0 || r.upper <= r.lower ||
+      for (const r of values as SpatialDensityField[]) if (!densityIdentity(r) || !count(r.band_index) || r.band_index >= 32 || !finite(r.lower) || !finite(r.upper) || r.lower < 0 || r.upper <= r.lower ||
         !count(r.object_count) || !count(r.eligible_object_count) || r.object_count > r.eligible_object_count || !count(r.sampled_pixel_count) ||
         typeof r.included_in_donor_pool !== "boolean" || !sample(r.metadata) || !stratum(r.selection) || !density(r) ||
         (r.included_in_donor_pool && (!band(r.band_index) || r.lower !== a.contract.band_edges[r.band_index] || r.upper !== a.contract.band_edges[r.band_index + 1]))) fail();
@@ -188,8 +214,7 @@ function rows<T extends SpatialDensityTable>(table: T, values: SpatialDensityTab
         !text(r.biological_replicate) || r.reason !== "missing_paired_condition") fail();
       break;
     case "exclusion_audit":
-      for (const r of values as SpatialDensityTables["exclusion_audit"]) if (!r || !id(r.result_id) || !sha(r.revision_hash) ||
-        !Array.isArray(r.reasons) || r.reasons.some((reason) => !["missing_sample_metadata", "missing_biological_replicate", "outside_explicit_stratum"].includes(reason)) ||
+      for (const r of values as SpatialDensityTables["exclusion_audit"]) if (!densityIdentity(r) || !Array.isArray(r.reasons) || r.reasons.some((reason) => !["missing_sample_metadata", "missing_biological_replicate", "outside_explicit_stratum"].includes(reason)) ||
         !r.object_exclusions || Object.entries(r.object_exclusions).some(([reason, n]) => !["crop_border", "outside_compartment", "outside_bands"].includes(reason) || !count(n))) fail();
       break;
   }
@@ -265,12 +290,9 @@ export function checkedSpatialDensityPage<T extends SpatialDensityTable>(value: 
       new TextEncoder().encode(JSON.stringify(p)).length > 64 * 1024) fail();
   rows(table, p.rows, summary.aggregation);
   if (inputs && (table === "field_rows" || table === "exclusion_audit")) {
+    const byId = new Map(inputs.map(f => [f.result.id, f]));
     for (const row of p.rows as SpatialDensityField[] | SpatialDensityTables["exclusion_audit"]) {
-      const bound = inputs.find((f) => f.result.id === row.result_id);
-      if (!bound || row.revision_hash !== bound.result.revision_hash) fail();
-      if ("source_id" in row && (row.source_id !== bound.result.source_id || row.source_sha256 !== bound.result.source_sha256 ||
-          !sameSample(row.metadata, bound.sample?.data ?? null) ||
-          row.selection.t !== bound.result.selection.t || row.selection.z !== bound.result.selection.z)) fail();
+      checkFieldBinding(table, row, byId.get(row.result_id), summary.aggregation.stratum);
     }
   }
   return p;
@@ -282,10 +304,9 @@ export function checkedSpatialDensityReport(value: unknown, request?: SpatialDen
   for (const table of spatialDensityTables) rows(table, r.aggregation[table], r.aggregation);
   const inputs = new Map(r.aggregation.input_snapshots.map((f) => [f.result.id, f]));
   if (!inputs.size || inputs.size !== r.aggregation.input_snapshots.length || r.aggregation.exclusion_audit.length !== inputs.size) fail();
-  for (const f of r.aggregation.field_rows) {
-    const bound = inputs.get(f.result_id);
-    if (!bound || f.revision_hash !== bound.result.revision_hash || f.source_id !== bound.result.source_id || f.source_sha256 !== bound.result.source_sha256 ||
-        !sameSample(f.metadata, bound.sample?.data ?? null) || !sameData(f.selection, { t: bound.result.selection.t, z: bound.result.selection.z })) fail();
+  if (new Set(r.aggregation.exclusion_audit.map(row => row.result_id)).size !== inputs.size) fail();
+  for (const table of ["field_rows", "exclusion_audit"] as const) {
+    for (const row of r.aggregation[table]) checkFieldBinding(table, row, inputs.get(row.result_id), r.aggregation.stratum);
   }
   if (request) { if (request.fields.length !== inputs.size) fail(); requestBinding(r.aggregation, request, snapshot); }
   return r;

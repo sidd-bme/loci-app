@@ -132,7 +132,7 @@ export function useWindowsCudaSetup(api: Partial<WindowsCudaApi>, localCuda: boo
         {repair ?
           <p>Check the installed files. If repair is needed, Loci reuses verified downloads and may fetch up to {(disk.download_bytes / 1e9).toFixed(2)} GB from the software publishers.</p> :
           <p>Download {(disk.download_bytes / 1e9).toFixed(2)} GB from the software publishers for local Cellpose and training. Images stay on this computer.</p>}
-        <p>{gib(disk.required_free_bytes)} free space needed · {gib(disk.available_bytes)} available.</p>
+        <p>{gib(disk.required_free_bytes)} free space needed, {gib(disk.available_bytes)} available.</p>
         {fits ? <button type="button" disabled={busy} onClick={() => void start()}>{repair ? "Verify and repair NVIDIA runtime" : "Install NVIDIA runtime"}</button> :
           <><p>Free up space or choose CPU.</p>{retry}</>}
       </>}

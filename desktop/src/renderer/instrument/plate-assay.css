@@ -1,0 +1,39 @@
+.instrument .well-evidence .instrument-segment button { padding-inline: 4px; }
+.instrument-body[data-plate] .well-selectors select { max-width: min(23vw, 210px); text-overflow: ellipsis; }
+.plate-map button[data-assigned] b {
+  position: absolute; display: grid; place-content: center; color: var(--ink); font-size: var(--type-xs);
+  background: var(--graphite-925); width: min(58%, 1.45em); aspect-ratio: 1; border-radius: 50%;
+}
+.instrument .plate-assay, .instrument .assay-form, .instrument .assay-form label,
+.instrument .assay-readout, .instrument .assay-fit { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.instrument .plate-assay { gap: 12px; }
+.instrument .plate-assay > button { white-space: normal; overflow-wrap: anywhere; }
+.instrument .assay-form, .instrument .assay-readout, .instrument .assay-fit { border-top: 1px solid var(--line); padding-top: 10px; }
+.instrument .assay-form:first-child { border: 0; padding: 0; }
+.instrument .assay-form label { gap: 4px; font-size: var(--type-sm); color: var(--ink-secondary); }
+.instrument .assay-form :is(input,textarea) {
+  color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; background: var(--graphite-950);
+  border-radius: var(--radius-control); border: 1px solid var(--line-strong); padding: 6px 8px; width: 100%; min-width: 0;
+}
+.instrument .assay-form textarea { min-height: 88px; resize: vertical; font-family: var(--font-mono); }
+.instrument .assay-form :is(input,textarea):focus-visible { outline: 2px solid var(--mineral-bright); }
+.instrument .assay-row { display: flex; gap: 6px 10px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.instrument .assay-row button { padding-inline: 8px; }
+.instrument .assay-warning, .instrument .assay-form [role=alert] { color: var(--state-warning); }
+.instrument .assay-readout p, .instrument .assay-fit, .assay-table td { user-select: text; }
+.instrument .assay-fit table { font-size: var(--type-sm); display: block; overflow: auto; }
+.instrument .assay-fit :is(th,td) { padding: 6px 3px; white-space: nowrap; }
+.instrument .assay-fit tr > :nth-child(2) { background: var(--mineral-wash); }
+.assay-curve { min-width: 0; overflow: auto; flex: none; }
+.assay-curve svg { display: block; width: clamp(570px, 83vh, 880px); max-width: max(100%, 570px); margin-inline: auto; }
+.assay-curve text { fill: var(--ink-secondary); font-size: 13px; }
+.assay-curve line { stroke: var(--line-strong); }
+.assay-curve .assay-line { stroke: var(--mineral-bright); stroke-width: 2; }
+.assay-curve .assay-point { cursor: pointer; fill: var(--graphite-950); stroke: var(--ink); stroke-width: 1.5; }
+.assay-curve .assay-point:is(:hover,[data-current]) { fill: var(--compare); stroke: var(--compare); stroke-width: 3; }
+.instrument .assay-specimens { margin-top: 0; flex: none; min-width: 0; }
+.assay-specimens .data-table-frame { max-height: 150px; }
+.instrument .assay-table { min-height: 174px; font-size: var(--type-sm); }
+.instrument .assay-table :is(th,td) { padding: 3px 7px; }
+.instrument .assay-table :is(button,label) { display: grid; place-items: center; min-height: 26px; min-width: 26px; cursor: pointer; }
+.assay-table input { accent-color: var(--mineral); }

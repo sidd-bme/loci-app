@@ -1,7 +1,9 @@
+import { Slider } from "./Slider";
 import type { CytAssistRelinkReceipt } from "../shared/cytassist-relink";
 import { CytAssistRelinkControls } from "./CytAssistRelinkControls";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type {
+  CytAssistCountRef,
   CytAssistFeature,
   CytAssistReadScope,
   CytAssistSection,
@@ -16,6 +18,7 @@ import {
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { CytAssistComparison, cytAssistComparisonKey } from "./CytAssistComparison";
 import { CytAssistRegionCard } from "./CytAssistRegionCard";
+import type { SpotListPosition } from "./CytAssistCountReview";
 import { sanitizeRendererError } from "./ContextHelp";
 import {
   buildCytAssistBaseSpots,
@@ -98,6 +101,7 @@ function sameView(left: CytAssistView | null, right: CytAssistView | null): bool
     left.comparison?.source_id === right.comparison?.source_id &&
     left.comparison?.source_sha256 === right.comparison?.source_sha256 &&
     left.feature_id === right.feature_id &&
+    left.region?.count_sha256 === right.region?.count_sha256 &&
     left.barcode === right.barcode &&
     left.color_transform === right.color_transform &&
     left.scale_scope === right.scale_scope &&
@@ -159,6 +163,9 @@ export function ResearchCytAssistPanel(props: CytAssistPanelProps) {
 }
 
 interface CytAssistPanelProps {
+  location?: import("../shared/molecular").MolecularLocation | null;
+  onLocationHandled?: () => void;
+  canReveal?: boolean;
   api: ResearchDesktopApi;
   snapshot: ResearchSnapshot;
   source: ResearchSource | null;
@@ -167,6 +174,9 @@ interface CytAssistPanelProps {
   busy: boolean;
   clickedSpot: CytAssistCanvasClickEvent | null;
   annotationRead?: object;
+  drawnRegion?: { id: string; revision: number };
+  onDrawRegion?: () => void;
+  onSectionLabels?: (labels?: ReadonlyMap<string, string>) => void;
   onActivateSource: (sourceId: string) => void;
   onRelinked?: (receipt: CytAssistRelinkReceipt) => void;
   onOverlayChange: (overlay: ViewportSpotOverlay | null) => void;
@@ -174,6 +184,9 @@ interface CytAssistPanelProps {
 
 function StudyCytAssistPanel({
   api,
+  location,
+  onLocationHandled,
+  canReveal = true,
   snapshot,
   source,
   studyScope,
@@ -181,11 +194,30 @@ function StudyCytAssistPanel({
   busy,
   clickedSpot,
   annotationRead,
+  drawnRegion,
   onActivateSource,
+  onDrawRegion,
+  onSectionLabels,
   onRelinked,
   onOverlayChange,
 }: CytAssistPanelProps) {
   const searchListId = useId();
+  const countCard = useRef<HTMLDivElement>(null);
+  // The card is replaced on save to revalidate its data. Keep only the page
+  // the researcher was reading, tied to the exact same count.
+  const spotList = useState<SpotListPosition | null>(null);
+  const returnToCounts = useRef(false);
+  const showCounts = () => {
+    countCard.current?.focus({ preventScroll: true });
+    countCard.current?.scrollIntoView?.({ block: "start" });
+  };
+  useLayoutEffect(() => {
+    if (active && returnToCounts.current) {
+      returnToCounts.current = false;
+      showCounts();
+    }
+  }, [active]);
+  const projectId = snapshot.project.project_id;
   const mounted = useRef(true);
   const studyScopeRef = useRef(studyScope);
   studyScopeRef.current = studyScope;
@@ -202,7 +234,7 @@ function StudyCytAssistPanel({
   const viewReadToken = useRef(0);
   const viewReadStarted = useRef(false);
   const userEdits = useRef(0);
-  const restoreBarcode = useRef<{ view: CytAssistView; barcode: string } | null>(null);
+  const restoreBarcode = useRef<{ view: Pick<CytAssistView, "active" | "feature_id">; barcode: string } | null>(null);
   const saveInFlight = useRef(false);
   const handledClickSerial = useRef<number>(clickedSpot?.serial ?? 0);
 
@@ -229,14 +261,20 @@ function StudyCytAssistPanel({
 
   // Gene query & selection state (shared feature_id across sections).
   const [queryText, setQueryText] = useState("");
-  const [searchResultsState, setSearchResultsState] = useState<ScopedSearchResultsState>({
-    studyScope,
-    sectionRecordId: "",
-    items: [],
-  });
+  const [searchResultsState, setSearchResultsState] = useState<ScopedSearchResultsState | null>(null);
   const [searchHighlightIndex, setSearchHighlightIndex] = useState<number>(-1);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+
+  // A highlighted result and any pending response belong to the exact query.
+  const resetFeatureSearch = useCallback((text?: string) => {
+    searchToken.current += 1;
+    if (text !== undefined) setQueryText(text);
+    setSearchResultsState(null);
+    setSearchHighlightIndex(-1);
+    setSearchError(null);
+    setSearching(false);
+  }, []);
 
   const [selectedFeatureId, setSelectedFeatureId] = useState<string>("");
   const [geneRead, setGeneRead] = useState(0);
@@ -264,10 +302,12 @@ function StudyCytAssistPanel({
   const [clickNotice, setClickNotice] = useState<string | null>(null);
 
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [openCount, setOpenCount] = useState<Pick<CytAssistView, "active" | "feature_id" | "region"> | null>(null);
   const [savedDocument, setSavedDocument] = useState<CytAssistViewDocument | null>(null);
   const [viewIssue, setViewIssue] = useState<{ state: "offline" | "stale" | "conflict"; message: string } | null>(null);
   const [savingView, setSavingView] = useState(false);
   const [restoreSettled, setRestoreSettled] = useState(false);
+  const [reveal, setReveal] = useState<{ section: string; feature: string; barcode: string }>();
 
   const noteViewEdit = useCallback(() => {
     userEdits.current += 1;
@@ -288,6 +328,19 @@ function StudyCytAssistPanel({
     () => (sectionsState.studyScope === studyScope ? sectionsState.items : []),
     [sectionsState, studyScope],
   );
+
+  // Space Ranger names each section image tissue_hires_image.png. Identify it in the source list.
+  useLayoutEffect(() => {
+    if (!onSectionLabels) return;
+    const labels = new Map<string, string>();
+    for (const section of sections) {
+      const key = `${section.source_id}:${section.source_sha256}`;
+      const other = labels.get(key);
+      labels.set(key, other ? `${other}, ${section.section_id}` : section.section_id);
+    }
+    onSectionLabels(labels.size ? labels : undefined);
+    return () => onSectionLabels(undefined);
+  }, [sections, onSectionLabels]);
 
   const sourceEligibility = useMemo(() => isCytAssistEligibleSource(source), [source]);
 
@@ -317,10 +370,13 @@ function StudyCytAssistPanel({
     [activeSection, source],
   );
 
+  // The Sources list can change this section independently of the panel controls.
+  useEffect(() => { resetFeatureSearch(); }, [activeSectionId, resetFeatureSearch, studyScope]);
+
   const searchResults = useMemo(
     () =>
       activeSection &&
-      searchResultsState.studyScope === studyScope &&
+      searchResultsState?.studyScope === studyScope &&
       searchResultsState.sectionRecordId === activeSection.id
         ? searchResultsState.items
         : [],
@@ -412,7 +468,8 @@ function StudyCytAssistPanel({
     const nextSourceKey = source ? `${source.id}:${source.sha256}` : "";
     if (nextSourceKey === previousSourceKey.current) return;
     previousSourceKey.current = nextSourceKey;
-    const bound = sections.find((item) => sectionMatchesSource(item, source));
+    const bound = sections.find(item => item.id === activeSectionId && sectionMatchesSource(item, source)) ??
+      sections.find(item => sectionMatchesSource(item, source));
     const pending = restoreBarcode.current;
     if (pending && source && bound && bindingMatches(pending.view.active, bound) &&
       bound.id === activeSectionId) return;
@@ -452,7 +509,7 @@ function StudyCytAssistPanel({
     if (!active || busy || !savedDocument || !sectionsReady || sectionsLoading || restoreSettled) return;
     setRestoreSettled(true);
     const view = savedDocument.view;
-    if (!view || userEdits.current > 0) return;
+    if (!view || location || userEdits.current > 0) return;
 
     const activeTarget = sections.find((section) => section.id === view.active.id) ?? null;
     const comparisonTarget = sections.find((section) => section.id === view.comparison?.id) ?? null;
@@ -475,7 +532,8 @@ function StudyCytAssistPanel({
     setActiveSectionId(view.active.id);
     setComparisonSectionId(view.comparison?.id ?? "");
     setSelectedFeatureId(view.feature_id);
-    setQueryText(view.feature_id);
+    setOpenCount(view.region ? view : null);
+    resetFeatureSearch(view.feature_id);
     setBarcodeInput(view.barcode ?? "");
     setSelectedBarcode(view.barcode);
     setShowOverlay(view.show_overlay);
@@ -486,7 +544,52 @@ function StudyCytAssistPanel({
     if (view.barcode !== null) restoreBarcode.current = { view, barcode: view.barcode };
     if (!sectionMatchesSource(activeTarget, source)) onActivateSource(view.active.source_id);
   }, [active, busy, savedDocument, sectionsReady, sectionsLoading, restoreSettled, sections,
-    snapshot.sources, source, onActivateSource, clearSpotSelection]);
+    snapshot.sources, source, onActivateSource, clearSpotSelection, resetFeatureSearch, location]);
+
+  // Explicit cross-window navigation uses the same image activation and spot lookup
+  // as a saved view. Never translate a repeated barcode without its section.
+  const handledLocation = useRef<typeof location>(null);
+  useEffect(() => {
+    if (!location || location === handledLocation.current) return;
+    if (active && canReveal && (busy || !sectionsReady || sectionsLoading ||
+      (api.getCytAssistView && !restoreSettled && !viewIssue))) return;
+    handledLocation.current = location;
+    onLocationHandled?.();
+    if (!active || !canReveal) {
+      setGeneralError("Finish the current edit or action, then choose Show in study again.");
+      return;
+    }
+    const { section, feature, barcode } = location;
+    const target = sections.find(s => s.id === section.id);
+    const image = snapshot.sources.find(s => s.id === section.source_id);
+    if (snapshot.project.project_id !== location.projectId || !target || !image ||
+      !sectionMatchesSource(target, image) || target.source_sha256 !== section.source_sha256 ||
+      target.library_id !== section.library_id || target.section_id !== section.section_id || target.sample_id !== section.sample_id ||
+      !target.input_sha256 || !section.input_sha256 ||
+      target.input_sha256.histology !== section.input_sha256.histology ||
+      target.input_sha256.matrix !== section.input_sha256.matrix ||
+      target.input_sha256.positions !== section.input_sha256.positions ||
+      target.input_sha256.scalefactors !== section.input_sha256.scalefactors) {
+      setGeneralError("The linked section changed. Refresh the tissue links and try again.");
+      return;
+    }
+    noteViewEdit();
+    clearSpotSelection();
+    setGeneralError(null);
+    setActiveSectionId(target.id);
+    setComparisonSectionId(null);
+    setImportOpen(false);
+    setOpenCount(null);
+    setShowOverlay(true);
+    setSelectedFeatureId(feature);
+    resetFeatureSearch(feature);
+    setSelectedBarcode(barcode);
+    setBarcodeInput(barcode);
+    setReveal({ section: target.id, feature, barcode });
+    restoreBarcode.current = { view: { active: sectionBinding(target), feature_id: feature }, barcode };
+    onActivateSource(target.source_id);
+  }, [active, busy, location, sectionsReady, sectionsLoading, sections, api, restoreSettled, viewIssue,
+    snapshot, onActivateSource, noteViewEdit, clearSpotSelection, resetFeatureSearch, canReveal, onLocationHandled]);
 
   // Load paged gene rows for the active section (strictly bounded, stale-safe).
   useEffect(() => {
@@ -625,10 +728,14 @@ function StudyCytAssistPanel({
     showExcluded,
     regionOverlay,
   ]);
-  const overlay = useMemo(
-    () => finalizeCytAssistSpotOverlay(baseSpotOverlay, opacity, resolvedSelectedBarcode),
-    [baseSpotOverlay, opacity, resolvedSelectedBarcode],
-  );
+  const overlay = useMemo(() => {
+    const layer = finalizeCytAssistSpotOverlay(baseSpotOverlay, opacity, resolvedSelectedBarcode);
+    if (reveal && layer && reveal.section === layer.sectionRecordId &&
+        reveal.feature === layer.featureId && reveal.barcode === layer.selectedBarcode) {
+      layer.revealSelection = reveal;
+    }
+    return layer;
+  }, [baseSpotOverlay, opacity, resolvedSelectedBarcode, reveal]);
 
   // Synchronously commit overlay changes before browser paint so no stale frame renders.
   useLayoutEffect(() => {
@@ -700,7 +807,7 @@ function StudyCytAssistPanel({
       !bindingMatches(pending.view.active, activeSection) || selectedFeatureId !== pending.view.feature_id) return;
     restoreBarcode.current = null;
     void inspectBarcode(pending.barcode);
-  }, [active, activeSection, activeSourceMatched, selectedFeatureId, inspectBarcode]);
+  }, [active, activeSection, activeSourceMatched, selectedFeatureId, inspectBarcode, reveal]);
 
   const inspectCurrentBarcode = (barcode: string) => {
     noteViewEdit();
@@ -831,6 +938,7 @@ function StudyCytAssistPanel({
     comparisonGeneToken.current += 1;
     setActiveGene(null);
     setComparisonGene(null);
+    setOpenCount(null);
     setSelectedFeatureId(trimmed);
     setGeneRead((read) => read + 1);
   }, [clearSpotSelection, noteViewEdit]);
@@ -838,8 +946,7 @@ function StudyCytAssistPanel({
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape" && (!splitOpen || searchResults.length > 0)) {
       event.preventDefault();
-      setSearchResultsState({ studyScope, sectionRecordId: activeSection?.id ?? "", items: [] });
-      setSearchHighlightIndex(-1);
+      resetFeatureSearch();
       return;
     }
     if (event.key === "ArrowDown" && searchResults.length > 0) {
@@ -868,8 +975,6 @@ function StudyCytAssistPanel({
     clearSpotSelection();
     if (comparisonSectionId === nextId) setComparisonSectionId(null);
     setActiveSectionId(nextId);
-    setSearchResultsState({ studyScope, sectionRecordId: nextId, items: [] });
-    setSearchHighlightIndex(-1);
     if (target && target.source_id !== source?.id) {
       onActivateSource(target.source_id);
     }
@@ -883,16 +988,21 @@ function StudyCytAssistPanel({
     const nextActive = comparisonSection.id;
     setActiveSectionId(nextActive);
     setComparisonSectionId(previousActive);
-    setSearchResultsState({ studyScope, sectionRecordId: nextActive, items: [] });
-    setSearchHighlightIndex(-1);
     if (comparisonSection.source_id !== source?.id) {
       onActivateSource(comparisonSection.source_id);
     }
   };
 
   const canPersistView = Boolean(api.getCytAssistView && api.saveCytAssistView);
+  const savedRegion = openCount && bindingMatches(openCount.active, activeSection) &&
+    openCount.feature_id === selectedFeatureId ? openCount.region : undefined;
+  const liveCount = regionOverlay && regionOverlay.sectionRecordId === activeSection?.id &&
+    regionOverlay.sourceSha256 === activeSection.source_sha256 && regionOverlay.featureId === selectedFeatureId
+    ? regionOverlay.countRef : undefined;
+  const region = savedRegion ?? liveCount;
   const currentView: CytAssistView | null = activeSection && selectedFeatureId ? {
     active: sectionBinding(activeSection),
+    ...(region ? { region } : {}),
     comparison: comparisonSection ? sectionBinding(comparisonSection) : null,
     feature_id: selectedFeatureId,
     barcode: selectedBarcode,
@@ -919,16 +1029,23 @@ function StudyCytAssistPanel({
     ))) &&
     !lookupLoading && !restoreBarcode.current && (!selectedBarcode || spotConfirmed);
 
-  const handleSaveView = async () => {
-    if (!api.getCytAssistView || !api.saveCytAssistView || !savedDocument || !currentView ||
-      !active || busy || importing || !restoreSettled || !viewInputsReady || matchesSavedView || saveInFlight.current) return;
+  const canSave = Boolean(active && !busy && !importing && !savingView && savedDocument && restoreSettled &&
+    viewInputsReady && (!savedRegion || liveCount?.count_sha256 === savedRegion.count_sha256));
+  const handleSaveView = async (count?: CytAssistCountRef) => {
+    const target = count && currentView ? { ...currentView, region: count } : currentView;
+    if (!api.getCytAssistView || !api.saveCytAssistView || !savedDocument || !target ||
+      !canSave || sameView(target, savedDocument.view) || saveInFlight.current) return;
+    const edits = userEdits.current;
     const expectedRevision = savedDocument.revision;
     saveInFlight.current = true;
     setSavingView(true);
     setViewIssue(null);
     try {
-      const document = await api.saveCytAssistView({ expected_revision: expectedRevision, view: currentView });
-      if (mounted.current) setSavedDocument(document);
+      const document = await api.saveCytAssistView({ expected_revision: expectedRevision, view: target });
+      if (mounted.current) {
+        setSavedDocument(document);
+        if (edits === userEdits.current && document.view?.region) setOpenCount(document.view);
+      }
     } catch (error) {
       if (!mounted.current) return;
       let latest: CytAssistViewDocument | null = null;
@@ -940,7 +1057,7 @@ function StudyCytAssistPanel({
       if (!mounted.current) return;
       setSavedDocument(latest);
       if (latest && latest.revision !== expectedRevision) {
-        if (!sameView(latest.view, currentView)) {
+        if (!sameView(latest.view, target)) {
           setViewIssue({
             state: "conflict",
             message: "The saved view changed elsewhere. Your edits are still here. Save again to replace the latest saved view.",
@@ -1023,7 +1140,7 @@ function StudyCytAssistPanel({
           disabled={busy || importing}
           onChange={(event) => {
             noteViewEdit();
-            setQueryText(event.target.value);
+            resetFeatureSearch(event.target.value);
           }}
           onKeyDown={handleSearchKeyDown}
         />
@@ -1103,11 +1220,13 @@ function StudyCytAssistPanel({
         <div className="cytassist-row">
           <button
             type="button"
-            disabled={busy || importing || savingView || !savedDocument || !restoreSettled || !viewInputsReady || matchesSavedView}
+            disabled={!canSave || matchesSavedView}
             onClick={() => void handleSaveView()}
           >
-            Save spatial view
+            {liveCount && !savedRegion ? "Save spatial view and count" : "Save spatial view"}
           </button>
+          {activeSourceMatched && api.listCytAssistRegions && api.getCytAssistRegion && api.exportCytAssistRegion &&
+            <button type="button" onClick={showCounts}>{savedRegion ? "Review saved count" : "Region counts"}</button>}
           {viewIssue?.state === "offline" && !savedDocument && (
             <button type="button" disabled={busy} onClick={() => void readSavedView()}>
               Retry reading saved view
@@ -1426,6 +1545,9 @@ function StudyCytAssistPanel({
                 onClick={() => setSplitOpenFor(splitOwner)}>
                 Compare registered images
               </button>
+              {api.findCytAssistRegions && <p className="cytassist-hint">
+                Select a spot in the comparison to find regions by expression across all genes.
+              </p>}
               {comparisonGenePending ? (
                 <p className="cytassist-status" role="status">
                   Loading {selectedFeatureId} for {comparisonSection.section_id}…
@@ -1490,14 +1612,43 @@ function StudyCytAssistPanel({
       {active && activeSection && sectionMatchesSource(activeSection, source) &&
         api.listCytAssistRegions && api.getCytAssistRegion && api.exportCytAssistRegion && (
           <CytAssistRegionCard
-            key={`${activeSection.id}:${activeSection.source_sha256}`}
+            key={`${activeSection.id}:${activeSection.source_sha256}:${savedRegion?.count_sha256 ?? ""}`}
             api={api}
             studyScope={studyScope}
             section={activeSection}
             featureId={selectedFeatureId}
             geneRead={geneRead}
             annotationRead={annotationRead}
-            busy={busy}
+            drawnRegion={drawnRegion}
+            busy={busy || savingView}
+            saved={savedRegion}
+            canSave={canSave}
+            onSave={(count) => void handleSaveView(count)}
+            saveError={viewIssue?.message}
+            barcode={resolvedSelectedBarcode}
+            cardRef={countCard}
+            spotList={spotList}
+            onDrawRegion={onDrawRegion && (() => { returnToCounts.current = true; onDrawRegion(); })}
+            onEdit={noteViewEdit}
+            onOpenCount={(count) => {
+              noteViewEdit();
+              clearSpotSelection();
+              setBarcodeInput("");
+              if (!count) { setOpenCount(null); return; }
+              const { feature_id, symbol, label, ...reference } = count;
+              if (feature_id !== selectedFeatureId) {
+                selectFeatureById(feature_id);
+                resetFeatureSearch(feature_id);
+              }
+              setOpenCount({ active: sectionBinding(activeSection), feature_id, region: reference });
+            }}
+            onInspect={(row) => {
+              setShowOverlay(true);
+              if (row.umi === null) setShowExcluded(true);
+              setReveal({ section: activeSection.id, feature: selectedFeatureId, barcode: row.barcode });
+              setBarcodeInput(row.barcode);
+              inspectCurrentBarcode(row.barcode);
+            }}
             onOverlayChange={setRegionOverlay}
           />
         )}
@@ -1505,6 +1656,7 @@ function StudyCytAssistPanel({
       {splitOpen && activeSection && comparisonSection && selectedFeatureId && (
         <CytAssistComparison
           api={api}
+          initialBarcode={resolvedSelectedBarcode}
           studyScope={studyScope}
           featureId={selectedFeatureId}
           activeInput={{
@@ -1568,8 +1720,7 @@ function StudyCytAssistPanel({
           <label className="cytassist-field">
             Spot opacity
             <div className="cytassist-slider-row">
-              <input
-                type="range"
+              <Slider
                 aria-label="Spot overlay opacity"
                 min={0.15}
                 max={1}
@@ -1604,7 +1755,7 @@ function StudyCytAssistPanel({
             Color scale range
             <select
               aria-label="Spot color scale scope"
-              value={scaleScope}
+              value={scaleInfo.scope}
               disabled={!showOverlay}
               onChange={(event) => {
                 noteViewEdit();
@@ -1617,6 +1768,16 @@ function StudyCytAssistPanel({
               </option>
             </select>
           </label>
+          {scaleScope !== scaleInfo.scope && <div className="cytassist-hint" role="status">
+            {comparisonGenePending ? "Using this section’s range while the comparison loads." : <>
+              {resolvedComparisonGene?.state === "missing_feature"
+                ? `This feature is missing from ${comparisonSection?.section_id}.`
+                : "A shared range needs measurements from both sections."}{" "}
+              <button type="button" onClick={() => { noteViewEdit(); setScaleScope("section"); }}>
+                Keep this section’s range
+              </button>
+            </>}
+          </div>}
           <div className="cytassist-colorbar" aria-hidden="true" />
           <div className="cytassist-colorbar-labels">
             <span>0</span>
@@ -1758,6 +1919,15 @@ function StudyCytAssistPanel({
                   </div>
                 )}
               </dl>
+              {api.openMolecular && projectId && activeSection && activeSourceMatched && resolvedInspectedSpot.lookup.state === "measured" && (
+                <button type="button" disabled={busy || lookupLoading} onClick={() => {
+                  setGeneralError(null);
+                  void api.openMolecular!({
+                    projectId, section: activeSection,
+                    feature: resolvedInspectedSpot.featureId, barcode: resolvedInspectedSpot.barcode,
+                  }).catch(error => setGeneralError(readableError(error, "Could not locate this spot.")));
+                }}>Find in molecular data</button>
+              )}
             </div>
           )}
         </div>

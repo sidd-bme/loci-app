@@ -6,6 +6,7 @@ import type {
   ResearchSource,
 } from "../shared/research-contracts";
 import type { IntensityCatalog, IntensityDescriptor } from "../shared/intensity-contracts";
+import { isAgentTriaged, researcherReviewed } from "./ResearchReviewHistory";
 import {
   checkedObservationCreateRequest,
   checkedObservationCreateResponse,
@@ -22,7 +23,6 @@ import {
   isObservationResultCandidate,
   observationRowKey,
   resolveObservationNavigationTarget,
-  type ObservationBinding,
   type ObservationCompartment,
   type ObservationDeclaration,
   type ObservationFeature,
@@ -35,7 +35,7 @@ import {
 import type { ContrastDesign } from "../shared/paired-replicate-contracts";
 import { StudyPairedConditions } from "./StudyPairedConditions";
 import { CellTableExport } from "./CellTableExport";
-import { ScientificNumber } from "./ScientificNumber";
+import { COMPARTMENT_LABELS, formatScope, StudyCellObservations } from "./StudyCellObservations";
 import { StudyCellGallery } from "./StudyCellGallery";
 import { StudyCellsPlot } from "./StudyCellsPlot";
 import { StudyCellPca } from "./StudyCellPca";
@@ -72,12 +72,6 @@ export interface StudyCellsPanelProps {
   onOpenTableChange?: (tableId: string | null) => void;
 }
 
-const COMPARTMENT_LABELS: Record<ObservationCompartment, string> = {
-  object: "Object",
-  cell: "Whole cell",
-  nuclear: "Nuclear intersection",
-  cytoplasm: "Remaining cytoplasm",
-};
 const COMPARTMENTS = Object.keys(COMPARTMENT_LABELS) as ObservationCompartment[];
 
 const cleanMessage = (error: unknown, fallback: string) =>
@@ -107,24 +101,6 @@ function formatUtcTimestamp(createdAt: string): string {
         timeZone: "UTC",
       }).format(date)} UTC`
     : createdAt;
-}
-
-function formatScope(binding: ObservationBinding, feature: ObservationFeature | undefined): string {
-  const parts: string[] = [];
-  if (feature && feature.channel_index !== null) parts.push(`C${feature.channel_index + 1}`);
-  else if (binding.selection?.c !== undefined) parts.push(`C${binding.selection.c + 1}`);
-  if (binding.selection?.z !== undefined) {
-    parts.push(
-      binding.selection.z_stop !== undefined && binding.selection.z_stop > binding.selection.z + 1
-        ? `Z ${binding.selection.z + 1}–${binding.selection.z_stop}`
-        : `Z ${binding.selection.z + 1}`,
-    );
-  }
-  if (binding.selection?.t !== undefined) parts.push(`T ${binding.selection.t + 1}`);
-  if (binding.selection?.level !== undefined && binding.selection.level > 0) {
-    parts.push(`L${binding.selection.level}`);
-  }
-  return parts.length > 0 ? parts.join(", ") : binding.shape.join(" × ");
 }
 
 function sourceSampleSummary(
@@ -180,7 +156,7 @@ export function StudyCellsPanel({
   const [tables, setTables] = useState<ObservationListItem[]>([]);
   const [listTotal, setListTotal] = useState(0);
   const [listOffset, setListOffset] = useState(0);
-  const [tablesLoaded, setTablesLoaded] = useState(false);
+  const [tableList, setTableList] = useState<"initial" | "ready" | { error: string }>("initial");
   const [tablesLoading, setTablesLoading] = useState(false);
 
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
@@ -229,7 +205,6 @@ export function StudyCellsPanel({
   onSnapshotRef.current = onSnapshot;
   const onOpenTableChangeRef = useRef(onOpenTableChange);
   onOpenTableChangeRef.current = onOpenTableChange;
-  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
   const pageStateRef = useRef({ activeTableId, page, pageSize });
   pageStateRef.current = { activeTableId, page, pageSize };
 
@@ -265,16 +240,19 @@ export function StudyCellsPanel({
       const candidates = sourceResults.filter(isObservationResultCandidate);
       const eligibleResults: ResearchResult[] = [];
       let pendingCount = 0;
+      let agentTriagedCount = 0;
       let excludedCount = 0;
       let relinkBlockedReviewedV2 = false;
       for (const row of candidates) {
         const disposition = dispositionOf(row);
-        if (disposition === "reviewed") {
+        if (researcherReviewed(row)) {
           if (row.schema !== "loci.research-result/v2" || source.locator_state !== "relink-required") {
             eligibleResults.push(row);
           } else {
             relinkBlockedReviewedV2 = true;
           }
+        } else if (isAgentTriaged(row)) {
+          agentTriagedCount++;
         } else if (disposition === "pending") {
           pendingCount++;
         } else if (disposition === "excluded") {
@@ -290,9 +268,11 @@ export function StudyCellsPanel({
         if (!candidates.length) ineligibleReason = "No supported object measurement revisions on this field";
         else if (source.locator_state === "relink-required" && relinkBlockedReviewedV2)
           ineligibleReason = "Relink the original source to verify this indexed field";
+        else if (agentTriagedCount > 0 && pendingCount === 0)
+          ineligibleReason = `${agentTriagedCount} agent-triaged — confirm researcher signoff in Details & export`;
         else if (pendingCount > 0 && excludedCount > 0)
           ineligibleReason = `${pendingCount} pending, ${excludedCount} excluded — review a revision first`;
-        else if (pendingCount > 0) ineligibleReason = "Review pending in Review & export";
+        else if (pendingCount > 0) ineligibleReason = "Review pending in Details & export";
         else ineligibleReason = "Excluded revisions cannot enter a cell table";
       }
       return {
@@ -435,7 +415,7 @@ export function StudyCellsPanel({
 
   const locked = busy || Boolean(pending);
 
-  // Seed from Review & export if triggered
+  // Seed from Details & export if triggered
   useEffect(() => {
     if (!seed) return;
     const { result } = seed;
@@ -548,7 +528,7 @@ export function StudyCellsPanel({
         setTables(checked.tables);
         setListTotal(checked.total);
         setListOffset(checked.offset);
-        setTablesLoaded(true);
+        setTableList("ready");
         if (
           autoOpenFirst &&
           checked.tables.length > 0 &&
@@ -561,7 +541,7 @@ export function StudyCellsPanel({
         return checked.tables;
       } catch (caught) {
         if (mounted.current && token === listGen.current) {
-          setError(cleanMessage(caught, "Could not list saved cell tables."));
+          setTableList({ error: cleanMessage(caught, "Could not list saved cell tables.") });
         }
         return [];
       } finally {
@@ -573,9 +553,9 @@ export function StudyCellsPanel({
 
   // Load saved tables when the Cells tab first becomes active
   useEffect(() => {
-    if (!active || tablesLoaded) return;
+    if (!active || tableList !== "initial") return;
     void refreshSavedTables(0, true);
-  }, [active, tablesLoaded, refreshSavedTables]);
+  }, [active, tableList, refreshSavedTables]);
 
   // Fetch bounded full-table ECDF + hierarchical summary once per opened saved table
   useEffect(() => {
@@ -637,7 +617,7 @@ export function StudyCellsPanel({
           setTables(listed.tables);
           setListTotal(listed.total);
           setListOffset(listed.offset);
-          setTablesLoaded(true);
+          setTableList("ready");
           if (listed.tables.length === 0) {
             throw new Error("No saved cell table exists in this study yet. Create one first.");
           }
@@ -731,15 +711,6 @@ export function StudyCellsPanel({
     }
   }, [findRequest, findObjectInTable]);
 
-  // Scroll highlighted row into view when visible on current page
-  useEffect(() => {
-    if (!highlightedRowKey || !active) return;
-    const node = rowRefs.current.get(highlightedRowKey);
-    if (node && typeof node.scrollIntoView === "function") {
-      node.scrollIntoView({ block: "nearest" });
-    }
-  }, [highlightedRowKey, page, active]);
-
   const handleCreate = async () => {
     if (locked || createReason || !compartment) return;
     setPending("Creating saved cell table");
@@ -812,18 +783,6 @@ export function StudyCellsPanel({
     [findObjectInTable, locked, onLocateRow],
   );
 
-  const bindingByKey = useMemo(() => {
-    const map = new Map<string, ObservationBinding>();
-    if (!page) return map;
-    for (const binding of page.bindings) {
-      map.set(
-        JSON.stringify([binding.source_id, binding.result_id, binding.revision_hash]),
-        binding,
-      );
-    }
-    return map;
-  }, [page]);
-
   const featureById = useMemo(() => {
     const map = new Map<string, ObservationFeature>();
     if (!page) return map;
@@ -877,7 +836,7 @@ export function StudyCellsPanel({
 
       <div className="cells-saved-bar" role="region" aria-label="Saved cell tables">
         <label>
-          Saved cell table ({listTotal})
+          Saved cell table{tableList === "ready" && !tablesLoading ? ` (${listTotal})` : ""}
           <select
             aria-label="Saved cell table"
             value={activeTableId ?? ""}
@@ -890,7 +849,8 @@ export function StudyCellsPanel({
             }}
           >
             {tables.length === 0 ? (
-              <option value="">No saved cell tables</option>
+              <option value="">{tablesLoading || tableList === "initial" ? "Loading tables…" :
+                typeof tableList === "object" ? "Could not load tables" : "No saved cell tables"}</option>
             ) : (
               <>
                 {!activeTableId && <option value="">Choose a saved cell table</option>}
@@ -1247,6 +1207,7 @@ export function StudyCellsPanel({
       )}
 
       {pending && <p role="status">{pending}…</p>}
+      {typeof tableList === "object" && !tablesLoading && <p role="alert">{tableList.error}</p>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
 
@@ -1409,111 +1370,8 @@ export function StudyCellsPanel({
           {page.rows.length === 0 ? (
             <p className="cells-hint">No observations on this page.</p>
           ) : (
-            <div className="cells-table-scroll" role="region" aria-label="Cell observations" tabIndex={0}>
-              <table className="cells-observations">
-                <caption>
-                  Stored measurements, snapshot {page.table_id.slice(0, 8)}
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Object</th>
-                    <th scope="col">Measurement</th>
-                    <th scope="col">Field</th>
-                    <th scope="col">Sample &amp; condition</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {page.rows.map((row) => {
-                    const rowKey = observationRowKey(row);
-                    const binding = bindingByKey.get(
-                      JSON.stringify([row.source_id, row.result_id, row.revision_hash]),
-                    );
-                    const feature = featureById.get(row.feature_id);
-                    const isSelected = highlightedRowKey === rowKey;
-                    const sampleData = binding?.sample_document.data;
-                    const fieldName = binding?.source_name ?? row.source_id;
-                    const wellText = [sampleData?.plate, sampleData?.well].filter(Boolean).join(", ");
-
-                    return (
-                      <tr
-                        key={rowKey}
-                        ref={(node) => {
-                          if (node) rowRefs.current.set(rowKey, node);
-                          else rowRefs.current.delete(rowKey);
-                        }}
-                        data-cell-row-key={rowKey}
-                        data-source-id={row.source_id}
-                        data-result-id={row.result_id}
-                        data-revision-hash={row.revision_hash}
-                        data-label={String(row.label)}
-                        data-observation-status={row.status}
-                        data-selected={isSelected ? "true" : "false"}
-                        aria-selected={isSelected}
-                      >
-                        <th scope="row">
-                          <span className="cells-cell-primary">#{row.label}</span>
-                          <button
-                            type="button"
-                            disabled={locked}
-                            aria-label={`Locate object ${row.label} in ${fieldName}`}
-                            onClick={() => void handleLocateRow(row)}
-                          >
-                            Locate
-                          </button>
-                        </th>
-                        <td>
-                          {row.status === "value" ? (
-                            <div className="cells-measurement">
-                              <ScientificNumber value={row.value} />
-                              {feature && <span className="cells-value-unit">{feature.unit}</span>}
-                            </div>
-                          ) : row.status === "null" ? (
-                            <span className="cells-status-badge cells-status-null">
-                              Null (recorded)
-                            </span>
-                          ) : (
-                            <span className="cells-status-badge cells-status-missing">
-                              Missing (absent)
-                            </span>
-                          )}
-                          {feature ? (
-                            <>
-                              <span className="cells-cell-secondary">
-                                {feature.channel_index !== null ? `C${feature.channel_index + 1}: ` : ""}
-                                {feature.channel_name || "Unnamed channel"}
-                              </span>
-                              <span className="cells-cell-secondary">
-                                {COMPARTMENT_LABELS[feature.compartment]}, {feature.statistic}
-                              </span>
-                            </>
-                          ) : <span className="cells-cell-secondary">{row.feature_id}</span>}
-                        </td>
-                        <td>
-                          <span className="cells-cell-primary cells-field-name" title={fieldName}>{fieldName}</span>
-                          <span className="cells-cell-secondary">
-                            {binding ? formatScope(binding, feature) : "Unavailable"}
-                          </span>
-                          <span className="cells-cell-secondary" title={row.revision_hash}>
-                            rev {row.revision_hash.slice(0, 8)}
-                          </span>
-                        </td>
-                        <td>
-                          {sampleData ? (
-                            <>
-                              <span className="cells-cell-primary">{sampleData.sample}, {sampleData.condition}</span>
-                              <span className="cells-cell-secondary">
-                                {sampleData.biological_replicate ?? "Unassigned replicate"}
-                                {wellText ? `, ${wellText}` : ""}
-                              </span>
-                            </>
-                          ) : <span className="cells-cell-secondary">Unavailable</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <StudyCellObservations page={page} features={featureById} selectedRowKey={highlightedRowKey}
+              active={active} disabled={locked} onLocate={handleLocateRow} />
           )}
 
           <details className="cells-details">
@@ -1570,7 +1428,7 @@ export function StudyCellsPanel({
                           )}
                         </td>
                         <td>
-                          <span className="cells-cell-primary">{formatScope(binding, feature)}</span>
+                          <span className="cells-cell-primary">{formatScope(binding, feature?.channel_index ?? binding.selection?.c)}</span>
                           <span className="cells-cell-secondary">
                             Shape {binding.shape.join(" × ")}
                             {binding.geometry?.unit ? `, ${binding.geometry.unit}` : ""}

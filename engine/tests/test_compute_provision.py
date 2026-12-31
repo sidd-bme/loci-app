@@ -200,6 +200,12 @@ class Session:
                 )
             if self.defect == "pixels":
                 hist[19] -= 1
+            if self.defect in ("install-timeout", "check-timeout", "contradiction"):
+                result["receipt"].update(
+                    ok=self.defect == "contradiction",
+                    timed_out=True,
+                    stage="install" if self.defect == "install-timeout" else "check",
+                )
             if self.defect == "job":
                 result["job_id"] = "124.site"
             if self.defect == "plan":
@@ -257,7 +263,20 @@ def test_approval_resumes_missing_bytes_recovers_ack_and_registers_exact_target(
     assert session.rpc("list")["targets"] == [] and not session.rpc("list").get("setup_plans")
 
 
-@pytest.mark.parametrize("defect", ["pixels", "job", "plan", "reuse"])
+@pytest.mark.parametrize(
+    "stage,advice", [("install", "longer time limit"), ("check", "device check timed out")]
+)
+def test_setup_deadline_does_not_register_or_submit_again(session, stage, advice):
+    session.plan()
+    session.apply()
+    session.done = True
+    session.defect = stage + "-timeout"
+    result = session.status()
+    assert result["state"] == "failed" and advice in result["message"]
+    assert session.submitted == 1 and not session.rpc("list")["targets"]
+
+
+@pytest.mark.parametrize("defect", ["pixels", "job", "plan", "reuse", "contradiction"])
 def test_mismatched_results_never_register(session, defect):
     session.plan()
     session.apply()
@@ -384,6 +403,25 @@ def test_changed_runtime_between_job_and_status_does_not_register(session):
     session.defect = "inventory"
     assert session.status()["state"] == "unknown"
     assert not session.rpc("list")["targets"]
+
+
+def test_interrupted_inventory_check_resumes_without_resubmitting(session, monkeypatch):
+    session.plan()
+    job_id = session.apply()["job_id"]
+    session.done = True
+
+    def dropped(*args):
+        raise RemoteComputeError("Command transport failed: ssh")
+
+    with monkeypatch.context() as scope:
+        scope.setattr(setup, "_verify_return", dropped)
+        pending = session.status()
+    assert pending["state"] == "unknown" and pending["job_id"] == job_id
+    assert "Check status" in pending["message"]
+    assert not session.rpc("list")["targets"]
+    confirmed = session.status()
+    assert confirmed["state"] == "verified" and confirmed["job_id"] == job_id
+    assert session.submitted == 1
 
 
 def test_registration_and_receipt_roll_back_together(session):

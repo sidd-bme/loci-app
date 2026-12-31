@@ -51,6 +51,7 @@ STATES = {
     "failed",
     "retrieved",
     "cleaned",
+    "archived",
 }
 
 
@@ -100,6 +101,15 @@ def _load(root, run, worker):
             expected.request_sha256 != item["sha256"]
             or item["key"] in seen
             or item["state"] not in STATES
+            or (item["state"] == "archived") != ("archived_from" in item)
+            or item["state"] == "archived"
+            and (
+                item is not record["attempts"][-1]
+                or item["job_id"] is not None
+                or item["archived_from"] not in ("preparing", "unknown")
+                or item.get("cancel_requested")
+                or item.get("checkpoint") is not None
+            )
             or item["error"] not in {*ERROR_MESSAGES, None}
             or type(item["checked_at"]) is not str
             or len(item["checked_at"]) > 40
@@ -142,6 +152,7 @@ def _summary(record):
     return {
         "attempt": len(record["attempts"]),
         "state": item["state"],
+        **({"archived_from": item["archived_from"]} if item["state"] == "archived" else {}),
         "job_id": item["job_id"],
         "request_sha256": item["sha256"],
         "checked_at": item["checked_at"],
@@ -233,6 +244,8 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
         raise ValueError("This training run has already started")
     record = _load(root, run, worker) if existing else _snapshot(wb.project, run)
     last = record["attempts"][-1] if existing else None
+    if last and last["state"] == "archived":
+        raise ValueError("This launch is kept as history. It cannot be resubmitted.")
     if last and last["state"] not in {"preparing", "submitting", "failed"}:
         raise ValueError("Reconnect to the saved job instead of resubmitting")
 
@@ -294,7 +307,16 @@ def start(wb, run, worker, root, job_id, check, progress, *, resume):
         # If the reply is lost, replay only with this exact request key.
         enter("submitting")
         identity = client.submit(request)
-        item["state"] = "submitted" if _bind(client, item, identity) else "unknown"
+        if not _bind(client, item, identity):
+            # The scheduler may already be running this request. Keep its identity for
+            # recovery, but never let the local launch job claim a confirmed submission.
+            item["state"] = "unknown"
+            _save(root, record)
+            raise RemoteComputeError(
+                "The scheduler did not confirm a training job ID. "
+                "Reconnect to this run with Check and retrieve before starting another job."
+            )
+        item["state"] = "submitted"
         _save(root, record)
         return {"run_id": run["id"], "remote": _summary(record)}
     finally:
@@ -387,7 +409,7 @@ def _failed(client, identity, item, worker, run):
 def control(wb, request, check):
     exact_keys(request, {"run_id", "request_sha256", "job_id", "action"}, "Training connection")
     action = request["action"]
-    if action not in {"refresh", "cancel", "cleanup", "retrieve"}:
+    if action not in {"refresh", "cancel", "cleanup", "retrieve", "archive"}:
         raise ValueError("Unknown training control")
     run = runs.get_run(wb.project, request["run_id"])
     if not run["plan"]["target"]:
@@ -402,6 +424,23 @@ def control(wb, request, check):
             or item["job_id"] != request["job_id"]
         ):
             raise ValueError("The active remote attempt changed. Reopen this run")
+        if item["state"] == "archived":
+            raise ValueError("This launch is kept as history. No remote actions are available.")
+        if action == "archive":
+            # Local, terminal resolution only. An unacknowledged job may still exist.
+            if (
+                item["job_id"] is not None
+                or item["state"] not in ("preparing", "unknown")
+                or wb.project.documents(runs.RESULT, document_id=run["id"])
+            ):
+                raise ValueError(
+                    "Only an interrupted launch without a scheduler ID can be archived"
+                )
+            check()
+            item["archived_from"] = item["state"]
+            item["state"] = "archived"
+            _save(root, record)
+            return {"run_id": run["id"], "remote": _summary(record)}
         if item["state"] in {"preparing", "cleaned"}:
             raise ValueError("This training attempt has no remote job to check")
         check()

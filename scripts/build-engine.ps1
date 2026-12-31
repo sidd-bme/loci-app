@@ -22,7 +22,7 @@ $ImsFixture = Join-Path $QaRoot "modern-overview.ims"
 $EngineProfile = $env:LOCI_ENGINE_PROFILE
 if ($null -eq $EngineProfile) { $EngineProfile = "full" }
 if ($EngineProfile -ceq "full") {
-    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx", "--extra", "livecell")
+    $Extras = @("--extra", "dev", "--extra", "bundle", "--extra", "cellpose", "--extra", "onnx", "--extra", "livecell", "--extra", "cytometry")
     $UvRun = @("run", "--frozen") + $Extras
     $ProfileArguments = @(
         "--collect-all", "bioimage_cpp", "--copy-metadata", "bioimage-cpp",
@@ -134,6 +134,7 @@ try {
         "--add-data", "$OnnxRuntimeNotices;onnxruntime",
         "--collect-all", "yaml",
         "--collect-all", "roifile",
+        "--copy-metadata", "flowio", "--copy-metadata", "flowutils",
         "--copy-metadata", "scipy",
         "--copy-metadata", "scikit-image",
         "--copy-metadata", "h5py",

@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import math
+import os
 import weakref
 from dataclasses import replace
 
@@ -89,6 +90,96 @@ def test_medical_viewer_session_handles_a_2d_medical_source_without_inventing_z(
         session.geometry({"x": 2, "y": 3, "z": 0}, True)
 
 
+def _streamable_medical(tmp_path, suffix):
+    path = tmp_path / f"stack.{suffix}"
+    values = np.arange(48 * 64 * 80, dtype=np.int16).reshape(48, 64, 80)
+    image = sitk.GetImageFromArray(values)
+    image.SetSpacing((0.4, 0.8, 2.5))
+    image.SetOrigin((10, 20, 30))
+    sitk.WriteImage(image, str(path), False)
+    if suffix == "nhdr":
+        path.write_bytes(path.read_bytes() + b'space units: "mm" "mm" "mm"\n')
+    return path, values
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps its per-read NIfTI snapshot")
+@pytest.mark.parametrize("suffix", ["nii", "nhdr"])
+def test_medical_volume_checks_all_files_once_at_each_end_of_context_and_focus(
+    tmp_path, monkeypatch, suffix
+):
+    from loci_engine import medical_image
+
+    path, values = _streamable_medical(tmp_path, suffix)
+    original = medical_image._hash_files
+    files_checked = []
+
+    def count_hash(files):
+        files_checked.append(tuple(files))
+        return original(files)
+
+    monkeypatch.setattr(medical_image, "_hash_files", count_hash)
+    payload = build_medical_volume_payload(
+        path,
+        source_id="medical",
+        target_long_axis=16,
+        max_decoded_bytes=1024**2,
+        focus_region_xyzxyz=[4, 11, 5, 13, 27, 33],
+        binary_output=True,
+    )
+    assert len(files_checked) == 2
+    assert files_checked[0] == files_checked[1]
+    assert len(files_checked[0]) == (2 if suffix == "nhdr" else 1)
+    for block in (payload["context"], payload["focus"]):
+        x, y, z = block["sampling"]["source_indices_xyz"]
+        assert block["scalar_type"] == "int16"
+        actual = np.frombuffer(block["_binary_data"], dtype="<i2")
+        np.testing.assert_array_equal(actual, values[np.ix_(z, y, x)].ravel())
+        assert block["sampling"]["estimated_aggregate_bytes"] <= 1024**2 // 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps its per-read NIfTI snapshot")
+@pytest.mark.parametrize("change", ["replace-sidecar", "edit-unsampled-voxel"])
+def test_medical_volume_rejects_source_change_between_streamed_reads(
+    tmp_path, monkeypatch, change
+):
+    from loci_engine import medical_image
+
+    path, _ = _streamable_medical(tmp_path, "nhdr")
+    raw = next(tmp_path.glob("*.raw"))
+    original = medical_image.read_medical
+    reads = 0
+    if change == "edit-unsampled-voxel":
+        # Even when file stats are uninformative, the closing hash covers
+        # every byte, including voxels outside the sampled grid.
+        ids = medical_image.medical_file_identities(path)
+        monkeypatch.setattr(medical_image, "medical_file_identities", lambda source: ids)
+
+    def change_after_first_plane(*args, **kwargs):
+        nonlocal reads
+        result = original(*args, **kwargs)
+        reads += 1
+        if reads == 1:
+            if change == "replace-sidecar":
+                copy = tmp_path / "replacement"
+                copy.write_bytes(raw.read_bytes())
+                copy.replace(raw)
+            else:
+                with raw.open("r+b") as handle:
+                    handle.seek(2)  # x=1 is absent from the 16-axis grid.
+                    handle.write(b"\x02")
+        return result
+
+    monkeypatch.setattr(medical_image, "read_medical", change_after_first_plane)
+    with pytest.raises(ValueError, match="identity|changed"):
+        build_medical_volume_payload(
+            path, source_id="medical", target_long_axis=16, max_decoded_bytes=1024**2
+        )
+    if change == "replace-sidecar":
+        assert reads == 1
+    else:
+        assert reads > 1
+
+
 def _streamed_source(monkeypatch, shape_xyz):
     from loci_engine import medical_image
 
@@ -112,7 +203,15 @@ def _streamed_source(monkeypatch, shape_xyz):
     monkeypatch.setattr(medical_image, "_safe_file", lambda source: source)
     monkeypatch.setattr(medical_image, "_file_plan", lambda source: ("nifti", (), False))
 
-    def read(source, *, region=None, expected_identity=None, max_decoded_bytes):
+    def read(
+        source,
+        *,
+        region=None,
+        expected_identity=None,
+        max_decoded_bytes,
+        verify_mode="strict",
+        expected_file_identities=None,
+    ):
         assert region is not None, "The whole source must never be decoded."
         assert expected_identity == inspection
         assert not previous_allocation or previous_allocation[-1]() is None

@@ -99,7 +99,7 @@ export function TrainingAdvice({ desk, plan, copy, clearApproval }: {
   }
 
   return <details className="cs-advice">
-    <summary>Ask a connected assistant{offer && (live ? proposal ? " · Suggestion ready" : " · Shared" : " · Inactive")}</summary>
+    <summary>Ask a connected assistant{offer && (live ? proposal ? " (suggestion ready)" : " (shared)" : " (inactive)")}</summary>
     {!offer && <p>Invite one MCP session to suggest settings for 30 minutes. It can read the budget, settings and summary counts. This never grants image access, reveals test fields or lets it train.</p>}
     <div className="cs-actions">
       <button disabled={!!desk.pending} onClick={check}>{offer ? "Check suggestion" : state ? "Refresh sessions" : "Find sessions"}</button>
@@ -108,13 +108,13 @@ export function TrainingAdvice({ desk, plan, copy, clearApproval }: {
     {state && !offer && (state.clients.length ? <>
       <label>Assistant session<select disabled={!!desk.pending} value={chosen} onChange={e => setChosen(e.target.value)}>
         <option value="">Choose a session</option>
-        {state.clients.map(c => <option value={c.session_id} key={c.session_id}>{c.client_id} · {c.session_id.slice(-8)}</option>)}
+        {state.clients.map(c => <option value={c.session_id} key={c.session_id}>{c.client_id} ({c.session_id.slice(-8)})</option>)}
       </select></label>
       {!plan && <p>Review the plan first.</p>}
       <button disabled={!!desk.pending || !plan || !client} onClick={share}>Share plan summary</button>
     </> : <p>Connect an assistant in Agents with task proposals and access to every training and validation source, then refresh.</p>)}
     {offer && <>
-      <p>{client?.client_id ?? "Session"} · {offer.session_id.slice(-8)}<br />{live && "Shared until "}{live && when(offer.expires_at)}</p>
+      <p>{client?.client_id ?? "Session"} ({offer.session_id.slice(-8)})<br />{live && "Shared until "}{live && when(offer.expires_at)}</p>
       {!live ? <p className="cs-advisory">{offer.stale ? "The source or plan changed." : "This invitation is inactive or expired."} Stop sharing before inviting another session.</p>
         : !samePlan ? <p className="cs-advisory">This invitation is for a different or unchecked plan. You can withdraw it here.</p>
         : !proposal ? <p>Ask the assistant to read the training offer and propose settings. Check back here to review them.</p>

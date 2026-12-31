@@ -12,22 +12,23 @@ On retained results larger than 32 MiB, open **3D volume**, move the crosshair i
 
 The coordinate interpretation follows the existing Loci voxel-centre affine. NGFF defines the order of array axes and the scale and translation mapping into physical space. The overlap numerator uses a discrete set intersection. Taha and Hanbury describe same-grid binary overlap using voxel-set cardinalities. The two object inclusion rules are application choices. [OME-NGFF 0.4, sections 3.3–3.4](https://ngff.openmicroscopy.org/0.4/) · [Taha and Hanbury, 2015, overlap-based metrics](https://doi.org/10.1186/s12880-015-0068-x)
 
-## Verify a packaged macOS build
+## Packaged Sidecar run
 
-Run from the checkout matching the packaged macOS app, with Node 24 and the Python environment from the [build guide](BUILDING.md). Both synthetic cases generate their own inputs. The synthetic case uses anisotropic sampling, a cropped Z range, two time points and sparse uint32 IDs. The `synthetic-large` case authors a 34 MiB (`34 × 512 × 512`) uint32 label volume above the 32 MiB display cap with a nonzero Z/T/C selection, sparse IDs, boundary voxels, and a 2 GiB import memory allowance.
+Use the integrated, identity-qualified macOS package. Run from its matching checkout with Node 24. Prepare fresh fixtures under an unused ignored evidence path. The kidney preparation uses the existing pinned CC0 OME-TIFF and checks its local rights record. Its labels are authored technical objects. The synthetic case uses anisotropic sampling, a cropped Z range, two time points and sparse uint32 IDs. The `synthetic-large` case authors a 34 MiB (`34 × 512 × 512`) uint32 label volume above the 32 MiB display cap with a nonzero Z/T/C selection, sparse IDs, boundary voxels, and a 2 GiB import memory allowance.
 
 ```sh
 "$LOCI_QA_PYTHON" scripts/qa_volume_workspace.py prepare --case synthetic --output "$PWD/.loci/evidence/view08/synthetic"
 "$LOCI_QA_PYTHON" scripts/qa_volume_workspace.py prepare --case synthetic-large --output "$PWD/.loci/evidence/view08/synthetic-large"
+"$LOCI_QA_PYTHON" scripts/qa_volume_workspace.py prepare --case kidney --output "$PWD/.loci/evidence/view08/kidney"
 ```
 
-For an external evidence volume, pass `--evidence-root` and choose a fresh output directory below it. The fixture records canonical paths for the native picker. To exercise the optional kidney example, pass `--case kidney --kidney-fixtures DIRECTORY` with the pinned CC0 OME-TIFF and its provenance record. Its labels are authored technical objects. Use `--public-fixtures DIRECTORY` for the optional CellSeg3D inputs.
+For an external evidence volume, pass `--evidence-root` and choose a fresh output directory below it. The fixture records canonical paths for the native picker. Use `--kidney-fixtures` to select the directory containing the pinned kidney image and its provenance record, or `--public-fixtures` for the CellSeg3D inputs.
 
-Set `LOCI_PACKAGED_APP`, `LOCI_QA_PYTHON` and `LOCI_QA_OUTPUT_ROOT` to the absolute app path, Python interpreter and existing output directory. Set `LOCI_QA_SOURCE_COMMIT` to the full source revision embedded in the app. To exercise a particular display, set `LOCI_QA_SECONDARY_DISPLAY` to its Electron ID or exact label.
+Set the ordinary journey inputs to the absolute package path, existing Python interpreter and existing evidence output directory. Set the exact Sidecar Electron display ID or label from the host and the source commit embedded in the package.
 
 ```sh
 export LOCI_PACKAGED_APP LOCI_QA_PYTHON LOCI_QA_OUTPUT_ROOT LOCI_QA_SOURCE_COMMIT LOCI_QA_SECONDARY_DISPLAY
-for fixture in synthetic synthetic-large
+for fixture in synthetic synthetic-large kidney
 do
   LOCI_QA_VIEW08=1 LOCI_QA_VIEW08_SPHERE=1 LOCI_QA_VIEW08_EXPORT=1 \
     LOCI_QA_VOLUME_FIXTURE="$PWD/.loci/evidence/view08/$fixture/fixture.json" \
@@ -45,7 +46,7 @@ For each stored voxel, the worker multiplies its XYZ index displacement from the
 
 Supported inputs are the bounded retained dense uint32 ZYX label results described above (up to 512 MiB C-order `<u4` NPY 1.0) with verified orthogonal XYZ calibration in nm, um, mm or m. Translated and rotated orthogonal grids are supported. Pixel units, missing physical Z spacing and shear are outside this measurement path. On results larger than 32 MiB, spheres stream over the complete retained result while the 3D/MPR viewer displays a bounded detail crop; counts never use the displayed crop as the denominator. The original box workflow remains available on uncalibrated bounded grids.
 
-The packaged journey above enables sphere checks with `LOCI_QA_VIEW08_SPHERE=1`. The additional checks save and cold-reopen the sphere, compare the complete membership table with direct NumPy world-coordinate masks, and verify centred and displaced MPR sections. The kidney case uses a 1.245 µm radius between its 1.24 µm lateral and 1.25 µm axial spacings.
+For Sidecar, prepare fresh `synthetic`, `synthetic-large` and `kidney` fixtures with this version of the preparation script. Add `LOCI_QA_VIEW08_SPHERE=1` to the journey command above. The additional checks save and cold-reopen the sphere, compare the complete membership table with direct NumPy world-coordinate masks, and verify centred and displaced MPR sections. The kidney case uses a 1.245 µm radius between its 1.24 µm lateral and 1.25 µm axial spacings.
 
 ## Export saved membership
 
@@ -53,7 +54,7 @@ After saving or reopening a named region, choose **Export membership JSON…** a
 
 The `loci.volume-region-membership/v1` JSON file contains one row for every foreground label, including those outside the region. Its dictionary defines the integer columns and the inclusion rule. The binding identifies the source, result revision, label artifact and numerical label grid, selection, XYZ dimensions and voxel-centre affine. Physical spacing is null on uncalibrated pixel grids. The file records the saved region fingerprint, result provenance fingerprint and engine version, parent result ID when present, and the result review disposition and receipt fingerprint at export. With the same saved inputs and review, repeated exports have identical bytes.
 
-The packaged journey above enables membership export checks with `LOCI_QA_VIEW08_EXPORT=1`. This exercises both shapes, supplies simulated responses to the save picker, compares the exported rows with the fixture's independent counts and checks file equality after cold reopen.
+Set `LOCI_QA_VIEW08_EXPORT=1` in the packaged journey command above for each of the synthetic and kidney fixtures. This exercises both shapes, supplies simulated responses to the save picker, compares the exported rows with the fixture's independent counts and checks file equality after cold reopen.
 
 ## Shared faces and volume corrections
 

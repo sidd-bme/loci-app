@@ -1,0 +1,194 @@
+{
+  "modelId": "stardist-2d-versatile-he",
+  "modelVersion": "0.1",
+  "kind": "prediction",
+  "subject": "H&E tissue from PUMA training region 042, primary melanoma.",
+  "attribution": "Mark Schuiveling and colleagues, University Medical Center Utrecht. Melanoma Histopathology Dataset with Tissue and Nuclei Annotations, version 5 (2025). Loci generated the candidate outlines.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15050523",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15050523/files/01_training_dataset_tif_ROIs.zip/content",
+  "publicationUrl": "https://doi.org/10.1093/gigascience/giaf011",
+  "displayTransform": "The central 512 × 512 pixels retain the stored RGB samples. Opaque alpha was checked and omitted. Mint outlines mark candidate nuclei.",
+  "predictionOrigin": "Loci ran StarDist versatile H&E on the crop alone and returned 86 candidate nuclei. This public development field provides no independent accuracy estimate.",
+  "imageLabel": "Original H&E",
+  "comparisonLabel": "Nuclear candidates",
+  "sourceArchive": "01_training_dataset_tif_ROIs.zip",
+  "sourceMember": "01_training_dataset_tif_ROIs/training_set_primary_roi_042.tif",
+  "sourceFiles": {
+    "01_training_dataset_tif_ROIs/training_set_primary_roi_042.tif": "fd279f2d6a307f5553edb70e17f3dde1192eab3e764742c5b62e43ac495cc029"
+  },
+  "sourceShapeYX": [
+    1024,
+    1024
+  ],
+  "sourceAxes": "YXS",
+  "sourceSamples": "RGBA",
+  "sourceLevel": 0,
+  "sourceSeries": 0,
+  "cropYXHW": [
+    256,
+    256,
+    512,
+    512
+  ],
+  "sourcePixelArraySha256": "a227f186061f0d7f36a72c2ef28d0ce0feafefeca408892e97709851d96c092a",
+  "calibration": "10000 / 44185 µm per pixel on each axis for this pinned PUMA field. The QA OME-TIFF declares the scale and keeps all four stored samples.",
+  "declaredStain": "hematoxylin-eosin",
+  "modelArchiveSha256": "f1696ef0631bd7e1c0e5c0d3017e2b4c6a95e284c6aab9c22fc2f08317817b28",
+  "modelWeightsSha256": "ce23a21f09511132c51e2c7b077054355b6b0c1cbece61066dd280054ee7178f",
+  "modelLicense": "BSD-3-Clause",
+  "predictedLabelArraySha256": "808bbc953b27386b184f15850a43f787f327042c478b1102844e384c6da2d25e",
+  "predictedInstanceCount": 86,
+  "arrayHashBasis": "Contiguous 512 × 512 × 3 uint8 RGB and 512 × 512 little-endian uint32 labels.",
+  "predictionReceipt": {
+    "archive_sha256": "f1696ef0631bd7e1c0e5c0d3017e2b4c6a95e284c6aab9c22fc2f08317817b28",
+    "artifact_id": "2D_versatile_he",
+    "count": 86,
+    "foreground_area_um2": 2903.733388512293,
+    "foreground_pixels": 56690,
+    "grid": {
+      "input_resampling": "none",
+      "label_resampling": "none",
+      "native_shape_yx": [
+        512,
+        512
+      ],
+      "padded_shape_yx": [
+        512,
+        512
+      ],
+      "reflect_bottom_right_yx": [
+        0,
+        0
+      ],
+      "spacing_yx_um": [
+        0.22632114971144054,
+        0.22632114971144054
+      ],
+      "target_um_per_pixel": null,
+      "tile_core": 256,
+      "tile_count_yx": [
+        2,
+        2
+      ],
+      "tile_halo": 112,
+      "working_shape_yx": [
+        512,
+        512
+      ],
+      "working_spacing_yx_um": [
+        0.22632114971144054,
+        0.22632114971144054
+      ],
+      "working_to_native_offset_yx": [
+        0.0,
+        0.0
+      ],
+      "working_to_native_step_yx": [
+        1.0,
+        1.0
+      ]
+    },
+    "input_axes": "YXS",
+    "input_dtype": "uint8",
+    "input_sha256": "a227f186061f0d7f36a72c2ef28d0ce0feafefeca408892e97709851d96c092a",
+    "labels_sha256": "808bbc953b27386b184f15850a43f787f327042c478b1102844e384c6da2d25e",
+    "model_url": "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_versatile_he.zip",
+    "normalization": {
+      "axes": "YXRGB",
+      "clip": null,
+      "epsilon": 1e-20,
+      "high": [
+        228.0
+      ],
+      "low": [
+        24.0
+      ],
+      "percentiles": [
+        1,
+        99.8
+      ]
+    },
+    "output": "candidate nuclei",
+    "output_axes": "YX",
+    "output_dtype": "uint32",
+    "parameters": {
+      "conflict": "highest score, then earliest grid position in YX order",
+      "graph": "2D_versatile_he/numeric-v1",
+      "nms": "integer polygon pixel-centre intersection/min-area",
+      "nms_threshold": 0.3,
+      "padded_border": 2,
+      "polygons": 86,
+      "probability_threshold": 0.6924782541382084,
+      "proposals": 1088,
+      "rays": 32,
+      "stride": 2
+    },
+    "profile_id": "stardist-2d-versatile-he",
+    "registry": "https://github.com/stardist/stardist/blob/5f21cc938cdd94a7bce6f5b63d0a95d826a75f14/stardist/models/__init__.py",
+    "runtime": {
+      "autocast": false,
+      "deterministic_algorithms": true,
+      "device": "cpu",
+      "intra_op_threads": 1,
+      "machine": "arm64",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "python_version": "3.12.13",
+      "torch_build_configuration_sha256": "1943041ad11240ec18f123ae0f5aa98ed16a9ebf53b479bb4f0c11ea4c6f12f1",
+      "torch_git_version": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+      "versions": {
+        "h5py": "3.16.0",
+        "numpy": "2.4.6",
+        "scikit-image": "0.26.0",
+        "torch": "2.13.0",
+        "torchvision": "0.28.0"
+      }
+    },
+    "samples": [
+      "R",
+      "G",
+      "B"
+    ],
+    "schema": "loci.histology-nuclei/v1",
+    "stain_inference": "none",
+    "terms": "BSD-3-Clause",
+    "version": "0.1",
+    "weights_member": "weights_best.h5",
+    "weights_sha256": "ce23a21f09511132c51e2c7b077054355b6b0c1cbece61066dd280054ee7178f"
+  },
+  "displayOverlay": {
+    "colorRgb": [
+      0,
+      255,
+      204
+    ],
+    "opacityByte": 32,
+    "outlineOpacityByte": 240,
+    "outline": "One pixel inside each 4-connected boundary, including crop edges."
+  },
+  "cardDisplay": "Overlay resized to 320 × 320 by Lanczos. All WebP files are lossless.",
+  "files": {
+    "original.webp": {
+      "sha256": "198402447f3e633123b4f634de6f0c0c098e129bad48aa499a7ee6718af3cab7",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "4d645b8e0ff7fe21e9276de8c660011caeff8f0f15b433d4ad645142506fa694",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "ebc19e7160b0d7fd8a72bc07da698ecfe2107dacc450ef3a7c915adff84f7382",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    }
+  }
+}

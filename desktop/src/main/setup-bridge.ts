@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { app, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { workspaceTools, type ActiveInventory, type LocalModel, type ModelNotes, type RuntimeAction,
-  type RuntimeInfo, type SetupChoice, type SetupSnapshot } from "../shared/setup";
+  type RuntimeInfo, type SetupChoice, type SetupPreferences, type SetupSnapshot } from "../shared/setup";
 import { CELLPOSE_DOWNLOADS, CELLPOSE_MODELS } from "./cellpose-models";
 import type { ResearchBridge } from "./research-bridge";
 import { readRuntimeRelease } from "./runtime-catalog";
@@ -109,7 +109,7 @@ export async function registerSetupBridge(getWindow: () => BrowserWindow | null,
   app.once("before-quit", () => { store?.cancel(); for (const client of clients) void client.dispose(); });
   let inventory: Promise<ActiveInventory | null> | undefined;
   let writing = false;
-  const noInput = new Set(["read", "models", "cancel", "storage", "downloads"]);
+  const noInput = new Set(["preferences", "read", "models", "cancel", "storage", "downloads"]);
   function handle(name: string, handler: (event: IpcMainInvokeEvent, input: unknown) => Promise<unknown>) {
     ipcMain.handle("loci:setup:" + name, async (event, ...args: unknown[]) => {
       assertSender(event);
@@ -131,17 +131,24 @@ export async function registerSetupBridge(getWindow: () => BrowserWindow | null,
   let audit: ReturnType<typeof auditModelStorage> | undefined;
   handle("storage", () => audit ??= auditModelStorage(data).finally(() => { audit = undefined; }));
   handle("downloads", async () => modelDownloadProgress());
-  handle("read", async (): Promise<SetupSnapshot> => {
+  // Starting a worker to decide whether to show setup can interrupt a
+  // researcher who has already opened an image. The decision is local.
+  async function preferences(): Promise<SetupPreferences> {
     let saved: SetupChoice | null = null;
     try {
       const value = await readRecord(pref);
       if (value) saved = validateChoice(value);
     } catch { /* Ignore a damaged preference file. Only an explicit save replaces it. */ }
+    return { entry: saved ? "configured" : skip ? "existing" : installer ? "installer" : existing ? "existing" : "first", saved };
+  }
+  handle("preferences", preferences);
+  handle("read", async (): Promise<SetupSnapshot> => {
+    const setup = await preferences();
     inventory ??= worker.request<ActiveInventory>("capability_inventory", {}).catch(() => { inventory = undefined; return null; });
     const active = await inventory;
     const size = (profile: keyof typeof CELLPOSE_MODELS) =>
       CELLPOSE_DOWNLOADS.find(d => d.id === CELLPOSE_MODELS[profile].artifactId)!.sizeBytes;
-    return { saved, entry: saved ? "configured" : skip ? "existing" : installer ? "installer" : existing ? "existing" : "first",
+    return { ...setup,
       inventory: active, runtime: store ? await store.info() : withoutCatalog(active?.variant === "full", issue),
       device: [process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux",
         process.arch, Math.round(os.totalmem() / 1024 ** 3) + " GiB RAM"].join("  "),

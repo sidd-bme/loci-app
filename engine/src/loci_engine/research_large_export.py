@@ -155,7 +155,17 @@ def _write_grid(project, grid, path, geometry, check=None):
         session.verify_strict(check=check)
 
 
-def export_large_result(project, result_id, revision_hash, destination, check=None):
+def export_large_result(
+    project,
+    result_id,
+    revision_hash,
+    destination,
+    check=None,
+    *,
+    allow_delegated_agent_review: bool = False,
+):
+    from .research_review import is_agent_reviewed, is_human_reviewed
+
     if check:
         check()
     result = project.result(result_id, check=check)
@@ -167,6 +177,11 @@ def export_large_result(project, result_id, revision_hash, destination, check=No
     review = project.review_state(result_id, check=check)
     if review is None or review["disposition"] != "reviewed":
         raise ValueError("Review this exact result revision before exporting it")
+    if not allow_delegated_agent_review and not is_human_reviewed(review):
+        raise ValueError(
+            "This revision was triaged by an agent; human researcher signoff is required "
+            "before standard export"
+        )
     source = project.source(result["source_id"], verify=True, check=check)
     target = Path(destination)
     if not target.is_absolute() or target.exists() or target.is_symlink():
@@ -257,6 +272,7 @@ def export_large_result(project, result_id, revision_hash, destination, check=No
             "schema": "loci.research-export/v2",
             "result": result,
             "review": review,
+            **({"review_approval": "delegated-agent-triage"} if is_agent_reviewed(review) else {}),
             "source": export_source_record(source),
             "correction_ancestors": lineage,
             "geometry_authority": "result.provenance.geometry voxel-center XYZ-to-world affine",
@@ -329,9 +345,15 @@ def export_large_result(project, result_id, revision_hash, destination, check=No
 
 
 def create_export_grant(
-    project: ResearchProject, result_id: str, revision_hash: str, destination: str
+    project: ResearchProject,
+    result_id: str,
+    revision_hash: str,
+    destination: str,
+    *,
+    allow_delegated_agent_review: bool = False,
 ) -> dict[str, Any]:
     from .research_project import checked_id, timestamp
+    from .research_review import is_human_reviewed
 
     result = project.result(checked_id(result_id))
     if (
@@ -342,6 +364,11 @@ def create_export_grant(
     review = project.review_state(result_id)
     if review is None or review["disposition"] != "reviewed":
         raise ValueError("Review this exact result revision before exporting it")
+    if not allow_delegated_agent_review and not is_human_reviewed(review):
+        raise ValueError(
+            "This revision was triaged by an agent; human researcher signoff is required "
+            "before standard export"
+        )
 
     target = Path(destination)
     if not target.is_absolute() or target.exists() or target.is_symlink():

@@ -38,7 +38,7 @@ def preflight(workbench, request, *, check=None):
     source = workbench.project.source(source_id)
     if source.get("source_kind") != "native":
         raise ValueError("Large components currently supports calibrated scalar tiled OME-TIFF")
-    selection = workbench.selection(source_id, request.get("selection"))
+    selection = workbench.quantitative_selection(source_id, request.get("selection"))
     if selection["level"] != 0 or "z_stop" in selection:
         raise ValueError("Choose one native-resolution C/Z/T plane for large analysis")
     session = workbench._session(source_id, check=check)

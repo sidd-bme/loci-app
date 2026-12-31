@@ -1,0 +1,179 @@
+{
+  "modelId": "mitosegnet",
+  "modelVersion": "v1",
+  "kind": "prediction",
+  "subject": "MitoLandscape fluorescence projection. The mint overlay shows mitochondrial foreground scores.",
+  "attribution": "Enrico Negri (2025), Image examples for MitoLandscape analysis pipeline. Virginia Fernández collected the data. Victor Borrell supervised the project. Loci projected, cropped and rotated the image and rendered scores from Christian Fischer’s MitoSegNet segmentation model (2019).",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.16037033",
+  "sourceAssetUrl": "https://zenodo.org/api/records/16037033/files/example_MITO.tif/content",
+  "publicationUrl": "https://doi.org/10.3389/fcell.2025.1668779",
+  "displayTransform": "Maximum intensity over 30 Z planes. Both views show the same crop turned 90° counterclockwise without interpolation. Grayscale uses an inverse hyperbolic sine scale from 0 to 255. Mint opacity increases linearly with the score.",
+  "predictionOrigin": "Loci ran MitoSegNet on a MitoLandscape projection. Training used C. elegans muscle images from a different collection. The uncalibrated scores have no threshold and give no organelle count or accuracy estimate.",
+  "imageLabel": "Fluorescence projection",
+  "comparisonLabel": "Mitochondrial foreground score",
+  "dataset": "Image examples for MitoLandscape analysis pipeline",
+  "datasetCreators": [
+    "Enrico Negri"
+  ],
+  "trainingOverlap": "The published training set consists of 12 adult C. elegans body-wall muscle mitoGFP projections. This field comes from a different collection. No image-level overlap audit or transfer validation was performed.",
+  "modelAuthor": "Christian Fischer",
+  "modelArtifactId": "zenodo-3539340",
+  "modelUrl": "https://doi.org/10.5281/zenodo.3539340",
+  "modelSource": "https://zenodo.org/api/records/3539340/files/MitoSegNet_model.hdf5/content",
+  "modelPublicationUrl": "https://doi.org/10.1016/j.isci.2020.101601",
+  "modelLicense": "CC-BY-4.0",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "modelWeightsSha256": "6269a1cbfc95d550e416c1ab33fb9ebc3e2b725525dea5610d144bc7a84855fa",
+  "weightsSha256": "6269a1cbfc95d550e416c1ab33fb9ebc3e2b725525dea5610d144bc7a84855fa",
+  "modelWeightsBytes": 372759392,
+  "coordinateConvention": "Zero-based ZYX with stops excluded. cropYXHW is top, left, height, width in pixels of raw.tif before the display rotation.",
+  "selection": {
+    "sourceShapeZYX": [
+      30,
+      1437,
+      255
+    ],
+    "sourceSpacingZYXum": [
+      0.159452,
+      0.03530200245313615,
+      0.03530200245313615
+    ],
+    "calibrationSource": "ImageJ spacing and TIFF XResolution and YResolution",
+    "inputCropZYXHalfOpen": [
+      [
+        0,
+        30
+      ],
+      [
+        832,
+        1088
+      ],
+      [
+        0,
+        255
+      ]
+    ],
+    "displayCropZYXHalfOpen": [
+      [
+        0,
+        30
+      ],
+      [
+        880,
+        1088
+      ],
+      [
+        122,
+        252
+      ]
+    ],
+    "projection": "Maximum intensity over Z before inference",
+    "displayRotationDegreesCCW": 90,
+    "displayToInputYX": "Display pixel (y, x) maps to raw.tif and mitochondria.tif pixel (48 + x, 251 − y).",
+    "resampling": "None. Both views use the same index permutation after inference."
+  },
+  "runtimeVersions": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "python": "3.12.13",
+    "torch": "2.13.0",
+    "numpy": "2.4.6",
+    "h5py": "3.16.0"
+  },
+  "predictionRunReceiptSha256": "f47a31945277e58764fe8fda47c19da0197f5901234e8f7ffe96784716225ae9",
+  "predictionSettings": {
+    "normalization": "Native uint8 projection converted to float32 and divided by 255.",
+    "tileSizeYX": [
+      656,
+      656
+    ],
+    "padding": "Symmetric including edge pixels, with 200 pixels above, below and left and 201 to the right. Retain the original extent.",
+    "activation": "Sigmoid",
+    "threshold": null
+  },
+  "sourceFiles": {
+    "example_MITO.tif": "6f6449f95b950c90ac90c1f0b911b4af39ed239510824330e69d80fd7d9b3b69",
+    "raw.tif": "b7f459a150997178765831d97cba0c84d33845312b9a634e8d90c5aa753b3d18",
+    "mitochondria.tif": "56b32938994bc045dc25f010b3287b39221a72e6bbcf23fed613be40681eb5ea"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    256,
+    255
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "420dbba2d3c008921c12c51faffb6c1e6dc201bb4fdb58ca4d55130a70fd815c",
+  "scoreArraySha256": {
+    "mitochondria": "7fc30a2e6bf168d2da9493d96f84f0426f43553c74bff2d998933b7ec550664f"
+  },
+  "cropYXHW": [
+    48,
+    122,
+    208,
+    130
+  ],
+  "cropPixelArraySha256": "f51ba3f631870fbd2ec7cdf90e5fbd1e7e23031040bcd7cd3fdf977a8fe2c1b2",
+  "cropScoreArraySha256": {
+    "mitochondria": "60e8975e78c9f56d949e262bd876369bf0fbeca98ed82499159680ef98e6f4c6"
+  },
+  "arrayHashBasis": "Complete model input and score arrays, then the display crop before windowing or rotation. C order, YX, little-endian, source dtype as recorded and float32 scores.",
+  "displayWindow": {
+    "inputLimits": [
+      0,
+      255
+    ],
+    "mapping": "asinh((value − 0) / 70) / asinh((255 − 0) / 70)",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "rounding": "nearest integer, ties to even"
+  },
+  "displayOverlay": {
+    "range": [
+      0,
+      1
+    ],
+    "calibrated": false,
+    "threshold": null,
+    "paletteRgb": {
+      "mitochondria": [
+        0,
+        232,
+        195
+      ]
+    },
+    "mapping": "Mint tint at opacity 0.88 × the saved mitochondrial foreground score. No rescaling to the observed maximum.",
+    "composite": "Blend 8-bit grayscale and tint by opacity on the native grid in float64, then round to nearest integer, ties to even. Crop both views identically."
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "field": "Same field and orientation as both comparison views. The card centers and crops to fit.",
+    "resampling": "None in the files",
+    "encoding": "lossless WebP"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "90c5e483333aa7da17774eaab4a4aee6df0eab65713885a780c697a11b654502",
+      "dimensionsXY": [
+        208,
+        130
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "5a16938532d3c38a8e792e5cac71e2cb3d250d51be3f114cfdfdc7ed59da298b",
+      "dimensionsXY": [
+        208,
+        130
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "5a16938532d3c38a8e792e5cac71e2cb3d250d51be3f114cfdfdc7ed59da298b",
+      "dimensionsXY": [
+        208,
+        130
+      ]
+    }
+  }
+}

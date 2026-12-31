@@ -443,7 +443,7 @@ try {
   }, "running durable adoption", 120_000);
   assert.equal((await snapshot()).results.length, 0, "Adoption published before cancellation");
   await page.getByRole("button", { name: /Jobs/ }).click();
-  const jobRow = page.getByRole("region", { name: "Job center" }).locator(".workbench-jobs__row").filter({ hasText: firstJob.id.slice(0, 8) });
+  const jobRow = page.getByRole("region", { name: "Job center" }).locator(`.workbench-jobs__row[data-job-id="${firstJob.id}"]`);
   await jobRow.getByRole("button", { name: "Cancel" }).waitFor({ state: "visible", timeout: 15_000 });
   const cancelRequested = performance.now();
   await jobRow.getByRole("button", { name: "Cancel" }).click();

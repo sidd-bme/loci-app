@@ -1,0 +1,159 @@
+{
+  "modelId": "gelgenie-finetuned-v1",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "Agarose gel with sharp and diffuse bands",
+  "attribution": "Siyuan Stella Wang, Wyss Institute and Dana-Farber Cancer Institute. GelGenie dataset v3, Matthew Aquilina et al. (2025). Loci rendered the image and predictions.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.14641949",
+  "sourceAssetUrl": "https://zenodo.org/records/14641949/files/stella_gels_for_finetuning.zip",
+  "publicationUrl": "https://doi.org/10.1038/s41467-025-59189-0",
+  "displayTransform": "Full 1002 × 648 image. Both views use the same inverse hyperbolic sine scale to show faint and bright bands together. Amber outlines and tint mark candidate band pixels.",
+  "predictionOrigin": "Loci ran GelGenie Finetuned on the native 16-bit image without inversion. The overlay shows all 21 connected regions. This test image comes from the collection used to fine-tune GelGenie. It provides no independent validation.",
+  "imageLabel": "Gel electrophoresis",
+  "comparisonLabel": "Candidate gel bands",
+  "dataset": "Segmented Gel Electrophoresis Images used for Training GelGenie Models v3",
+  "sourceArchive": "stella_gels_for_finetuning.zip",
+  "sourceMember": "stella_gels_for_finetuning/test_images/t_2.tif",
+  "datasetCreators": [
+    "Matthew Aquilina",
+    "Nathan Wu",
+    "Kiros Kwan",
+    "Filip Bušić",
+    "James Dodd",
+    "Laura Nicolás-Sáenz",
+    "Alan O'Callaghan",
+    "Peter Bankhead",
+    "Katherine Dunn"
+  ],
+  "trainingOverlap": "The authors used Wang’s collection for fine-tuning. This field is in its test partition. Independence from training is unverified.",
+  "modelAuthor": "Matthew Aquilina",
+  "modelLicenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+  "modelArtifactId": "trustworthy-llama",
+  "modelSource": "https://hypha.aicell.io/bioimage-io/artifacts/trustworthy-llama/files/rdf.yaml?version=v0",
+  "modelLicense": "Apache-2.0",
+  "modelWeightsSha256": "a3d0f3a86bdc07bec601fc46eedc08ab8d69b085ee7c1cd887620032bdfa8a76",
+  "weightsSha256": "a3d0f3a86bdc07bec601fc46eedc08ab8d69b085ee7c1cd887620032bdfa8a76",
+  "modelWeightsBytes": 57603174,
+  "coordinateConvention": "Zero-based YX on the model input. Crop order is top, left, height, width in native pixels.",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "platform": "Darwin",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1"
+  },
+  "predictionRunReceiptSha256": "a3c97ba42d648350cd95457972cce86607008703d411bf0b78fae78d350b0679",
+  "predictionSettings": {
+    "invert": false,
+    "normalizationPercentiles": [
+      0.1,
+      99.9
+    ],
+    "zeroPadTopBottomLeftRight": [
+      12,
+      12,
+      11,
+      11
+    ],
+    "decision": "Band logit strictly greater than background logit",
+    "connectivity": 8,
+    "sizeFilter": null,
+    "normalizationInputLimits": [
+      28.0,
+      38031.93500000052
+    ]
+  },
+  "sourceFiles": {
+    "stella_gels_for_finetuning.zip": "e71f834213d89a3f4f805c4ff45c32628cccbd6e435bcc5b508d2057d20b3735",
+    "stella_gels_for_finetuning/test_images/t_2.tif": "dd2ce47678fb587f2f09a93c0878c63d779575aadd091c186d558179d444401f",
+    "image.tif": "6a3537c0e7cbabefd9c92e8cb13e726c49077127eb1b72c40e771b724cf1eb02",
+    "labels.tif": "4b89ecac675bf718a87c2f0f5e2c98662c4bafb6618321cc55c1c7ed5d0cc768",
+    "probability.tif": "fcd3143238261d7653817a264726257ec2603114973a3266819167093197a34d"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    648,
+    1002
+  ],
+  "sourceDtype": "uint16",
+  "sourcePixelArraySha256": "e51f0e572630da5c28b62bf8bc38a6bcd29b123c14818373ff9b4583658ff9e0",
+  "cropYXHW": [
+    0,
+    0,
+    648,
+    1002
+  ],
+  "arrayHashBasis": "Complete unwindowed YX arrays in C order, little-endian. Labels are uint32 and scores are float32.",
+  "scoreArraySha256": {
+    "probability": "1a0e9c71cf97b1d116ad0696350ffc368b7bcc5da5efece075f51ffffd1fdcce"
+  },
+  "predictedLabelArraySha256": "3861455cf1b0465bfe3ccd70894a27014064947907109dbc2a10178b2ff34b93",
+  "predictedInstanceCount": 21,
+  "predictedForegroundPixels": 17592,
+  "displayedInstanceCount": 21,
+  "displayedForegroundPixels": 17592,
+  "displayWindow": {
+    "inputLimits": [
+      22,
+      65535
+    ],
+    "mapping": "asinh((value - 22) / 64) / asinh((65535 - 22) / 64)",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "rounding": "nearest integer, ties to even"
+  },
+  "displayOverlay": {
+    "backgroundId": 0,
+    "paletteRgb": [
+      [
+        255,
+        163,
+        70
+      ]
+    ],
+    "paletteIndex": "All candidate bands use the same color.",
+    "fillOpacity": 0.38,
+    "outline": {
+      "position": "inside",
+      "widthPx": 3,
+      "connectivity": 4,
+      "opacity": 0.96
+    },
+    "composite": "Blend 8-bit RGB channel values on the native grid, round to nearest integer (ties to even), then crop."
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "field": "Same crop as the original and overlay.",
+    "resampling": "Lanczos at half size",
+    "encoding": "lossless WebP"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "580e46390d7a0a1e61f9d646b11f9a77e5c88272e1586aab3590afae47b95c8c",
+      "dimensionsXY": [
+        1002,
+        648
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "cd602eb1fbc038886a2810b914ea1d5acede53c12f8d38091efc109a59e18ad9",
+      "dimensionsXY": [
+        1002,
+        648
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "8680928b9c65ee6278a20ac595bf19591052fc897a88a8ac34ebd1e0d191efcc",
+      "dimensionsXY": [
+        501,
+        324
+      ]
+    }
+  }
+}

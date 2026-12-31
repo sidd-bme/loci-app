@@ -122,16 +122,20 @@ def test_every_recursive_spatial_role_requires_runtime_and_source_grants(
 ):
     wb, request, results, parents = density
     agent = scoped_agent(tmp_path, wb, results)
+    policy_type = type(agent.policy)
+    original = policy_type.require_runtime
     visited = []
-    original = agent._authorize_result
 
-    def observe(workbench, identity):
-        visited.append(identity)
-        return original(workbench, identity)
+    def observe(policy, runtime):
+        visited.append(runtime)
+        return original(policy, runtime)
 
-    monkeypatch.setattr(agent, "_authorize_result", observe)
+    monkeypatch.setattr(policy_type, "require_runtime", observe)
     authorize_action(agent, wb, "spatial_density_preview", request, mode="read")
-    assert {p["id"] for p in parents} <= set(visited)
+    # The runtime check must cover the result and *each* recursive role,
+    # even when several roles share the same runtime identity.
+    expected = [r["provenance"]["runtime"] for r in [*results, *parents]]
+    assert sorted(map(canonical_json, visited)) == sorted(map(canonical_json, expected))
     agent.policy = replace(agent.policy, runtimes=[])
     with pytest.raises(PermissionError, match="runtime"):
         authorize_action(agent, wb, "spatial_density_preview", request, mode="read")

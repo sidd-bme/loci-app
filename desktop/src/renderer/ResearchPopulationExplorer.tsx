@@ -1,11 +1,14 @@
 import { PopulationGroups, type PopulationHighlight } from "./PopulationGroups";
-import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Maximize2, SlidersHorizontal } from "lucide-react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, LocateFixed, Maximize2, Plus, SlidersHorizontal } from "lucide-react";
 import type { ResearchDesktopApi, ResearchResult } from "../shared/research-contracts";
-import PopulationChart, { populationMetricName, populationDisplayUnit } from "./PopulationChart";
+import PopulationChart, { linearScatterAxes, populationMetricName } from "./PopulationChart";
+import { displayMeasurementUnit } from "./measurement-unit";
 import PopulationChartDialog from "./PopulationChartDialog";
 import PopulationFigureExport from "./PopulationFigureExport";
+import { NotebookValue, useNotebookColumn } from "./NotebookColumn";
 import { reviewLabel } from "./ResearchReviewHistory";
+import { ScientificNumber } from "./ScientificNumber";
 import { resultTitle } from "./result-title";
 import { fullChartView, populationNumber, type ChartView } from "./population-chart-view";
 import "./ResearchPopulationExplorer.css";
@@ -22,6 +25,7 @@ export type PopulationResponse = {
   total_count: number; filtered_count: number;
   accounting: { filter_excluded_count: number; filter_missing_count: number; scatter_missing_count: number; metric_missing_counts: Record<string, number> };
   rows: PopulationRow[]; selected: { row: PopulationRow; filtered_index: number | null } | null;
+  scatter_log10: Record<"x" | "y", { min: number | null; max: number | null; values: (number | null)[] }>;
   scatter: { points: Array<{ label: number; x: number; y: number }>; total_count: number; displayed_count: number; sampled: boolean; sampling: string };
   histogram: { metric: string | null; edges: number[]; counts: number[]; finite_count: number; missing_count: number; endpoints: "left-closed-right-open-last-closed" };
   summaries: { x: PopulationSummary; y: PopulationSummary };
@@ -41,6 +45,8 @@ const PAGE_SIZE = 25;
 const PLOT_LIMIT = 500;
 const MAX_LABEL = 0xffffffff;
 const initialQuery = (): PopulationQuery => ({ filters: [], offset: 0, bins: 16 });
+// A measured distance can exist even when the object is excluded from density.
+const bandMetric = "spatial:band_index";
 const number = populationNumber;
 const metricName = populationMetricName;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -52,6 +58,24 @@ function checkedRow(value: unknown): value is PopulationRow {
     Array.isArray(row.centroid_index) && [2, 3].includes(row.centroid_index.length) && row.centroid_index.every(Number.isFinite) &&
     row.index_axes === (row.centroid_index.length === 2 ? "YX" : "ZYX");
 }
+// Check the engine projection against the raw pair without replacing its last
+// bit. The worker also uses these coordinates for inclusive gates and figures.
+function matchesLog(raw: number | null, projected: number | null): boolean {
+  if (raw == null || raw <= 0) return projected === null;
+  if (projected == null || !Number.isFinite(projected)) return false;
+  const expected = Math.log10(raw);
+  return Math.abs(projected - expected) <= 4 * Number.EPSILON * Math.abs(expected);
+}
+
+function validLogAxes(data: PopulationResponse): boolean {
+  return (["x", "y"] as const).every(axis => {
+    const log = data.scatter_log10?.[axis];
+    return Array.isArray(log?.values) && log.values.length === data.scatter.points.length &&
+      matchesLog(data.summaries[axis].min, log.min) && matchesLog(data.summaries[axis].max, log.max) &&
+      data.scatter.points.every((point, i) => matchesLog(point[axis], log.values[i]));
+  });
+}
+
 const normalizedFilters = (filters: PopulationFilter[]) => JSON.stringify(filters.map((filter) => [filter.metric, filter.min ?? null, filter.max ?? null]).sort());
 function checkedResponse(value: unknown, result: ResearchResult, expected: PopulationQuery, selectedLabel: number | null): PopulationResponse {
   const data = value as PopulationResponse | null;
@@ -104,7 +128,31 @@ function checkedResponse(value: unknown, result: ResearchResult, expected: Popul
     data.summaries.x.count !== data.histogram.finite_count || data.summaries.x.missing_count !== data.histogram.missing_count ||
     data.scatter.points.some((point) => point.x < data.summaries.x.min! || point.x > data.summaries.x.max! || point.y < data.summaries.y.min! || point.y > data.summaries.y.max!))
     throw new Error("Population counts, metric units or query binding are inconsistent. Retry the query.");
+  if (!validLogAxes(data)) throw new Error("Plot coordinates do not match the measured values. Retry the query.");
+  // The inspector, highlighted point and selected table row must agree. A
+  // sampled-out or filtered-out object need not have a point or a page row.
+  if (selectedLabel !== null) {
+    const { selected, query } = data;
+    const index = data.rows.findIndex(row => row.label === selectedLabel);
+    const row = data.rows[index];
+    const point = data.scatter.points.find(item => item.label === selectedLabel);
+    if ((selected && data.metrics.some(metric => !(metric.id in selected.row.values))) ||
+      (row && (!selected || selected.filtered_index !== expected.offset + index || row.index_axes !== selected.row.index_axes ||
+        row.centroid_index.some((value, axis) => value !== selected.row.centroid_index[axis]) ||
+        data.metrics.some(metric => row.values[metric.id] !== selected.row.values[metric.id]))) ||
+      (point && (!selected || selected.filtered_index === null || !query.x_metric || !query.y_metric ||
+        point.x !== selected.row.values[query.x_metric] || point.y !== selected.row.values[query.y_metric])))
+      throw new Error("The selected object does not match the population table or chart. Retry the query.");
+  }
   return data;
+}
+
+function checkSamePopulation(current: PopulationResponse, next: PopulationResponse) {
+  if (next.source_sha256 !== current.source_sha256 || next.membership_sha256 !== current.membership_sha256 ||
+    next.total_count !== current.total_count || next.filtered_count !== current.filtered_count ||
+    next.query.x_metric !== current.query.x_metric || next.query.y_metric !== current.query.y_metric ||
+    (next.query.offset === current.query.offset && next.rows.some((row, index) => row.label !== current.rows[index]?.label)))
+    throw new Error("The filtered population changed. Retry the population before navigating.");
 }
 
 // Match a right-open histogram bin using an inclusive numeric filter without
@@ -117,108 +165,183 @@ export function previousFloat(value: number): number {
   return bytes.getFloat64(0);
 }
 
-export function ResearchPopulationExplorer(props: ResearchPopulationExplorerProps) {
+function MeasurementSummary({ data, axes }: { data: PopulationResponse; axes: PopulationMetric[] }) {
+  if (!axes.length) return null;
+  return <div className="population-summary">
+    <table aria-label="Measurement summary">
+      <thead><tr><th scope="col">Metric</th><th scope="col">Valid</th>
+        <th scope="col">Mean</th><th scope="col">Median</th><th scope="col">Min</th><th scope="col">Max</th></tr></thead>
+      <tbody>{axes.map(metric => {
+        const stats = metric.id === data.summaries.x.metric ? data.summaries.x : data.summaries.y;
+        return <tr key={metric.id} data-metric={metric.id}>
+          <th scope="row">{metric.label} <span>{displayMeasurementUnit(metric.unit)}</span></th>
+          <td>{number(stats.count)}{stats.missing_count > 0 && <small>{number(stats.missing_count)} missing</small>}</td>
+          {(["mean", "median", "min", "max"] as const).map(key => {
+            const value = stats[key];
+            return <td key={key} data-statistic={key} title={value === null ? "No finite values" : String(value)}>
+              {value === null ? "Missing" : number(value)}
+            </td>;
+          })}
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+export const ResearchPopulationExplorer = memo(function ResearchPopulationExplorer(props: ResearchPopulationExplorerProps) {
   // Keying the inner component makes revision/source invalidation synchronous,
   // including filter drafts and any old plot's event handlers.
   const { result } = props;
-  return <PopulationExplorer key={`${result.id}:${result.revision_hash}:${result.source_id}:${result.source_sha256 ?? ""}`} {...props} />;
-}
+  return <PopulationExplorer key={JSON.stringify([result.id, result.revision_hash, result.source_id, result.source_sha256,
+    result.selection, result.schema, result.object_count, result.arrays?.labels?.sha256, result.arrays?.labels?.shape,
+    result.arrays?.labels?.dtype, result.arrays?.image?.shape])} {...props} />;
+});
 
 function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, onEdit, onHighlight, onMeasureCompartments, onOpenReviewExport, active = true, focused = false, onToggleFocus }: ResearchPopulationExplorerProps) {
   const [query, setQuery] = useState<PopulationQuery>(initialQuery);
-  const [data, setData] = useState<PopulationResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selectionPending, setSelectionPending] = useState(false);
   const [retry, setRetry] = useState(0);
+  // Only selected_label can change without changing the verified page. Even
+  // returning to a previous label needs its own current, exact query receipt.
+  const pageScope = useMemo(() => ({ api, query, retry, active }), [api, query, retry, active]);
+  const requestScope = useMemo(() => ({ pageScope, selectedLabel }), [pageScope, selectedLabel]);
+  const [verified, setVerified] = useState<{ scope: typeof requestScope; response: PopulationResponse } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lookupPending, setLookupPending] = useState(false);
+  const data = verified?.scope.pageScope.api === api ? verified.response : null;
+  const pageReady = active && data !== null && verified?.scope.pageScope === pageScope;
+  const ready = pageReady && verified.scope === requestScope && data.query.selected_label === selectedLabel;
+  const loading = active && !pageReady && !error;
+  const selectionPending = lookupPending || (pageReady && !ready);
   const [drafts, setDrafts] = useState<FilterDraft[]>([]);
   const [filterError, setFilterError] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState("");
   const [labelInvalid, setLabelInvalid] = useState(false);
   const [navigationMessage, setNavigationMessage] = useState<string | null>(null);
   const [histogramView, setHistogramView] = useState<ChartView>(fullChartView);
+  const [scatterAxes, setScatterAxes] = useState(linearScatterAxes);
   const [scatterView, setScatterView] = useState<ChartView>(fullChartView);
-  const [enlarged, setEnlarged] = useState<"histogram" | "scatter" | null>(null);
+  const [enlarged, setEnlarged] = useState<{ kind: "histogram" | "scatter"; labels?: ReadonlySet<number> } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const generation = useRef(0);
   const selectionGeneration = useRef(0);
   const nextFilter = useRef(0);
   const table = useRef<HTMLDivElement>(null);
+  const locatingRow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (focused || locatingRow.current === null) return;
+    const label = locatingRow.current;
+    locatingRow.current = null;
+    if (label === selectedLabel) table.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [focused, selectedLabel]);
   const restoreTableFocus = useRef(false);
+  const prefetched = useRef<{ api: ResearchDesktopApi; key: string; response: PopulationResponse } | null>(null);
   const id = useId();
   const request = (label: number | null, page = query) => ({ result_id: result.id, revision_hash: result.revision_hash, ...page,
     limit: PAGE_SIZE, plot_limit: PLOT_LIMIT, selected_label: label });
-  useEffect(() => {
+  const scopeKey = (label: number | null, page = query) => JSON.stringify([
+    result.id, result.revision_hash, result.source_id, result.source_sha256 ?? "", retry, page, label,
+  ]);
+  useLayoutEffect(() => {
+    const handoff = prefetched.current;
+    prefetched.current = null;
+    setLookupPending(false); setError(null);
     if (!active) { setEnlarged(null); return; }
     const token = ++generation.current;
     selectionGeneration.current++;
-    setSelectionPending(false); setLoading(true); setError(null);
-    void api.execute("population_query", request(selectedLabel)).then((value) => {
-      if (token !== generation.current) return;
-      setData(checkedResponse(value, result, query, selectedLabel)); setLoading(false);
-    }).catch((caught) => {
-      if (token !== generation.current) return;
-      setData(null); setLoading(false); setError(caught instanceof Error ? caught.message : "Could not read this population. Retry the query.");
-    });
+    if (handoff?.api === api && handoff.key === scopeKey(selectedLabel)) {
+      setVerified({ scope: requestScope, response: handoff.response });
+    } else {
+      // StrictMode can replay the effect before the microtask. Only dispatch
+      // the live request, and invalidate old lookups at commit, before paint.
+      void Promise.resolve().then(async () => {
+        if (token !== generation.current) return;
+        try {
+          const value = await api.execute("population_query", request(selectedLabel));
+          if (token !== generation.current) return;
+          const response = checkedResponse(value, result, query, selectedLabel);
+          if (pageReady) checkSamePopulation(data, response);
+          setVerified({ scope: requestScope, response });
+        } catch (caught) {
+          if (token !== generation.current) return;
+          setVerified(null); setEnlarged(null);
+          setError(caught instanceof Error && caught.message ? caught.message : "Could not read this population. Retry the query.");
+        }
+      });
+    }
     return () => { generation.current++; selectionGeneration.current++; };
-    // request is derived solely from these scope fields and query.
+    // The keyed component binds result/source. A reply must not trigger a read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, result.id, result.revision_hash, result.source_id, result.source_sha256, query, selectedLabel, retry, active]);
+  }, [requestScope]);
   const selectLabel = async (label: number) => {
-    if (loading || selectionPending || !data || data.query.selected_label !== selectedLabel) return;
+    if (!ready || selectionPending) return;
+    prefetched.current = null;
     const row = data.rows.find((item) => item.label === label) ?? (data.selected?.row.label === label ? data.selected.row : null);
     if (row) { onSelect(row); return; }
     const token = ++selectionGeneration.current;
     const scope = generation.current;
-    setSelectionPending(true); setError(null);
+    setLookupPending(true); setError(null);
     try {
       const value = await api.execute("population_query", request(label));
       if (token !== selectionGeneration.current || scope !== generation.current) return;
-      const selected = checkedResponse(value, result, query, label).selected;
+      const checked = checkedResponse(value, result, query, label);
+      checkSamePopulation(data, checked);
+      const selected = checked.selected;
       if (!selected) throw new Error("This object is absent from the selected revision. Retry the query.");
+      prefetched.current = { api, key: scopeKey(label), response: checked };
       onSelect(selected.row);
     } catch (caught) {
-      if (token === selectionGeneration.current && scope === generation.current)
-        setError(caught instanceof Error ? caught.message : "Could not select this exact object.");
-    } finally { if (token === selectionGeneration.current && scope === generation.current) setSelectionPending(false); }
+      if (token === selectionGeneration.current && scope === generation.current) {
+        prefetched.current = null;
+        setError(caught instanceof Error && caught.message ? caught.message : "Could not select this exact object.");
+      }
+    } finally { if (token === selectionGeneration.current && scope === generation.current) setLookupPending(false); }
   };
   const metrics = data?.metrics ?? [];
   const xMetric = metrics.find((metric) => metric.id === (query.x_metric ?? data?.query.x_metric));
   const yMetric = metrics.find((metric) => metric.id === (query.y_metric ?? data?.query.y_metric));
   const update = (patch: Partial<PopulationQuery>) => {
-    setLoading(true);
     setNavigationMessage(null); setLabelInvalid(false);
+    if (patch.x_metric !== undefined || patch.y_metric !== undefined) setScatterAxes(linearScatterAxes);
     if (patch.x_metric !== undefined || patch.y_metric !== undefined || patch.filters !== undefined || patch.bins !== undefined) {
       setHistogramView(fullChartView()); setScatterView(fullChartView());
     }
     setQuery((current) => ({ ...current, ...patch, offset: patch.offset ?? 0 }));
   };
   const chooseNavigationRow = (row: PopulationRow, offset: number) => {
+    table.current?.focus({ preventScroll: true });
+    if (row.label === selectedLabel && offset === query.offset) {
+      table.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
     restoreTableFocus.current = true;
-    table.current?.focus();
     if (offset !== query.offset) update({ offset });
     onSelect(row);
   };
   const navigateToIndex = async (index: number) => {
-    if (!data || loading || selectionPending || data.query.selected_label !== selectedLabel || index < 0 || index >= data.filtered_count) return;
+    if (!ready || selectionPending || index < 0 || index >= data.filtered_count) return;
+    prefetched.current = null;
     setNavigationMessage(null);
     const offset = Math.floor(index / PAGE_SIZE) * PAGE_SIZE;
     if (offset === query.offset) { chooseNavigationRow(data.rows[index - offset], offset); return; }
     const token = ++selectionGeneration.current;
     const scope = generation.current;
     const page = { ...query, offset };
-    setSelectionPending(true); setError(null);
+    setLookupPending(true); setError(null);
     try {
       const value = await api.execute("population_query", request(selectedLabel, page));
       if (token !== selectionGeneration.current || scope !== generation.current) return;
       const response = checkedResponse(value, result, page, selectedLabel);
-      if (response.membership_sha256 !== data.membership_sha256 || response.filtered_count !== data.filtered_count)
-        throw new Error("The filtered population changed. Retry the population before navigating.");
+      checkSamePopulation(data, response);
+      // A controlled parent may acknowledge the new label after the page
+      // changes. Only that intermediate render can reuse this exact read.
+      prefetched.current = { api, key: scopeKey(selectedLabel, page), response };
       chooseNavigationRow(response.rows[index - offset], offset);
     } catch (caught) {
-      if (token === selectionGeneration.current && scope === generation.current)
-        setError(caught instanceof Error ? caught.message : "Could not read the next object. Retry the population.");
-    } finally { if (token === selectionGeneration.current && scope === generation.current) setSelectionPending(false); }
+      if (token === selectionGeneration.current && scope === generation.current) {
+        prefetched.current = null;
+        setError(caught instanceof Error && caught.message ? caught.message : "Could not read the next object. Retry the population.");
+      }
+    } finally { if (token === selectionGeneration.current && scope === generation.current) setLookupPending(false); }
   };
   const navigate = (direction: -1 | 1) => {
     if (!data) return;
@@ -228,32 +351,42 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
   };
   const goToLabel = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!data || loading || selectionPending || data.query.selected_label !== selectedLabel) return;
+    if (!ready || selectionPending) return;
+    prefetched.current = null;
     const text = labelDraft.trim();
     const label = Number(text);
     if (!/^[0-9]+$/.test(text) || !Number.isSafeInteger(label) || label < 1 || label > MAX_LABEL) {
       setLabelInvalid(true);
       setNavigationMessage("Enter an object label from 1 to 4294967295 using whole-number digits."); return;
     }
+    const visible = data.rows.find((item) => item.label === label);
+    if (visible) {
+      setLabelInvalid(false); setNavigationMessage(null); setError(null);
+      chooseNavigationRow(visible, query.offset);
+      return;
+    }
     const token = ++selectionGeneration.current;
     const scope = generation.current;
-    setSelectionPending(true); setLabelInvalid(false); setNavigationMessage(null); setError(null);
+    setLookupPending(true); setLabelInvalid(false); setNavigationMessage(null); setError(null);
     try {
-      const value = await api.execute("population_query", request(label));
-      if (token !== selectionGeneration.current || scope !== generation.current) return;
-      const response = checkedResponse(value, result, query, label);
-      const target = response.selected;
+      let target = data.selected;
+      if (label !== selectedLabel) {
+        const value = await api.execute("population_query", request(label));
+        if (token !== selectionGeneration.current || scope !== generation.current) return;
+        const response = checkedResponse(value, result, query, label);
+        checkSamePopulation(data, response);
+        target = response.selected;
+      }
       if (!target) { setNavigationMessage(`Object #${label} is absent from this result revision. Check the label.`); return; }
       if (target.filtered_index === null) {
         setNavigationMessage(`Object #${label} is outside the current ranges. Clear or widen the filters to navigate to it.`); return;
       }
-      if (response.membership_sha256 !== data.membership_sha256 || response.filtered_count !== data.filtered_count)
-        throw new Error("The filtered population changed. Retry the population before navigating.");
-      chooseNavigationRow(target.row, Math.floor(target.filtered_index / PAGE_SIZE) * PAGE_SIZE);
+      const targetOffset = Math.floor(target.filtered_index / PAGE_SIZE) * PAGE_SIZE;
+      chooseNavigationRow(target.row, targetOffset);
     } catch (caught) {
       if (token === selectionGeneration.current && scope === generation.current)
-        setError(caught instanceof Error ? caught.message : "Could not find this object. Retry the population.");
-    } finally { if (token === selectionGeneration.current && scope === generation.current) setSelectionPending(false); }
+        setError(caught instanceof Error && caught.message ? caught.message : "Could not find this object. Retry the population.");
+    } finally { if (token === selectionGeneration.current && scope === generation.current) setLookupPending(false); }
   };
   const resetDrafts = () => { setDrafts(query.filters.map((filter) => ({ key: nextFilter.current++, metric: filter.metric,
     min: filter.min === undefined ? "" : String(filter.min), max: filter.max === undefined ? "" : String(filter.max) }))); setFilterError(null); };
@@ -268,42 +401,69 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
           (min !== undefined && max !== undefined && min > max)) throw new Error("Each range needs a finite bound and minimum ≤ maximum.");
         return { metric: draft.metric, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) };
       });
-      setFilterError(null); update({ filters });
+      applyRanges(filters);
     } catch (caught) { setFilterError(caught instanceof Error ? caught.message : "Check the numeric ranges."); }
   };
+  const applyRanges = (filters: PopulationFilter[]) => {
+    setDrafts(filters.map((entry) => ({ key: nextFilter.current++, metric: entry.metric,
+      min: entry.min === undefined ? "" : String(entry.min), max: entry.max === undefined ? "" : String(entry.max) })));
+    setFilterError(null);
+    update({ filters });
+  };
   const binFilter = (index: number) => {
-    if (!data || loading || !data.histogram.metric) return;
+    if (!ready || selectionPending || !data.histogram.metric) return;
     const { edges, counts, metric } = data.histogram;
     const max = index === counts.length - 1 ? edges[index + 1] : previousFloat(edges[index + 1]);
     const prior = query.filters.filter((filter) => filter.metric === metric);
     const filter = { metric, min: Math.max(edges[index], ...prior.map((entry) => entry.min ?? -Infinity)),
       max: Math.min(max, ...prior.map((entry) => entry.max ?? Infinity)) };
     const filters = [...query.filters.filter((entry) => entry.metric !== metric), filter];
-    if (filters.length > 8) { setFilterError("Remove a range before adding this histogram range; at most eight ranges can apply."); return; }
-    setDrafts(filters.map((entry) => ({ key: nextFilter.current++, metric: entry.metric, min: entry.min === undefined ? "" : String(entry.min), max: entry.max === undefined ? "" : String(entry.max) })));
+    if (filters.length > 8) { setFiltersOpen(true); setFilterError("Remove a range before adding this histogram range; at most eight ranges can apply."); return; }
     setFiltersOpen(true);
-    setFilterError(null); update({ filters });
+    applyRanges(filters);
   };
   const handleTableKey = (event: React.KeyboardEvent) => {
-    if (!data || loading || selectionPending || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!ready || selectionPending || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") navigate(event.key === "ArrowDown" ? 1 : -1);
     else void navigateToIndex(query.offset + (event.key === "Home" ? 0 : data.rows.length - 1));
   };
-  useEffect(() => { table.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [selectedLabel, data]);
+  // Only table navigation should pull the inspector down to the active row.
+  // Picking an object in a plot must leave that plot in view.
   useEffect(() => {
-    if (!loading && !selectionPending && data?.query.selected_label === selectedLabel && restoreTableFocus.current) {
-      table.current?.focus(); restoreTableFocus.current = false;
+    if (ready && !selectionPending && restoreTableFocus.current) {
+      restoreTableFocus.current = false;
+      table.current?.focus({ preventScroll: true });
+      table.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [loading, selectionPending, data, selectedLabel]);
-  const ready = !loading && data !== null && data.query.selected_label === selectedLabel;
+  }, [ready, selectionPending, data, selectedLabel]);
   const selected = ready ? data.selected : null;
+  const highlightedLabel = selected?.row.label ?? null;
+  const receiptReady = ready && !selectionPending && !error;
+  const { column: notebook, panel: notebookPanel } = useNotebookColumn(api, result, data, receiptReady, !!error, onLocate);
+  const axes = [xMetric, yMetric].filter((metric, index): metric is PopulationMetric =>
+    !!metric && (index === 0 || metric.id !== xMetric?.id));
   const count = data?.filtered_count ?? 0;
+  const paged = count > PAGE_SIZE || query.offset > 0;
+  const hasRanges = drafts.length > 0 || query.filters.length > 0;
+  function tableScope(total: number, rows: number) {
+    if (count === 0) return "No matches";
+    if (paged) {
+      const range = `${number(query.offset + 1)}–${number(query.offset + rows)} of ${number(count)}`;
+      return query.filters.length ? `${range} matches (${number(total)} total)` : range;
+    }
+    if (query.filters.length) return `${number(count)} of ${number(total)} in range`;
+    return `${number(count)} ${count === 1 ? "object" : "objects"} in table`;
+  }
+  const excludedFromBands = result.kind === "spatial-distance-bands" && metrics.some(m => m.id === bandMetric)
+    ? data?.accounting.metric_missing_counts[bandMetric] : undefined;
+  const countedOnly = query.filters.length === 1 && query.filters[0].metric === bandMetric &&
+    query.filters[0].min === 0 && query.filters[0].max === undefined;
   const draftChanged = JSON.stringify(drafts.map(({ metric, min, max }) => ({ metric, min, max }))) !==
     JSON.stringify(query.filters.map(({ metric, min, max }) => ({ metric, min: min === undefined ? "" : String(min), max: max === undefined ? "" : String(max) })));
   const downloadReceipt = () => {
-    if (!data || loading) return;
+    if (!receiptReady || draftChanged) return;
     const receipt = { schema: "loci.population-query-receipt/v1", result_id: data.result_id, revision_hash: data.revision_hash,
       source_id: data.source_id, source_sha256: data.source_sha256, source_selection: result.selection ?? null,
       query: data.query, metrics: data.metrics, total_count: data.total_count, filtered_count: data.filtered_count,
@@ -316,40 +476,46 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
   const chartProps = (kind: "histogram" | "scatter") => ({ kind, data: data!,
     view: kind === "histogram" ? histogramView : scatterView,
     onViewChange: kind === "histogram" ? setHistogramView : setScatterView,
-    selectedLabel, onSelect: (label: number) => void selectLabel(label), onBinChoose: binFilter,
+    selectedLabel: highlightedLabel, onSelect: (label: number) => void selectLabel(label), onBinChoose: draftChanged ? undefined : binFilter,
     disabled: !ready || selectionPending,
   });
   return <section className="research-panel population-explorer" aria-label="Object population explorer" aria-busy={loading || selectionPending}>
-    <header className="population-heading"><div><h2>Statistics &amp; objects</h2>
+    <header className="population-heading"><div><h2 className="sr-only">Statistics &amp; objects</h2>
+      <strong className="population-binding" title={`Revision ${result.revision_hash}`}>{resultTitle(result)}
+        {result.review && result.review.disposition !== "pending" && `, ${reviewLabel(result.review)}`}</strong>
       <p className="population-scope">{result.selection ? `T ${result.selection.t + 1}, Z ${result.selection.z + 1}${result.selection.z_stop === undefined ? "" : `–${result.selection.z_stop}`}` : "Source plane scope unavailable"}, {result.arrays?.labels?.shape?.length === 3 || result.arrays?.image?.shape?.length === 3 ? "3D objects" : "2D objects"}</p>
-      <p className="population-binding">{resultTitle(result)}, {result.object_count.toLocaleString()} {result.object_count === 1 ? "object" : "objects"}, {reviewLabel(result.review)}</p></div>
+    </div>
       <div className="population-heading-actions">
-        {onOpenReviewExport && <button type="button" onClick={onOpenReviewExport}>Review &amp; export result</button>}
+        {pageReady && data.total_count > 0 && <button type="button" onClick={() => {
+          table.current?.scrollIntoView?.({ block: "center" });
+          table.current?.focus({ preventScroll: true });
+        }}>Object table</button>}
+        {onOpenReviewExport && <button type="button" onClick={onOpenReviewExport} title={query.filters.length ? "Choose full results or saved groups for export. Ranges apply to charts and figures." : undefined}>Export data</button>}
         {onToggleFocus && <button type="button" onClick={onToggleFocus} aria-pressed={focused}
           aria-label={focused ? "Return to image and statistics" : "Focus statistics workspace"}>
           {focused ? <ArrowLeft size={15} /> : <Maximize2 size={15} />}{focused ? "Show image" : "Focus statistics"}</button>}
       </div>
     </header>
-    {onMeasureCompartments && <details className="population-measurement-guide"><summary>Raw channels &amp; compartments</summary>
-      <p className="population-note">Axes use the saved raw-channel measurements. Compartment results add whole-cell, nuclear-intersection and remaining-area measurements from declared compatible label revisions.</p>
-      <button type="button" onClick={onMeasureCompartments}>Connect nucleus &amp; cell results</button>
-    </details>}
     <div className="population-metrics">
-      <label>X, Measurement<select aria-label="Population X metric" value={xMetric?.id ?? ""} disabled={!metrics.length || loading}
+      <label>X axis<select title={metricName(xMetric)} aria-label="Population X metric" value={xMetric?.id ?? ""} disabled={!metrics.length || loading}
         onChange={(event) => update({ x_metric: event.target.value })}>{!metrics.length && <option value="">No numeric metrics</option>}{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
-      <label>Y, Compare with<select aria-label="Population Y metric" value={yMetric?.id ?? ""} disabled={!metrics.length || loading}
+      <label>Y axis<select title={metricName(yMetric)} aria-label="Population Y metric" value={yMetric?.id ?? ""} disabled={!metrics.length || loading}
         onChange={(event) => update({ y_metric: event.target.value })}>{!metrics.length && <option value="">No numeric metrics</option>}{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
     </div>
     <div className="population-filter-heading">
-      <button type="button" aria-expanded={filtersOpen} aria-controls={`${id}-filters`} onClick={() => setFiltersOpen((value) => !value)}>
-        <SlidersHorizontal size={15} />{query.filters.length ? `Filters (${query.filters.length})` : "Filter objects"}</button>
+      {pageReady && !query.filters.length && <span role="status" className="population-counts">
+        {number(data.total_count)} {data.total_count === 1 ? "object" : "objects"}
+      </span>}
+      {pageReady && query.filters.length > 0 && <p role="status" className="population-counts">{number(data.filtered_count)} of {number(data.total_count)} objects {countedOnly ? "counted in distance bands" : "match"}{!countedOnly ? `, ${number(data.accounting.filter_excluded_count)} excluded by ranges, ${number(data.accounting.filter_missing_count)} missing filter values` : ""}.</p>}
+      {hasRanges && <button type="button" aria-expanded={filtersOpen} aria-controls={`${id}-filters`} onClick={() => setFiltersOpen((value) => !value)}>
+        <SlidersHorizontal size={15} />{query.filters.length ? `Filters (${query.filters.length})` : "Filter objects"}</button>}
       <button type="button" disabled={loading || !metrics.length || drafts.length >= 8}
-        onClick={() => { setFiltersOpen(true); setDrafts((current) => [...current, { key: nextFilter.current++, metric: xMetric?.id ?? metrics[0].id, min: "", max: "" }]); }}>Add range</button>
+        onClick={() => { setFiltersOpen(true); setDrafts((current) => [...current, { key: nextFilter.current++, metric: xMetric?.id ?? metrics[0].id, min: "", max: "" }]); }}><Plus size={15} />Add range</button>
       {query.filters.length > 0 && <button type="button" disabled={loading} onClick={() => { setDrafts([]); setFilterError(null); setFiltersOpen(false); update({ filters: [] }); }}>Clear filters</button>}
     </div>
-    <form id={`${id}-filters`} hidden={!filtersOpen} className="population-filters" onSubmit={applyFilters}
+    <form id={`${id}-filters`} hidden={!filtersOpen || !hasRanges} className="population-filters" onChange={() => setFilterError(null)} onSubmit={applyFilters}
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); resetDrafts(); } }} aria-label="Population numeric filters">
-      {!drafts.length && <p className="population-note">Add a measurement range, or choose a histogram bar to explore that part of the population.</p>}
+      {!drafts.length && <p className="population-note">Apply to remove all ranges, or reset to keep the current filters.</p>}
       {drafts.map((draft, index) => <div className="population-filter" key={draft.key}>
         <label>Metric<select aria-label={`Range ${index + 1} metric`} disabled={loading} value={draft.metric}
           onChange={(event) => setDrafts((current) => current.map((entry) => entry.key === draft.key ? { ...entry, metric: event.target.value } : entry))}>{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
@@ -359,44 +525,59 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
           <label>Maximum<input inputMode="decimal" aria-label={index === 0 ? "Population maximum" : `Range ${index + 1} maximum`} value={draft.max} disabled={loading}
             aria-invalid={Boolean(filterError)} aria-describedby={filterError ? `${id}-filter-error` : undefined}
             onChange={(event) => setDrafts((current) => current.map((entry) => entry.key === draft.key ? { ...entry, max: event.target.value } : entry))} /></label>
-          <button type="button" aria-label={`Remove range ${index + 1}`} disabled={loading} onClick={() => setDrafts((current) => current.filter((entry) => entry.key !== draft.key))}>Remove</button></div>
+          <button type="button" aria-label={`Remove range ${index + 1}`} disabled={loading} onClick={() => { setFilterError(null); setDrafts((current) => current.filter((entry) => entry.key !== draft.key)); }}>Remove</button></div>
       </div>)}
-      {drafts.length > 0 && <p className="population-note">All ranges apply together. Bounds include their endpoints; missing values are excluded.</p>}
+      {drafts.length > 0 && <p className="population-note">Ranges include both endpoints and exclude missing values.</p>}
       {filterError && <p id={`${id}-filter-error`} role="alert">{filterError}</p>}
-      {(drafts.length > 0 || query.filters.length > 0) && <div className="population-actions"><button type="submit" className="btn-primary" disabled={loading || !draftChanged}>Apply filter</button>
-        <button type="button" disabled={!draftChanged || loading} onClick={resetDrafts}>Reset draft</button></div>}
+      {draftChanged && <div className="population-actions"><button type="submit" className="btn-primary" disabled={loading}>Apply filter</button>
+        <button type="button" disabled={loading} onClick={resetDrafts}>Reset draft</button></div>}
     </form>
+    {draftChanged && <p className="population-note" role="status">Unapplied ranges. Apply or reset the draft before filtering from the chart or exporting a figure.</p>}
     {loading && <div className="population-loading" role="status"><p>Reading the complete population…</p><div className="population-skeleton" aria-hidden="true" /></div>}
     {selectionPending && <p role="status">Reading the selected object…</p>}
     {error && <p role="alert">{error} <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry population</button></p>}
-    {data && <div hidden={!ready}>
-      <p role="status" className="population-counts">{number(data.filtered_count)} of {number(data.total_count)} objects match{query.filters.length ? `, ${number(data.accounting.filter_excluded_count)} excluded by ranges, ${number(data.accounting.filter_missing_count)} missing filter values` : ""}.</p>
-      <p className="population-note population-unit-note">{xMetric?.unit.startsWith("pixel") ? "Pixel units: this size measurement is uncalibrated." : xMetric?.kind === "area" || xMetric?.kind === "volume" ? `Size uses recorded calibration (${populationDisplayUnit(xMetric.unit)}).` : "Units follow the recorded measurement basis."}</p>
-      {data.summaries.x.count > 0 && <dl className="population-summary" aria-label={`${xMetric?.label ?? "Measurement"} summary`}>
-        <div><dt>Mean</dt><dd>{number(data.summaries.x.mean!)}</dd></div>
-        <div><dt>Median</dt><dd>{number(data.summaries.x.median!)}</dd></div>
-        <div><dt>Range</dt><dd>{number(data.summaries.x.min!)}–{number(data.summaries.x.max!)}</dd></div>
-      </dl>}
+    {data && <div hidden={!pageReady}>
+      {excludedFromBands !== undefined && excludedFromBands > 0 && <div className="population-filter-heading">
+        <span className="population-note">{number(count - excludedFromBands)} counted in bands, {number(excludedFromBands)} excluded</span>
+        {count > excludedFromBands && query.filters.length < 8 && <button type="button" disabled={draftChanged || selectionPending}
+          onClick={() => applyRanges([...query.filters, { metric: bandMetric, min: 0 }])}>Show counted objects</button>}
+      </div>}
+      {axes.some(metric => metric.unit.startsWith("pixel") && ["area", "volume"].includes(metric.kind)) &&
+        <p className="population-note population-unit-note">Pixel units: this size measurement is uncalibrated.</p>}
+      <MeasurementSummary data={data} axes={axes} />
       {selected && <div className="population-selected" aria-label="Selected population object"><div className="population-selected-heading"><h3>Object #{selected.row.label}</h3>
-        <button type="button" disabled={selectionPending} onClick={() => onLocate(selected.row)}>Locate selected object</button>
-        {onEdit && <button type="button" disabled={selectionPending} onClick={() => onEdit({ result_id: result.id, revision_hash: result.revision_hash, label: selected.row.label })}>Edit selected object</button>}</div>
-        {selected.filtered_index === null && <p role="status">This selected object is outside the current ranges.</p>}
+        <button type="button" aria-label="Locate selected object" disabled={selectionPending} onClick={() => onLocate(selected.row)}>Locate</button>
+        {onEdit && <button type="button" aria-label="Edit selected object" disabled={selectionPending} onClick={() => onEdit({ result_id: result.id, revision_hash: result.revision_hash, label: selected.row.label })}>Edit</button>}</div>
+        {excludedFromBands !== undefined && selected.row.values[bandMetric] !== undefined &&
+          <p className="population-note">{selected.row.values[bandMetric] === null ? "Excluded from distance band counts" : "Counted in a distance band"}</p>}
+        {!countedOnly && selected.filtered_index === null && <p role="status">This selected object is outside the current ranges.</p>}
         {selected.filtered_index !== null && Math.floor(selected.filtered_index / PAGE_SIZE) * PAGE_SIZE !== query.offset && <button type="button" disabled={selectionPending}
           onClick={() => update({ offset: Math.floor(selected.filtered_index! / PAGE_SIZE) * PAGE_SIZE })}>Show selected object's page</button>}
-        <p className="population-note">{xMetric && selected.row.values[xMetric.id] != null ? `${xMetric.label}: ${number(selected.row.values[xMetric.id]!)} ${populationDisplayUnit(xMetric.unit)}` : "Measurement missing"}
-          {yMetric && yMetric.id !== xMetric?.id && selected.row.values[yMetric.id] != null ? `, ${yMetric.label}: ${number(selected.row.values[yMetric.id]!)} ${populationDisplayUnit(yMetric.unit)}` : ""}</p>
+        <dl className="population-object-values">
+          {axes.map(metric => <div key={metric.id}><dt>{metricName(metric)}</dt>
+            <dd>{selected.row.values[metric.id] == null ? "Missing" : <ScientificNumber value={selected.row.values[metric.id]} />}</dd></div>)}
+          {notebook && <div><dt>Notebook · {notebook.name}</dt>
+            <dd><NotebookValue column={notebook} label={selected.row.label} /></dd></div>}
+        </dl>
       </div>}
-      {selectedLabel !== null && !selected && <p role="status">Object #{selectedLabel} is absent from this exact result revision.</p>}
+      {ready && selectedLabel !== null && !selected && <p role="status">Object #{selectedLabel} is absent from this exact result revision.</p>}
       {!data.total_count ? <div className="population-empty"><h3>No measured objects</h3><p>This result contains no measured objects. Select a segmentation result with objects to explore.</p></div> : <>
-        <div className="population-bin-setting"><label>Histogram bins<select aria-label="Histogram bins" value={query.bins} disabled={selectionPending}
+        <div hidden={!receiptReady}><div className="population-chart-options">
+          <PopulationFigureExport api={api} data={data} histogramView={histogramView} scatterView={scatterView} scatterAxes={scatterAxes} disabled={!receiptReady || draftChanged} />
+          <div className="population-bin-setting"><label>Histogram bins<select aria-label="Histogram bins" value={query.bins} disabled={selectionPending}
           onChange={(event) => update({ bins: Number(event.target.value) })}>{[8, 16, 32, 64].map((bins) => <option key={bins} value={bins}>{bins}</option>)}</select></label></div>
+        </div></div>
         <div className="population-charts">
-          <PopulationChart {...chartProps("histogram")} onEnlarge={() => setEnlarged("histogram")} />
+          <PopulationChart {...chartProps("histogram")} onEnlarge={() => setEnlarged({ kind: "histogram" })} />
           <PopulationGroups key={`${result.id}:${result.revision_hash}`} api={api} result={result} data={data} disabled={!ready || selectionPending}
-            selectedLabel={selectedLabel} onSelect={(label) => void selectLabel(label)} onBinChoose={binFilter} onHighlight={onHighlight} view={scatterView} onViewChange={setScatterView} onEnlarge={() => setEnlarged("scatter")} />
+            scatterAxes={scatterAxes} onAxesChange={setScatterAxes}
+            onLocate={selected ? () => onLocate(selected.row) : undefined}
+            selectedLabel={highlightedLabel} onSelect={(label) => void selectLabel(label)} onHighlight={onHighlight} view={scatterView} onViewChange={setScatterView} onEnlarge={labels => setEnlarged({ kind: "scatter", labels })} />
         </div>
-        <PopulationFigureExport api={api} data={data} histogramView={histogramView} scatterView={scatterView} disabled={!ready || selectionPending} />
-        <div className="population-section-heading"><h3>Objects</h3><span>{count ? `${query.offset + 1}–${Math.min(query.offset + data.rows.length, count)} of ${number(count)}` : "No matches"}</span></div>
+        <div className="population-section-heading"><h3>Objects</h3>
+          <span>{tableScope(data.total_count, data.rows.length)}</span>
+        </div>
+        {notebookPanel}
         <div className="population-navigation">
           <form onSubmit={goToLabel} aria-label="Go to object" className="population-label-search">
             <label htmlFor={`${id}-object-label`}>Go to object label</label>
@@ -410,35 +591,49 @@ function PopulationExplorer({ api, result, selectedLabel, onSelect, onLocate, on
             <button type="button" disabled={selectionPending || !count || data.selected?.filtered_index === 0} onClick={() => navigate(-1)}>Previous object</button>
             <button type="button" disabled={selectionPending || !count || data.selected?.filtered_index === count - 1} onClick={() => navigate(1)}>Next object</button>
           </div>
+          <div className="population-sort">
+            <label>Sort<select aria-label="Population sort metric" value={query.sort?.metric ?? "label"} disabled={selectionPending}
+            onChange={(event) => update({ sort: { metric: event.target.value, direction: query.sort?.direction ?? "asc" } })}><option value="label">Object label</option>{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
+            <label>Order<select aria-label="Population sort direction" value={query.sort?.direction ?? "asc"} disabled={selectionPending}
+              onChange={(event) => update({ sort: { metric: query.sort?.metric ?? "label", direction: event.target.value as "asc" | "desc" } })}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
+          </div>
         </div>
         {navigationMessage && <p id={`${id}-navigation-message`} role="status" className="population-note">{navigationMessage}</p>}
-        <div className="population-sort"><label>Sort<select aria-label="Population sort metric" value={query.sort?.metric ?? "label"} disabled={selectionPending}
-          onChange={(event) => update({ sort: { metric: event.target.value, direction: query.sort?.direction ?? "asc" } })}><option value="label">Object label</option>{metrics.map((metric) => <option key={metric.id} value={metric.id}>{metricName(metric)}</option>)}</select></label>
-          <label>Order<select aria-label="Population sort direction" value={query.sort?.direction ?? "asc"} disabled={selectionPending}
-            onChange={(event) => update({ sort: { metric: query.sort?.metric ?? "label", direction: event.target.value as "asc" | "desc" } })}><option value="asc">Ascending</option><option value="desc">Descending</option></select></label></div>
-        <div ref={table} className="population-table" role="region" aria-label="Filtered object measurements" tabIndex={0} onKeyDown={handleTableKey}>
-          <table aria-label="Population object table"><thead><tr><th scope="col">Object</th><th scope="col">{metricName(xMetric)}</th>{yMetric?.id !== xMetric?.id && <th scope="col">{metricName(yMetric)}</th>}</tr></thead>
-            <tbody>{data.rows.map((row) => <tr key={row.label} data-label={row.label} aria-selected={row.label === selectedLabel}>
-              <th scope="row"><button type="button" disabled={selectionPending} aria-pressed={row.label === selectedLabel} onClick={() => onSelect(row)}>#{row.label}</button></th>
+        <div ref={table} className="population-table" role="region" aria-label="Filtered object measurements" tabIndex={0} aria-describedby={`${id}-traversal`} onKeyDown={handleTableKey}>
+          <table aria-label="Population object table"><thead><tr><th scope="col">Object</th>
+            {notebook && <th scope="col">Notebook · {notebook.name}</th>}
+            <th scope="col">{metricName(xMetric)}</th>{yMetric?.id !== xMetric?.id && <th scope="col">{metricName(yMetric)}</th>}</tr></thead>
+            <tbody>{data.rows.map((row) => <tr key={row.label} data-label={row.label} aria-selected={row.label === highlightedLabel}>
+              <th scope="row"><button type="button" disabled={selectionPending} aria-pressed={row.label === highlightedLabel} onClick={() => void selectLabel(row.label)}>#{row.label}</button>
+                {selected && row.label === highlightedLabel && <button type="button" disabled={selectionPending}
+                  aria-label={`Locate object #${row.label}`} title="Locate on image" onClick={() => { if (focused) locatingRow.current = row.label; onLocate(selected.row); }}>
+                  <LocateFixed size={15} aria-hidden="true" />
+                </button>}
+              </th>
+              {notebook && <td><NotebookValue column={notebook} label={row.label} /></td>}
               <td>{xMetric && row.values[xMetric.id] !== null && row.values[xMetric.id] !== undefined ? number(row.values[xMetric.id]!) : "Missing"}</td>
               {yMetric?.id !== xMetric?.id && <td>{yMetric && row.values[yMetric.id] !== null && row.values[yMetric.id] !== undefined ? number(row.values[yMetric.id]!) : "Missing"}</td>}
             </tr>)}</tbody></table>
           {!data.rows.length && <p>No objects match. Clear or widen the numeric ranges.</p>}
         </div>
-        <div className="population-pagination"><button type="button" disabled={!query.offset || selectionPending} onClick={() => update({ offset: Math.max(0, query.offset - PAGE_SIZE) })}>Previous page</button>
-          <button type="button" disabled={query.offset + PAGE_SIZE >= count || selectionPending} onClick={() => update({ offset: query.offset + PAGE_SIZE })}>Next page</button></div>
-        <p className="population-note">Arrow keys traverse the filtered sort order across pages; Home and End select this page’s first and last objects. Locate moves the image. Missing values sort last.</p>
+        {paged && <div className="population-pagination"><button type="button" disabled={!query.offset || selectionPending} onClick={() => update({ offset: Math.max(0, query.offset - PAGE_SIZE) })}>Previous page</button>
+          <button type="button" disabled={query.offset + PAGE_SIZE >= count || selectionPending} onClick={() => update({ offset: query.offset + PAGE_SIZE })}>Next page</button></div>}
+        {onMeasureCompartments && <details className="population-measurement-guide"><summary>Raw channels &amp; compartments</summary>
+          <p className="population-note">Compare whole-cell, nuclear and remaining-area measurements from compatible nucleus and cell labels.</p>
+          <button type="button" onClick={onMeasureCompartments}>Connect nucleus &amp; cell results</button>
+        </details>}
       </>}
       <details className="population-receipt"><summary>Source &amp; query details</summary>
-        <p>Objects are descriptive observations, not biological replicate counts.</p>
+        <p>Objects here are observations. Use sample metadata for biological replicate counts.</p>
+        <p id={`${id}-traversal`}>Arrow keys move through the filtered order. Home and End select the first and last object on this page. Missing values sort last.</p>
         <p>Revision {result.revision_hash}, Source {result.source_id}</p>
         {selected && <p>Selected centroid ({selected.row.index_axes.split("").join(", ")}), {selected.row.centroid_index.map(number).join(", ")}</p>}
-        <button type="button" onClick={downloadReceipt}>Download query receipt</button>
-        <dl><dt>Membership SHA-256</dt><dd>{data.membership_sha256}</dd><dt>Query SHA-256</dt><dd>{data.query_sha256}</dd></dl>
+        <button type="button" disabled={!receiptReady || draftChanged} onClick={downloadReceipt}>Download query receipt</button>
+        {receiptReady && <dl><dt>Membership SHA-256</dt><dd>{data.membership_sha256}</dd><dt>Query SHA-256</dt><dd>{data.query_sha256}</dd></dl>}
       </details>
     </div>}
-    {enlarged && data && <PopulationChartDialog title={enlarged === "histogram" ? "Distribution, enlarged chart" : "Relationship, enlarged chart"} onClose={() => setEnlarged(null)}>
-      <PopulationChart {...chartProps(enlarged)} expanded />
+    {enlarged && pageReady && <PopulationChartDialog title={enlarged.kind === "histogram" ? "Distribution, enlarged chart" : "Relationship, enlarged chart"} onClose={() => setEnlarged(null)}>
+      <PopulationChart {...chartProps(enlarged.kind)} highlightedLabels={enlarged.labels} scatterAxes={scatterAxes} expanded />
       {selected && <div className="population-dialog-selection"><span>Selected object #{selected.row.label}</span>
         <button type="button" disabled={!ready || selectionPending} onClick={() => { setEnlarged(null); onLocate(selected.row); }}>Locate selected object</button></div>}
     </PopulationChartDialog>}

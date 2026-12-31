@@ -1,4 +1,4 @@
-"""Local setup for BioImage.IO v3 interactive µSAM LM checkpoints."""
+"""Local setup for BioImage.IO v3 interactive µSAM checkpoints."""
 
 from __future__ import annotations
 
@@ -35,7 +35,8 @@ _verified_status_identities: dict[str, tuple[object, ...]] = {}
 
 def _checkpoint_error(spec: Variant) -> str:
     backbone = spec.architecture.removeprefix("vit_").upper()
-    return f"Select the exact {spec.repository} v3 µSAM ViT-{backbone} LM checkpoint."
+    modality = "EM organelles" if spec.is_em else "LM"
+    return f"Select the exact {spec.repository} v3 µSAM ViT-{backbone} {modality} checkpoint."
 
 
 def _path(value):

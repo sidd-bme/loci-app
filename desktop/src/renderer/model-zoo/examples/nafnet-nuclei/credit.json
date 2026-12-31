@@ -1,0 +1,120 @@
+{
+  "modelId": "nafnet-nuclei",
+  "modelVersion": "NAFNet-GAN Noisy Nuclei Microscopy Denoiser · BioImage.IO diplomatic-orangutan v0",
+  "kind": "prediction",
+  "subject": "Nuclear fluorescence and the NAFNet-GAN estimate",
+  "attribution": "Guillaume Jacquemet, Teresa Zulueta-Coarasa, Vebjorn Ljosa, Katherine L. Sokolnicki and Anne E. Carpenter. AI4Life-MDC25-Nuclei (2025), with Vera Galinova. Loci pseudocoloured the noisy image and rendered the estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15624741",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15624741/files/Archive.zip/content",
+  "publicationUrl": "https://doi.org/10.1038/nmeth.2083",
+  "displayTransform": "Both views use the same blue scale from 0 to 145 on the full 256 × 256 source image. The published test divides the input by 141. This example keeps the original uint16 values.",
+  "predictionOrigin": "Loci ran NAFNet-GAN on one CPU thread. The example comes from the training collection and also appears in the publisher’s validation materials. The estimate changes background levels and may remove dim features.",
+  "imageLabel": "Noisy input",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "Guillermo Rey-Paniagua, Dariusz Lachowski and Arrate Muñoz-Barrutia list CC BY-NC 4.0 in the v0 model descriptor. The README marks the package licence as provisional. No weights are included.",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-orangutan/files/rdf.yaml?version=v0",
+  "modelDescriptorSha256": "423786024c5b8cfac3ac76e0ee7506d24fccb2b3a2949b38e68dec54e1f0ef33",
+  "modelDocumentationUrl": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-orangutan/files/README.md?version=v0",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-orangutan/files/weights-torchscript.pt?version=v0",
+  "modelWeightsSha256": "beb83f1e761835567860cb9df678e944a53cfa600b612d7b7eb8ec28061044c8",
+  "modelWeightsBytes": 29754022,
+  "modelPublicationUrl": "https://doi.org/10.1109/ISBI61048.2026.11515733",
+  "sourceCreators": [
+    "Jacquemet, Guillaume",
+    "Zulueta-Coarasa, Teresa",
+    "Ljosa, Vebjorn",
+    "Sokolnicki, Katherine L",
+    "Carpenter, Anne E"
+  ],
+  "sourceFiles": {
+    "1719.tif": "66566e83ac0d8b8154f29f4030636e9c501e5e15e10c59d04def8639b434249b"
+  },
+  "sourceMember": "small_images/noisy/1719.tif",
+  "sourceMemberCrc32": "4d865ddf",
+  "selection": {
+    "sourceTIFFAxes": "YX",
+    "sourceShape": [
+      256,
+      256
+    ],
+    "page": 0,
+    "dtype": "uint16",
+    "collectionSources": [
+      "https://doi.org/10.5281/zenodo.5750174",
+      "https://bbbc.broadinstitute.org/BBBC006"
+    ],
+    "note": "The challenge combines two sources. No unique underlying specimen, modality or stain is inferred for this member."
+  },
+  "cropYXHW": [
+    0,
+    0,
+    256,
+    256
+  ],
+  "planeSha256": "a03147b77304dbe8f98b99d8a8837d66627f25b7b519e44b2bd592b746a89676",
+  "inputSha256": "a03147b77304dbe8f98b99d8a8837d66627f25b7b519e44b2bd592b746a89676",
+  "predictionFloat32YXSha256": "245daae6e468fc2074220f76908fe52148ba5f7ec02cfa6483cfa4d484f2f124",
+  "estimateAtSourceMaximum": 0,
+  "arrayHashBasis": "C-order YX plane and crop in the supplied TIFF dtype, then the estimate as little-endian float32.",
+  "inference": {
+    "method": "loci_engine.zoo_nafnet.predict",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_nafnet.py": "557b6b9a82c13df4a4c2252e24378951cf745a7b8f908354c9966a3615b203a8",
+      "zoo_nafnet_graph.py": "2b23172f0060cf5d2668ee7764b6defc5ccca89179ec66ae250e182e65d4009a"
+    }
+  },
+  "reproduction": "scripts/qa/zoo_nafnet_gallery.py",
+  "displayEncoding": "Shared piecewise-linear interpolation between [intensity, R, G, B] stops. Round to nearest 8-bit sRGB with ties to even. Neither view clips at the display limits. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the native estimate.",
+  "displayIntensityRGB": [
+    [0, 0, 0, 0],
+    [2, 4, 3, 16],
+    [10, 28, 25, 82],
+    [19, 75, 70, 167],
+    [30, 147, 152, 237],
+    [43, 213, 225, 250],
+    [70, 244, 248, 254],
+    [145, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      0.0,
+      141.0
+    ],
+    "estimate": [
+      0.0,
+      112.80850982666016
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "65bde20357848936bfe2f7bdf9687e81f72fe448aa4cc21aec21ed26f2f5aefc",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "f04be15cccec01b7f8a2774ed427784e5b48e4117a7a91003575aa7151f20cd5",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "f04be15cccec01b7f8a2774ed427784e5b48e4117a7a91003575aa7151f20cd5",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  }
+}

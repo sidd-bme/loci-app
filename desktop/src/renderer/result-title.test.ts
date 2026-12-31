@@ -33,6 +33,14 @@ describe("readable result titles", () => {
     expect(resultTitle(result("segmentation", "Watershed segmentation"))).toBe("Watershed segmentation");
   });
 
+  it("distinguishes study models on the same image without renaming the producing method", () => {
+    const model = result("segmentation", "Loci trained cell model");
+    expect(resultTitle({ ...model, trained_model_name: "Loci Nuclei Compact" })).toBe("Loci Nuclei Compact");
+    expect(resultTitle({ ...model, trained_model_name: "Loci Nuclei Large" })).toBe("Loci Nuclei Large");
+    expect(resultTitle(model)).toBe("Loci trained cell model");
+    expect(resultTitle({ ...result("corrected-labels"), trained_model_name: "Prior" })).toBe("Corrected segmentation");
+  });
+
   it.each(["future-result-kind", "constructor", "__proto__"])("keeps unknown %s titles human readable without exposing identities", (kind) => {
     const record = result(kind);
     expect(resultTitle(record)).toBe("Analysis result");

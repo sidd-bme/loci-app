@@ -1,0 +1,183 @@
+{
+  "modelId": "deepd3-16f-mixed",
+  "modelVersion": "0.1.0",
+  "kind": "prediction",
+  "subject": "Two-photon image of rat hippocampal CA1. The overlay shows dendrite scores in cyan and spine scores in amber.",
+  "attribution": "Martin H P Fernholz, Drago A Guggiana Nilo, Tobias Bonhoeffer and Andreas M Kist (2023). DeepD3 Datasets and DeepD3 Model Zoo, both version 0.1.0. Loci cropped the image and rendered the two predictions.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7590773",
+  "sourceAssetUrl": "https://zenodo.org/api/records/7590773/files/DeepD3_Benchmark.tif/content",
+  "publicationUrl": "https://doi.org/10.1371/journal.pcbi.1011774",
+  "displayTransform": "One plane at zero-based Z index 19, 94 nm per pixel. All six profiles use the same crop and inverse hyperbolic sine grayscale from 150 to 3391. Cyan and amber mix in proportion to the two scores. Higher scores give stronger tints.",
+  "predictionOrigin": "Loci ran DeepD3 16F (mixed training scales) on the authors’ benchmark. Overlap with training is unverified. Both scores are uncalibrated. No threshold was applied. This example gives no spine count or accuracy estimate.",
+  "imageLabel": "Two-photon fluorescence",
+  "comparisonLabel": "Dendrite and spine scores",
+  "dataset": "DeepD3 Datasets 0.1.0",
+  "datasetCreators": [
+    "Martin H P Fernholz",
+    "Drago A Guggiana Nilo",
+    "Tobias Bonhoeffer",
+    "Andreas M Kist"
+  ],
+  "trainingOverlap": "The authors distribute the benchmark stack and separate training and validation files in the same deposit. Independence of this field from training has not been verified.",
+  "modelAuthor": "Martin H P Fernholz, Drago A Guggiana Nilo, Tobias Bonhoeffer, Andreas M Kist",
+  "modelArtifactId": "d8efd40b-4cb3-4eb3-ab6a-81ba8aa34868",
+  "modelUrl": "https://doi.org/10.5281/zenodo.7590705",
+  "modelSource": "https://zenodo.org/api/records/7590705/files/DeepD3_16F.h5/content",
+  "modelLicense": "CC-BY-4.0",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "modelWeightsSha256": "5afdf636baf49570c7146cad6a4ad2cec16aac2b2c3f56d4676be46049377bcf",
+  "weightsSha256": "5afdf636baf49570c7146cad6a4ad2cec16aac2b2c3f56d4676be46049377bcf",
+  "modelWeightsBytes": 8969496,
+  "coordinateConvention": "Zero-based ZYX with stops excluded. cropYXHW is top, left, height, width in pixels of raw.tif, the complete model input.",
+  "selection": {
+    "sourceShapeZYX": [
+      71,
+      366,
+      1444
+    ],
+    "sourceSpacingZYXum": [
+      0.5,
+      0.094,
+      0.094
+    ],
+    "calibrationSource": "DeepD3 Datasets 0.1.0 record",
+    "inputCropZYXHalfOpen": [
+      19,
+      [
+        8,
+        351
+      ],
+      [
+        268,
+        637
+      ]
+    ],
+    "displayCropZYXHalfOpen": [
+      19,
+      [
+        38,
+        320
+      ],
+      [
+        268,
+        637
+      ]
+    ],
+    "projection": null,
+    "displayRotationDegreesCCW": 0,
+    "resampling": "None"
+  },
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "h5py": "3.16.0",
+    "tifffile": "2026.8.23",
+    "imagecodecs": "2026.8.16"
+  },
+  "predictionRunReceiptSha256": "6888b3599dfd7a923644460300f62fc8cec026cd86ae969fc074ebbdb9203fc3",
+  "predictionSettings": {
+    "baseFilters": 16,
+    "trainingSamplingXY": "Mixed native pixel sizes",
+    "normalization": "Input min–max to [−1, 1] over the 343 × 369 plane before the display crop.",
+    "padding": "Reflect the bottom 9 rows and right 15 columns without repeating edge pixels. Retain the original extent.",
+    "activation": "Separate sigmoid for each of dendrite and spine",
+    "threshold": null
+  },
+  "sourceFiles": {
+    "DeepD3_Benchmark.tif": "efcb5539bb2219aa05082de7251367c535cb698919607a70e7ba77dd8b67b2a3",
+    "raw.tif": "5c55ed39ff22a639740d9e2339cf651653eabdbfffcd4983ae37722072c03cdd",
+    "dendrite.tif": "f9cd661e253a7544f9c1ff02e12499f2cc3feb113eae60e3799f837d5e8cf273",
+    "spine.tif": "0d8120b4c4aee96b6f34a57ee9c27f3d900fdd0e46f0b104f22be136d83e3d49"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    343,
+    369
+  ],
+  "sourceDtype": "uint16",
+  "sourcePixelArraySha256": "1d5e8653090c11316612c2da397ba4b8438c6bb58ddd110d0ad4ec3d924dfded",
+  "scoreArraySha256": {
+    "dendrite": "ac53c10996676783c37f92f572cac693ec655adacfde08dd1971b20d0fe136db",
+    "spine": "7c7e518858cee57ea75f248dfad288778a5aa26ac9ad0b009526dab8cb7d1092"
+  },
+  "cropYXHW": [
+    30,
+    0,
+    282,
+    369
+  ],
+  "cropPixelArraySha256": "2c69a464cc1b984a7758adfb11adc5c73b4d0947bdc1bf2a4e77e741cb393935",
+  "cropScoreArraySha256": {
+    "dendrite": "c84324755264236e23dde70b4729007130044a74e9ba0d5195ed5ef8b090dabe",
+    "spine": "7f3a4ce5358a5a779b1ed38348db4cb2aed97df8d00bbd3b73f56088c86848f0"
+  },
+  "arrayHashBasis": "Complete model input and score arrays, then the display crop before windowing or rotation. C order, YX, little-endian, source dtype as recorded and float32 scores.",
+  "displayWindow": {
+    "inputLimits": [
+      150,
+      3391
+    ],
+    "mapping": "asinh((value − 150) / 170) / asinh((3391 − 150) / 170)",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "rounding": "nearest integer, ties to even"
+  },
+  "displayOverlay": {
+    "range": [
+      0,
+      1
+    ],
+    "calibrated": false,
+    "threshold": null,
+    "paletteRgb": {
+      "dendrite": [
+        4,
+        205,
+        242
+      ],
+      "spine": [
+        255,
+        150,
+        28
+      ]
+    },
+    "mapping": "For dendrite score d and spine score s, tint = (d × cyan + s × amber) / (d + s). Opacity = 0.86 × (d + s − d × s). At d + s = 0 use grayscale.",
+    "composite": "Blend 8-bit grayscale and tint by opacity on the native grid in float64, then round to nearest integer, ties to even. Crop both views identically."
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "field": "Same field and orientation as both comparison views. The card centers and crops to fit.",
+    "resampling": "None in the files",
+    "encoding": "lossless WebP"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "97d9e158d2b035bad8a714299c383c6d5d5ccfd11a095799c88043397f7efe7e",
+      "dimensionsXY": [
+        369,
+        282
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "c633a3d44f0c772d3d2bda62eb28fe94c165c5da22a48367876c67ec53439e96",
+      "dimensionsXY": [
+        369,
+        282
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "c633a3d44f0c772d3d2bda62eb28fe94c165c5da22a48367876c67ec53439e96",
+      "dimensionsXY": [
+        369,
+        282
+      ]
+    }
+  }
+}

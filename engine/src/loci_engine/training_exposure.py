@@ -170,11 +170,11 @@ def verify_decisions(project):
         models.summarize_fields(review["rows"])
 
     for doc in saved[calibration.KIND]:
-        record = ds.checked(doc["data"], calibration.SCHEMA)
+        record = calibration.checked_calibration(doc["data"])
         run = runs.get_run(project, doc["id"])
         spec = run["plan"]["spec"]
         dataset = ds.load_dataset(project, spec["dataset_id"], spec["dataset_sha256"])
-        chosen = calibration.sample_training_rows(dataset["split"]["rows"])
+        chosen = calibration.sample_training_rows(dataset["split"]["rows"], schema=record["schema"])
         if (
             record["run_id"] != run["id"]
             or record["run_sha256"] != run["digest"]

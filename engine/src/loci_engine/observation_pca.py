@@ -162,6 +162,42 @@ def _current(project, identity, check):
     return report
 
 
+def field_balance_diagnostics(record):
+    """Describe per-field complete-object counts and share in pooled cell-level PCA (C-14)."""
+    fields = record["metadata"]["fields"]
+    rows = record["rows"]
+    total = len(rows)
+    counts = Counter(row[0] for row in rows)
+    per_field = []
+    for index, field in enumerate(fields):
+        n = int(counts.get(index, 0))
+        per_field.append(
+            {
+                "result_id": field["result_id"],
+                "source_id": field["source_id"],
+                "complete_objects": n,
+                "share": (n / total) if total > 0 else 0.0,
+            }
+        )
+    non_zero = [item["complete_objects"] for item in per_field if item["complete_objects"] > 0]
+    min_count = min((item["complete_objects"] for item in per_field), default=0)
+    max_count = max((item["complete_objects"] for item in per_field), default=0)
+    imbalance_ratio = (
+        max(non_zero) / min(non_zero) if len(non_zero) >= 2 and min(non_zero) > 0 else None
+    )
+    dominant_share = (max_count / total) if total > 0 else 0.0
+    return {
+        "schema": "loci.cell-pca-field-balance/v1",
+        "field_count": len(per_field),
+        "complete_objects": total,
+        "min_field_complete_objects": min_count,
+        "max_field_complete_objects": max_count,
+        "field_count_imbalance_ratio": imbalance_ratio,
+        "dominant_field_share": dominant_share,
+        "fields": per_field,
+    }
+
+
 def _rows(keys, scores, fields):
     indices = {f["result_id"]: i for i, f in enumerate(fields)}
     return [
@@ -332,6 +368,7 @@ def _page(r, offset):
         **{k: v for k, v in r.items() if k != "rows"},
         "offset": offset,
         "domain": [[min(row[i] for row in rows), max(row[i] for row in rows)] for i in (2, 3)],
+        "field_balance": field_balance_diagnostics(r),
         "points": [
             point(rows[i]) for i in tables._sample_indices(len(rows), pairing.VALID_DISPLAY)
         ],

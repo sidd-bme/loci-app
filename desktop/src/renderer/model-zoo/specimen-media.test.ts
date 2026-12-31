@@ -19,6 +19,8 @@ const specimens = [
   ["spotiflow-fluo-live", "prediction"],
   ["spotiflow-synth-complex", "prediction"],
   ["spotiflow-general", "prediction"],
+  ["spotiflow-synth-3d", "prediction"],
+  ["spotiflow-smfish-3d", "prediction"],
   ["spotiflow-hybiss", "prediction"],
 ] as const;
 
@@ -165,7 +167,7 @@ it("registers both Cellpose outputs on the same source with checkpoint-specific 
 
 it("shows three independently bound µSAM predictions on the same DAPI plane and box", () => {
   const masks = new Set<string>(), sources = new Set<string>();
-  for (const variant of MICROSAM_OPTIONS) {
+  for (const variant of MICROSAM_OPTIONS.filter(item => !item.em)) {
     const root = resolve("src/renderer/model-zoo/examples", variant.id);
     const example = BUNDLED_MODEL_ZOO_EXAMPLES[variant.id];
     expect(example).toMatchObject({ kind: "prediction", modelId: variant.id });
@@ -182,4 +184,38 @@ it("shows three independently bound µSAM predictions on the same DAPI plane and
   }
   expect(sources.size).toBe(1);
   expect(masks.size).toBe(3);
+});
+
+it("binds each EM organelle example to its own weights and prediction on the shared native FIB-SEM field", () => {
+  const masks = new Set<string>(), overlays = new Set<string>(), sources = new Set<string>();
+  const folder = resolve("src/renderer/model-zoo/examples");
+  const native = readFileSync(resolve(folder, "micro-sam-vit-b-em-organelles/source.png"));
+  for (const variant of MICROSAM_OPTIONS.filter(item => item.em)) {
+    const root = resolve(folder, variant.id);
+    const credit = JSON.parse(readFileSync(resolve(root, "credit.json"), "utf8"));
+    expect(BUNDLED_MODEL_ZOO_EXAMPLES[variant.id]).toMatchObject({
+      kind: "prediction", modelId: variant.id, credit: {
+        imageLicense: "CC-BY-4.0", sourceUrl: "https://doi.org/10.5281/zenodo.10043461",
+      },
+    });
+    expect(credit.modelIdentity).toMatchObject({
+      encoderSha256: variant.sha256, encoderFile: variant.file, encoderBytes: variant.sizeBytes,
+      bioimageioArtifact: variant.artifact, artifactId: variant.artifactId, weightsLicense: "CC-BY-4.0",
+    });
+    expect(credit.upstream.modelCheckpointUrl).toBe(variant.url);
+    expect(credit.rawData.sharedSourcePngSha256).toBe(createHash("sha256").update(native).digest("hex"));
+    expect(credit.prompt.boxXYXYInclusive).toEqual([532,493,823,995]);
+    expect(credit.publisherReplay).toMatchObject({ comparedNativePixels: 4_143_404, differentMaskPixels: [0,0] });
+    for (const file of ["original.webp", "overlay.webp", "thumbnail.webp", "prediction.png"]) {
+      const bytes = readFileSync(resolve(root, file));
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(credit.files[file].sha256);
+      if (file.endsWith(".webp")) expect(dimensions(bytes)).toEqual(file === "thumbnail.webp" ? [480,300] : [1440,1080]);
+    }
+    sources.add(credit.files["original.webp"].sha256);
+    overlays.add(credit.files["overlay.webp"].sha256);
+    masks.add(credit.predictedLabelArraySha256);
+  }
+  expect(sources.size).toBe(1);
+  expect(masks.size).toBe(3);
+  expect(overlays.size).toBe(3);
 });

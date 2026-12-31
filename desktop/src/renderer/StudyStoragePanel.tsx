@@ -1,3 +1,4 @@
+import { formatBytes } from "./format-bytes";
 import { useEffect, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import {
@@ -12,12 +13,6 @@ import "./StudyStoragePanel.css";
 const roleLabels: Record<string, string> = {
   histology: "Histology", matrix: "Count matrix", positions: "Tissue positions", scalefactors: "Scale factors",
 };
-
-function formatBytes(bytes: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-  const unit = bytes === 0 ? 0 : Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10));
-  return `${(bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${units[unit]}`;
-}
 
 function Bytes({ value }: { value: number }) {
   return <span className="study-storage-bytes" title={`${value.toLocaleString()} bytes`}>{formatBytes(value)}</span>;
@@ -53,16 +48,16 @@ function SavedResultFiles({ inventory }: { inventory: StudyStorageInventory }) {
         <dd>{matched.files.toLocaleString()} of {fileCount(declared.files)}</dd>
       </div>}
       {missing.files > 0 && <div>
-        <dt className="study-storage-issue">Missing · {fileCount(missing.files)}</dt>
+        <dt className="study-storage-issue">Missing ({fileCount(missing.files)})</dt>
         <dd><Bytes value={missing.bytes} /> declared</dd>
       </div>}
       {different.files > 0 && <div>
-        <dt className="study-storage-issue">Size differs · {fileCount(different.files)}</dt>
+        <dt className="study-storage-issue">Size differs ({fileCount(different.files)})</dt>
         <dd>{exactBytes(different.declared_bytes)} declared<br />
           {exactBytes(different.observed_bytes)} observed</dd>
       </div>}
       {outside.files > 0 && <div>
-        <dt>Outside saved results · {fileCount(outside.files)}</dt>
+        <dt>Outside saved results ({fileCount(outside.files)})</dt>
         <dd><Bytes value={outside.bytes} /> observed</dd>
       </div>}
     </dl>}
@@ -134,7 +129,7 @@ function StorageDetails({ inventory }: { inventory: StudyStorageInventory }) {
             {storageCategories[category]}
             {category === "training" && training && value > 0 && (
               (Object.keys(trainingSubcategories) as Array<keyof typeof trainingSubcategories>).map(part => (
-                <small key={part}>{trainingSubcategories[part]} · <Bytes value={training[part]} /></small>
+                <small key={part}>{trainingSubcategories[part]} (<Bytes value={training[part]} />)</small>
               ))
             )}
           </dt>

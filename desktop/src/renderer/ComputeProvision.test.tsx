@@ -82,6 +82,17 @@ async function inspect() {
   await waitFor(() => expect(button("Choose bundle folder")).toBeEnabled());
 }
 
+it("shows the specific timeout once and never retries without approval", async () => {
+  const message = "Installation ran out of time. Review a new plan with a longer time limit.";
+  const { actions, open } = fixture({ ...plan, state: "failed", message, job_id: "42.site" });
+  open();
+  await click("Review failure");
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(screen.queryByText(/storage quota/)).toBeNull();
+  expect(actions()).toEqual([]);
+});
+
 it("keeps import local, requires explicit SSH inspection, pins the reviewed CPU bundle and recovers without resubmitting", async () => {
   const { actions, open, data } = fixture();
   const first = open();
@@ -112,7 +123,7 @@ it("keeps import local, requires explicit SSH inspection, pins the reviewed CPU 
   expect(screen.getByText(plan.bundle_sha256)).toBeVisible();
   expect(screen.getByText(host.python_sha256)).toBeVisible();
   expect(screen.getByText(/no images/)).toBeVisible();
-  expect(screen.getByText(/PBS Pro · auto_free/)).toBeVisible();
+  expect(screen.getByText(/PBS Pro, queue auto_free/)).toBeVisible();
   expect(screen.queryByLabelText("Queue")).toBeNull();
   expect(actions().filter(([op]) => op === "apply_setup")).toHaveLength(0);
   await click("Approve and install");
@@ -198,6 +209,30 @@ it("blocks stale and expired plans without starting an installation or contactin
   }
 });
 
+it("replaces the approval prompt and old transfer status until the install reply is reconciled", async () => {
+  const message = "Ready for review. No files transferred.";
+  const { open, computeTargets, actions } = fixture({ ...plan, message, transfer_bytes: plan.total_bytes });
+  open();
+  await click("Resume setup");
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.getByText(`${plan.total_bytes.toLocaleString()} bytes`)).toBeVisible();
+  let reject!: (error: Error) => void;
+  computeTargets.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  await click("Approve and install");
+  expect(screen.getByText(/Sending the worker bundle/)).toHaveAttribute("role", "status");
+  const setup = screen.getByRole("group", { name: "Worker setup" });
+  expect(setup).not.toHaveTextContent(/Awaiting approval|No files transferred|Approve by|close this panel/);
+  expect(screen.queryByRole("button", { name: "Check setup status" })).toBeNull();
+  await act(async () => reject(new Error("timeout")));
+  expect(await screen.findByText(/Status uncertain/)).toBeVisible();
+  expect(setup).not.toHaveTextContent(/Awaiting approval|No files transferred|Approve by|Sending the worker/);
+  expect(screen.queryByRole("button", { name: "Approve and install" })).toBeNull();
+  computeTargets.mockResolvedValueOnce({ plan: { ...verified, transfer_bytes: plan.total_bytes } });
+  await click("Check setup status");
+  expect(await screen.findByText(verified.runtime_sha256!)).toBeVisible();
+  expect(actions()).toEqual([["apply_setup", { ...key, approved: true }], ["setup_status", key]]);
+});
+
 it("offers status recovery after a lost upload reply and suppresses raw SSH diagnostics", async () => {
   const { open, computeTargets, actions } = fixture({ ...plan, state: "uploading", uploaded_bytes: 12345 });
   open();
@@ -207,6 +242,7 @@ it("offers status recovery after a lost upload reply and suppresses raw SSH diag
   await click("Resume upload");
   expect(screen.getByText(/Sending the worker bundle/)).toBeVisible();
   expect(button("Close")).toBeDisabled();
+  expect(screen.getByRole("group", { name: "Worker setup" })).not.toHaveTextContent(/Upload incomplete|Approve by|Uploaded/);
   await act(async () => reject(new Error("lab@private.example /home/private/bundle")));
   expect(await screen.findByRole("alert")).not.toHaveTextContent(/private|lab@/);
   expect(screen.queryByRole("button", { name: "Resume upload" })).toBeNull();
@@ -268,6 +304,25 @@ it("disables approval on a concurrent change to the transfer and restores keyboa
   expect(actions()).toEqual([]);
 });
 
+it("returns to a safe action if the saved list fails or a setup disappears while closing", async () => {
+  const { open, computeTargets, data, actions } = fixture(plan);
+  open();
+  await click("Resume setup");
+  let reject!: (error: Error) => void;
+  computeTargets.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  fireEvent.focus(window);
+  fireEvent.keyDown(button("Close"), { key: "Escape" });
+  expect(button("Resume setup")).toBeDisabled();
+  await act(async () => reject(new Error("offline")));
+  expect(button("Refresh targets")).toHaveFocus();
+  expect(button("Resume setup")).toBeDisabled();
+  data.saved = undefined;
+  await click("Refresh targets");
+  await waitFor(() => expect(button("Add target")).toHaveFocus());
+  expect(screen.queryByRole("button", { name: "Resume setup" })).toBeNull();
+  expect(actions()).toEqual([]);
+});
+
 it("keeps a failed job separate from a verified target and hides unsafe diagnostics", async () => {
   const { open, actions } = fixture({ ...plan, state: "failed", message: "Error: lab@host /home/private/temp" });
   open();
@@ -291,19 +346,19 @@ it("requires separate assistant confirmation and pins every permission action to
   await click("Allow assistant setup…");
   expect(actions()).toEqual([]);
   await click("Confirm assistant setup");
-  expect(await screen.findByText("Assistant access · active")).toBeVisible();
+  expect(await screen.findByText("Assistant access is active")).toBeVisible();
   expect(actions()).toEqual([["setup_grant", { ...key, approved: true }]]);
   expect(screen.queryByRole("button", { name: "Approve and install" })).toBeNull();
   await click("Copy assistant command");
   expect(await screen.findByText(/Command copied/)).toBeVisible();
   expect(document.body).not.toHaveTextContent(grant.grant_id);
   await click("Pause access");
-  expect(await screen.findByText("Assistant access · paused")).toBeVisible();
+  expect(await screen.findByText("Assistant access is paused")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Copy assistant command" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve and install" })).toBeNull();
   await click("Resume access");
   await click("Revoke access");
-  expect(await screen.findByText("Assistant access · revoked")).toBeVisible();
+  expect(await screen.findByText("Assistant access is revoked")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Copy assistant command" })).toBeNull();
   expect(actions().slice(1)).toEqual(["copy_setup_command", "setup_pause", "setup_resume", "setup_revoke"]
     .map(op => [op, grantKey]));
@@ -316,7 +371,7 @@ it("reads assistant progress locally and keeps permission revocable on the verif
   data.saved = { ...plan, state: "queued", job_id: "913" };
   data.permission = { ...grant, applied: true };
   await click("Refresh assistant progress");
-  expect(await screen.findByText("fixture · Queued")).toBeVisible();
+  expect(await screen.findByText("fixture (Queued)")).toBeVisible();
   expect(screen.getByText(/Assistant requested installation/)).toBeVisible();
   data.saved = verified;
   data.targets = [target];
@@ -327,7 +382,7 @@ it("reads assistant progress locally and keeps permission revocable on the verif
   expect(screen.queryByRole("button", { name: "Allow assistant setup…" })).toBeNull();
   expect(actions()).toEqual([]);
   await click("Revoke access");
-  expect(await screen.findByText("Assistant access · revoked")).toBeVisible();
+  expect(await screen.findByText("Assistant access is revoked")).toBeVisible();
   expect(actions()).toEqual([["setup_revoke", grantKey]]);
 });
 
@@ -343,7 +398,7 @@ it("expires an open assistant permission without polling or extending it", async
     fireEvent.click(button("Resume setup"));
     expect(button("Copy assistant command")).toBeEnabled();
     await act(async () => { vi.advanceTimersByTime(15 * 60_000); });
-    expect(screen.getByText("Assistant access · expired")).toBeVisible();
+    expect(screen.getByText("Assistant access is expired")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Copy assistant command" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Resume access" })).toBeNull();
     expect(computeTargets.mock.calls).toHaveLength(previous);
@@ -362,7 +417,7 @@ it("rejects another plan’s permission and never renders a failed clipboard com
   expect(screen.queryByRole("button", { name: "Copy assistant command" })).toBeNull();
   data.permission = grant;
   fireEvent.focus(window);
-  await screen.findByText("Assistant access · active");
+  await screen.findByText("Assistant access is active");
   computeTargets.mockRejectedValueOnce(new Error("private command /private/key --secret-token"));
   await click("Copy assistant command");
   expect(await screen.findByRole("alert")).not.toHaveTextContent(/secret-token|private/);
@@ -384,8 +439,8 @@ it.each(["cpu", "cu126"] as const)("binds the %s training bundle, allocation and
   await click("Choose bundle folder");
   await screen.findByText("Review worker setup");
   expect(actions().at(-1)).toEqual(["plan_setup",expect.objectContaining({resources:request, training})]);
-  expect(document.body).toHaveTextContent(training === "cpu" ? "Torch 2.13 · CPU" : "Torch 2.13 · CUDA 12.6");
-  expect(document.body).toHaveTextContent(training === "cpu" ? "2 CPU · 8 GiB" : "1 GPU · 2 CPU · 8 GiB");
+  expect(document.body).toHaveTextContent(training === "cpu" ? "Torch 2.13 on CPU" : "Torch 2.13 on CUDA 12.6");
+  expect(document.body).toHaveTextContent(training === "cpu" ? "2 CPUs, 8 GiB" : "1 GPU, 2 CPUs, 8 GiB");
   expect(actions().some(([op]) => op === "apply_setup")).toBe(false);
 });
 

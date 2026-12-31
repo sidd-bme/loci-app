@@ -10,11 +10,11 @@ outside this format.
 
 ## Workspace
 
-Open **Results → Study & batch**. **Samples**, **Cells**, **Intensity**, **Batch** and,
-when available, **Corrections** have separate sections. Switching sections retains
-unapplied CSV, comparison drafts and saved-report views. **Focus study** expands
-the data workspace; **Show image** restores the linked image. Comparing intensity
-from a result opens Intensity with that exact revision selected.
+Open **Results → Study & batch**. **Samples**, **Cells**, **Intensity**, **Batch**,
+**Storage** and, when available, **Corrections** have separate sections. Switching
+sections retains unapplied CSV, comparison drafts and saved-report views.
+**Focus study** expands the data workspace; **Show image** restores the linked image.
+Comparing intensity from a result opens Intensity with that exact revision selected.
 
 Routine labels use source and method names; **Technical identity** retains the
 complete source/result/revision bindings. Long decimal displays may use six
@@ -25,20 +25,26 @@ states remain distinct; calculation, saved reports and exports retain full preci
 ## Evidence and estimand
 
 Choose at most 100 exact v1 result revisions, one per source, and at most 50,000
-objects in total. Pending review is blocked. Excluded results remain in the audit
-and never contribute. Each source needs explicit study/sample/condition metadata;
-a missing biological replicate stays unassigned and never enters a condition
-estimate. Same replicate text in different conditions identifies different groups.
+objects in total. Pending review (including agent-triaged revisions awaiting
+researcher **Mark reviewed** in **Details & export → Details**) is blocked.
+Excluded results remain in the audit and never contribute. Each source needs
+explicit study/sample/condition metadata; a missing biological replicate stays
+unassigned and never enters a condition estimate. Same replicate text in
+different conditions identifies different groups.
 
 For eligible reviewed images, average finite per-object raw means with equal
 object weights within that image. Average valid image means equally within the
 declared (condition, biological_replicate) group, then average valid replicate
 means equally within each condition. SD is the descriptive sample SD (ddof=1) of
-replicate means, null below two contributors. Null empty compartments, absent
-measurements and numerical zero are distinct. All values retain signed full
-precision; non-finite values and overflow are rejected. Counts distinguish total
-objects, valid objects, images, valid images, declared replicate groups and valid
-replicate contributors. This estimand does not establish independent sampling.
+replicate means, null below two contributors. **Within-replicate sensitivity &
+field balance** reports an additional valid-cell-weighted replicate mean, the
+equal-field minus cell-weighted shift, valid-cell range per field and field
+imbalance ratio without altering the primary equal-field estimand or applying
+hard exclusion cutoffs. Null empty compartments, absent measurements and
+numerical zero are distinct. All values retain signed full precision; non-finite
+values and overflow are rejected. Counts distinguish total objects, valid
+objects, images, valid images, declared replicate groups and valid replicate
+contributors. This estimand does not establish independent sampling.
 
 Software checks kind/statistic/unit, producer method/settings, acquisition/run
 scope and dimensions, literal channel bindings, source fingerprints, review and
@@ -68,9 +74,10 @@ declared replicate groups. Object-pooled and pixel-pooled answers are wrong.
 
 The Sources & samples table joins source and sample records by exact source ID.
 Search image/sample names, filter exact condition and replicate declarations, or
-show sources missing required metadata, without a replicate, with pending results,
-or with no results. Missing study/sample/condition values differ from an optional
-unassigned replicate; the table makes no analysis-readiness claim.
+filter **Status** by **Missing metadata**, **Unassigned replicate**, **Has
+unreviewed results**, **Agent-triaged (needs signoff)**, or **No results**.
+Missing study/sample/condition values differ from an optional unassigned
+replicate; the table makes no analysis-readiness claim.
 
 In **Samples → Plate map**, choose the study and plate, then select a well to see
 its source images. The number in each well counts images. Arrow keys move among
@@ -80,9 +87,9 @@ table retains the original spelling. **Unmapped images** includes images with a
 missing study or plate, or a well label outside this range. Condition and
 replicate filters also apply to the source table.
 
-Counts include every visible result revision, with pending, reviewed and excluded
-states separately. Expand Results to inspect one explicit revision and its review
-actor; agent review is not researcher approval. Inspection rechecks the source
+Counts include every visible result revision, with pending, reviewed,
+agent-triaged and excluded states separately. Expand Results to inspect one
+explicit revision and its review actor; agent triage is not researcher approval. Inspection rechecks the source
 fingerprint and exact revision, including after a deferred image switch. Edit
 metadata selects the source only. Neither route mutates scientific state, and
 returning to Samples preserves filters and unapplied CSV. Source lists page at 25
@@ -142,11 +149,14 @@ existing R/jsonlite readers check the hierarchy without production aggregation.
 
 Open **Study & batch**, load or download the sample-sheet template, fill exact
 source IDs and declared metadata, inspect the before/after preview, then apply.
-The manual sample editor remains in **Review & export**. From a current result,
-**Compare intensity** seeds its exact revision. Select one revision
-per source, the measured compartment and each literal stored channel. Enter the
-shared channel, acquisition context and comparability rationale, then preview.
-Image rows can open their exact revision without discarding the comparison.
+The manual sample editor (**Study metadata**) remains in **Details & export**.
+From a current result, **Compare intensity** seeds its exact revision. Select
+one revision per source, the measured compartment and each literal stored
+channel. Enter the shared channel, acquisition context and comparability
+rationale, choose **Grid scope policy** (**Exact shared grid (default)**, or
+**Per-field focal plane (Z) or ROI crop** when fields share calibration, scale,
+time, channel and producing method), then preview. Image rows can open their
+exact revision without discarding the comparison.
 
 Save the preview to create an immutable report. Saved reports reopen from the
 same surface. Their captured values are displayed directly; current input status
@@ -435,10 +445,6 @@ both preprocessing modes against an independent covariance eigensolver using pub
 Hoechst, EGFP and CellMask Deep Red values from both BBBC034 fields. The desktop journey
 fits and saves a named analysis, then reopens the study in a fresh app process and selects
 that analysis by its saved ID. It verifies all 54 scores across three pages and follows
-both a plotted point and a numeric row to their source image coordinates.
-For a headless check, set `LOCI_QA_PYTHON`, `LOCI_QA_BBBC034_FIELDS` and
-`LOCI_QA_OUTPUT_ROOT` to absolute paths, with a new directory for the output.
-
-```sh
-"$LOCI_QA_PYTHON" scripts/qa/cell_pair_oracle.py "$LOCI_QA_BBBC034_FIELDS" "$LOCI_QA_OUTPUT_ROOT" --pca
-```
+both a plotted point and a numeric row to their source image coordinates. For a headless check use
+`python scripts/qa/cell_pair_oracle.py "/absolute/BBBC034 fields" "/absolute/new/output" --pca`
+in the engine environment.

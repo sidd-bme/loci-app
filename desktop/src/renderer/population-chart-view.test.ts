@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { chartTicks, displayedFraction, domainValue, fullChartView, panChartView, populationNumber, viewedDomain, zoomChartView } from "./population-chart-view";
+import { chartTicks, labeledTicks, displayedFraction, domainValue, fullChartView, panChartView, pointerGateValue, populationNumber, viewedDomain, zoomChartView } from "./population-chart-view";
 
 describe("Population chart display domains", () => {
+  it("draws through visible extrema even when zoom rounds an edge inward", () => {
+    const x: [number, number] = [19.9888, 81.4928];
+    const range: [number, number] = [0.15000000000000002, 0.85];
+    const visible = [{ x: 29.2144, y: -29.2144 }, { x: 40, y: -40 }];
+    const [l, h] = viewedDomain(x, range);
+    expect(l).toBe(29.214400000000005);
+    expect(pointerGateValue(x, range, 0, visible, "x")).toBe(29.2144);
+    expect(pointerGateValue(x, range, 1, visible, "x")).toBe(h);
+    expect(pointerGateValue(x, range, 0, [], "x")).toBe(l);
+    expect(pointerGateValue(x, range, 0.3, visible, "x")).toBe(domainValue([l, h], 0.3));
+    const adjacent = -2 + Number.EPSILON;
+    expect(pointerGateValue([-3, -1], [0.25, 0.5], 1, [{ x: 0, y: adjacent }], "y")).toBe(adjacent);
+    expect(pointerGateValue([4, 4], [0, 1], 0, [{ x: 4, y: 1 }], "x")).toBe(4);
+  });
+
+  it("places distinct ticks at their representable coordinates", () => {
+    const top = 1 + Number.EPSILON;
+    expect(labeledTicks(chartTicks([1, top], [0, 1])).map(t => t.label)).toEqual(["1", "1.0000000000000002"]);
+    expect(chartTicks([1, top], [0, 1])).toEqual([{ value: 1, position: 0 }, { value: top, position: 1 }]);
+  });
+
   it("zooms and pans within the full data range without producing filters", () => {
     const domains = { x: [10, 110] as [number, number], y: [-20, 80] as [number, number] };
     const zoom = zoomChartView(fullChartView(), 0.5, domains, false);

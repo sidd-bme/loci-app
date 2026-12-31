@@ -1,7 +1,31 @@
 import { CircleMinus, CirclePlus, Hand, Ruler, Undo2, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { ResearchSelection } from "../shared/research-contracts";
 import { objectCount, samePoint, type CellPreview, type Point, type Preview, type SeedEdit } from "./TransmittedLightPreview";
+
+function displayPixelRatio() {
+  const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+}
+
+function clampScroll(value: number, contentSpan: number, viewportSpan: number) {
+  if (!Number.isFinite(value)) return 0;
+  const max = Math.max(0, contentSpan - viewportSpan);
+  return Math.max(0, Math.min(max, value));
+}
+
+function centerSourcePoint(
+  pane: HTMLDivElement,
+  sourceX: number,
+  sourceY: number,
+  contentWidth: number,
+  contentHeight: number,
+  dpr: number,
+) {
+  if (!(pane.clientWidth > 0 && pane.clientHeight > 0)) return;
+  pane.scrollLeft = clampScroll(sourceX / dpr - pane.clientWidth / 2, contentWidth, pane.clientWidth);
+  pane.scrollTop = clampScroll(sourceY / dpr - pane.clientHeight / 2, contentHeight, pane.clientHeight);
+}
 
 type Tool = "pan" | "measure" | "add" | "remove";
 type Layer = "raw" | "outlines" | "otsu";
@@ -26,7 +50,16 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
   const [cursor, setCursor] = useState<Point | null>(null);
   const [line, setLine] = useState<Point[]>([]);
   const [notice, setNotice] = useState("");
+  const [, setDprTick] = useState(0);
   const { width, height, t, z } = selection;
+  const dpr = displayPixelRatio();
+  const nativeWidth = width / dpr;
+  const nativeHeight = height / dpr;
+  const nativeRef = useRef(native);
+  nativeRef.current = native;
+  const cursorRef = useRef(cursor);
+  cursorRef.current = cursor;
+  const previousView = useRef<{ native: boolean; dpr: number; width: number; height: number } | null>(null);
   const correcting = tool === "add" || tool === "remove";
   const visible = !current ? "raw" : layer === "otsu" && !baseline ? "outlines" : layer;
   const countDifference = baseline ? preview.object_count - baseline.object_count : 0;
@@ -48,6 +81,67 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
     };
   }, [opener]);
 
+  useEffect(() => {
+    const onMediaChange = () => setDprTick(tick => tick + 1);
+    const onResize = () => {
+      const nextDpr = displayPixelRatio();
+      if (nextDpr !== dpr) {
+        setDprTick(tick => tick + 1);
+        return;
+      }
+      const pane = viewport.current;
+      if (pane && nativeRef.current) {
+        pane.scrollLeft = clampScroll(pane.scrollLeft, width / nextDpr, pane.clientWidth);
+        pane.scrollTop = clampScroll(pane.scrollTop, height / nextDpr, pane.clientHeight);
+      }
+    };
+    window.addEventListener("resize", onResize);
+    const media = typeof window.matchMedia === "function"
+      ? window.matchMedia(`(resolution: ${dpr}dppx)`)
+      : null;
+    media?.addEventListener?.("change", onMediaChange);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      media?.removeEventListener?.("change", onMediaChange);
+    };
+  }, [dpr, width, height]);
+
+  useLayoutEffect(() => {
+    const pane = viewport.current;
+    const prev = previousView.current;
+    previousView.current = { native, dpr, width, height };
+    if (!pane) return;
+    if (!prev) {
+      pane.scrollLeft = 0;
+      pane.scrollTop = 0;
+      return;
+    }
+    if (prev.native === native && prev.dpr === dpr && prev.width === width && prev.height === height) return;
+    drag.current = null;
+    if (!native) {
+      pane.scrollLeft = 0;
+      pane.scrollTop = 0;
+      return;
+    }
+    if (!prev.native || prev.width !== width || prev.height !== height) {
+      const focus = cursorRef.current;
+      const targetX = focus ? focus[0] + 0.5 : width / 2;
+      const targetY = focus ? focus[1] + 0.5 : height / 2;
+      centerSourcePoint(pane, targetX, targetY, nativeWidth, nativeHeight, dpr);
+      return;
+    }
+    if (pane.clientWidth > 0 && pane.clientHeight > 0) {
+      const prevWidth = prev.width / prev.dpr;
+      const prevHeight = prev.height / prev.dpr;
+      const centerX = prevWidth > pane.clientWidth ? (pane.scrollLeft + pane.clientWidth / 2) * prev.dpr : width / 2;
+      const centerY = prevHeight > pane.clientHeight ? (pane.scrollTop + pane.clientHeight / 2) * prev.dpr : height / 2;
+      centerSourcePoint(pane, centerX, centerY, nativeWidth, nativeHeight, dpr);
+    } else {
+      pane.scrollLeft = clampScroll(pane.scrollLeft, nativeWidth, pane.clientWidth);
+      pane.scrollTop = clampScroll(pane.scrollTop, nativeHeight, pane.clientHeight);
+    }
+  }, [native, dpr, width, height, nativeWidth, nativeHeight]);
+
   // One SVG path, independent of the number of automatic seed markers in the field.
   const markers = useMemo(() => {
     if (!correcting) return "";
@@ -57,6 +151,7 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
   }, [correcting, edits, preview.automatic, width]);
 
   function choose(next: Tool) {
+    drag.current = null;
     setTool(next); setLine([]); setCursor(null); setNotice("");
     if (next === "measure") setLayer("raw");
     if (next === "add" || next === "remove") setLayer("outlines");
@@ -109,14 +204,18 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
     "Mark two opposite edges of one cell. A new diameter clears seed edits." :
     tool === "add" ? "Add only inside detected foreground. Update preview to verify." :
     tool === "remove" ? "Select an automatic center to remove it." :
-    native ? "Drag or scroll to pan." : "Choose 1:1 to inspect native pixels.";
+    native ? "Drag, scroll or use arrows to pan." : "Choose 1:1 to inspect native pixels.";
 
   return <dialog className="tl-dialog" data-testid="transmitted-light-dialog" ref={dialog}
     aria-label="Transmitted light preview" aria-modal="true"
     onCancel={event => { event.preventDefault(); onClose(); }}
     onKeyDown={event => {
       event.stopPropagation();
-      if (event.key === "Escape") { event.preventDefault(); onClose(); }
+      if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.key === "1") { event.preventDefault(); setNative(true); return; }
+        if (event.key === "0" || event.key === "f" || event.key === "F") { event.preventDefault(); setNative(false); return; }
+      }
       if (event.key !== "Tab") return;
       const items = dialog.current!.querySelectorAll<HTMLElement>(":is(button, [tabindex='0']):not(:disabled)");
       const first = items[0], last = items[items.length - 1];
@@ -125,7 +224,7 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
     }}>
     <header>
       <h2>Transmitted light preview</h2>
-      <span>{width} × {height} px · {rgb ? "RGB-derived intensity" : `C ${selection.c + 1}`} · Z {z + 1}, T {t + 1}</span>
+      <span>{width} × {height} px, {rgb ? "RGB-derived intensity" : `C ${selection.c + 1}`}, Z {z + 1}, T {t + 1}</span>
       <button ref={close} type="button" aria-label="Close preview" onClick={onClose}><X />Close</button>
     </header>
     <div className="tl-tools">
@@ -137,8 +236,8 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
         }}>{baseline ? "Otsu" : pending === "compare" ? "Comparing…" : "Compare Otsu"}</button>
       </div>
       <div role="group" aria-label="Zoom">
-        <button type="button" aria-pressed={!native} onClick={() => setNative(false)}>Fit</button>
-        <button type="button" aria-label="Native 1:1" aria-pressed={native} onClick={() => setNative(true)}>1:1</button>
+        <button type="button" title="Fit the complete preview (F)" aria-pressed={!native} onClick={() => setNative(false)}>Fit</button>
+        <button type="button" aria-label="Native 1:1" title="One source pixel per display pixel (1)" aria-pressed={native} onClick={() => setNative(true)}>1:1</button>
       </div>
       <div role="group" aria-label="Preview tools">
         <button type="button" aria-pressed={tool === "pan"} onClick={() => choose("pan")}><Hand />Pan</button>
@@ -149,14 +248,21 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
           onClick={() => choose("remove")}><CircleMinus />Remove seed</button>
       </div>
     </div>
-    <div className="tl-viewport" ref={viewport} data-testid="transmitted-light-viewport">
+    <div className="tl-viewport" ref={viewport} data-testid="transmitted-light-viewport" data-zoom={native ? "native" : "fit"}>
       <div className="tl-frame" data-testid="transmitted-light-image" data-layer={visible} data-tool={tool}
         data-zoom={native ? "native" : "fit"}
-        style={{ width: native ? width : `min(100cqw, ${100 * width / height}cqh)`, aspectRatio: `${width} / ${height}` }}
+        style={native
+          ? { width: `${nativeWidth}px`, height: `${nativeHeight}px` }
+          : ({ "--tl-width": String(width), "--tl-height": String(height), aspectRatio: `${width} / ${height}` } as CSSProperties)}
         tabIndex={0} role={tool === "pan" ? "region" : "button"} aria-label="Preview pixels" aria-describedby={help}
         onFocus={event => {
-          if (tool !== "pan" && !cursor && event.currentTarget.matches(":focus-visible"))
-            setCursor([Math.floor(width / 2), Math.floor(height / 2)]);
+          if (tool !== "pan" && !cursor && event.currentTarget.matches(":focus-visible")) {
+            const initial: Point = [Math.floor(width / 2), Math.floor(height / 2)];
+            setCursor(initial);
+            if (native && viewport.current) {
+              centerSourcePoint(viewport.current, initial[0] + 0.5, initial[1] + 0.5, nativeWidth, nativeHeight, dpr);
+            }
+          }
         }}
         onPointerDown={event => {
           if (!native || tool !== "pan" || event.button !== 0 || drag.current) return;
@@ -166,20 +272,40 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
         }}
         onPointerMove={event => {
           const start = drag.current;
-          if (!start || start.id !== event.pointerId || tool !== "pan") return;
-          viewport.current!.scrollLeft = start.left + start.x - event.clientX;
-          viewport.current!.scrollTop = start.top + start.y - event.clientY;
+          if (!start || start.id !== event.pointerId || !native || tool !== "pan") return;
+          const pane = viewport.current!;
+          pane.scrollLeft = clampScroll(start.left + start.x - event.clientX, nativeWidth, pane.clientWidth);
+          pane.scrollTop = clampScroll(start.top + start.y - event.clientY, nativeHeight, pane.clientHeight);
         }}
+        onPointerUp={event => {
+          if (drag.current?.id === event.pointerId) {
+            drag.current = null;
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
+        onPointerCancel={event => { if (drag.current?.id === event.pointerId) drag.current = null; }}
         onLostPointerCapture={event => { if (drag.current?.id === event.pointerId) drag.current = null; }}
         onClick={event => {
           const rect = event.currentTarget.getBoundingClientRect();
+          if (!(rect.width > 0 && rect.height > 0)) return;
           const x = Math.floor((event.clientX - rect.left) * width / rect.width);
           const y = Math.floor((event.clientY - rect.top) * height / rect.height);
           if (!(x >= 0 && y >= 0 && x < width && y < height)) return;
           setCursor(null); mark([x, y], 3 * width / rect.width);
         }}
         onKeyDown={event => {
-          if (tool === "pan" || busy) return;
+          if (tool === "pan") {
+            if (!native || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+            event.preventDefault();
+            const pane = viewport.current!;
+            const step = event.shiftKey ? 160 : 40;
+            const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+            const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+            pane.scrollLeft = clampScroll(pane.scrollLeft + dx, nativeWidth, pane.clientWidth);
+            pane.scrollTop = clampScroll(pane.scrollTop + dy, nativeHeight, pane.clientHeight);
+            return;
+          }
+          if (busy) return;
           const [x, y] = cursor ?? [Math.floor(width / 2), Math.floor(height / 2)];
           const step = event.shiftKey ? 10 : 1;
           if (event.key === "Enter" || event.key === " ") {
@@ -190,11 +316,7 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
           const nextX = Math.max(0, Math.min(width - 1, x + (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0)));
           const nextY = Math.max(0, Math.min(height - 1, y + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0)));
           setCursor([nextX, nextY]);
-          if (native) {
-            const pane = viewport.current!;
-            pane.scrollLeft = nextX - pane.clientWidth / 2;
-            pane.scrollTop = nextY - pane.clientHeight / 2;
-          }
+          if (native) centerSourcePoint(viewport.current!, nextX + 0.5, nextY + 0.5, nativeWidth, nativeHeight, dpr);
         }}>
         {layers.map(([key, image]) =>
           image && <img key={key} alt="" data-layer={key} hidden={key !== "raw" && visible !== key} draggable={false} src={image}
@@ -215,9 +337,9 @@ export function TransmittedLightDialog({ preview, current, baseline, selection, 
     <footer>
       <div className="tl-readout" role="status">
         <strong>{current ? objectCount(preview.object_count) : "Update preview to check changes"}</strong>
-        {baseline && <span>Otsu {baseline.object_count.toLocaleString()} · Difference {countDifference > 0 ? "+" : ""}{countDifference.toLocaleString()} (method − Otsu)</span>}
+        {baseline && <span>Otsu {baseline.object_count.toLocaleString()}, difference {countDifference > 0 ? "+" : ""}{countDifference.toLocaleString()} (method − Otsu)</span>}
         <span>Diameter {Number(diameter.toFixed(2))} px</span>
-        {(correcting || edits.length > 0) && <span>{additions} added · {removals} removed</span>}
+        {(correcting || edits.length > 0) && <span>{additions} added, {removals} removed</span>}
         {correcting && current && preview.automatic.length + additions - removals > preview.object_count &&
           <span>Some centers belong to filtered regions.</span>}
         {cursor && <span>X {cursor[0]}, Y {cursor[1]}</span>}

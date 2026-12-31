@@ -63,6 +63,18 @@ async function open() {
 }
 
 describe("Transmitted light inspector", () => {
+  it("keeps memory settings compact until a field needs more space", () => {
+    const { update } = setup();
+    const control = () => screen.getByLabelText("Transmitted light memory allowance").closest("details")!;
+    expect(control()).not.toBeNull();
+    expect(control()).not.toHaveAttribute("open");
+    expect(control().querySelector("summary")).toHaveTextContent("512 MiB");
+    update({ workingBytes: 1024 });
+    expect(control()).toHaveAttribute("open");
+    expect(screen.getByText(/Increase the allowance/)).toBeVisible();
+    expect(inspect()).toBeDisabled();
+  });
+
   it("distinguishes editable watershed markers from counted objects", async () => {
     const { execute } = setup();
     execute.mockResolvedValueOnce({ ...preview, object_count: 1 });
@@ -212,7 +224,7 @@ describe("Native inspection", () => {
     expect(execute).toHaveBeenLastCalledWith("preview_recipe", { ...request, include_overlay: true,
       recipe: { ...request.recipe, segmentation: { method: "components", threshold: "otsu", polarity: "dark", exclude_border: false } } });
     expect(frame).toHaveAttribute("data-layer", "otsu");
-    expect(screen.getByText(/Otsu 4 · Difference -2/)).toBeVisible();
+    expect(screen.getByText(/Otsu 4, difference -2/)).toBeVisible();
     for (const layer of ["Raw", "Outlines", "Otsu"]) {
       await click(layer);
       expect(frame).toHaveAttribute("data-layer", layer.toLowerCase());
@@ -235,7 +247,7 @@ describe("Native inspection", () => {
     fireEvent.error(frame.querySelector('img[data-layer="otsu"]:not([hidden])')!);
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("Otsu"));
     expect(frame).toHaveAttribute("data-layer", "outlines");
-    expect(screen.getByText("1 added · 0 removed")).toBeVisible();
+    expect(screen.getByText("1 added, 0 removed")).toBeVisible();
     expect(save()).toBeEnabled();
     await click("Compare Otsu");
     update({ workingBytes: workingBytes * 2 });
@@ -304,7 +316,7 @@ describe("Native inspection", () => {
     point(4, 7); point(18, 30);
     expect(screen.getByRole("alert")).toHaveTextContent(/already/);
     point(12, 23); point(12, 23);
-    expect(screen.getByText("1 added · 1 removed")).toBeVisible();
+    expect(screen.getByText("1 added, 1 removed")).toBeVisible();
     expect(save()).toBeDisabled();
     await click("Close preview");
     expect(save()).toBeDisabled();
@@ -340,7 +352,7 @@ describe("Native inspection", () => {
     await click("Clear edits");
     expect(frame).toHaveAttribute("data-layer", "raw");
     await click("Remove seed"); point(4, 7);
-    expect(screen.getByText("0 added · 1 removed")).toBeVisible();
+    expect(screen.getByText("0 added, 1 removed")).toBeVisible();
     await click("Close preview");
     change("Sensitivity", "0.4");
     expect(inspect()).toHaveTextContent("Preview");

@@ -9,6 +9,7 @@ from loci_engine import microsam_prompt as prompt
 from loci_engine import microsam_setup as setup
 from loci_engine import microsam_variants as variants
 from loci_engine.microsam_variants import DEFAULT_MODEL_ID, VARIANTS, Variant, variant
+from loci_engine.model_guide import model_guide
 
 
 def test_registry_is_immutable_and_exports_exact_variant_contract():
@@ -17,6 +18,9 @@ def test_registry_is_immutable_and_exports_exact_variant_contract():
         "micro-sam-vit-b-lm",
         "micro-sam-vit-t-lm",
         "micro-sam-vit-l-lm",
+        "micro-sam-vit-t-em-organelles",
+        "micro-sam-vit-b-em-organelles",
+        "micro-sam-vit-l-em-organelles",
     }
     assert tuple(field.name for field in fields(Variant)) == (
         "model_id",
@@ -90,20 +94,61 @@ def test_vit_t_and_vit_l_pinned_identities_and_distinct_slots():
         ),
         microsam_commit=v202,
     )
-    all_specs = list(VARIANTS.values())
+    lm = [spec for spec in VARIANTS.values() if not spec.is_em]
+    for attr in ("architecture", "weights_bytes", "filename"):
+        assert len({getattr(item, attr) for item in lm}) == 3
     for attr in (
         "model_id",
-        "architecture",
         "repository",
-        "weights_bytes",
         "weights_sha256",
         "weights_xxh128",
         "rdf_sha256",
-        "filename",
         "store",
         "weights_url",
     ):
-        assert len({getattr(item, attr) for item in all_specs}) == 3
+        assert len({getattr(item, attr) for item in VARIANTS.values()}) == 6
+
+
+@pytest.mark.parametrize(
+    "letter,repository,registry_hash",
+    [
+        ("t", "greedy-whale", "253474720c497cce605e57c9b1d18fd9"),
+        ("b", "noisy-ox", "f3bf2ed83d691456bae2c3f9a05fb438"),
+        ("l", "humorous-crab", "810b084b6e51acdbf760a993d8619f2d"),
+    ],
+)
+def test_em_weights_match_registry_and_guide(letter, repository, registry_hash):
+    spec = variant(f"micro-sam-vit-{letter}-em-organelles")
+    lm = variant(f"micro-sam-vit-{letter}-lm")
+    assert spec.is_em and not lm.is_em
+    assert spec.filename == lm.filename and spec.weights_bytes == lm.weights_bytes
+    assert spec.architecture == lm.architecture == f"vit_{letter}"
+    assert spec.repository == repository and spec.weights_xxh128 == registry_hash
+    assert spec.store == f"microsam-vit-{letter}-em-organelles-v3"
+    assert spec.weights_url == (
+        f"https://hypha.aicell.io/bioimage-io/artifacts/{repository}/files/vit_{letter}.pt?version=v3"
+    )
+    receipt = prompt.receipt_identity(spec)
+    assert receipt["registry_name"] == f"vit_{letter}_em_organelles"
+    assert receipt["model_modality"] == "electron microscopy"
+    if letter == "t":
+        assert receipt["tinyvit_implementation"] == "loci.tinyvit-5m/v1"
+        assert prompt.receipt_identity(lm)["tinyvit_implementation"] == "loci.tinyvit-5m-lm/v1"
+    selection = model_guide(DEFAULT_MODEL_ID)["model"]["selection"]
+    assert selection["default_variant"] == DEFAULT_MODEL_ID
+    assert "electron microscopy" in selection["family_name"]
+    selections = selection["variants"]
+    assert {item["id"] for item in selections} == set(VARIANTS)
+    item = next(item for item in selections if item["id"] == spec.model_id)
+    assert item["modality"] == receipt["model_modality"]
+    assert item["artifact_id"] == receipt["registry_name"]
+    assert repository in item["publisher"] and "MitoEM" in item["training_data"]
+    assert "U2-OS" in item["verification"] and "DAPI" not in item["verification"]
+    assert "electron microscopy" in item["intended_use"]
+    assert "Apache-2.0" in item["code_license"]
+    assert ("TinyViT" in item["code_license"]) == (letter == "t")
+    assert item["checkpoint"] == spec.filename and item["artifact_bytes"] == spec.weights_bytes
+    assert item["sha256"] == spec.weights_sha256 and item["weights_license"] == "CC-BY-4.0"
 
 
 def test_variant_accepts_only_exact_string_ids():

@@ -1,0 +1,103 @@
+{
+  "modelId": "phase-pancreatic-unet",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "Rat pancreatic stem cells in a published time-lapse movie.",
+  "attribution": "© 2011 Daniel H. Rapoport, Tim Becker, Amir Madany Mamlouk, Simone Schicktanz and Charli Kruse. PLOS ONE 6, e27315, Video S11. Loci extracted frame 210 (zero-based), added the score overlay and reduced the preview.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseRecord": "https://api.figshare.com/v2/articles/131911/versions/1",
+  "sourceUrl": "https://doi.org/10.1371/journal.pone.0027315.s014",
+  "sourceAssetUrl": "https://journals.plos.org/plosone/article/file?type=supplementary&id=10.1371/journal.pone.0027315.s014",
+  "publicationUrl": "https://doi.org/10.1371/journal.pone.0027315",
+  "displayTransform": "Decoded grayscale luma at native movie size. Higher scores give a stronger cyan tint. No threshold or smoothing.",
+  "predictionOrigin": "Loci ran the pancreatic U-Net on this compressed movie frame. Its contrast mode and pixel size are unconfirmed. Check grid artifacts and missed edges. Scores do not identify individual cells.",
+  "imageLabel": "Movie frame",
+  "comparisonLabel": "Foreground score",
+  "selection": "Full field near the middle of Video S11, position 7 of 10. Illustration only. Possible training overlap.",
+  "sourceFiles": {
+    "pone.0027315.s014.avi": "554d073728bae1ad8b2dfc38c77172caf0909f7e75e7c3be5b84935b8668c0f8"
+  },
+  "sourceFrameIndex": 210,
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    576,
+    720
+  ],
+  "sourceDtype": "uint8",
+  "sourceSamples": "Y plane of the decoded YUV420p frame",
+  "sourcePixelArraySha256": "9f811d60625777b936e001ced29008fce9c8856269e4b447895f94e95ede0729",
+  "cropYXHW": [
+    0,
+    0,
+    576,
+    720
+  ],
+  "calibration": "Movie pixels. No physical calibration assigned.",
+  "modelArtifactId": "discreet-rooster",
+  "modelUrl": "https://hypha.aicell.io/bioimage-io/artifacts/discreet-rooster/files/rdf.yaml?version=v0",
+  "modelSource": "https://zenodo.org/api/records/8186255/files/keras_model.h5/content",
+  "modelLicense": "BSD-2-Clause",
+  "modelLicenseUrl": "https://spdx.org/licenses/BSD-2-Clause.html",
+  "modelWeightsSha256": "4f9f5dd9bbb0eb71eae15928abe24dcbba951c525373f862d19f33ce52d035e4",
+  "modelWeightsBytes": 2014784,
+  "scoreArraySha256": {
+    "foreground": "4ee1e319fe6b24b541b5f2bfe10a492aee40d9dc3685580fead8b917a4a20848"
+  },
+  "arrayHashBasis": "C-order YX uint8 luma and little-endian float32 scores.",
+  "predictionSettings": {
+    "processing": "Full 720 × 576 px uint8 grayscale field. Scale each field by its minimum and maximum. Native uncalibrated foreground sigmoid scores before binarization. Check faint edges, touching cells and grid artifacts. No instances, nuclei or counts.",
+    "normalization": "float32 (x - min) / (max - min + 1e-6)",
+    "activation": "sigmoid",
+    "threshold": null,
+    "resampling": "none",
+    "device": "cpu",
+    "threads": 1
+  },
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1",
+    "h5py": "3.16.0",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0",
+    "ffmpeg": "8.0"
+  },
+  "displayOverlay": {
+    "tintRgb": [
+      0,
+      165,
+      206
+    ],
+    "opacityPerScore": 0.72,
+    "mapping": "Blend RGB in float64, round to nearest, ties to even."
+  },
+  "cardDisplay": "Lossless WebP. Lanczos thumbnail of the full overlay.",
+  "files": {
+    "original.webp": {
+      "sha256": "703f62c8518d2d6b2f33362806b14eaf401234a3e00aa9b73c385b930de440c4",
+      "dimensionsXY": [
+        720,
+        576
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "bfeaaa9aedf9cb156b5b7ae59e0314d81d4fe0dccbd795ae9dd5b92002f8480c",
+      "dimensionsXY": [
+        720,
+        576
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "494f3d30d720a2e858fb9729a3eb5b5cb2a854d155a129fed9d4ff796ca6429f",
+      "dimensionsXY": [
+        360,
+        288
+      ]
+    }
+  }
+}

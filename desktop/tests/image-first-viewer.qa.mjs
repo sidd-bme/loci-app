@@ -938,10 +938,11 @@ assert report["maximum_absolute_delta"] == 0
   await selectTool("View", "Display");
   const reopenedViewer = page.locator(`[data-viewer-source="${reopenedResultSource.id}"]`);
   const reopenedCamera = await reopenedViewer.getAttribute("data-camera");
-  await shortcut("Review & export").press("Enter");
-  const review = page.getByRole("combobox", { name: "Results tool" });
-  assert.equal(await review.textContent(), "Review & export");
-  assert.ok(await review.evaluate(el => el === document.activeElement));
+  assert.ok(selectedResult.object_count > 0 && selectedResult.arrays?.labels?.dtype);
+  await shortcut("Statistics & objects").press("Enter");
+  const statistics = page.getByRole("combobox", { name: "Results tool" });
+  assert.equal(await statistics.textContent(), "Statistics & objects");
+  assert.ok(await statistics.evaluate(el => el === document.activeElement));
   assert.equal(await reopenedViewer.getAttribute("data-result-overlay"), resultOverlayKey);
   assert.equal(await reopenedViewer.getAttribute("data-camera"), reopenedCamera);
   await stopRssSampling();

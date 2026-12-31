@@ -1,5 +1,12 @@
 import { linkDescriptor, type ModelLibraryEntry } from "./model-library";
 import { SPOTIFLOW_DEFAULT_ID, SPOTIFLOW_MODELS, type SpotiflowId } from "./spotiflow";
+import { SPOTIFLOW_3D, isSpotiflow3D, type Spotiflow3DId } from "./spotiflow3d";
+import { stackSpotEntry } from "./spotiflow3d-catalog";
+
+export const SPOTIFLOW_FAMILY = { ...SPOTIFLOW_MODELS, ...SPOTIFLOW_3D };
+export type SpotiflowVariant = SpotiflowId | Spotiflow3DId;
+export const isSpotiflowVariant = (id: unknown): id is SpotiflowVariant =>
+  typeof id === "string" && Object.hasOwn(SPOTIFLOW_FAMILY, id);
 
 const profiles = {
   "spotiflow-general": {
@@ -19,7 +26,8 @@ const profiles = {
   },
 } as const;
 
-export function spotiflowZooEntry(base: Readonly<ModelLibraryEntry>, id: SpotiflowId): Readonly<ModelLibraryEntry> {
+export function spotiflowZooEntry(base: Readonly<ModelLibraryEntry>, id: SpotiflowVariant): Readonly<ModelLibraryEntry> {
+  if (isSpotiflow3D(id)) return stackSpotEntry(base, id);
   if (id === SPOTIFLOW_DEFAULT_ID) return base;
   const model = SPOTIFLOW_MODELS[id];
   const profile = profiles[id];

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import math
 
@@ -79,9 +80,16 @@ def _native(source, selection):
     return meta["selected_series"], native_geometry((level,), selection, False), dtype
 
 
-def resolve(w, request, *, verify=True, check=None):
-    explicit = isinstance(request, dict) and "model_id" in request
-    _exact(request, REQUEST | {"model_id"} if explicit else REQUEST, "source request")
+def resolve(w, request, *, verify=True, check=None, preview=False):
+    keys = REQUEST
+    if isinstance(request, dict) and "model_id" in request:
+        keys = keys | {"model_id"}
+    if isinstance(request, dict) and "expected_mask_sha256" in request:
+        expected = request["expected_mask_sha256"]
+        if preview or not isinstance(expected, str) or not SHA_PATTERN.fullmatch(expected):
+            raise ValueError("Only a saved µSAM run can require an exact preview mask")
+        keys = keys | {"expected_mask_sha256"}
+    _exact(request, keys, "source request")
     ms.variant(request.get("model_id", ms.MODEL_ID))
     source = w.project.source(checked_id(request["source_id"]), verify=verify, check=check)
     if source["sha256"] != request["source_sha256"]:
@@ -124,9 +132,13 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
         if publication_guard:
             publication_guard()
         job = w.project.job(identity)
+        operation = "microsam_preview" if preview else OPERATION
+        if job.get("owner") is not None:
+            from .agent_zoo_native import require_owned_native_job
+
+            require_owned_native_job(job, publication_guard, operation, request)
         if (
-            job["operation"] != ("microsam_preview" if preview else OPERATION)
-            or job.get("owner") is not None
+            job["operation"] != operation
             or canonical_json(job["request"]) != task_json
             or canonical_json({"source_id": request["source_id"], "task_request": request})
             != task_json
@@ -136,7 +148,7 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
             raise InterruptedError("µSAM job stopped before mask publication")
 
     check()
-    plan = resolve(w, request, check=check)
+    plan = resolve(w, request, check=check, preview=preview)
     series, geometry, dtype, box, channels = plan
     raw, loaded_geometry, selection = w.load_scalar(
         request["source_id"], request["selection"], working_bytes=BUDGET, check=check
@@ -192,13 +204,22 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
 
     def guard():
         check()
-        if resolve(w, request, verify=False) != plan:
+        if resolve(w, request, verify=False, preview=preview) != plan:
             raise ValueError("µSAM source geometry, channels or prompt changed before publication")
 
     guard()
     if preview:
-        resolve(w, request, verify=True, check=check)
-        return label_preview(request, geometry, output.receipt, raw, {"Box mask": labels})
+        resolve(w, request, verify=True, check=check, preview=True)
+        display = label_preview(request, geometry, output.receipt, raw, {"Box mask": labels})
+        # Native YX, first pixel in the low bit. At most 512 KiB before transport.
+        bits = np.packbits(output.mask_yx, bitorder="little")
+        display["mask_yx_lsb"] = base64.b64encode(bits).decode("ascii")
+        return display
+    expected = request.get("expected_mask_sha256")
+    if expected is not None and output.receipt["mask_sha256"] != expected:
+        raise ValueError(
+            "The µSAM mask changed since preview. Preview the box again before saving."
+        )
     p["measurements"] = _measure(raw, labels, p, BUDGET)
     record = w.project.save_result(
         source_id=request["source_id"],

@@ -70,7 +70,10 @@ export function validateVolumeState(state, dimensions, { center, span, expected 
   assert.ok([1, 2, 3, 4, 6, 8, 12, 16].includes(componentBytes), "Invalid context bytes per voxel");
   assert.ok(contextDimensions.every((size, axis) => size <= dimensions[axis]),
     "Context display dimensions exceed the level-zero source");
-  assert.ok(Math.max(...contextDimensions) <= (center ? 256 : 128), "Context exceeds target size");
+  // An automatic second pass may already have replaced the initial 128-voxel overview.
+  const [target] = vector([state.contextTarget ?? (center ? 256 : 128)], 1, 1, "context target");
+  assert.ok(target >= 128 && target <= 256, "Invalid context target");
+  assert.ok(Math.max(...contextDimensions) <= target, "Context exceeds target size");
   if (expected?.dimensions) assert.deepEqual(contextDimensions, expected.dimensions, "Wrong overview display dimensions");
   if (expected?.level !== undefined) assert.equal(contextLevel, expected.level, "Wrong overview pyramid level");
   if (expected?.bytesPerVoxel !== undefined)
@@ -516,8 +519,8 @@ async function runNavigation(app, page, directory, fixture, center, detail, repo
   assert.notEqual(captures.pan.sampled_pixel_sha256, captures.orbit.sampled_pixel_sha256,
     "The pan did not change the displayed 3D pixels");
 
-  await setVolumeDetailsOpen(volume);
-  const z = volume.getByRole("slider", { name: "Z slice", exact: true });
+  await setVolumeDetailsOpen(page);
+  const z = page.getByRole("slider", { name: "Z slice", exact: true });
   const positions = focusSlicePositions(center[2], detail.focus.extent_xyzxyz);
   let current = center[2];
   const moveTo = async (position) => {
@@ -530,7 +533,7 @@ async function runNavigation(app, page, directory, fixture, center, detail, repo
     for (const position of positions) await step(() => moveTo(position));
   });
   report.phases.xy_slices.native_z_positions = positions;
-  await setVolumeDetailsOpen(volume, false);
+  await setVolumeDetailsOpen(page, false);
   captures.resliced_xy = await captureVolume(app, page, directory, "navigation-resliced-xy", xy);
   captures.resliced_xy.raster = await captureMprRaster(xy);
   assertSignal(captures.resliced_xy, "Resliced navigation XY");
@@ -539,10 +542,10 @@ async function runNavigation(app, page, directory, fixture, center, detail, repo
   assert.notEqual(captures.resliced_xy.raster.rgba_sha256, captures.before_xy.raster.rgba_sha256,
     "Native Z navigation did not change the underlying XY slice pixels");
   await assertFocus([center[0], center[1], current]);
-  await setVolumeDetailsOpen(volume);
+  await setVolumeDetailsOpen(page);
   await z.focus();
   while (current !== center[2]) await moveTo(current + Math.sign(center[2] - current));
-  await setVolumeDetailsOpen(volume, false);
+  await setVolumeDetailsOpen(page, false);
   await assertFocus(center);
 
   signal.throwIfAborted();

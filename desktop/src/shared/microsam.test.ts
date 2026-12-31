@@ -32,7 +32,9 @@ describe("native µSAM bindings", () => {
     expect(MICROSAM_FILE).toBe("vit_b.pt");
     expect(Object.isFrozen(MICROSAM_VARIANTS)).toBe(true);
     expect(Object.keys(MICROSAM_VARIANTS).sort()).toEqual([
-      "micro-sam-vit-b-lm", "micro-sam-vit-l-lm", "micro-sam-vit-t-lm",
+      "micro-sam-vit-b-em-organelles", "micro-sam-vit-b-lm",
+      "micro-sam-vit-l-em-organelles", "micro-sam-vit-l-lm",
+      "micro-sam-vit-t-em-organelles", "micro-sam-vit-t-lm",
     ]);
     for (const id of Object.keys(MICROSAM_VARIANTS) as MicrosamId[]) {
       expect(Object.isFrozen(MICROSAM_VARIANTS[id])).toBe(true);
@@ -78,6 +80,13 @@ describe("native µSAM bindings", () => {
     expect(microsamBoxFromRegion(drawn)).toEqual(request.box_xyxy);
     expect(microsamRegionFromBox(request.box_xyxy)).toEqual(drawn);
     expect(microsamPlane(source, { ...selection, ...drawn, z_stop: 4 })).toEqual(selection);
+    expect(microsamPlane(source, { ...selection, z: 0, z_stop: 4 })).toMatch(/single Z plane/);
+    const guarded = { ...request, expected_mask_sha256: "f".repeat(64) };
+    expect(() => assertMicrosamRequest(guarded)).toThrow(/when saving/);
+    expect(() => assertMicrosamRequest(guarded, true)).not.toThrow();
+    for (const digest of ["f".repeat(63), null, 1, "X".repeat(64), undefined]) {
+      expect(() => assertMicrosamRequest({ ...guarded, expected_mask_sha256: digest }, true)).toThrow();
+    }
     expect(() => assertMicrosamRequest(request)).not.toThrow();
     for (const model_id of Object.keys(MICROSAM_VARIANTS) as MicrosamId[]) {
       expect(() => assertMicrosamRequest({ ...request, model_id })).not.toThrow();

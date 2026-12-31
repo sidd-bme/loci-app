@@ -89,7 +89,7 @@ describe("Loci updates", () => {
   it("opens from Settings search without fetching release data or changing preferences", async () => {
     const { api, unsubscribe } = setup();
     const onChange = vi.fn();
-    render(<SettingsDialog preferences={DEFAULT_PREFERENCES} onChange={onChange} onClose={vi.fn()} onQuit={vi.fn()} />);
+    render(<SettingsDialog preferences={DEFAULT_PREFERENCES} onChange={onChange} onClose={vi.fn()} />);
     expect(api.getState).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nightly update" } });
     fireEvent.click(screen.getByRole("button", { name: /Check for updates/ }));

@@ -16,9 +16,14 @@ import { isolateWindowsMaintenance } from "./main/windows-maintenance";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { IMAGE_MINIMUM, ImageWindowLayoutStore } from "./main/image-window-layout";
+import { IMAGE_MINIMUM, ImageWindowLayoutStore, otherDisplayArrangement } from "./main/image-window-layout";
 import { ImageWindowCoordinator } from "./main/image-window-coordinator";
 import { DisplayInspectorCoordinator } from "./main/display-inspector-coordinator";
+import type { DisplayInspectorTarget } from "./shared/display-inspector-api";
+import { PRESENTATION_MINIMUM, PresentationCoordinator, presentationBounds } from "./main/presentation-coordinator";
+import { InstrumentWindow } from "./main/instrument-window";
+import { MolecularWindow } from "./main/molecular-window";
+import { CytometryWindow } from "./main/cytometry-window";
 import { StudyNavigatorCoordinator } from "./main/study-navigator-coordinator";
 import { AgentWorkspaceCoordinator } from "./main/agent-workspace-coordinator";
 import { AgentWorkspaceLayoutStore } from "./main/agent-workspace-layout";
@@ -56,7 +61,6 @@ import type {
   SourceMetadata,
   ViewerExportOptions,
   ViewerExportReceipt,
-  WindowPresentationState,
 } from "./shared/contracts";
 import {
   JOB_EVENT_SCHEMA,
@@ -114,7 +118,7 @@ import {
   type QuitProjectSaveOutcome,
 } from "./main/quit-project-save";
 import { installSidecarGuard } from "./main/qa-sidecar";
-import { readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./main/window-state";
+import { keepWindowOnScreen, readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./main/window-state";
 import {
   assertCellposeStatusMatches,
   CELLPOSE_MODELS,
@@ -216,6 +220,10 @@ const imageWindows = new ImageWindowCoordinator(researchBridge, createImageWindo
 const agentWorkspace = new AgentWorkspaceCoordinator(researchBridge, createAgentWorkspaceWindow,
   new AgentWorkspaceLayoutStore(path.join(app.getPath("userData"), "agent-workspace-layouts")));
 const displayInspector = new DisplayInspectorCoordinator(researchBridge, createDisplayInspectorWindow);
+const presentation = new PresentationCoordinator(researchBridge, createPresentationWindow);
+const molecularWindow = new MolecularWindow(researchBridge, owner => createAnalysisWindow(owner, "molecular"));
+const cytometryWindow = new CytometryWindow(owner => createAnalysisWindow(owner, "cytometry"));
+const instrumentWindow = new InstrumentWindow(researchBridge, owner => createAnalysisWindow(owner, "instrument"));
 const studyNavigator = new StudyNavigatorCoordinator(researchBridge, createStudyNavigatorWindow);
 const engineResultResidency = new EngineResultResidencyCoordinator();
 let mainWindow: BrowserWindow | null = null;
@@ -2171,13 +2179,6 @@ function assertTrustedSender(event: IpcMainInvokeEvent | IpcMainEvent): void {
   }
 }
 
-function currentWindowPresentation(window = mainWindow): WindowPresentationState {
-  return {
-    fullscreen: Boolean(window && !window.isDestroyed() && window.isFullScreen()),
-    maximized: Boolean(window && !window.isDestroyed() && window.isMaximized()),
-  };
-}
-
 function validatedSessionState(value: unknown): DesktopSessionState {
   const candidate = value as Partial<DesktopSessionState> | null;
   if (
@@ -3551,7 +3552,11 @@ function registerIpc(): void {
   imageWindows.registerIpc();
   agentWorkspace.registerIpc();
   displayInspector.registerIpc();
+  presentation.registerIpc();
   studyNavigator.registerIpc();
+  molecularWindow.registerIpc();
+  cytometryWindow.registerIpc();
+  instrumentWindow.registerIpc();
   const readSystemUsage = systemUsageReader(app.getPath("userData"));
   ipcMain.handle("loci:system-usage", (event, ...args) => {
     assertTrustedSender(event);
@@ -4103,10 +4108,6 @@ function registerIpc(): void {
       return scheduleBatchFinalization(batchId, failures, Boolean(cancelled));
     },
   );
-  ipcMain.handle("loci:get-window-presentation", (event) => {
-    assertTrustedSender(event);
-    return currentWindowPresentation();
-  });
   ipcMain.on("loci:session-state", (event, state: unknown) => {
     assertTrustedSender(event);
     rendererSessionState = validatedSessionState(state);
@@ -4142,6 +4143,21 @@ function installMenu(checkForUpdates: () => void): void {
       checkForUpdates();
     },
   };
+  const help: Electron.MenuItemConstructorOptions[] = [
+    ...(process.platform === "darwin" ? [] : [updates]),
+    { label: "User guide", accelerator: "F1", click: () => requestInControlPanel("loci:guide-requested") },
+  ];
+  // Voluntary support stays outside Store packages and the analysis workspace.
+  if (!process.windowsStore && !process.mas) {
+    const supportPage = "https://ko-fi.com/lociimaging";
+    help.push({
+      label: "Support Loci on Ko-fi",
+      click: async () => {
+        try { await shell.openExternal(supportPage); }
+        catch { dialog.showErrorBox("Couldn’t open Ko-fi", `Open ${supportPage} in your browser.`); }
+      },
+    });
+  }
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(process.platform === "darwin"
       ? [
@@ -4184,7 +4200,7 @@ function installMenu(checkForUpdates: () => void): void {
         {
           label: "Save study…",
           accelerator: "CmdOrCtrl+S",
-          click: () => requestInControlPanel("loci:save-project-requested"),
+          click: () => { if (!instrumentWindow.menu("save")) requestInControlPanel("loci:save-project-requested"); },
         },
         { type: "separator" },
         {
@@ -4192,6 +4208,11 @@ function installMenu(checkForUpdates: () => void): void {
           accelerator: "CmdOrCtrl+O",
           click: () => requestInControlPanel("loci:import-requested"),
         },
+        {
+          label: "Open data…",
+          click: () => { instrumentWindow.menu("open"); },
+        },
+        { label: "Open FCS…", click: () => cytometryWindow.menu() },
         {
           label: "Open folder…",
           accelerator: "CmdOrCtrl+Shift+O",
@@ -4241,20 +4262,17 @@ function installMenu(checkForUpdates: () => void): void {
       { role: "minimize" }, { role: "zoom" },
       ...(process.platform === "darwin" ? [{ type: "separator" as const }, { role: "front" as const }] : []),
     ] },
-    { label: "Help", submenu: [
-      ...(process.platform === "darwin" ? [] : [updates]),
-      { label: "User guide", accelerator: "F1", click: () => requestInControlPanel("loci:guide-requested") },
-    ] },
+    { label: "Help", submenu: help },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function installContentSecurityPolicy(): void {
+function installContentSecurityPolicy(target = session.defaultSession): void {
   const development = Boolean(MAIN_WINDOW_VITE_DEV_SERVER_URL);
   const policy = development
     ? "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' ws: http:; font-src 'self' data:"
     : "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+  target.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
@@ -4326,7 +4344,8 @@ async function confirmQuitWithoutSaving(
 }
 
 async function prepareApplicationQuit(window: BrowserWindow): Promise<boolean> {
-  if (!await confirmWindowClose(window)) return false;
+  if (!await confirmWindowClose(window) || !molecularWindow.confirmLeave() ||
+      !instrumentWindow.confirmLeave() || !cytometryWindow.confirmLeave()) return false;
   try {
     // The detached renderer must acknowledge its latest edit while both hosts
     // are alive. A failed handoff keeps the app open with its local draft.
@@ -4341,7 +4360,11 @@ async function prepareApplicationQuit(window: BrowserWindow): Promise<boolean> {
     return false;
   }
   displayInspector.suspend();
+  presentation.suspend();
   studyNavigator.suspend();
+  molecularWindow.suspend();
+  cytometryWindow.suspend();
+  instrumentWindow.suspend();
   let confirmed = false;
   try {
     confirmed = await shouldQuitAfterProjectSave(
@@ -4358,7 +4381,11 @@ async function prepareApplicationQuit(window: BrowserWindow): Promise<boolean> {
     if (!confirmed) {
       agentWorkspace.cancelShutdown();
       displayInspector.resume();
+      presentation.resume();
       studyNavigator.resume();
+      molecularWindow.resume();
+      cytometryWindow.resume();
+      instrumentWindow.resume();
     }
   }
 }
@@ -4428,22 +4455,80 @@ function createAgentWorkspaceWindow(): { window: BrowserWindow; load: () => Prom
   return { window, load };
 }
 
-function createDisplayInspectorWindow(owner: BrowserWindow, kind: "preprocess" | undefined): { window: BrowserWindow; load: () => Promise<void> } {
-  const bounds = owner.getBounds();
-  const { workArea } = screen.getDisplayMatching(bounds);
-  const width = 368;
-  const height = Math.min(660, workArea.height);
+function createPresentationWindow(owner: BrowserWindow) {
+  const bounds = presentationBounds(screen.getDisplayMatching(owner.getBounds()), screen.getAllDisplays());
+  // Use a memory-only session. Permission policy must never affect the workspace.
+  const isolated = session.fromPartition("loci-presentation", { cache: false });
+  installContentSecurityPolicy(isolated);
+  isolated.setPermissionCheckHandler(() => false);
+  isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  isolated.setDisplayMediaRequestHandler((_request, respond) => respond(null));
   const window = new BrowserWindow({
-    x: Math.min(bounds.x + bounds.width + 12, workArea.x + workArea.width - width),
-    y: Math.min(Math.max(workArea.y, bounds.y + 24), workArea.y + workArea.height - height),
-    width, height, minWidth: 280, minHeight: 320, show: false,
-    title: kind === "preprocess" ? "Loci — Preprocess" : "Loci — Display", backgroundColor: "#121411",
+    ...bounds, ...PRESENTATION_MINIMUM, show: false, title: "Loci — Presentation", backgroundColor: "#000000",
+    webPreferences: { preload: path.join(__dirname, "presentation-preload.cjs"), session: isolated,
+      contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, devTools: false },
+  });
+  keepWindowOnScreen(window, PRESENTATION_MINIMUM);
+  if (process.platform !== "darwin") window.setMenu(null);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", event => event.preventDefault());
+  window.webContents.on("will-frame-navigate", event => event.preventDefault());
+  window.webContents.on("will-redirect", event => event.preventDefault());
+  window.on("page-title-updated", event => event.preventDefault());
+  const load = () => MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
+    : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+  return { window, load };
+}
+
+function createDisplayInspectorWindow(owner: BrowserWindow, kind: DisplayInspectorTarget["kind"]): { window: BrowserWindow; load: () => Promise<void> } {
+  const bounds = owner.getBounds();
+  const home = screen.getDisplayMatching(bounds);
+  const { workArea } = home;
+  const other = kind === "scores" ? otherDisplayArrangement(home, screen.getAllDisplays(), 1)?.bounds[0] : undefined;
+  const width = kind === "scores" ? Math.min(480, workArea.width) : 368;
+  const height = Math.min(660, workArea.height);
+  const minimum = { minWidth: 280, minHeight: 320 };
+  const window = new BrowserWindow({
+    ...(other ?? {
+      x: Math.min(bounds.x + bounds.width + 12, workArea.x + workArea.width - width),
+      y: Math.min(Math.max(workArea.y, bounds.y + 24), workArea.y + workArea.height - height),
+      width, height,
+    }), ...minimum, show: false,
+    title: kind === "scores" ? "Loci — Marker scores" : kind === "preprocess" ? "Loci — Preprocess" : "Loci — Display",
+    backgroundColor: "#121411",
     webPreferences: { preload: path.join(__dirname, "display-inspector-preload.cjs"), contextIsolation: true,
       nodeIntegration: false, sandbox: true, webSecurity: true },
   });
+  if (kind === "scores") keepWindowOnScreen(window, minimum);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.on("page-title-updated", (event) => event.preventDefault());
+  const load = () => MAIN_WINDOW_VITE_DEV_SERVER_URL
+    ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
+    : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+  return { window, load };
+}
+
+function createAnalysisWindow(owner: BrowserWindow, role: "instrument" | "molecular" | "cytometry") {
+  const bounds = owner.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const width = Math.min(1260, area.width);
+  const height = Math.min(860, area.height);
+  const minimum = { minWidth: 540, minHeight: 460 };
+  const window = new BrowserWindow({
+    x: Math.max(area.x, Math.min(bounds.x + 32, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(bounds.y + 32, area.y + area.height - height)),
+    width, height, ...minimum, show: false,
+    title: { instrument: "Data Analysis", molecular: "Molecular data", cytometry: "Cytometry" }[role] + " — Loci",
+    backgroundColor: "#121411",
+    webPreferences: { preload: path.join(__dirname, role + "-preload.cjs"), contextIsolation: true,
+      nodeIntegration: false, sandbox: true, webSecurity: true },
+  });
+  keepWindowOnScreen(window, minimum);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", event => event.preventDefault());
+  window.on("page-title-updated", event => event.preventDefault());
   const load = () => MAIN_WINDOW_VITE_DEV_SERVER_URL
     ? window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL)
     : window.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
@@ -4494,20 +4579,12 @@ async function createWindow(): Promise<void> {
   imageWindows.registerControl(window);
   agentWorkspace.registerMain(window);
   displayInspector.registerMain(window);
+  presentation.registerMain(window);
   studyNavigator.registerMain(window);
+  molecularWindow.registerMain(window);
+  cytometryWindow.registerMain(window);
+  instrumentWindow.registerMain(window);
   trackWindowState(window);
-  const notifyPresentation = () => {
-    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-      window.webContents.send(
-        "loci:window-presentation-changed",
-        currentWindowPresentation(window),
-      );
-    }
-  };
-  window.on("maximize", notifyPresentation);
-  window.on("unmaximize", notifyPresentation);
-  window.on("enter-full-screen", notifyPresentation);
-  window.on("leave-full-screen", notifyPresentation);
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isLociManualLink(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -4518,7 +4595,6 @@ async function createWindow(): Promise<void> {
   });
   window.once("ready-to-show", () => {
     window.show();
-    notifyPresentation();
   });
   window.on("close", (event) => {
     if (closeConfirmed || quitAfterEngineDrain) return;
@@ -4614,7 +4690,11 @@ async function finishApplicationQuit(): Promise<void> {
     await imageWindows.flushLayout();
     agentWorkspace.dispose();
     displayInspector.dispose();
+    presentation.dispose();
     studyNavigator.dispose();
+    molecularWindow.dispose();
+    instrumentWindow.dispose();
+    await cytometryWindow.dispose();
     await researchBridge.dispose();
     await finalizeOpenBatchesForShutdown();
     for (const record of [...activeBatchRuns.values()]) {
@@ -4645,6 +4725,7 @@ async function finishApplicationQuit(): Promise<void> {
   }
   if (outcome.kind === "force-quit") {
     researchBridge.forceDispose();
+    cytometryWindow.forceDispose();
     engine.forceDispose();
     quitAfterEngineDrain = true;
     app.exit(0);
@@ -4675,6 +4756,7 @@ app.on("before-quit", (event) => {
   // serial worker used by the path-safe metadata publisher.
   void finishApplicationQuit().catch((error) => {
     console.error("Loci could not present its shutdown choice.", error);
+    cytometryWindow.forceDispose();
     engine.forceDispose();
     quitAfterEngineDrain = true;
     app.exit(0);

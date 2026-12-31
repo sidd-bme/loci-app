@@ -35,6 +35,7 @@ def test_reviewed_test_can_only_be_unsealed_for_one_frozen_model(tmp_path, monke
         suggestion = examples.start(
             wb, {"run_id": request["run_id"], "weights_sha256": sha}, "training_calibrate"
         )["calibration"]
+        assert suggestion["schema"] == "loci.cell-operating-points/v2"
         assert suggestion["field_ids"] == [train["result_id"]]
         assert suggestion["reference"] == "reviewed"
         assert len(suggestion["trials"]) == 25
@@ -42,6 +43,21 @@ def test_reviewed_test_can_only_be_unsealed_for_one_frozen_model(tmp_path, monke
             wb.execute("training_calibration", {"run_id": request["run_id"]})["calibration"]
             == suggestion
         )
+        # A saved copy verifies old study-local selections using their original rule.
+        documents = p.documents_by_kinds
+
+        def previous_release(kinds):
+            records = documents(kinds)
+            for doc in records.get("training_calibration", []):
+                old = {k: v for k, v in doc["data"].items() if k != "digest"}
+                doc["data"] = training_dataset.seal(
+                    {**old, "schema": "loci.cell-operating-points/v1"}
+                )
+            return records
+
+        with monkeypatch.context() as patch:
+            patch.setattr(p, "documents_by_kinds", previous_release)
+            training_runs.verify_saved_copy(p)
         with pytest.raises(ValueError, match="threshold"):
             examples.start(
                 wb,
@@ -79,6 +95,8 @@ def test_reviewed_test_can_only_be_unsealed_for_one_frozen_model(tmp_path, monke
         }
         with pytest.raises(ValueError, match="sealed test group"):
             wb.execute("training_predict", on_test)
+        with pytest.raises(ValueError, match="sealed test group"):
+            examples.start(wb, {**on_test, "measure_now": True}, "training_save")
 
         def consent(model):
             state = wb.execute("training_holdout", model)
@@ -130,6 +148,8 @@ def test_reviewed_test_can_only_be_unsealed_for_one_frozen_model(tmp_path, monke
         training_runs.verify_saved_copy(p)
         with pytest.raises(ValueError, match="sealed test group"):
             wb.execute("training_predict", on_test)
+        with pytest.raises(ValueError, match="sealed test group"):
+            examples.start(wb, {**on_test, "measure_now": True}, "training_save")
         assert wb.execute("training_holdout", other) == {"state": "locked_elsewhere"}
         with pytest.raises(ValueError, match="different model"):
             examples.start(wb, blocked, "training_evaluate")
@@ -178,6 +198,7 @@ def test_calibration_cannot_use_held_out_images_or_mix_review_quality():
     rows = [
         {
             "id": f"{i:032x}",
+            "image_sha256": f"{i:064x}",
             "group": f"Well {i % 5}",
             "objects": int(i == 9),
             "split": "train",
@@ -196,3 +217,41 @@ def test_calibration_cannot_use_held_out_images_or_mix_review_quality():
     selected = sample_training_rows(rows)
     assert all(v["reference"] == "reviewed" for v in selected) and rows[54] in selected
     assert sample_training_rows(list(reversed(rows))) == selected
+
+
+@pytest.mark.parametrize("positive", [{1, 3}, set(range(8))])
+def test_calibration_follows_training_pixels_across_studies(positive):
+    from loci_engine.training_calibration import sample_training_rows
+
+    rows = [
+        {
+            "id": f"{i:032x}",
+            "image_sha256": f"{i:064x}",
+            "group": "Well 1",
+            "objects": int(i in positive),
+            "split": "train",
+            "reference": "teacher",
+        }
+        for i in range(8)
+    ]
+    other = [{**r, "id": f"{15 - i:032x}"} for i, r in enumerate(rows)]
+
+    def indices(fields, **options):
+        return [int(r["image_sha256"], 16) for r in sample_training_rows(fields, **options)]
+
+    # Top up with a positive field if all three initial picks are negative.
+    expected = [0, 4, 7] if 0 in positive else [0, 4, 1]
+    assert indices(rows) == indices(other[::-1]) == expected
+    assert indices(other, schema="loci.cell-operating-points/v1") == [7, 3, 0]
+
+
+def test_calibration_checks_the_digest_and_the_sampling_version():
+    from loci_engine.training_calibration import checked_calibration
+
+    for version in (1, 2):
+        record = training_dataset.seal({"schema": f"loci.cell-operating-points/v{version}"})
+        assert checked_calibration(record) == record
+        with pytest.raises(ValueError, match="integrity"):
+            checked_calibration({**record, "field_ids": ["changed"]})
+    with pytest.raises(ValueError, match="integrity"):
+        checked_calibration(training_dataset.seal({"schema": "loci.cell-operating-points/v3"}))

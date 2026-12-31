@@ -1,0 +1,76 @@
+.cytassist-region-search,
+.cytassist-region-readout {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cytassist-region-search { gap: 6px; }
+.cytassist-region-search button { min-height: 32px; }
+.cytassist-region-search button[aria-pressed] { font-variant-numeric: tabular-nums; }
+.cytassist-region-search button[aria-pressed] strong { margin-inline-end: 6px; }
+.cytassist-region-search button[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  border-color: var(--accent);
+}
+
+.cytassist-region-readout { flex-basis: 100%; color: var(--ink); }
+.cytassist-region-search [role="alert"] { color: var(--warning); }
+
+.cytassist-region-measurements {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  font-size: var(--type-md);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cytassist-region-measurements h3,
+.cytassist-region-measurements p { margin: 0; }
+.cytassist-region-measurements p { color: var(--ink-secondary); line-height: 1.5; }
+.cytassist-region-measurements details p + p { margin-top: 8px; }
+.cytassist-region-measurements .cytassist-field { flex: 0 1 240px; }
+.cytassist-region-table { overflow: auto; }
+.cytassist-region-table:focus-visible,
+.cytassist-region-measurements:focus-visible { outline: 2px solid var(--focus); }
+.cytassist-region-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: end;
+  color: var(--ink);
+}
+
+.cytassist-region-table th,
+.cytassist-region-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  text-align: end;
+}
+
+.cytassist-region-table th { color: var(--ink-secondary); font-weight: 500; }
+.cytassist-region-table [scope="row"],
+.cytassist-region-table [rowspan]:first-child {
+  text-align: start;
+  color: var(--ink);
+  white-space: normal;
+  min-width: 12em;
+}
+.cytassist-region-table code { font-size: var(--type-sm); color: var(--ink-secondary); }
+
+.cytassist-comparison-body:has(.cytassist-region-search) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cytassist-comparison-body:has(.cytassist-region-measurements) .cytassist-comparison-image {
+  height: clamp(232px, calc(100dvh - 404px), 620px);
+}

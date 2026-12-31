@@ -1,13 +1,17 @@
 /**
- * Installed GUI + native measurement QA for µSAM Tiny, Base, and Large on macOS and Windows x64.
+ * Installed GUI + native measurement QA for µSAM Tiny, Base, and Large.
+ * The DAPI reference covers macOS and Windows x64. EM has an Apple silicon reference only.
  *
  * Inputs:
- * - LOCI_QA_MICROSAM_MODEL or --model <tiny|base|large|micro-sam-vit-{t,b,l}-lm> (default Base)
+ * - LOCI_QA_MICROSAM_COMPARE=1 with LM Base and a local reference holding all three checkpoints
+ *   verifies the painted mask differences in the viewer and saves a guarded Base mask.
+ * - LOCI_QA_MICROSAM_MODEL or --model with an exact ID (e.g. micro-sam-vit-b-em-organelles).
+ *   Short names tiny, base, large and the default Base refer to light microscopy.
  * - LOCI_QA_MICROSAM_REFERENCE (directory containing vit_t.pt / vit_b.pt / vit_l.pt or
  *   <repository>/<filename>, and optionally the independent Meta SAM .npy arrays)
  *   and/or LOCI_QA_MICROSAM_CHECKPOINT (explicit path to the matching vit_{t,b,l}.pt)
  * - LOCI_QA_MICROSAM_PYTHON (optional; falls back to LOCI_QA_PYTHON or engine/.venv Python)
- * - LOCI_QA_MICROSAM_SOURCE (optional; defaults to checked-in 16-bit DAPI source.png)
+ * - LOCI_QA_MICROSAM_SOURCE (defaults to the matching DAPI or U2-OS FIB-SEM source.png)
  * - LOCI_QA_RUNTIME_PACK (optional offline .locipack installed before opening the study)
  * - --fixture-preflight opens no app; --cancel-first cancels a running box prompt first;
  *   --download uses in-app checkpoint download; --require-npy forbids portable digest mode.
@@ -17,7 +21,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { constants, createReadStream, promises as fs } from "node:fs";
+import { constants, createReadStream, promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -50,7 +54,7 @@ export const MICROSAM_BOX_XYXY = Object.freeze([414, 820, 555, 995]);
 const OPERATION = "microsam_segment";
 const SHA256_RE = /^[0-9a-f]{64}$/u;
 
-export const MICROSAM_VARIANTS = Object.freeze({
+const LM_VARIANTS = Object.freeze({
   "micro-sam-vit-t-lm": Object.freeze({
     id: "micro-sam-vit-t-lm",
     short: "t",
@@ -134,7 +138,35 @@ export const MICROSAM_VARIANTS = Object.freeze({
   }),
 });
 
+const emPins = JSON.parse(readFileSync(new URL("../../scripts/qa/microsam_em_references.json", import.meta.url), "utf8"));
+const EM_VARIANTS = Object.fromEntries(emPins.variants.map(pin => {
+  const short = pin.architecture.at(-1);
+  const { name, radioLabel, altRadioLabel, downloadButton, runTimeoutMs } = LM_VARIANTS[`micro-sam-vit-${short}-lm`];
+  return [pin.id, Object.freeze({
+    ...pin, short, name, radioLabel, altRadioLabel, downloadButton, runTimeoutMs,
+    em: true, includeModelIdInRequest: true, bioimageioArtifact: pin.repository + "/v3",
+    chooseTitle: `Choose µSAM EM ${name} checkpoint`,
+    readyText: `${name} electron microscopy checkpoint (${pin.filename}) ready.`,
+    allowedScores: Object.freeze([pin.score]), scoreAtol: 0,
+  })];
+}));
+export const MICROSAM_VARIANTS = Object.freeze({ ...LM_VARIANTS, ...EM_VARIANTS });
+
+const emField = Object.freeze({
+  selection: Object.freeze({ ...MICROSAM_SELECTION, width: emPins.width, height: emPins.height }),
+  box: Object.freeze(emPins.boxXYXY),
+  sourceId: emPins.sourceProfile, sourceHashes: [emPins.pngSha256], rawSha256: emPins.rawSha256,
+  dtype: "uint8", name: "FIB-SEM",
+});
+const lmField = Object.freeze({
+  selection: MICROSAM_SELECTION, box: MICROSAM_BOX_XYXY,
+  sourceId: DEFAULT_MODEL_ID, sourceHashes: [MICROSAM_SOURCE_PINS.pngSha256, MICROSAM_SOURCE_PINS.tiffSha256],
+  rawSha256: MICROSAM_SOURCE_PINS.rawSha256, dtype: "uint16", name: "DAPI",
+});
+const fieldFor = variant => variant.em ? emField : lmField;
+
 const MODEL_ALIASES = Object.freeze({
+  ...Object.fromEntries(Object.keys(EM_VARIANTS).map(id => [id, id])),
   t: "micro-sam-vit-t-lm",
   tiny: "micro-sam-vit-t-lm",
   vit_t: "micro-sam-vit-t-lm",
@@ -462,8 +494,8 @@ export function buildMicrosamTaskRequest({
   sourceId,
   sourceSha,
   variant,
-  selection = MICROSAM_SELECTION,
-  box = MICROSAM_BOX_XYXY,
+  selection = fieldFor(variant).selection,
+  box = fieldFor(variant).box,
 }) {
   const base = {
     source_id: sourceId,
@@ -481,6 +513,7 @@ export function assertMicrosamScore(observed, variant, expectedScore = variant.s
   // The on-disk score oracle remains the original Mac array. The Windows
   // reference used the same weights, crop and prompt in the upstream runner.
   if (platform === "win32") {
+    assert.ok(!variant.em, "No Windows reference for this EM checkpoint.");
     assert.equal(observed, variant.windowsScore, "Windows predicted_iou mismatch for " + variant.id);
     return;
   }
@@ -497,6 +530,12 @@ export function validateMicrosamPreviewReceipt(receipt, variant, oracle, platfor
   assert.equal(receipt.weights_sha256, variant.weightsSha256);
   assert.equal(receipt.bioimageio_artifact, variant.bioimageioArtifact);
   assert.equal(receipt.registry_xxh128, variant.registryXxh128);
+  const field = fieldFor(variant);
+  assert.equal(oracle.raw_sha256, field.rawSha256);
+  if (variant.em) {
+    assert.equal(receipt.registry_name, variant.architecture + "_em_organelles");
+    assert.equal(receipt.model_modality, "electron microscopy");
+  }
   assert.equal(receipt.source_sha256, oracle.raw_sha256);
   assert.equal(receipt.mask_sha256, oracle.mask_sha256);
   assert.equal(receipt.foreground_pixels, variant.foregroundPixels);
@@ -508,7 +547,7 @@ export function validateMicrosamPreviewReceipt(receipt, variant, oracle, platfor
   assert.deepEqual(receipt.prompt, {
     kind: "box",
     frame: "zero-based native pixel centres",
-    xyxy: [...MICROSAM_BOX_XYXY],
+    xyxy: [...field.box],
   });
   assert.equal(receipt.runtime?.device, "cpu");
   assert.equal(receipt.runtime?.threads, 1);
@@ -534,19 +573,20 @@ export function assertRowsMatch(observed, expected) {
 }
 
 export function validateMicrosamRecord(record, result, sourceId, variant, oracle, sourceSha, platform = process.platform) {
+  const field = fieldFor(variant);
   assert.equal(result.source_id, sourceId);
   assert.equal(result.source_sha256, sourceSha);
   assert.equal(result.schema, "loci.research-result/v1");
   assert.equal(result.kind, "microsam-box-2d");
   assert.equal(result.object_count, 1);
-  assert.deepEqual(result.selection, MICROSAM_SELECTION);
+  assert.deepEqual(result.selection, field.selection);
   assert.equal(record.result.revision_hash, result.revision_hash);
   const p = record.provenance;
   assert.equal(p.series, 0);
-  assert.deepEqual(p.selection, MICROSAM_SELECTION);
+  assert.deepEqual(p.selection, field.selection);
   assert.deepEqual(p.measurement_channels, [0]);
   assert.equal(p.measurement_basis, "raw-selected-channel-values-on-result-grid");
-  assert.deepEqual(p.box_xyxy, MICROSAM_BOX_XYXY);
+  assert.deepEqual(p.box_xyxy, field.box);
   const receipt = p.microsam;
   assert.deepEqual(receipt, result.microsam);
   validateMicrosamPreviewReceipt(receipt, variant, oracle, platform);
@@ -560,8 +600,8 @@ export function validateMicrosamRecord(record, result, sourceId, variant, oracle
   assert.deepEqual(Object.keys(row.intensity), ["1: Channel 1"]);
   assert.equal(row.intensity["1: Channel 1"].sum, variant.intensitySum);
   if (oracle.row) assertRowsMatch(row, oracle.row);
-  for (const [key, dtype] of [["labels", "uint32"], ["image", "uint16"]]) {
-    assert.deepEqual(result.arrays[key].shape, [1020, 1360]);
+  for (const [key, dtype] of [["labels", "uint32"], ["image", field.dtype]]) {
+    assert.deepEqual(result.arrays[key].shape, [field.selection.height, field.selection.width]);
     assert.equal(result.arrays[key].dtype, dtype);
     assert.match(result.arrays[key].sha256, SHA256_RE);
   }
@@ -586,6 +626,8 @@ export async function runMicrosamNativeQa(options = {}) {
     options.argv ?? process.argv.slice(2),
     env,
   );
+  const field = fieldFor(variant);
+  if (variant.em && !fixturePreflight) assert.equal(platform, "darwin", "No Windows reference for EM.");
   const reference = optionalAbsoluteEnv(env, "LOCI_QA_MICROSAM_REFERENCE", pathApi);
   const explicitCheckpoint = optionalAbsoluteEnv(env, "LOCI_QA_MICROSAM_CHECKPOINT", pathApi);
   const runtimePack = optionalAbsoluteEnv(env, "LOCI_QA_RUNTIME_PACK", pathApi);
@@ -593,15 +635,15 @@ export async function runMicrosamNativeQa(options = {}) {
     ?? optionalAbsoluteEnv(env, "LOCI_QA_PYTHON", pathApi)
     ?? resolveDevPython(projectRoot, { platform, env, pathApi });
   const source = optionalAbsoluteEnv(env, "LOCI_QA_MICROSAM_SOURCE", pathApi)
-    ?? path.join(projectRoot, "desktop/src/renderer/model-zoo/examples", DEFAULT_MODEL_ID, "source.png");
+    ?? path.join(projectRoot, "desktop/src/renderer/model-zoo/examples", field.sourceId, "source.png");
 
-  await assertExecutableFile(python, "Independent DAPI and NPY decoder", platform);
-  await statPlain(fs, source, "file", "Original scalar DAPI plane");
+  await assertExecutableFile(python, "Independent source and NPY decoder", platform);
+  await statPlain(fs, source, "file", `Original scalar ${field.name} plane`);
   if (runtimePack) await statPlain(fs, runtimePack, "file", "Offline Loci runtime pack");
   const sourceSha = await sha256File(source);
   assert.ok(
-    [MICROSAM_SOURCE_PINS.pngSha256, MICROSAM_SOURCE_PINS.tiffSha256].includes(sourceSha),
-    `Unexpected DAPI source SHA-256: ${sourceSha}`,
+    field.sourceHashes.includes(sourceSha),
+    `Unexpected ${field.name} source SHA-256: ${sourceSha}`,
   );
   const weights = await resolveMicrosamCheckpointPath({
     variant, referenceDir: reference, checkpointPath: explicitCheckpoint, download, platform, pathApi,
@@ -612,11 +654,11 @@ export async function runMicrosamNativeQa(options = {}) {
     assert.equal(await sha256File(weights), variant.weightsSha256);
   }
 
-  async function readOracle(study) {
+  async function readOracle(study, size = variant) {
     const args = [
       "-I",
       path.join(projectRoot, "scripts/qa/verify_microsam_native.py"),
-      "--model", variant.id,
+      "--model", size.id,
       "--source", source,
       ...(reference ? ["--reference", reference] : []),
       ...(requireNpy ? ["--require-npy"] : []),
@@ -630,6 +672,23 @@ export async function runMicrosamNativeQa(options = {}) {
     return JSON.parse(stdout);
   }
 
+  const compare = env.LOCI_QA_MICROSAM_COMPARE === "1";
+  const others = [];
+  if (compare) {
+    assert.ok(reference && variant.id === DEFAULT_MODEL_ID && !cancelFirst && !download,
+      "Select Base and provide three local checkpoints for the comparison journey.");
+    for (const size of [resolveMicrosamVariant("tiny"), resolveMicrosamVariant("large")]) {
+      const file = await resolveMicrosamCheckpointPath({ variant: size, referenceDir: reference, platform, pathApi });
+      assert.equal((await statPlain(fs, file, "file", size.filename)).size, size.sizeBytes);
+      assert.equal(await sha256File(file), size.weightsSha256);
+      const independent = await readOracle(undefined, size);
+      assert.equal(independent.model, size.id);
+      assert.equal(independent.source_file_sha256, sourceSha);
+      assert.equal(independent.mask_sha256, size.maskSha256);
+      assert.equal(independent.labels_sha256, size.labelsSha256);
+      others.push({ size, file, oracle: independent });
+    }
+  }
   const oracle = await readOracle();
   assert.equal(oracle.model, variant.id);
   assert.equal(oracle.source_file_sha256, sourceSha);
@@ -678,7 +737,7 @@ export async function runMicrosamNativeQa(options = {}) {
   assert.equal(build.sourceDirty, false);
   await fs.mkdir(output, { recursive: false, mode: 0o700 });
 
-  const saved = path.join(output, "Native DAPI box.loci-study");
+  const saved = path.join(output, `Native ${field.name} box.loci-study`);
   const report = {
     status: "running",
     stage: "launch",
@@ -689,7 +748,7 @@ export async function runMicrosamNativeQa(options = {}) {
     build,
     source_sha256: sourceSha,
     weights_sha256: variant.weightsSha256,
-    box_xyxy: [...MICROSAM_BOX_XYXY],
+    box_xyxy: [...field.box],
     checkpoint_setup: download ? "in-app download" : "local file selection",
     runtime_pack_installed: false,
     executable_sha256: await sha256File(layout.executable),
@@ -754,21 +813,22 @@ export async function runMicrosamNativeQa(options = {}) {
       app = undefined;
     }
 
-    report.stage = "Open original 16-bit DAPI source";
+    report.stage = `Open original ${field.name} source`;
     const pickers = [{ title: add, file: source }];
     if (!download) pickers.push({ title: variant.chooseTitle, file: weights });
+    for (const { size, file } of others) pickers.push({ title: size.chooseTitle, file });
     const page = await start("first-profile", pickers, saved);
     const fromZoo = download && process.env.LOCI_QA_ZOO_DOWNLOAD === "1";
     const whileOpening = process.env.LOCI_QA_ZOO_BACKGROUND_OPEN === "1";
     if (whileOpening) assert.ok(fromZoo, "Background open requires a managed Model Zoo download");
     async function openImage() {
       await page.getByRole("button", { name: "Open images", exact: true }).click();
-      const before = await waitForSnapshot(page, (s) => s?.sources.length === 1, "original 16-bit DAPI plane");
+      const before = await waitForSnapshot(page, (s) => s?.sources.length === 1, `original ${field.name} plane`);
       const [src] = before.sources;
       assert.equal(src.source_kind, "native");
       assert.equal(src.sha256, sourceSha);
       assert.equal(src.metadata.selected_series, 0);
-      assert.deepEqual(src.metadata.channel_dtypes, ["uint16"]);
+      assert.deepEqual(src.metadata.channel_dtypes, [field.dtype]);
       assert.deepEqual(before.results, []);
       await page.locator(`[data-viewer-source="${src.id}"][data-prepared="true"]`).waitFor();
       return before;
@@ -798,13 +858,14 @@ export async function runMicrosamNativeQa(options = {}) {
         } : undefined,
       });
     }
-    assert.ok(before, "The original DAPI image must open before inference");
+    assert.ok(before, `The original ${field.name} image must open before inference`);
     const [src] = before.sources;
     await launchAction.click();
     await zoo.waitFor({ state: "hidden" });
 
     const panel = page.getByRole("region", { name: "µSAM box prompt", exact: true });
     await panel.getByText(/Channel 1.*Z 1, T 1/).waitFor();
+    assert.equal(await panel.getByRole("combobox", { name: "Microscopy", exact: true }).inputValue(), variant.em ? "em" : "lm");
     const sizeRadio = panel.getByRole("radio", { name: variant.radioLabel, exact: true });
     await sizeRadio.waitFor();
     assert.equal(await sizeRadio.getAttribute("aria-checked"), "true");
@@ -817,10 +878,11 @@ export async function runMicrosamNativeQa(options = {}) {
     report.stage = "Choose the frozen native XYXY box";
     await panel.getByText("Enter box coordinates", { exact: true }).click();
     for (const [i, name] of ["X start", "Y start", "X end", "Y end"].entries()) {
-      await panel.getByLabel(name, { exact: true }).fill(String(MICROSAM_BOX_XYXY[i]));
+      await panel.getByLabel(name, { exact: true }).fill(String(field.box[i]));
     }
     await panel.getByRole("button", { name: "Apply box", exact: true }).click();
-    const boxSummary = `XYXY [${MICROSAM_BOX_XYXY.join(", ")}], zero-based pixel centres`;
+    assert.equal(await panel.getByLabel("X start", { exact: true }).isVisible(), false);
+    const boxSummary = `XYXY [${field.box.join(", ")}], zero-based pixel centres`;
     await panel.getByText(boxSummary, { exact: true }).waitFor();
     await page.screenshot({ path: path.join(output, "01-box-on-source.png") });
 
@@ -880,8 +942,52 @@ export async function runMicrosamNativeQa(options = {}) {
       await panel.getByText("Box prompt cancelled.", { exact: true }).waitFor();
     }
 
+    if (compare) {
+      const { inspectMaskPair } = await import("./microsam-overlay.qa.mjs");
+      const viewer = page.locator(`[data-viewer-source="${src.id}"]`);
+      const act = name => panel.getByRole("button", { name, exact: true }).click();
+      const choose = size => panel.getByRole("radio", { name: size.radioLabel, exact: true }).click();
+      const [tiny, large] = others.map(item => item.size);
+      const comparisons = report.comparisons = [];
+      const preview = async (size, tag) => {
+        report.stage = `Compare ${size.radioLabel} on the native grid`;
+        await panel.getByText(size.readyText, { exact: true }).waitFor({ timeout: 120_000 });
+        await panel.getByText(boxSummary, { exact: true }).waitFor();
+        const folder = path.join(output, tag);
+        await fs.mkdir(folder);
+        const observed = await inspectNativePreview(page, panel, "microsam", folder);
+        const stored = await page.evaluate(id => window.lociResearch.execute("task_preview_get", { job_id: id }), observed.job_id);
+        assert.ok(!("mask_yx_lsb" in stored.preview.output));
+        validateMicrosamPreviewReceipt(stored.preview.output.receipt, size,
+          size === variant ? oracle : others.find(i => i.size === size).oracle);
+        await panel.getByRole("button", { name: `Save ${size.radioLabel} mask`, exact: true }).waitFor();
+      };
+      await act("Focus box");
+      await preview(variant, "pin");
+      await act("Pin Base for comparison");
+      for (const active of [tiny, large]) {
+        await choose(active);
+        assert.equal(await previewRegion.count(), 0);
+        await act("Choose checkpoint");
+        await preview(active, active.short);
+        comparisons.push(await inspectMaskPair({ page, panel, viewer, output, ref: variant, active }));
+      }
+      await act("Unpin Base");
+      await act("Pin Large for comparison");
+      await choose(tiny);
+      await preview(tiny, "lt");
+      comparisons.push(await inspectMaskPair({ page, panel, viewer, output, ref: large, active: tiny }));
+      await choose(variant);
+      await preview(variant, "lb");
+      comparisons.push(await inspectMaskPair({ page, panel, viewer, output, ref: large, active: variant }));
+      // Also test saving the chosen checkpoint while the other one is visible.
+      await panel.getByRole("region", { name: "Mask comparison" }).getByRole("button", { name: "Large", exact: true }).click();
+      taskRequest.expected_mask_sha256 = variant.maskSha256;
+    }
+
     report.stage = "Run and inspect the native mask";
-    await predict.click();
+    if (compare) await panel.getByRole("button", { name: "Save Base mask", exact: true }).click();
+    else await predict.click();
     const after = await waitForSnapshot(
       page,
       (s) => s?.results.length === 1 && s.jobs.some((j) => j.operation === OPERATION && j.state === "succeeded"),
@@ -926,7 +1032,7 @@ export async function runMicrosamNativeQa(options = {}) {
     const reopened = await waitForSnapshot(
       cold,
       (s) => s?.project.project_id === before.project.project_id && s.results.length === 1,
-      "cold-reopened DAPI study",
+      `cold-reopened ${field.name} study`,
     );
     const [restored] = reopened.results;
     const savedSelection = reopened.selections.find((item) => item.id === src.id);

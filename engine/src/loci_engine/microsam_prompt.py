@@ -1,4 +1,4 @@
-"""Offline scalar-plane box prompting with pinned µSAM SAM1 light-microscopy models.
+"""Offline scalar-plane box prompting with pinned µSAM SAM1 microscopy models.
 
 Archit et al., Nat Methods (10.1038/s41592-024-02580-4). Only the interactive
 decoder is used. The published automatic-instance decoders are separate assets.
@@ -253,11 +253,16 @@ def receipt_identity(spec: Variant) -> dict:
         "registry_xxh128": spec.weights_xxh128,
         "weights_license": "CC-BY-4.0",
     }
+    if spec.is_em:
+        identity.update(
+            registry_name=f"{spec.architecture}_em_organelles",
+            model_modality="electron microscopy",
+        )
     if spec.architecture == "vit_t":
         identity.update(
             mobilesam_commit="f706ad9c4eb7f219c00d9050e46328518ffb65d2",
             tinyvit_source_sha256="e6432ce8eee4727e921ab5b0530631fd71453f760247734f8fe63604cff4d303",
-            tinyvit_implementation="loci.tinyvit-5m-lm/v1",
+            tinyvit_implementation="loci.tinyvit-5m/v1" if spec.is_em else "loci.tinyvit-5m-lm/v1",
         )
     return identity
 

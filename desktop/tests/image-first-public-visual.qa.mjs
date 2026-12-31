@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { _electron as electron } from "playwright";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
@@ -206,12 +206,12 @@ async function auditWelcomeGeometry(label) {
     const secondaryBox = secondary?.getBoundingClientRect();
     return { boxes, heading_text: heading?.textContent?.trim() ?? "",
       action_count: actions.length, action_boxes: actionBoxes,
-      action_labels: actions.map((element) => element.querySelector("span")?.textContent.trim()),
+      action_labels: actions.map((element) => (element.querySelector("span strong") ?? element.querySelector("span"))?.textContent.trim()),
       action_shortcuts: actions.map((element) => {
         const hint = element.querySelector("kbd");
         return { text: hint?.textContent?.trim(), visible: Boolean(hint?.getClientRects().length), aria_hidden: hint?.getAttribute("aria-hidden") };
       }),
-      action_subtitle_count: actions.reduce((count, element) => count + element.querySelectorAll("small").length, 0),
+      action_formats: actions.flatMap(element => Array.from(element.querySelectorAll("small"), hint => [element.getAttribute("aria-label"), hint.textContent.trim()])),
       tip_count: welcome?.querySelectorAll(".welcome-tips").length ?? 0,
       heading_bottom: headingBox?.bottom ?? null,
       actions_bottom: actions.length ? Math.max(...actions.map((element) => element.getBoundingClientRect().bottom)) : null,
@@ -226,7 +226,7 @@ async function auditWelcomeGeometry(label) {
   });
   assert.ok(geometry.main_width > 0, `${label}: welcome main is absent.`);
   assert.equal(geometry.heading_text, "Open data", `${label}: welcome heading is not functional.`);
-  assert.equal(geometry.action_count, 5, `${label}: main opening choices are incomplete.`);
+  assert.equal(geometry.action_count, 8, `${label}: main opening choices are incomplete.`);
   for (const [index, row] of geometry.action_boxes.entries()) {
     assert.ok(Math.abs(row.left - geometry.action_boxes[0].left) <= 1 &&
       Math.abs(row.right - geometry.action_boxes[0].right) <= 1,
@@ -234,13 +234,14 @@ async function auditWelcomeGeometry(label) {
     if (index) assert.ok(row.top >= geometry.action_boxes[index - 1].bottom,
       `${label}: stacked opening choices overlap.`);
   }
-  assert.deepEqual(geometry.action_labels, ["Open images", "Open image in 3D…", "Open folder", "Open study", "New empty study"],
+  assert.deepEqual(geometry.action_labels, ["Open images", "Open image in 3D…", "Open folder", "Open instrument data", "Open molecular data", "Open FCS", "Open study", "New empty study"],
     `${label}: opening choices no longer name their native actions.`);
-  assert.deepEqual(geometry.action_shortcuts.map(hint => hint.text), ["⌘O", undefined, "⌘⇧O", "⌘⇧P", undefined],
+  assert.deepEqual(geometry.action_shortcuts.map(hint => hint.text), ["⌘O", undefined, "⌘⇧O", undefined, undefined, undefined, "⌘⇧P", undefined],
     `${label}: opening shortcuts do not match their macOS native commands.`);
   assert.ok(geometry.action_shortcuts.filter(hint => hint.text).every(hint => hint.visible && hint.aria_hidden === "true"),
     `${label}: shortcut hints must be visible without changing action names.`);
-  assert.equal(geometry.action_subtitle_count, 0, `${label}: redundant opening subtitles returned.`);
+  assert.deepEqual(geometry.action_formats, [["Open instrument data", "NanoDrop, plates and qPCR"], ["Open molecular data", "AnnData, Xenium or Visium HD"], ["Open FCS", "Flow cytometry samples and gates"]],
+    `${label}: keep format hints under the opening choices.`);
   assert.equal(geometry.tip_count, 0, `${label}: the duplicate opening tip panel returned.`);
   assert.ok(geometry.heading_bottom !== null && geometry.heading_bottom <= geometry.action_boxes[0].top,
     `${label}: opening choices overlap the heading.`);
@@ -369,11 +370,16 @@ try {
   await page.mouse.move(emblemBounds.x + emblemBounds.width / 2,
     emblemBounds.y + emblemBounds.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(80);
-  const pressedState = await emblem.evaluate((element) => ({
-    button_scale: getComputedStyle(element).scale,
-    logo_scale: getComputedStyle(element.querySelector(".brand-mark")).scale,
-  }));
+  // The press transition can last longer than 80 ms. Inspect the actual
+  // scale transition while the pointer remains held over this element.
+  const pressedState = await emblem.evaluate(async element => {
+    const logo = element.querySelector(".brand-mark");
+    await Promise.all(logo.getAnimations().filter(animation =>
+      animation.transitionProperty === "scale").map(animation => animation.finished));
+    return { active: element.matches(":active"), button_scale: getComputedStyle(element).scale,
+      logo_scale: getComputedStyle(logo).scale };
+  });
+  assert.ok(pressedState.active, "The optical phase button lost the pointer press.");
   assert.equal(Number(pressedState.button_scale), 1,
     "The logo hit area compressed with the mark.");
   assert.ok(Number(pressedState.logo_scale) >= .95 && Number(pressedState.logo_scale) <= .97,
@@ -410,7 +416,7 @@ try {
   await primary.focus();
   assert.equal(await primary.evaluate((element) => document.activeElement === element), true,
     "The primary opening action is not keyboard focusable.");
-  for (const name of ["Open image in 3D…", "Open folder", "Open study", "New empty study", "Try a synthetic example", "More opening options"]) {
+  for (const name of ["Open image in 3D…", "Open folder", "Open instrument data", "Open molecular data", "Open FCS", "Open study", "New empty study", "Try a synthetic example", "More opening options"]) {
     await page.keyboard.press("Tab");
     const choice = page.getByRole("button", { name, exact: true });
     assert.equal(await choice.isEnabled(), true, `${name} is unavailable.`);
@@ -455,7 +461,7 @@ try {
         const settings = await openSettings(app, page);
         const { dialog } = settings;
         await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-        for (const name of ["Application theme", "Interface font"]) {
+        for (const name of ["Interface font"]) {
           const style = await dialog.getByRole("combobox", { name, exact: true }).evaluate(element => {
             const css = getComputedStyle(element);
             return { nativeContrast: matchMedia("(forced-colors: active)").matches,
@@ -468,7 +474,7 @@ try {
             assert.match(style.icon, /linear-gradient/u, `${name} lost its chevron.`);
           }
         }
-        await dialog.getByRole("combobox", { name: "Application theme" }).selectOption(theme.toLowerCase());
+        await selectSettingsTheme(dialog, theme);
         await dialog.getByRole("radio", { name: new RegExp(`^${textSize}`) }).click();
         await closeSettings(settings);
         const key = `${viewport.width}x${viewport.height}-${theme.toLowerCase()}-${textSize.toLowerCase()}`;
@@ -664,7 +670,10 @@ try {
   await kidneyZ.focus();
   await kidneyZ.press("Home");
   for (let index = 0; index < 8; index += 1) await kidneyZ.press("ArrowRight");
-  await page.getByText(/Z 9 \/ /).waitFor({ timeout: 30_000 });
+  const slices = byName[kidneyName].metadata.dimensions.z;
+  await inspector.locator("label.source-axis").filter({ has: page.locator('input[aria-label="Z plane"]') })
+    .getByText("9 / " + slices, { exact: true }).waitFor({ timeout: 30_000 });
+  assert.equal(await kidneyZ.getAttribute("aria-valuetext"), "9 of " + slices);
   assert.equal(await kidneyZ.inputValue(), "8", "The visible Z-plane control did not select zero-based plane 8.");
   await waitForViewer(kidneyName);
   const kidneyTile = await page.evaluate(async ({ sourceId }) => window.lociResearch.execute("viewer_tile", {
@@ -784,7 +793,8 @@ output.write_text(json.dumps(report, indent=2) + "\n")
         original_sha256: expectedHashes.phase_original, license: "CC0-1.0" },
       kidney: { path: kidneyPath, sha256: expectedHashes.kidney, license: "CC0-1.0" },
       wsi: { path: wsiPath, sha256: expectedHashes.wsi, license: "CC0-1.0",
-        license_source: "OpenSlide test-data index" },
+        license_source: wsiIndex["Aperio/CMU-1-Small-Region.svs"].basis ?? "OpenSlide test-data index",
+        license_manifest_sha256: await sha256(wsiIndexPath) },
       provenance: publicProvenance,
     },
     assertions: {

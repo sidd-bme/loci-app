@@ -5,7 +5,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { fileMenuAction, selectWorkbenchTool, selectStudySection, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 // Root owns serial live execution and visual acceptance. Scientific actions below
@@ -108,9 +108,17 @@ async function layout() {
         width: element.clientWidth, scroll: element.scrollWidth })));
     const unbroken = roots.flatMap(region => [...region.querySelectorAll(".intensity-table td, .intensity-table code, .intensity-table button")]
       .filter(visible).filter(element => element.matches("code, button") || /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?:\s*\/\s*\d+)*$/iu.test(element.textContent.trim()))
-      .filter(element => { const range = document.createRange(); range.selectNodeContents(element);
-        const lines = new Set([...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0).map(rect => Math.round(rect.top * 2) / 2));
-        return lines.size > 1; })
+      .filter(element => {
+        // Count text lines. The centred SVG and its inline text can have different top edges.
+        const range = document.createRange(), nodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const lines = new Set();
+        while (nodes.nextNode()) {
+          if (!nodes.currentNode.textContent.trim()) continue;
+          range.selectNodeContents(nodes.currentNode);
+          for (const rect of range.getClientRects()) if (rect.width > 0 && rect.height > 0) lines.add(Math.round(rect.top * 2) / 2);
+        }
+        return lines.size > 1 || (element.matches("button") && element.scrollWidth > element.clientWidth + 1);
+      })
       .map(element => element.textContent.trim()));
     const captions = roots.flatMap(region => [...region.querySelectorAll(".intensity-table caption")].filter(visible)
       .filter(element => element.getBoundingClientRect().width > element.closest(".intensity-table").clientWidth + 1)
@@ -128,6 +136,45 @@ async function layout() {
       overflowing_captions: captions, overflowing_plots: plots, tables };
   });
 }
+async function checkLinkedRows(table, name, fingerprint) {
+  await table.scrollIntoViewIfNeeded();
+  const first = table.locator("tbody tr").first();
+  const summary = first.getByRole("rowheader").locator("summary").first();
+  const toggle = first.getByRole("rowheader").locator("details").first();
+  assert.equal(await toggle.evaluate(element => element.open), false);
+  const row = await first.boundingBox();
+  await summary.press("Enter");
+  const identity = await first.getAttribute(fingerprint);
+  assert.match(identity ?? "", /^[a-f0-9]{64}$/u);
+  await toggle.getByText(identity, { exact: true }).waitFor();
+  const pinned = await table.evaluate(async region => {
+    region.scrollTo(0, 0);
+    const label = region.querySelector("tbody tr:last-child th");
+    const before = label.getBoundingClientRect();
+    region.scrollTo(region.scrollWidth, region.scrollHeight);
+    await new Promise(requestAnimationFrame);
+    const bounds = region.getBoundingClientRect();
+    const heading = region.querySelector("thead th:last-child").getBoundingClientRect();
+    const after = label.getBoundingClientRect();
+    return { x: region.scrollLeft, y: region.scrollTop, rowShift: Math.abs(after.left - before.left),
+      headerOffset: Math.abs(heading.top - bounds.top), rowTop: after.top - heading.bottom };
+  });
+  assert.ok(pinned.x > 0 && pinned.y > 0, "Exercise both axes on the split table");
+  assert.ok(pinned.rowShift < 1 && pinned.headerOffset < 1 && pinned.rowTop >= 0, "Keep the image and headings attached to the visible values");
+  await shot(name, table);
+  await table.evaluate(region => region.scrollTo(0, 0));
+  await summary.press("Space");
+  assert.equal(await toggle.evaluate(element => element.open), false);
+  if (fingerprint === "data-revision-hash") {
+    const action = first.getByRole("button", { name: /^Inspect result:/u });
+    await page.keyboard.press("Tab");
+    assert.ok(await action.evaluate(element => element === document.activeElement), "Reach the exact image from its disclosure");
+    const [arrow, link] = await Promise.all([summary.boundingBox(), action.boundingBox()]);
+    assert.ok(arrow && link && arrow.x + arrow.width <= link.x + 1, "No overlap between disclosure and result link");
+    assert.ok(row && row.height <= Math.max(arrow.height, link.height) + 16, "Image, action and details share a line");
+  }
+}
+
 async function shot(name, target, allowed = []) {
   await cleanAlerts(allowed);
   if (target) await target.scrollIntoViewIfNeeded();
@@ -200,8 +247,8 @@ async function samplePreview() {
   await samples().getByRole("region", { name: "Sample sheet before and after", exact: true }).waitFor();
 }
 async function sampleApply(expectedRows) {
-  await samples().getByRole("button", { name: `Apply to ${expectedRows} images`, exact: true }).click();
-  await samples().getByText(`Applied sample metadata for ${expectedRows} images.`, { exact: true }).waitFor({ timeout: 120_000 });
+  await samples().getByRole("button", { name: `Apply to ${expectedRows} ${expectedRows === 1 ? "image" : "images"}`, exact: true }).click();
+  await samples().getByText(`Applied sample metadata for ${expectedRows} ${expectedRows === 1 ? "image" : "images"}.`, { exact: true }).waitFor({ timeout: 120_000 });
 }
 async function details(name) {
   const summary = intensity().locator("summary").filter({ hasText: name });
@@ -265,7 +312,13 @@ async function preview(part) {
   await intensity().getByRole("heading", { name: "Comparison preview", exact: true }).waitFor({ timeout: 120_000 });
   await oracleTables();
   await details(/^Declared replicate means/u); await details(/^Image means & inclusion reasons/u);
-  await intensity().getByRole("region", { name: "Intensity image means", exact: true }).getByText(/excluded-by-review/u).waitFor();
+  const imageTable = intensity().getByRole("region", { name: "Intensity image means", exact: true });
+  const excluded = imageTable.getByRole("row").filter({ hasText: "Excluded by review" });
+  await excluded.getByText("Excluded by review", { exact: true }).waitFor();
+  const identity = excluded.locator("summary[aria-label^='Technical identity for']");
+  await identity.click();
+  await excluded.getByText("excluded-by-review", { exact: true }).waitFor();
+  await identity.click();
 }
 async function saveReport(part) {
   const beforeIds = new Set((await listed()).reports.map(row => row.id));
@@ -328,7 +381,7 @@ async function appearance(theme, large = false, reduced = false) {
   const settings = await openSettings(app, page);
   const { dialog } = settings;
   await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-  await dialog.getByLabel("Application theme", { exact: true }).selectOption(theme);
+  await selectSettingsTheme(dialog, theme);
   await dialog.getByRole("radiogroup", { name: "Interface text size", exact: true }).getByRole("radio", { name: large ? "Large" : "Standard", exact: true }).click();
   await dialog.getByRole("radiogroup", { name: "Motion", exact: true }).getByRole("radio", { name: reduced ? "Reduce motion" : "Follow system", exact: true }).click();
   await closeSettings(settings, "Close settings");
@@ -487,7 +540,9 @@ try {
   assert.equal(pendingRevisions.length, 3, "All three authored Pending revisions remain visible to sample navigation");
   assert.ok(pendingRevisions.every(result => result.review == null));
   observations.sample_navigation_pending_revisions = pendingRevisions.map(result => [result.id, result.revision_hash]);
-  await sourceRows().getByText("3 to review, 0 reviewed, 0 excluded", { exact: true }).waitFor();
+  const pendingRow = navigator.locator(`tr[data-source-id="${fixture.records.Pending.source_id}"]`);
+  await pendingRow.getByText("Results (3)", { exact: true }).waitFor();
+  assert.equal(await pendingRow.locator(".study-sample-counts").count(), 0);
   await navigator.getByLabel("Sample status", { exact: true }).selectOption("all");
   await navigator.getByLabel("Find images or samples", { exact: true }).fill("A30");
   const a30Row = navigator.locator(`tr[data-source-id="${fixture.records.A30.source_id}"]`);
@@ -620,6 +675,16 @@ try {
     await appearance(theme);
     assert.equal(await page.evaluate(() => innerWidth), width, "Requested CSS viewport must actually be rendered");
     await shot(`08-matrix-${theme}-${width}-split`, intensity().getByRole("region", { name: "Intensity condition means", exact: true }));
+    if (width === 1280) {
+      const imageTable = intensity().getByRole("region", { name: "Intensity image means", exact: true });
+      await checkLinkedRows(imageTable, `08-matrix-${theme}-scrolled-rows`, "data-revision-hash");
+      await selectStudySection(page, "Samples");
+      const sampleTable = sampleNavigator().getByRole("region", { name: "Sources and samples table", exact: true });
+      await checkLinkedRows(sampleTable, `08-matrix-${theme}-scrolled-samples`, "data-source-sha256");
+      await selectStudySection(page, "Intensity");
+      assertions.sample_identity_and_headers_stay_visible = true;
+      assertions.image_identity_and_headers_stay_visible = true;
+    }
     await study.getByRole("button", { name: "Focus study", exact: true }).click();
     assert.equal(await page.locator(".research-canvas").isVisible(), false);
     await shot(`08-matrix-${theme}-${width}-focus`, intensity().getByRole("region", { name: "Intensity image means", exact: true }));
@@ -632,6 +697,15 @@ try {
   await shot("09-paper-1024-large-text-reduced-motion", intensity().getByRole("region", { name: "Intensity condition means", exact: true }));
   await selectStudySection(page, "Samples");
   await shot("09b-paper-1024-large-text-samples", sampleNavigator());
+  const header = await study.evaluate(node => {
+    const title = node.querySelector(".study-linked-source strong");
+    const tabs = [...node.querySelectorAll(".study-section-tabs > button")];
+    return { singleLine: title.clientHeight <= parseFloat(getComputedStyle(title).lineHeight) + 1,
+      fullName: (title.dataset.lociHelp || title.title) === title.textContent,
+      tabRows: new Set(tabs.map(tab => tab.offsetTop)).size };
+  });
+  assert.deepEqual(header, { singleLine: true, fullName: true, tabRows: 1 });
+  assertions.compact_linked_image_and_tabs_with_large_text = true;
   await selectStudySection(page, "Intensity");
   observations.appearance = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme,
     preferences: JSON.parse(localStorage.getItem("loci.preferences.v1")) }));

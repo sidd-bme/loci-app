@@ -234,6 +234,28 @@ def test_desktop_rpc_accepts_only_its_trusted_setup_arguments(monkeypatch):
             dispatch_research(method, request)
 
 
+@pytest.mark.parametrize("letter", ["t", "b", "l"])
+def test_same_filename_and_size_do_not_cross_modalities(letter, tmp_path, monkeypatch):
+    lm = variants.variant(f"micro-sam-vit-{letter}-lm")
+    em = variants.variant(f"micro-sam-vit-{letter}-em-organelles")
+    assert lm.filename == em.filename and lm.weights_bytes == em.weights_bytes
+    _patch_variant(monkeypatch, {lm.model_id: b"LM", em.model_id: b"EM"})
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    monkeypatch.setattr(setup.model, "runtime_installed", lambda: True)
+    source = tmp_path / em.filename
+    source.write_bytes(b"LM")
+    assert setup.install_checkpoint(source, model_id=lm.model_id)["ready"]
+    with pytest.raises(ValueError, match=f"{em.repository} v3 .* EM organelles"):
+        setup.install_checkpoint(source, model_id=em.model_id)
+    assert not setup.status(model_id=em.model_id)["model_ready"]
+    source.write_bytes(b"EM")
+    assert setup.install_checkpoint(source, model_id=em.model_id)["ready"]
+    with pytest.raises(ValueError, match=f"{lm.repository} v3 .* LM checkpoint"):
+        setup.install_checkpoint(source, model_id=lm.model_id)
+    assert setup.require_checkpoint(model_id=em.model_id) == b"EM"
+    assert setup.require_checkpoint(model_id=lm.model_id) == b"LM"
+
+
 def test_multi_variant_install_isolation_and_fail_closed_digest(tmp_path, monkeypatch):
     payloads = {
         "micro-sam-vit-b-lm": b"vit-b-payload" * 1_000,

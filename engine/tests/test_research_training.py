@@ -258,6 +258,51 @@ def train_and_compare(wb, tmp_path):
     return ds, model
 
 
+def test_keep_comparison_replays_without_claiming_a_field_was_opened(bench, tmp_path, monkeypatch):
+    from loci_engine import training_models
+
+    _, inspected = train_and_compare(bench, tmp_path)
+    assert inspected["inspection_sha256"] == inspected["verified_field"]["sha256"]
+    save = {
+        "review_id": inspected["review_id"],
+        "review_sha256": inspected["review_sha256"],
+        "adopt": True,
+        "name": "Saved from scores",
+    }
+    comparison = bench.execute("training_review", {
+        "review_id": save["review_id"], "review_sha256": save["review_sha256"]
+    })
+    first = comparison["fields"][0]["id"]
+    with pytest.raises(ValueError, match="Comparison changed"):
+        bench.execute("training_adopt", {**save, "review_sha256": "a" * 64})
+    for partial in ({"field_id": first}, {"inspection_sha256": None}):
+        with pytest.raises(ValueError, match="Missing"):
+            bench.execute("training_adopt", {**save, **partial})
+    with pytest.raises(ValueError, match="Confirm adoption"):
+        bench.execute("training_adopt", {**save, "adopt": False})
+
+    def no_preview(*args, **kwargs):
+        pytest.fail("Saving a model must not render display layers")
+
+    monkeypatch.setattr(training_models, "layers", no_preview)
+    kept = bench.execute("training_adopt", save)["model"]
+    assert kept["inspection_sha256"] is None
+    assert kept["verified_field"]["id"] == first
+    assert len(kept["verified_field"]["sha256"]) == 64
+    assert kept["card"] == {**inspected["card"], "name": save["name"]}
+
+    original = training_models._field_score
+
+    def drift(*args, **kwargs):
+        score, grids = original(*args, **kwargs)
+        return {**score, "group": "changed"}, grids
+
+    monkeypatch.setattr(training_models, "_field_score", drift)
+    with pytest.raises(ValueError, match="Predictions changed"):
+        bench.execute("training_adopt", save)
+    assert len(bench.project.documents(training_models.runs.MODEL)) == 2
+
+
 def test_parent_training_acquisitions_cannot_become_validation(bench, tmp_path):
     frozen, model = train_and_compare(bench, tmp_path)
     parent = ds.load_dataset(bench.project, frozen["id"], frozen["digest"])
@@ -299,6 +344,16 @@ def test_compare_adopt_predict_raw_measure_and_adapt(bench, tmp_path):
         start(bench, {**request, "preview_sha256": "3" * 64}, "training_save")
     saved = start(bench, {**request, "preview_sha256": preview["preview_sha256"]}, "training_save")
     assert saved["result"]["object_count"] == preview["objects"]
+    for invalid in (
+        {}, {"measure_now": 1}, {"measure_now": False},
+        {"measure_now": True, "preview_sha256": preview["preview_sha256"]},
+    ):
+        with pytest.raises(ValueError):
+            start(bench, {**request, **invalid}, "training_save")
+    direct = start(bench, {**request, "measure_now": True}, "training_save")
+    assert direct["result"]["object_count"] == preview["objects"]
+    assert direct["result"]["id"] != saved["result"]["id"]
+    assert direct["measurements"] == saved["measurements"]
     # A reviewed reference distinct from the prediction is still on an exposed field.
     fresh = field(bench, tmp_path, 26)
     with pytest.raises(ValueError, match="saved cell prediction"):
@@ -309,6 +364,34 @@ def test_compare_adopt_predict_raw_measure_and_adapt(bench, tmp_path):
     try:
         retained = new.project.result(saved["result"]["id"])
         assert retained["provenance"]["cell_model"]["labels_sha256"] == preview["labels_sha256"]
+        assert retained["provenance"]["cell_model"]["preview_sha256"] == preview["preview_sha256"]
+        measured = new.project.result(direct["result"]["id"])
+        assert not measured.get("review")
+        assert measured["arrays"] == retained["arrays"]
+        titles = {
+            row["id"]: (row["trained_model_name"], row["trained_model_sha256"])
+            for row in new.navigation_snapshot()["results"]
+            if "trained_model_name" in row
+        }
+        assert titles == {
+            r["id"]: (model["card"]["name"], r["provenance"]["cell_model"]["model_sha256"])
+            for r in (retained, measured)
+        }
+        for row in new.snapshot()["results"]:
+            assert "trained_model_name" not in row and "trained_model_sha256" not in row
+        binding = measured["provenance"]["cell_model"].copy()
+        assert "preview_sha256" not in binding
+        from loci_engine.training_config import digest
+        from loci_engine.training_runs import navigation_model_name
+
+        assert navigation_model_name(new.project, {**binding, "model_sha256": "3" * 64}, {}) is None
+        for key in ("weights_sha256", "model_sha256", "plan_sha256"):
+            other = {**binding, key: "4" * 64}
+            other.pop("prediction_sha256")
+            other["prediction_sha256"] = digest(other)
+            assert navigation_model_name(new.project, other, {}) is None
+        assert binding.pop("prediction_sha256") == digest(binding)
+        assert binding["labels_sha256"] == preview["labels_sha256"]
         labels = new.project.load_array(retained["arrays"]["labels"])
         raw = tifffile.imread(tmp_path / "field-25.tif")[2:113, 4:155]
         for row in retained["provenance"]["measurements"]:

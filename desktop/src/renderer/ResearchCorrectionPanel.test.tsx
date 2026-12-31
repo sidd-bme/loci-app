@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { Profiler } from "react";
 import {
   cleanup,
   fireEvent,
@@ -90,6 +91,43 @@ function props(api: ResearchDesktopApi, points: Point[] = []) {
 }
 
 describe("ResearchCorrectionPanel", () => {
+  it("identifies a corrected layer separately from its imported parent filename", async () => {
+    const result: ResearchResult = {
+      ...child,
+      label_import: { file_name: "Tile 384.tif", producer: null, format: "TIFF", profile: "scalar-native-yx/v1",
+        source_sha256: "1".repeat(64), file_sha256: "2".repeat(64), original_dtype: "uint32", shape: [8, 10] },
+    };
+    const panel = props(bridge(vi.fn().mockResolvedValue({
+      ...info, shape: [8, 10], result_id: child.id, revision_hash: child.revision_hash,
+    })));
+    render(<ResearchCorrectionPanel {...panel} result={result} />);
+    const title = await screen.findByText("Tile 384.tif (Corrected segmentation)");
+    expect(title).toBeVisible();
+    expect(title).toHaveAttribute("title", expect.stringContaining(child.revision_hash));
+  });
+
+  it("publishes the image action before a new correction tool becomes interactive", async () => {
+    const panel = props(bridge(vi.fn().mockResolvedValue(info)));
+    const states: [string, string | null][] = [];
+    const readTool = () => {
+      const tool = screen.queryByLabelText<HTMLSelectElement>("Correction tool");
+      if (tool) states.push([tool.value, panel.onPreviewChange.mock.lastCall?.[0]?.kind ?? null]);
+    };
+    render(<Profiler id="correction" onRender={readTool}>
+      <ResearchCorrectionPanel {...panel} />
+    </Profiler>);
+    const tool = await screen.findByLabelText("Correction tool");
+    for (const value of ["roi", "pick", "merge", "pick"]) {
+      fireEvent.change(tool, { target: { value } });
+    }
+    expect(states[0]).toEqual(["pick", "pick"]);
+    expect(states).toContainEqual(["roi", "polygon"]);
+    expect(states).toContainEqual(["merge", null]);
+    for (const [value, action] of states) {
+      expect(action).toBe(value === "pick" ? "pick" : value === "merge" ? null : "polygon");
+    }
+  });
+
   it("redacts paths and preserves the reason when correction metadata fails", async () => {
     const execute = vi.fn().mockRejectedValue(new Error("Cannot read /home/alice/private lab/labels.npy: checksum mismatch"));
     render(<ResearchCorrectionPanel {...props(bridge(execute))} />);
@@ -159,6 +197,137 @@ describe("ResearchCorrectionPanel", () => {
     );
   });
 
+  it("keeps a label chosen as soon as the picker appears until selection is cleared", async () => {
+    const panel = props(bridge(vi.fn().mockResolvedValue(info)));
+    let picked = false;
+    const chooseOnFirstFrame = () => {
+      const picker = screen.queryByLabelText<HTMLSelectElement>("Correction label");
+      if (picked || !picker) return;
+      picked = true;
+      picker.value = "3";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const target = { result_id: parent.id, revision_hash: parent.revision_hash, label: 3 };
+    const editor = (selected: boolean) => (
+      <Profiler id="correction" onRender={chooseOnFirstFrame}>
+        <ResearchCorrectionPanel {...panel} selectedObject={selected ? target : null} />
+      </Profiler>
+    );
+    const view = render(editor(false));
+    const picker = await screen.findByLabelText("Correction label");
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "paint" } });
+    expect(picker).toHaveValue("3");
+    expect(screen.getByText("Commit brush")).toBeInTheDocument();
+    view.rerender(editor(true));
+    view.rerender(editor(false));
+    expect(picker).toHaveValue("");
+    expect(screen.queryByText("Commit brush")).not.toBeInTheDocument();
+  });
+
+  it("preserves a stroke when a researcher clears or re-enters the current plane", async () => {
+    const panel = props(bridge(vi.fn().mockResolvedValue(info)), [{ u: 4, v: 5 }]);
+    render(<ResearchCorrectionPanel {...panel} currentPlane={{ plane: "XY", index: 2 }} />);
+    fireEvent.change(await screen.findByLabelText("Correction label"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "paint" } });
+    panel.setPoints.mockClear();
+    panel.onViewChange.mockClear();
+    const plane = screen.getByLabelText("Correction plane index");
+    const commit = screen.getByText("Commit brush");
+    expect(commit).toBeEnabled();
+    for (const value of ["", "-1", "1.5", "4"]) {
+      fireEvent.change(plane, { target: { value } });
+      expect(plane).toHaveAttribute("aria-invalid", "true");
+      expect(commit).toBeDisabled();
+      expect(screen.getByText("Delete selected label")).toBeDisabled();
+    }
+    fireEvent.keyDown(plane, { key: "Escape" });
+    expect(plane).toHaveValue(2);
+    fireEvent.change(plane, { target: { value: "2" } });
+    expect(panel.setPoints).not.toHaveBeenCalled();
+    expect(panel.onViewChange).not.toHaveBeenCalled();
+    expect(commit).toBeEnabled();
+    fireEvent.change(plane, { target: { value: "3" } });
+    expect(panel.setPoints).toHaveBeenCalledWith([]);
+    expect(panel.onViewChange).toHaveBeenCalledWith("XY", 3);
+  });
+
+  it("keeps blank and oversized physical brush drafts out of the mask operation", async () => {
+    const execute = vi.fn().mockResolvedValue(info);
+    const panel = props(bridge(execute), [{ u: 4, v: 5 }]);
+    render(<ResearchCorrectionPanel {...panel} />);
+    fireEvent.change(await screen.findByLabelText("Correction label"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "paint" } });
+    const radius = screen.getByLabelText("Physical brush radius");
+    const commit = screen.getByText("Commit brush");
+    expect(screen.getByText("Delete selected label")).toHaveAccessibleDescription("#3 across all planes");
+    for (const value of ["", "0", "256.1"]) {
+      fireEvent.change(radius, { target: { value } });
+      expect(radius).toHaveAttribute("aria-invalid", "true");
+      expect(commit).toBeDisabled();
+      expect(panel.onPreviewChange).toHaveBeenLastCalledWith(expect.objectContaining({ radiusU: 2, radiusV: 0.5 }));
+    }
+    fireEvent.keyDown(radius, { key: "Escape" });
+    expect(radius).toHaveDisplayValue("1");
+    fireEvent.change(radius, { target: { value: "0.75" } });
+    expect(commit).toBeEnabled();
+    fireEvent.click(commit);
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("correct_result", expect.objectContaining({
+      operations: [expect.objectContaining({ op: "brush", label: 3, radius: 0.75 })],
+    })));
+  });
+
+  it("does not discard 2D split seeds while editing a plane number", async () => {
+    const panel = props(bridge(vi.fn().mockResolvedValue(info)), [{ u: 1, v: 2 }, { u: 3, v: 4 }]);
+    render(<ResearchCorrectionPanel {...panel} />);
+    fireEvent.change(await screen.findByLabelText("Correction label"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "split" } });
+    fireEvent.click(screen.getByText("Use drawn 2D seeds"));
+    const plane = screen.getByLabelText("Correction plane index");
+    fireEvent.change(plane, { target: { value: "" } });
+    expect(screen.getByText("Commit seeded split")).toBeDisabled();
+    fireEvent.change(plane, { target: { value: "0" } });
+    expect(screen.getByText("Commit seeded split")).toBeEnabled();
+  });
+
+  it("starts without an edit target or irrelevant plane controls on a 2D mask", async () => {
+    const execute = vi.fn().mockResolvedValue({ ...info, shape: [8, 10] });
+    const initial = props(bridge(execute));
+    render(<ResearchCorrectionPanel {...initial} />);
+    expect(await screen.findByLabelText("Correction tool")).toHaveValue("pick");
+    expect(screen.getByLabelText("Correction label")).toHaveValue("");
+    expect(screen.getByText("Delete selected label")).toBeDisabled();
+    expect(screen.queryByLabelText("Correction plane")).toBeNull();
+    expect(screen.queryByLabelText("Correction plane index")).toBeNull();
+    expect(screen.queryByText("Commit brush")).toBeNull();
+    expect(initial.onPreviewChange).toHaveBeenLastCalledWith({ kind: "pick", savedSeeds: [] });
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "roi" } });
+    expect(screen.queryByLabelText("ROI slab start")).toBeNull();
+    expect(screen.queryByLabelText("ROI slab stop")).toBeNull();
+  });
+
+  it("makes large sparse IDs editable without mounting every label and keeps selected merge labels visible", async () => {
+    const labels = [...Array.from({ length: 10000 }, (_, i) => i + 1), 0xfffffffe];
+    const initial = props(bridge(vi.fn().mockResolvedValue({ ...info, label_ids: labels })));
+    const onChange = vi.fn();
+    render(<ResearchCorrectionPanel {...initial} onLabelChange={onChange} currentPlane={{ plane: "XY", index: 3 }} />);
+    const label = await screen.findByLabelText("Correction label");
+    expect(screen.getByLabelText("Correction plane index")).toHaveValue(3);
+    expect(screen.getAllByRole("option").length).toBeLessThan(32);
+    fireEvent.change(label, { target: { value: "12345" } });
+    expect(screen.getByText("Delete selected label")).toBeDisabled();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    fireEvent.change(label, { target: { value: String(0xfffffffe) } });
+    expect(onChange).toHaveBeenLastCalledWith(0xfffffffe);
+    expect(screen.getByText("Delete selected label")).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "merge" } });
+    expect(screen.getAllByRole("checkbox")).toHaveLength(100);
+    fireEvent.change(screen.getByLabelText("Find label"), { target: { value: String(0xfffffffe) } });
+    fireEvent.click(screen.getByLabelText("Merge label " + 0xfffffffe));
+    fireEvent.change(screen.getByLabelText("Find label"), { target: { value: "1" } });
+    expect(screen.getByLabelText("Merge label " + 0xfffffffe)).toBeChecked();
+    expect(screen.getByLabelText("Retained merge label")).toHaveValue(String(0xfffffffe));
+  });
+
   it("merges only explicit labels and retains a target from that selection", async () => {
     const execute = vi.fn((operation: string) =>
       operation === "correction_info"
@@ -169,8 +338,14 @@ describe("ResearchCorrectionPanel", () => {
     );
     render(<ResearchCorrectionPanel {...props(bridge(execute))} />);
     await screen.findByLabelText("Correction tool");
-    expect(screen.getByLabelText("Merge label 1")).toBeChecked();
-    expect(screen.getByLabelText("Merge label 3")).toBeChecked();
+    expect(screen.queryByLabelText("Merge label 1")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Correction tool"), { target: { value: "merge" } });
+    expect(screen.getByLabelText("Merge label 1")).not.toBeChecked();
+    expect(screen.getByLabelText("Merge label 3")).not.toBeChecked();
+    expect(screen.getByText("Merge selected labels")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Merge label 1"));
+    expect(screen.getByText("Merge selected labels")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Merge label 3"));
     fireEvent.change(screen.getByLabelText("Retained merge label"), {
       target: { value: "3" },
     });
@@ -203,6 +378,7 @@ describe("ResearchCorrectionPanel", () => {
     const stable = props(api, [{ u: 4, v: 5 }]);
     const { rerender } = render(<ResearchCorrectionPanel {...stable} />);
     await screen.findByLabelText("Correction tool");
+    fireEvent.change(screen.getByLabelText("Correction label"), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("Correction tool"), {
       target: { value: "split" },
     });
@@ -260,8 +436,8 @@ describe("ResearchCorrectionPanel", () => {
     fireEvent.change(screen.getByLabelText("Correction tool"), {
       target: { value: "roi" },
     });
-    expect(screen.getByLabelText("ROI slab start")).toHaveValue(0);
-    expect(screen.getByLabelText("ROI slab stop")).toHaveValue(1);
+    expect(screen.queryByLabelText("ROI slab start")).toBeNull();
+    expect(screen.queryByLabelText("ROI slab stop")).toBeNull();
     expect(screen.getAllByLabelText(/Measure Raw channel/)).toHaveLength(16);
     fireEvent.click(screen.getByText("Add measured ROI"));
     await waitFor(() =>
@@ -291,12 +467,14 @@ describe("ResearchCorrectionPanel", () => {
     );
     render(<ResearchCorrectionPanel {...props(bridge(execute))} />);
     await screen.findByLabelText("Correction tool");
+    fireEvent.change(screen.getByLabelText("Correction label"), { target: { value: "1" } });
     fireEvent.click(screen.getByText("Delete selected label"));
     await waitFor(() =>
       expect(screen.getByText("Undo revision")).toBeDisabled(),
     );
     expect(screen.getByText("Redo revision")).toBeDisabled();
-    expect(screen.getByText("Merge selected labels")).toBeDisabled();
+    expect(screen.getByLabelText("Correction tool")).toBeDisabled();
+    expect(screen.getByLabelText("Correction label")).toBeDisabled();
     expect(screen.getByLabelText("Correction plane")).toBeDisabled();
     resolve({ result: child });
     await waitFor(() =>
@@ -339,6 +517,7 @@ describe("ResearchCorrectionPanel", () => {
     const setPoints = vi.mocked(stable.setPoints);
     const { rerender } = render(<ResearchCorrectionPanel {...stable} />);
     await screen.findByLabelText("Correction tool");
+    fireEvent.change(screen.getByLabelText("Correction label"), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("Correction tool"), {
       target: { value: "vertex" },
     });
@@ -412,7 +591,7 @@ describe("ResearchCorrectionPanel", () => {
         ])}
       />,
     );
-    await screen.findByText(/ROI measurements only; this result has no labels/);
+    await screen.findByText(/ROI measurements only\. This result has no labels\. 3 drawn points/);
     expect(screen.getByLabelText("Correction tool")).toHaveValue("roi");
     expect(screen.getByRole("option", { name: "Add polygon" })).toBeDisabled();
     expect(screen.getByLabelText("Measure REGISTERED-DERIVED:image")).toBeChecked();
@@ -451,6 +630,7 @@ describe("ResearchCorrectionPanel", () => {
       />,
     );
     await screen.findByLabelText("Correction tool");
+    fireEvent.change(screen.getByLabelText("Correction label"), { target: { value: "1" } });
     fireEvent.click(screen.getByText("Delete selected label"));
     await waitFor(() =>
       expect(execute).toHaveBeenCalledWith(

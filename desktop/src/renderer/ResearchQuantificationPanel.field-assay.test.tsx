@@ -91,6 +91,13 @@ function createApi(executeMock: ResearchDesktopApi["execute"]): ResearchDesktopA
   };
 }
 
+function selectMethod(value: "channels" | "field-assay") {
+  const chooser = screen.queryByRole("combobox", { name: "Measurement method" });
+  if (chooser) fireEvent.change(chooser, { target: { value } });
+  else fireEvent.click(screen.getByRole("button", { name: value === "field-assay" ? "Field assay" : "Edit channel identities" }));
+  expect(screen.getByRole("combobox", { name: "Measurement method" })).toHaveValue(value);
+}
+
 function renderFieldAssayPanel(executeMock: ResearchDesktopApi["execute"], plane = selection) {
   const onPublished = vi.fn().mockResolvedValue(undefined);
   const onPreview = vi.fn();
@@ -118,7 +125,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
         { adopted: true, result: adopted });
       const view = renderFieldAssayPanel(execute, plane);
       await screen.findByText(/original: Channel 1/);
-      fireEvent.click(screen.getByText("Field assay", { exact: true }));
+      selectMethod("field-assay");
       expect(screen.getByLabelText("Field assay readiness")).toHaveTextContent(display);
       expect(screen.getByRole("group", { name: `Regions on ${display}` })).toBeVisible();
       const focus = screen.getByLabelText("Focus region selection");
@@ -168,7 +175,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
       op === "field_assay_preview" ? { preview: true, qc_overlay: "current-qc" } : {});
     renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay", { exact: true }));
+    selectMethod("field-assay");
     const focus = screen.getByLabelText("Focus region selection");
     expect(within(focus).getByRole("option", { name: "ROI: focus, ROI 1, T 1, Z 1" })).toHaveValue(annotations[0].id);
     expect(within(focus).getByRole("option", { name: "ROI: focus, ROI 2, T 1, Z 1" })).toHaveValue(annotations[1].id);
@@ -203,7 +210,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     });
     const view = renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay", { exact: true }));
+    selectMethod("field-assay");
     fireEvent.change(screen.getByLabelText("Count mode"), { target: { value: "override" } });
     fireEvent.change(screen.getByLabelText("Manual count override value"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview field assay" }));
@@ -235,7 +242,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
       });
       const view = renderFieldAssayPanel(execute);
       await screen.findByText(/original: Channel 1/);
-      fireEvent.click(screen.getByText("Field assay"));
+      selectMethod("field-assay");
       await waitFor(() => expect(screen.getByRole("button", { name: "Preview field assay" })).toBeEnabled());
       fireEvent.click(screen.getByRole("button", { name: "Preview field assay" }));
       await waitFor(() => expect(execute).toHaveBeenCalledWith("field_assay_preview", expect.anything()));
@@ -266,19 +273,19 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     });
     const view = renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
     await waitFor(() => expect(screen.getByRole("button", { name: "Preview field assay" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Preview field assay" }));
     await screen.findByText("Assay quantification preview");
     expect(view.onPreview).toHaveBeenCalledExactlyOnceWith(preview.overlay, preview.measurements);
     fireEvent.change(screen.getByLabelText("Reviewer name"), { target: { value: "Dr Reviewer" } });
     expect(screen.getByRole("button", { name: "Approve & save" })).toBeEnabled();
-    fireEvent.click(screen.getByText("Channels", { exact: true }));
+    selectMethod("channels");
     fireEvent.change(screen.getByLabelText("Channel 2 marker"), { target: { value: "corrected receptor identity" } });
     expect(screen.getByText("Saved revision 1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save channel identities" }));
     await screen.findByText("Saved revision 2");
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
     expect(screen.getByText("Settings changed. Preview again before saving.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve & save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save exploratory" })).toBeDisabled();
@@ -343,7 +350,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     await screen.findByText(/original: Channel 1/);
     resolveFirstAnnotations(sourceAnnotations);
     await Promise.resolve();
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
 
     expect(screen.getByLabelText("Field assay readiness")).toHaveTextContent("Second source");
     expect(screen.getByLabelText("Field assay readiness")).toHaveAttribute("data-source-sha256", secondSource.sha256);
@@ -363,7 +370,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
     await screen.findByText(/original: Channel 1/);
 
     // Switch to field-assay tab
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
     expect(screen.getByText("Fluorescence per nucleus")).toBeVisible();
     expect(screen.queryByText(/Recorded Dr Tan/)).not.toBeInTheDocument();
 
@@ -387,7 +394,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
 
     renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
 
     const segSelect = screen.getByLabelText("Segmentation method");
     fireEvent.change(segSelect, { target: { value: "otsu" } });
@@ -408,7 +415,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
 
     renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
 
     const countModeSelect = screen.getByLabelText("Count mode");
     fireEvent.change(countModeSelect, { target: { value: "points" } });
@@ -447,7 +454,7 @@ describe("ResearchQuantificationPanel - Field Assay Tab", () => {
 
     const { onPublished } = renderFieldAssayPanel(execute);
     await screen.findByText(/original: Channel 1/);
-    fireEvent.click(screen.getByText("Field assay"));
+    selectMethod("field-assay");
 
     // Preview field assay
     fireEvent.click(screen.getByText("Preview field assay"));

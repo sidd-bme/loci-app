@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { specialistIds } from "./specialists";
 import {
   CELLPOSE_MODEL_REVISION,
   CELLPOSE_SAM_SHA256,
@@ -48,6 +49,7 @@ describe("curated model library catalog", () => {
       "stardist-tapenade-3d",
       "n2v2-sem",
       "spotiflow-fluo-live",
+      ...specialistIds,
     ]);
     for (const entry of MODEL_LIBRARY_ENTRIES) {
       expect(Object.isFrozen(entry)).toBe(true);
@@ -241,6 +243,7 @@ describe("curated model library catalog", () => {
       "mindgrab",
       "stardist-tapenade-3d",
       "spotiflow-fluo-live",
+      ...specialistIds,
     ]);
     expect(externalEntries.map((entry) => entry.id)).toEqual([
       "mesmer-multiplex-tissue",

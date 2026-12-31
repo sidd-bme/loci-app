@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from "react";
+import { zooTitle } from "./model-zoo/labels";
 import { ArrowUpRight, Check, CircleAlert, Clock3 } from "lucide-react";
 import type {
   ResearchAgentApprovalRecord,
   ResearchAgentEventRecord,
   ResearchAgentTargetReference,
+  ResearchJob,
   ResearchSnapshot,
 } from "../shared/research-contracts";
 import "./AgentActivityTimeline.css";
+import { RecordedTime } from "./RecordedTime";
 import { resultTitle } from "./result-title";
 
 export interface AgentActivityNavigation {
@@ -24,14 +27,6 @@ export interface AgentActivityNavigation {
 const EVENT_LIMIT = 12;
 const targetName = (target: ResearchAgentTargetReference) => target.kind.replaceAll("_", " ");
 const readable = (value: string) => value.replaceAll("_", " ");
-
-export function RecordedTime({ value, compact = false }: { value: string; compact?: boolean }): React.JSX.Element {
-  const date = new Date(value);
-  return Number.isFinite(date.getTime())
-    ? <time dateTime={value} title={value}>{date.toLocaleString(undefined, compact
-      ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" } : undefined)}</time>
-    : <span>Time unavailable</span>;
-}
 
 export function agentTargetState(target: ResearchAgentTargetReference, snapshot: ResearchSnapshot,
   currentTargets?: ResearchAgentTargetReference[]): "current" | "stale" | "unavailable" {
@@ -132,19 +127,147 @@ export function AgentTargetLinks({ targets, snapshot, navigation = {}, unavailab
   </ul>;
 }
 
-function operationLabel(operation: string): string {
-  const labels: Record<string, string> = {
-    inspect_source: "source inspection", inspect_result: "result inspection",
-    review_result: "result review", set_source_display: "display update",
-    submit_recipe: "analysis", run_recipe: "analysis", preview_recipe: "analysis preview",
-    workflow_preview: "workflow preview", export_result: "result export",
-    annotation_evaluation_run: "annotation agreement", annotation_evaluation_get: "annotation agreement",
-    annotation_reference_run: "freeze annotation reference", annotation_reference_candidates: "reference annotations",
-    method_run: "reusable method", method_query: "method measurements", method_result: "method result",
-    method_preflight: "method input check", method_list: "method library", method_get: "method package",
-    method_runtime: "method runtime", result: "saved result",
-  };
-  return labels[operation] ?? readable(operation);
+// A tool call can prepare a task before a durable job exists. Only the job
+// itself can say that it is queued, running or stopping.
+const OPERATIONS: Record<string, [title: string, live?: string]> = {
+  catalog: ["available tools", "checking available tools"],
+  analysis_context: ["analysis access", "checking analysis access"],
+  inspect_source: ["source inspection", "checking image details"],
+  source_image: ["source image", "viewing the source image"],
+  source_display: ["display settings", "reading display settings"],
+  set_source_display: ["display update", "updating the display"],
+  study_summary: ["study summary", "reading the study summary"],
+  study_results: ["study results", "checking study results"],
+  result: ["saved result", "reading a saved result"],
+  result_view: ["result image", "viewing a result image"],
+  inspect_result: ["result inspection", "inspecting a result"],
+  describe_result: ["result details", "reading result details"],
+  review_history: ["review history", "checking review history"],
+  review_result: ["result review", "recording a review"],
+  export_result: ["result export", "exporting a result"],
+  export_vision_handoff: ["image handoff", "preparing an image handoff"],
+  action_guide: ["action guide", "reading the action guide"],
+  validate_action: ["action check", "checking an action"],
+  inspect_action: ["study inspection", "inspecting study data"],
+  submit_action: ["job submission", "submitting a job"],
+  job_status: ["job status", "checking job status"],
+  cancel_job: ["job cancellation", "requesting a stop"],
+  recipe_guide: ["recipe guide", "reading the recipe guide"],
+  validate_recipe: ["recipe check", "checking a recipe"],
+  submit_recipe: ["analysis", "submitting an analysis"],
+  run_recipe: ["analysis", "preparing an analysis"],
+  preview_recipe: ["analysis preview", "previewing an analysis"],
+  task_preview_get: ["saved preview", "reading a preview"],
+  find_models: ["model search", "searching for models"],
+  model_list: ["available models", "checking available models"],
+  cellpose_model_status: ["Cellpose availability", "checking Cellpose availability"],
+  tissue_model_profiles: ["tissue models", "checking tissue models"],
+  tissue_model_status: ["tissue model availability", "checking a tissue model"],
+  request_model_setup: ["model setup", "requesting model setup"],
+  agent_task_read: ["task details", "reading task details"],
+  agent_task_write: ["task update", "updating a task"],
+  publish_plan: ["agent plan", "sharing a plan"],
+  publish_assessment: ["agent assessment", "sharing an assessment"],
+  resume: ["plan resumption", "resuming a plan"],
+  propose_training: ["training proposal", "proposing training"],
+  volume_view: ["3D view", "checking the 3D view"],
+  volume_view_image: ["3D image", "viewing a 3D image"],
+  set_volume_view: ["3D view update", "updating the 3D view"],
+  volume_view_request_status: ["3D view request", "checking a 3D view request"],
+  cancel_volume_view_request: ["3D view cancellation", "cancelling a 3D view request"],
+  remote_submit: ["submit remote job", "submitting a remote job"],
+  remote_status: ["check remote job", "checking a remote job"],
+  remote_cancel: ["cancel remote job", "requesting a remote stop"],
+  remote_retrieve: ["retrieve remote output", "retrieving remote output"],
+  remote_attach: ["attach remote result", "attaching a remote result"],
+  workflow_graph_inspect: ["workflow inspection", "checking a workflow"],
+  workflow_graph_control: ["workflow update", "updating a workflow"],
+  workflow_graph_validate: ["workflow check", "checking a workflow"],
+  workflow_graph_get: ["workflow details", "reading a workflow"],
+  workflow_graph_list: ["saved workflows", "checking saved workflows"],
+  workflow_graph_preflight: ["workflow input check", "checking workflow inputs"],
+  workflow_graph_status: ["workflow status", "checking workflow status"],
+  workflow_graph_save: ["workflow", "saving a workflow"],
+  workflow_graph_save_from_run: ["workflow", "saving a workflow"],
+  workflow_graph_start: ["workflow start", "starting a workflow"],
+  workflow_graph_advance: ["workflow step", "advancing a workflow"],
+  workflow_graph_cancel: ["workflow cancellation", "requesting a workflow stop"],
+  workflow_graph_continuation: ["workflow continuation", "checking the next step"],
+  workflow_graph_continue: ["workflow continuation", "continuing a workflow"],
+  workflow_graph_prepared_previews: ["workflow previews", "checking workflow previews"],
+  workflow_list: ["saved workflows", "checking saved workflows"],
+  workflow_get: ["workflow details", "reading a workflow"],
+  workflow_preflight: ["workflow input check", "checking workflow inputs"],
+  workflow_status: ["workflow status", "checking workflow status"],
+  workflow_preview: ["workflow preview"], workflow_run: ["workflow"],
+  exploration_list: ["parameter comparisons", "checking saved comparisons"],
+  exploration_get: ["parameter comparison", "reading a comparison"],
+  annotation_evaluation_run: ["annotation agreement"],
+  annotation_evaluation_get: ["annotation agreement", "reading annotation agreement"],
+  annotation_reference_run: ["freeze annotation reference", "preparing a reference"],
+  annotation_reference_candidates: ["reference annotations", "checking reference annotations"],
+  method_run: ["reusable method"], method_query: ["method measurements", "reading measurements"],
+  method_result: ["method result", "reading a method result"],
+  method_preflight: ["method input check", "checking method inputs"],
+  method_list: ["method library", "checking available methods"],
+  method_get: ["method package", "reading method details"],
+  method_runtime: ["method runtime", "checking the method runtime"],
+  correction_info: ["label details", "checking labels"],
+  spotiflow_object_counts: ["Spotiflow counts", "reading spot counts"],
+  organoidtracker_links: ["OrganoidTracker links", "checking track links"],
+  tracking_result: ["tracking result", "reading tracks"],
+  population_locate: ["object location", "locating an object"],
+  population_query: ["population measurements", "reading population measurements"],
+  population_gate_evaluate: ["population gate", "checking a population gate"],
+  population_group_list: ["saved groups", "checking saved groups"],
+  population_group_get: ["group membership", "checking group membership"],
+  large_components_preflight: ["segmentation check", "checking segmentation inputs"],
+  large_result_view: ["result region", "viewing a result region"],
+  large_result_pick: ["object details", "reading object details"],
+  large_result_locate: ["object location", "locating an object"],
+  experiment_observations_get: ["saved Cells table", "reading the Cells table"],
+  boundary_counts_get: ["field counts", "reading field counts"],
+  instrument_comparison_get: ["instrument readings", "checking instrument readings"],
+  plate_assay_get: ["plate assay results", "reading plate assay results"],
+  intensity_catalog: ["intensity measurements", "checking intensity measurements"],
+  intensity_preview: ["intensity preview", "previewing intensities"],
+  intensity_get: ["intensity comparison", "reading an intensity comparison"],
+  intensity_list: ["intensity comparisons", "checking intensity comparisons"],
+  wound_closure_preview: ["wound closure preview", "previewing wound closure"],
+  wound_closure_get: ["wound closure report", "reading a wound closure report"],
+  wound_closure_list: ["wound closure reports", "checking wound closure reports"],
+  wound_closure_query: ["wound closure measurements", "reading wound measurements"],
+  spatial_density_preview: ["spatial density preview", "previewing spatial density"],
+  spatial_density_get: ["spatial density report", "reading a density report"],
+  spatial_density_list: ["spatial density reports", "checking density reports"],
+  spatial_density_query: ["spatial density measurements", "reading density measurements"],
+  cell_painting_profile: ["Cell Painting profiles", "comparing cell profiles"],
+  nimbus_score: ["marker scores", "scoring a marker"],
+  specialist_predict: ["image prediction"], trackastra_compare: ["track comparison", "comparing tracks"],
+  microsam_prompts: ["saved µSAM boxes", "reading saved µSAM boxes"],
+  microsam_segment: ["µSAM mask"], microsam_preview: ["µSAM preview"],
+  plantseg_segment: ["PlantSeg cells"], livecell_segment: ["LIVECell segmentation"],
+  stardist2d_segment: ["StarDist nuclei"], instanseg_segment: ["InstanSeg nuclei and cells"],
+  tapenade_segment: ["Tapenade nuclei"], embryo_boundary_predict: ["embryo boundaries"],
+  care_planaria_restore: ["CARE restoration"], spotiflow_preview: ["spot candidates"],
+  organoid_positions_preview: ["organoid positions"], spotiflow3d_run: ["spots in a volume"],
+  dynacell_preview: ["DynaCell preview"], mindgrab_preview: ["MindGrab preview"],
+  classical_run: ["adaptive segmentation"], cellpose_preview: ["Cellpose preview"],
+  cellpose_adopt: ["Cellpose result"], model_run: ["model result"], model_preview: ["model preview"],
+  tissue_model_run: ["tissue analysis"], tissue_model_preview: ["tissue preview"],
+  exploration_preview: ["analysis preview"], exploration_compare: ["preview comparison"], exploration_run: ["analysis"],
+  perinuclear_run: ["perinuclear measurements"], spatial_distance_run: ["distance measurements"],
+  morphometrics_run: ["shape measurements"], spatial_density_save: ["spatial density report"],
+  wound_closure_save: ["wound closure report"], correct_result: ["result corrections"], roi_add: ["new region", "adding a region"],
+  puncta_run: ["puncta detection"], associate_results: ["object association"], colocalisation_run: ["colocalisation"],
+  track_results: ["object tracking"], correct_tracks: ["track corrections"],
+  large_components_run: ["threshold segmentation"], large_result_delete: ["object deletion"],
+};
+
+export function operationLabel(operation: string | null, form: "title" | "live" = "title"): string | undefined {
+  if (!operation || !Object.hasOwn(OPERATIONS, operation)) return;
+  const [title, live] = OPERATIONS[operation];
+  return form === "live" ? live ?? `preparing ${title}` : title;
 }
 
 const EVENT_STATES: Record<string, string> = {
@@ -169,6 +292,63 @@ const EVENT_STATES: Record<string, string> = {
 };
 
 const JOB_OUTCOMES = { succeeded: "Completed", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
+
+function eventModelTitle(event: ResearchAgentEventRecord, snapshot: ResearchSnapshot) {
+  const targets = event.targets?.filter(item => item.kind === "job");
+  if (targets?.length !== 1) return;
+  const [target] = targets;
+  if (!target.id || agentTargetState(target, snapshot) !== "current") return;
+  const jobs = snapshot.jobs.filter(item => item.id === target.id);
+  if (jobs.length !== 1 || jobs[0].operation !== event.operation) return;
+  const [job] = jobs;
+  if (job.owner && (!event.session_id || job.owner.session_id !== event.session_id ||
+      job.owner.policy_sha256 !== event.policy_sha256)) return;
+  // agentTargetState checks any recorded request hash. The engine also records
+  // ID-only job targets for submissions and durable outcomes by this owner.
+  if (target.sha256 === undefined) {
+    if (!job.owner || !event.policy_sha256 || event.actor !== "agent") return;
+    const outcome = jobOutcome(event);
+    if (event.kind !== "operation_submitted" &&
+        (!outcome || !job.id.startsWith(outcome.prefix) || job.state !== outcome.state)) return;
+  } else if (!target.sha256) return;
+  return jobModelTitle(job, snapshot);
+}
+
+function jobModelTitle(job: ResearchJob, snapshot: ResearchSnapshot) {
+  const body = job.request.task_request;
+  if (!body || typeof body !== "object") return;
+  const model = "model_id" in body ? body.model_id : undefined;
+  const models = snapshot.operations[job.operation]?.agent_models;
+  if (!models?.length) return;
+  const id = model === undefined && job.operation !== "specialist_predict" && models.length === 1 ? models[0].id : model;
+  return models.some(m => m.id === id) ? zooTitle(id) : undefined;
+}
+
+/** An idle MCP connection can still own a running analysis between tool calls.
+ * Session IDs alone are insufficient: the durable owner and live grant must agree. */
+export function activeAgentJobLabel(snapshot: ResearchSnapshot): string | null {
+  const state = snapshot.agent_sessions;
+  if (!state || (state.status !== "connected_idle" && state.status !== "executing") ||
+      state.pending_approval_count > 0 || state.approvals.some(item => item.state === "pending")) return null;
+  const live = state.sessions.filter(session =>
+    session.project_id === snapshot.project.project_id &&
+    (session.state === "connected_idle" || session.state === "executing") &&
+    state.policies.some(policy => policy.policy_sha256 === session.policy_sha256 &&
+      policy.project_id === session.project_id && !policy.revoked && !policy.paused));
+  if (!live.length) return null;
+  const active = snapshot.jobs.filter(job => (job.state === "running" || job.state === "queued") &&
+    live.some(session => job.owner?.session_id === session.session_id &&
+      job.owner.policy_sha256 === session.policy_sha256 && session.owned_job_ids.includes(job.id)));
+  if (!active.length) return null;
+  if (active.length > 1) return `${active.length} active agent jobs`;
+  const job = active[0];
+  const title = jobModelTitle(job, snapshot) ?? operationLabel(job.operation) ?? "a job";
+  if (job.cancel_requested) return `Stopping ${title}`;
+  if (job.state === "queued") return `Agent queued ${title}`;
+  const percent = Math.floor(job.progress * 100);
+  const progress = percent > 0 && percent < 100 ? `, ${percent}%` : "";
+  return `Agent running ${title}${progress}`;
+}
 
 function jobOutcome(event: ResearchAgentEventRecord) {
   if (event.kind !== "operation_completed" && event.kind !== "operation_failed") return null;
@@ -209,6 +389,60 @@ function targetContext(targets: ResearchAgentTargetReference[] | undefined, snap
     .filter(Boolean).join(", ") || null;
 }
 
+const remoteEffects: Record<string, string> = {
+  remote_submit: "Submits the staged task to the scheduler. A retry uses the same job.",
+  remote_cancel: "Requests cancellation. Check Jobs for the scheduler’s confirmation.",
+  remote_retrieve: "Downloads and verifies the output. Attachment is a separate decision.",
+  remote_attach: "Adds the verified result to this study as unreviewed.",
+};
+
+function RemoteScope({ approval }: { approval: ResearchAgentApprovalRecord }) {
+  const scope = approval.parameters_summary.remote;
+  if (!scope || typeof scope !== "object") return null;
+  const { alias, scheduler, queue, resources, measurement_channels: channels,
+    processing_steps: steps, gates } = scope as Record<string, unknown>;
+  if (typeof alias !== "string" || typeof scheduler !== "string" ||
+      !resources || typeof resources !== "object") return null;
+  const { cpus, memory_mb: ram, wall_minutes: minutes } = resources as Record<string, unknown>;
+  return <dl className="agent-approval-meta">
+    <dt>Target</dt><dd>{alias} ({scheduler.toUpperCase()}{typeof queue === "string" && queue ? `, queue ${queue}` : ""})</dd>
+    {typeof cpus === "number" && typeof ram === "number" && typeof minutes === "number" &&
+      <><dt>Reservation</dt><dd>{cpus} CPU{cpus === 1 ? "" : "s"}, {ram} MiB for {minutes} min</dd></>}
+    {Array.isArray(channels) && channels.length > 0 && channels.every(Number.isInteger) &&
+      <><dt>Measure</dt><dd>{channels.map(c => "C " + c).join(", ")}</dd></>}
+    {typeof steps === "number" && steps > 0 && <><dt>Processing steps</dt><dd>{steps}</dd></>}
+    {typeof gates === "number" && gates > 0 && <><dt>Gates</dt><dd>{gates}</dd></>}
+  </dl>;
+}
+
+function RecipeScope({ approval, snapshot }: { approval: ResearchAgentApprovalRecord; snapshot: ResearchSnapshot }) {
+  const region = approval.targets?.find(target => target.kind === "source" &&
+    target.id === approval.source_id && target.sha256 === approval.source_sha256)?.selection;
+  const source = snapshot.sources.find(item => item.id === approval.source_id && item.sha256 === approval.source_sha256);
+  if (!region || !source) return null;
+  const { width, height, x, y, t, c, z, z_stop, level } = region;
+  const unit = source.metadata.geometry?.unit || source.metadata.physical_calibration?.unit?.trim() || "pixel";
+  const raw = approval.parameters_summary.segmentation;
+  const settings = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+  const method = settings.method === "components" ? "Connected components"
+    : settings.method === "watershed" ? "Watershed" : settings.method === "transmitted_light" ? "Transmitted light" : null;
+  return <dl className="agent-approval-meta">
+    <dt>Region</dt><dd>{width} × {height} px at x {x}, y {y}, level {level}</dd>
+    <dt>Indices</dt><dd>C {c}, Z {z}{z_stop !== undefined && ` to ${z_stop} (exclusive)`}, T {t}</dd>
+    {method && <><dt>Method</dt><dd>{method}</dd></>}
+    {typeof settings.threshold === "number" && Number.isFinite(settings.threshold) &&
+      <><dt>Threshold</dt><dd>{settings.threshold}</dd></>}
+    {settings.threshold === "otsu" && <><dt>Threshold</dt><dd>Otsu</dd></>}
+    {(settings.method === "components" || settings.method === "watershed") &&
+      (settings.polarity === "bright" || settings.polarity === "dark") &&
+      <><dt>Foreground</dt><dd>{settings.polarity === "bright" ? "Above threshold" : "Below threshold"}</dd></>}
+    {typeof settings.exclude_border === "boolean" &&
+      <><dt>Border objects</dt><dd>{settings.exclude_border ? "Exclude" : "Keep"}</dd></>}
+    {typeof settings.min_size === "number" && Number.isFinite(settings.min_size) && settings.min_size >= 0 &&
+      <><dt>{z_stop === undefined ? "Min. area" : "Min. volume"}</dt><dd>{settings.min_size} {unit}{z_stop === undefined ? "²" : "³"}</dd></>}
+  </dl>;
+}
+
 export function AgentApprovalDetails({ approval, snapshot, navigation, unavailable, decisionControls }: {
   approval: ResearchAgentApprovalRecord;
   snapshot: ResearchSnapshot;
@@ -225,7 +459,9 @@ export function AgentApprovalDetails({ approval, snapshot, navigation, unavailab
       ...(approval.source_id ? { source_id: approval.source_id } : {}),
       ...(approval.source_sha256 ? { source_sha256: approval.source_sha256 } : {}) }] : []),
   ];
-  const effect = approval.operation === "review_result"
+  const remote = Object.hasOwn(remoteEffects, approval.operation);
+  const effect = remote ? remoteEffects[approval.operation] : approval.operation === "submit_recipe" ? "Runs the recipe and saves its result in this study."
+    : approval.operation === "review_result"
     ? "Records an agent review decision for the recorded result revision."
     : approval.operation === "set_source_display"
       ? "Changes saved display settings at the recorded display revision."
@@ -236,6 +472,8 @@ export function AgentApprovalDetails({ approval, snapshot, navigation, unavailab
           : "Runs the recorded operation with the request parameters below.";
   return <div className="agent-approval-inspection">
     {approval.state === "pending" && <>
+      {remote && <RemoteScope approval={approval} />}
+      {(remote || approval.operation === "submit_recipe") && <RecipeScope approval={approval} snapshot={snapshot} />}
       <p className="agent-approval-consequence">{effect} Approve once authorizes this exact request, subject to scope and revision checks.</p>
       <p className="agent-approval-expiry"><Clock3 size={14} aria-hidden="true" /> Expires <RecordedTime value={approval.expires_at} /></p>
     </>}
@@ -257,6 +495,8 @@ export function AgentApprovalDetails({ approval, snapshot, navigation, unavailab
       <details>
         <summary>Request identity and parameters</summary>
         <dl className="agent-approval-meta">
+          {approval.operation === "submit_recipe" && approval.summary.startsWith("submit_recipe on ") &&
+            <><dt>Request</dt><dd>{approval.summary}</dd></>}
           <dt>Request ID</dt><dd><code>{approval.id}</code></dd>
           <dt>Request SHA-256</dt><dd><code>{approval.request_hash}</code></dd>
           <dt>Policy SHA-256</dt><dd><code>{approval.policy_sha256}</code></dd>
@@ -297,7 +537,9 @@ export function AgentActivityTimeline({ events, approvals, snapshot, navigation,
           ? snapshot.jobs.find((job) => job.id === primary.id) : undefined;
         const outcome = jobOutcome(event);
         const status = outcome ? JOB_OUTCOMES[outcome.state] : EVENT_STATES[event.kind];
-        const title = status && event.operation ? operationLabel(event.operation).replace(/^./, (letter) => letter.toUpperCase()) : status ?? event.summary;
+        const model = unavailable ? undefined : eventModelTitle(event, snapshot);
+        const title = model ?? (status && event.operation
+          ? (operationLabel(event.operation) ?? "agent action").replace(/^./, letter => letter.toUpperCase()) : status ?? event.summary);
         const tone = event.kind === "operation_failed" || outcome?.state === "interrupted" ? "danger"
           : event.kind === "operation_blocked" || event.kind === "approval_requested" || outcome?.state === "cancelled" ? "warning"
           : outcome?.state === "succeeded" ? "connected" : "neutral";
@@ -311,7 +553,6 @@ export function AgentActivityTimeline({ events, approvals, snapshot, navigation,
               {status && title !== status && <span className={`agent-session-badge tone-${tone}`}>{status}</span>}
             </div>
             <div className="agent-activity-meta">
-              {event.operation && <code>{event.operation}</code>}
               <RecordedTime value={event.timestamp} compact />
             </div>
             {context && <p className="agent-activity-context">{context}</p>}
@@ -320,6 +561,7 @@ export function AgentActivityTimeline({ events, approvals, snapshot, navigation,
               <summary>Recorded activity</summary>
               {title !== event.summary && <p className="agent-activity-note">{event.summary}</p>}
               <dl className="agent-approval-meta">
+                {event.operation && <><dt>Operation</dt><dd><code>{event.operation}</code></dd></>}
                 <dt>Actor</dt><dd>{event.actor}</dd>
                 <dt>Event</dt><dd>{readable(event.kind)}</dd>
                 <dt>Recorded</dt><dd><RecordedTime value={event.timestamp} /></dd>

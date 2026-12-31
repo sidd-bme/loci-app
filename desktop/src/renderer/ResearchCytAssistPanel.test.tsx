@@ -7,6 +7,8 @@ import type {
 } from "../shared/cytassist";
 import type { ResearchDesktopApi, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
 import { ResearchCytAssistPanel } from "./ResearchCytAssistPanel";
+import { panelIssue } from "./workbench-discovery";
+import { CytAssistCountReview, compareMembership } from "./CytAssistCountReview";
 import type { ViewportSpotOverlay } from "./cytassist-overlay";
 
 vi.mock("./ImageViewport", () => ({
@@ -626,6 +628,10 @@ describe("registered section split view", () => {
     expect(second.querySelector("[data-test-source]")).toHaveAttribute("data-test-source", source2.id);
     fireEvent.click(within(first).getByRole("button", { name: "Click landmark" }));
     fireEvent.click(within(second).getByRole("button", { name: "Click landmark" }));
+    const firstSpot = within(first).getByRole("status", { name: "Spot in A1" });
+    const secondSpot = within(second).getByRole("status", { name: "Spot in D1" });
+    expect(firstSpot).toHaveTextContent("50 UMI");
+    expect(secondSpot).toHaveTextContent("120 UMI");
     expect(first.querySelector("[data-spot-barcode]")).toHaveAttribute("data-spot-umi", "50");
     expect(second.querySelector("[data-spot-barcode]")).toHaveAttribute("data-spot-umi", "120");
     fireEvent.change(within(dialog).getByLabelText("Comparison color transform"), { target: { value: "per_10000" } });
@@ -636,6 +642,10 @@ describe("registered section split view", () => {
     const empty = within(first).getByRole("textbox", { name: "Spot barcode for A1" });
     fireEvent.change(empty, { target: { value: "ZERO-BC-1" } });
     fireEvent.submit(empty.closest("form")!);
+    expect(empty).toHaveValue("");
+    expect(firstSpot).toHaveTextContent("ZERO-BC-1");
+    expect(firstSpot).toHaveTextContent("0 UMI");
+    expect(secondSpot).toHaveTextContent("120 UMI");
     expect(within(first).getByText("Undefined (zero spot library)")).toBeVisible();
     const field = within(second).getByRole("textbox", { name: "Spot barcode for D1" });
     for (const [barcode, state, umi] of [["ZERO-BC-1", "measured", "0"],
@@ -643,6 +653,8 @@ describe("registered section split view", () => {
       fireEvent.change(field, { target: { value: barcode } });
       fireEvent.submit(field.closest("form")!);
       const readout = second.querySelector("[data-spot-barcode]");
+      expect(field).toHaveValue(state === "missing_observation" ? barcode : "");
+      expect(secondSpot).toHaveTextContent(barcode);
       expect(readout).toHaveAttribute("data-spot-state", state);
       if (umi === null) expect(readout).not.toHaveAttribute("data-spot-umi");
       else expect(readout).toHaveAttribute("data-spot-umi", umi);
@@ -680,7 +692,7 @@ describe("registered section split view", () => {
     const second = within(dialog).getByRole("figure", { name: "D1" });
     await waitFor(() => expect(second.querySelector("[data-test-overlay]")).not.toBeNull());
     const search = dialog.querySelector("input[type=search]")!;
-    fireEvent.click(within(dialog).getByText("Change feature or comparison section"));
+    fireEvent.click(within(dialog).getByText("Feature and section"));
     fireEvent.change(search, { target: { value: "MISSING-GENE" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Load ID" }));
     expect(dialog.querySelectorAll("[data-test-overlay]")).toHaveLength(0);
@@ -713,7 +725,7 @@ describe("registered section split view", () => {
     const dialog = await screen.findByRole("dialog");
     const previousRequest = getCytAssistGene.mock.calls.find(([request]) => request.id === section2.id);
     expect(previousRequest?.[1]?.lane).toBe("comparison");
-    fireEvent.click(within(dialog).getByText("Change feature or comparison section"));
+    fireEvent.click(within(dialog).getByText("Feature and section"));
     fireEvent.change(within(dialog).getByLabelText("Section in comparison pane"), { target: { value: section3.id } });
     const offline = within(dialog).getByRole("figure", { name: section3.section_id });
     expect(offline).toHaveTextContent("Exact H&E image unavailable");
@@ -723,6 +735,96 @@ describe("registered section split view", () => {
     expect(offline).not.toHaveAttribute("data-total-umi");
     expect(offline).toHaveAttribute("data-source-sha", section3.source_sha256);
     expect(within(dialog).queryByRole("figure", { name: "D1" })).not.toBeInTheDocument();
+  });
+});
+
+describe("linked molecular navigation", () => {
+  const section = { ...section1, input_sha256: { histology: source1.sha256, matrix: "b".repeat(64),
+    positions: "c".repeat(64), scalefactors: "d".repeat(64) } };
+  const location = { projectId: "study-1", section, feature: "ENSMUSG00000070570", barcode: "SHARED-BC-1" };
+  const props = () => ({ snapshot, studyScope: "study-1", busy: false, clickedSpot: null, active: true,
+    onActivateSource: vi.fn(), onOverlayChange: vi.fn(), source: source1, location });
+
+  it("invalidates pending hits when a researcher changes the image in Sources", async () => {
+    let finish!: (rows: { feature_id: string; symbol: string }[]) => void;
+    const pending = new Promise<{ feature_id: string; symbol: string }[]>(resolve => { finish = resolve; });
+    const api = makeApi({ searchCytAssistFeatures: vi.fn(() => pending) });
+    const panel = { ...props(), location: undefined, api };
+    const view = render(<ResearchCytAssistPanel {...panel} />);
+    const input = await screen.findByLabelText("Search gene by feature ID or symbol");
+    fireEvent.change(input, { target: { value: "Gene" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(api.searchCytAssistFeatures).toHaveBeenCalledOnce();
+    view.rerender(<ResearchCytAssistPanel {...panel} source={source2} />);
+    await act(async () => { finish([{ feature_id: "old", symbol: "Gene" }]); });
+    view.rerender(<ResearchCytAssistPanel {...panel} />);
+    expect(input).toHaveValue("Gene");
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("option", { name: /Gene.*old/ })).toBeNull();
+  });
+
+  it("drops the old highlighted gene on navigation and ignores late hits after typing", async () => {
+    const hit = { feature_id: "ENSMUSG00000099999", symbol: "Other" };
+    let finish!: (rows: typeof hit[]) => void;
+    const pending = new Promise<typeof hit[]>(resolve => { finish = resolve; });
+    const search = vi.fn().mockResolvedValueOnce([hit]).mockReturnValueOnce(pending).mockResolvedValue([]);
+    const api = makeApi({ listCytAssistSections: vi.fn(async () => [section]), searchCytAssistFeatures: search });
+    const panel = { ...props(), api };
+    const view = render(<ResearchCytAssistPanel {...panel} />);
+    await waitFor(() => expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "50"));
+    const input = screen.getByLabelText("Search gene by feature ID or symbol");
+    fireEvent.change(input, { target: { value: "Other" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByRole("option", { name: /Other/ });
+    view.rerender(<ResearchCytAssistPanel {...panel} location={{ ...location, barcode: "ZERO-BC-1" }} />);
+    await waitFor(() => expect(input).toHaveValue(location.feature));
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ query: location.feature }));
+    fireEvent.change(input, { target: { value: "Gad1" } });
+    await act(async () => { finish([hit]); });
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    expect(screen.queryByRole("option", { name: /Other/ })).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ query: "Gad1" })));
+    expect(api.getCytAssistGene).not.toHaveBeenCalledWith(expect.objectContaining({ feature_id: hit.feature_id }));
+  });
+
+  it("re-inspects another barcode on the same gene even when the saved view is offline", async () => {
+    const api = makeApi({ listCytAssistSections: vi.fn(async () => [section]),
+      getCytAssistView: vi.fn().mockRejectedValue(new Error("Saved view unavailable")) });
+    const panel = { ...props(), api };
+    const view = render(<ResearchCytAssistPanel {...panel} />);
+    await waitFor(() => expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "50"));
+    view.rerender(<ResearchCytAssistPanel {...panel} location={{ ...location, barcode: "ZERO-BC-1" }} />);
+    await waitFor(() => expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "0"));
+    expect(api.lookupCytAssistSpot).toHaveBeenCalledTimes(2);
+    expect(panel.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      selectedBarcode: "ZERO-BC-1", revealSelection: expect.objectContaining({ barcode: "ZERO-BC-1" }),
+    }));
+  });
+
+  it("honors the requested section when two sections use the same image", async () => {
+    const sibling = { ...section, id: "sibling", section_id: "sibling" };
+    const api = makeApi({ listCytAssistSections: vi.fn(async () => [sibling, section, section2]) });
+    const panel = { ...props(), api };
+    const view = render(<ResearchCytAssistPanel {...panel} source={source2} />);
+    await waitFor(() => expect(panel.onActivateSource).toHaveBeenCalledWith(source1.id));
+    view.rerender(<ResearchCytAssistPanel {...panel} />);
+    await waitFor(() => expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "50"));
+    expect(screen.getByLabelText("CytAssist active section")).toHaveValue(section.id);
+  });
+
+  it("refuses a changed matrix or a new edit before switching images", async () => {
+    const api = makeApi({ listCytAssistSections: vi.fn(async () => [section]) });
+    const panel = { ...props(), api };
+    const view = render(<ResearchCytAssistPanel {...panel} location={{ ...location,
+      section: { ...section, input_sha256: { ...section.input_sha256, matrix: "f".repeat(64) } } }} />);
+    expect(await screen.findByText(/linked section changed/)).toBeVisible();
+    view.rerender(<ResearchCytAssistPanel {...panel} canReveal={false} />);
+    expect(await screen.findByText(/Finish the current edit/)).toBeVisible();
+    expect(panel.onActivateSource).not.toHaveBeenCalled();
+    expect(api.lookupCytAssistSpot).not.toHaveBeenCalled();
   });
 });
 
@@ -832,6 +934,41 @@ describe("saved spatial views", () => {
     expect(panel.onOverlayChange).toHaveBeenLastCalledWith(null);
   });
 
+  it("shows the range in use when the peer lacks a feature and requires a section choice before saving", async () => {
+    let resolvePeer!: (value: CytAssistGenePage) => void;
+    const pending = new Promise<CytAssistGenePage>(resolve => { resolvePeer = resolve; });
+    const saveCytAssistView = vi.fn().mockRejectedValue(new Error("Test stopped at save"));
+    const api = makeApi({
+      getCytAssistView: vi.fn().mockResolvedValue({ revision: 0, view: null }),
+      saveCytAssistView,
+      getCytAssistGene: vi.fn(async ({ id, feature_id }) => id === section2.id && feature_id === "Single"
+        ? pending : makeGenePage(id, feature_id, feature_id, id === section1.id ? 50 : 120)),
+    });
+    renderSpatialView(api);
+    await screen.findByLabelText("CytAssist active section");
+    loadFeature("Pair");
+    await waitFor(() => expect(screen.getByRole("option", { name: /Shared max across/ })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Spot color scale scope"), { target: { value: "shared" } });
+    expect(screen.getByText(/Shared descriptive max .*0–120/)).toBeVisible();
+    loadFeature("Single");
+    await screen.findByText(/while the comparison loads/);
+    const scope = screen.getByLabelText("Spot color scale scope");
+    expect(scope).toHaveValue("section");
+    expect(screen.getByText(/Section A1 max: 0–50/)).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save spatial view" });
+    expect(save).toBeDisabled();
+    await act(async () => resolvePeer({ state: "missing_feature", feature_id: "Single", symbol: null,
+      rows: [], total: 0, next_offset: null, summary: null }));
+    expect(scope).toHaveValue("section");
+    expect(screen.getByText(/This feature is missing from D1/)).toBeVisible();
+    expect(screen.getByRole("option", { name: /Shared max across/ })).toBeDisabled();
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Keep this section/ }));
+    expect(save).toBeEnabled();
+    expect(saveCytAssistView).not.toHaveBeenCalled();
+    expect(screen.queryByText(/This feature is missing from D1/)).toBeNull();
+  });
+
   it("saves only by explicit click and keeps edits through a revision conflict and a delayed save", async () => {
     let rejectSave!: (error: Error) => void;
     let resolveSave!: (value: CytAssistViewDocument) => void;
@@ -876,7 +1013,7 @@ describe("saved spatial views", () => {
   });
 });
 
-it("ignores a pending region after the frame changes and clears counts on annotation reload", async () => {
+function regionFixture() {
   const feature = "ENSMUSG00000070570";
   const annotation = {
     annotation_id: "9".repeat(32),
@@ -891,7 +1028,6 @@ it("ignores a pending region after the frame changes and clears counts on annota
   const region: import("../shared/cytassist-region").CytAssistRegionDescriptor = {
     ...annotation, points: [...annotation.points],
   };
-  const evaluation = { promise: null as Promise<import("../shared/cytassist-region").CytAssistRegionEvaluation> | null };
   const data: import("../shared/cytassist-region").CytAssistRegionEvaluation = {
     id: section1.id, library_id: section1.library_id, section_id: section1.section_id,
     sample_id: section1.sample_id, source_id: source1.id, source_sha256: source1.sha256,
@@ -906,6 +1042,55 @@ it("ignores a pending region after the frame changes and clears counts on annota
       array_row: 0, array_col: 0, in_tissue: true, in_region: true, on_boundary: false,
       umi: 50, state: "measured", selection_state: "selected_measured" }],
   };
+  return { data, region, feature };
+}
+
+it("identifies the required registered PNG before an image is open", () => {
+  expect(panelIssue("Spatial expression", false, false, 1)).toContain("tissue_hires_image.png");
+  expect(panelIssue("Spatial expression", true, false, 1)).toBeNull();
+});
+
+it.each([1, 2])("selects only the returned drawing at its exact revision (%s)", async revision => {
+  const { data, region, feature } = regionFixture();
+  const api = makeApi({
+    listCytAssistRegions: vi.fn(async () => ({
+      id: section1.id, source_id: source1.id, source_sha256: source1.sha256,
+      coordinate_space: "level0-pixel-edges" as const, annotation_revision: 1,
+      regions: [region], saved_counts: [],
+    })),
+    getCytAssistRegion: vi.fn(async () => data),
+    exportCytAssistRegion: vi.fn(async () => null),
+  });
+  render(<ResearchCytAssistPanel api={api} snapshot={snapshot} studyScope="study-1" busy={false}
+    source={source1} clickedSpot={null} active onActivateSource={vi.fn()} onOverlayChange={vi.fn()}
+    drawnRegion={{ id: region.annotation_id, revision }} />);
+  await screen.findByRole("option", { name: "Tissue corner, rectangle" });
+  const select = screen.getByLabelText("CytAssist tissue region");
+  expect(select).toHaveValue(revision === 1 ? region.annotation_id : "");
+  if (revision === 1) {
+    loadFeature(feature);
+    await screen.findByText("Region raw UMI sum");
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reload regions" }));
+    await screen.findByRole("option", { name: "Tissue corner, rectangle" });
+    expect(select).toHaveValue("");
+  }
+});
+
+it("finds a spot swap even with equal totals and rejects changes in the underlying measurement", () => {
+  const { data } = regionFixture();
+  const replacement = { ...data.rows[0], barcode: "ANOTHER-1", x: 99, fullres_col: 1200 };
+  expect(compareMembership(data, { ...data, rows: [replacement] })).toEqual({
+    entered: [replacement], left: data.rows, retained: [],
+  });
+  expect(compareMembership(data, { ...data, feature_id: "another-feature" })).toBeNull();
+  expect(compareMembership(data, { ...data, source_sha256: "b".repeat(64) })).toBeNull();
+  expect(compareMembership(data, { ...data, rows: [{ ...data.rows[0], umi: 51 }] })).toBeNull();
+});
+
+it("ignores a pending region after the frame changes and clears counts on annotation reload", async () => {
+  const { data, region, feature } = regionFixture();
+  const evaluation = { promise: null as Promise<import("../shared/cytassist-region").CytAssistRegionEvaluation> | null };
   const list = vi.fn(async () => ({
     id: section1.id, source_id: source1.id, source_sha256: source1.sha256,
     coordinate_space: "level0-pixel-edges" as const, annotation_revision: 1, regions: [region],
@@ -950,4 +1135,115 @@ it("ignores a pending region after the frame changes and clears counts on annota
   expect(await screen.findByText("Source annotations changed. Choose a current region to evaluate it again.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Export region counts" })).toBeNull();
   expect(view.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({ regionAnnotationId: null }));
+});
+
+it.each([
+  { off: true, reverse: false }, { off: false, reverse: false },
+  { off: true, reverse: true }, { off: false, reverse: true },
+])("withholds a change without measured coverage (excluded-only=$off, saved=$reverse)", ({ off, reverse }) => {
+  const { data } = regionFixture();
+  const empty = structuredClone(data);
+  empty.rows = off ? [{
+    ...data.rows[0], barcode: "OFF-BC-1", in_tissue: false, state: "excluded",
+    selection_state: "selected_excluded", umi: null,
+  }] : [];
+  empty.summary = { ...data.summary!, selected_position_count: Number(off), selected_in_tissue_count: 0,
+    selected_excluded_count: Number(off), positive_spots: 0, not_selected_count: 3 - Number(off),
+    not_selected_in_tissue_count: 2, not_selected_excluded_count: 1 - Number(off), total_umi: 0 };
+  const [saved, current] = reverse ? [empty, data] : [data, empty];
+  render(<CytAssistCountReview result={saved} comparison={current} changes={compareMembership(saved, current)}
+    barcode={null} onInspect={vi.fn()} disabled={false} spotList={[null, vi.fn()]} />);
+  const totals = screen.getByLabelText("Raw UMI comparison");
+  expect(totals).toHaveTextContent(reverse ? "Saved No measured spots" : "Current No measured spots");
+  expect(totals).toHaveTextContent(`0 measured, ${Number(off)} excluded`);
+  expect(totals).toHaveTextContent("Change Unavailable");
+  expect(totals).toHaveTextContent("1 measured, 0 excluded");
+  const summary = screen.getByText("Comparison summary").closest("details")!;
+  expect(summary).toHaveTextContent("Change unavailable");
+  expect(summary).not.toHaveTextContent(/Change [-+]50|\b0 raw UMIs/);
+  expect(empty.summary.total_umi).toBe(0);
+  if (off) expect(screen.getByRole("button", { name: /Excluded only/ })).toBeVisible();
+});
+
+it("returns from Annotate to the saved count, compares a different ID and inspects a measured zero", async () => {
+  const { data, region, feature } = regionFixture();
+  const ref = { annotation_id: region.annotation_id, annotation_revision: 1, region_sha256: region.region_sha256,
+    count_sha256: "d".repeat(64) };
+  const original = { ...data, count_sha256: ref.count_sha256 };
+  const redrawn = { ...region, annotation_id: "e".repeat(32), annotation_revision: 3, region_sha256: "f".repeat(64),
+    points: region.points.map(({ x, y }) => ({ x: x + 10, y })) };
+  const revised = { ...data, region: redrawn, count_sha256: "9".repeat(64),
+    summary: { ...data.summary!, positive_spots: 0, zero_spots: 1, total_umi: 0 },
+    rows: [{ ...data.rows[0], barcode: "ZERO-BC-1", x: 99, y: 49.5, fullres_col: 1200, fullres_row: 600, umi: 0 }] };
+  let document: CytAssistViewDocument = { revision: 0, view: null };
+  let changed = false;
+  const api = makeApi({
+    getCytAssistView: vi.fn(async () => document),
+    saveCytAssistView: vi.fn(async ({ view, expected_revision }) =>
+      (document = { revision: expected_revision + 1, view })),
+    listCytAssistRegions: vi.fn(async () => ({
+      id: section1.id, source_id: source1.id, source_sha256: source1.sha256,
+      coordinate_space: "level0-pixel-edges" as const, annotation_revision: changed ? 3 : 1,
+      regions: [changed ? redrawn : region],
+      saved_counts: document.view ? [{ ...ref, feature_id: feature, label: region.label, symbol: "Hpca" }] : [],
+    })),
+    getCytAssistRegion: vi.fn(async (req) => req.annotation_id === redrawn.annotation_id ? revised : original),
+    exportCytAssistRegion: vi.fn(async () => null),
+  });
+  const view = renderSpatialView(api);
+  await screen.findByRole("option", { name: "Tissue corner, rectangle" });
+  loadFeature(feature);
+  const picker = () => screen.getByLabelText("CytAssist tissue region");
+  fireEvent.change(picker(), { target: { value: region.annotation_id } });
+  const save = await screen.findByRole("button", { name: "Save count & view" });
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.click(save);
+  fireEvent.click(screen.getByText("Inspect 1 position"));
+  await waitFor(() => expect(screen.getByLabelText("Saved count")).toHaveValue(ref.count_sha256));
+  const members = await screen.findByText("Inspect 1 position");
+  expect(members.closest("details")).toHaveAttribute("open");
+  expect(screen.getByRole("button",{name:"Inspect spot SHARED-BC-1"})).toBeEnabled();
+  expect(document.view?.region).toEqual(ref);
+  expect(screen.getByRole("button", { name: "Review saved count" })).toBeEnabled();
+  expect((screen.getByLabelText("Saved count") as HTMLSelectElement).selectedOptions?.[0]?.textContent).toContain(feature);
+  view.setSource(source1, false);
+  changed = true;
+  view.setSource(source1, true);
+  await screen.findByRole("option", { name: "Tissue corner, rectangle" });
+  expect(picker()).toHaveValue("");
+  expect(screen.getByLabelText("Saved count")).toHaveValue(ref.count_sha256);
+  fireEvent.change(picker(), { target: { value: redrawn.annotation_id } });
+  const zero = await screen.findByRole("button", { name: "Inspect spot ZERO-BC-1" });
+  expect(screen.getByRole("button", { name: "Entered 1 0 UMIs" })).toHaveAttribute("aria-pressed", "true");
+  expect(zero).toHaveTextContent("0 UMI");
+  fireEvent.click(zero);
+  await waitFor(() => expect(inspectedCard()).toHaveAttribute("data-cytassist-inspected-umi", "0"));
+  expect(view.onOverlayChange).toHaveBeenLastCalledWith(expect.objectContaining({
+    selectedBarcode: "ZERO-BC-1", regionBoundary: region.points, comparisonBoundary: redrawn.points,
+    spots: expect.arrayContaining([expect.objectContaining({ barcode: "ZERO-BC-1", change: "entered" }),
+      expect.objectContaining({ barcode: "SHARED-BC-1", change: "left" })]),
+  }));
+  fireEvent.click(screen.getByRole("button", { name: "Left 1 −50 UMIs" }));
+  expect(screen.getByRole("button", { name: "Inspect spot SHARED-BC-1" })).toHaveTextContent("50 UMI");
+  const totals = screen.getByLabelText("Raw UMI comparison");
+  expect(totals).toHaveTextContent("Current 0 1 measured, 0 excluded");
+  expect(totals).toHaveTextContent("Change -50");
+  expect(screen.getByText("Comparison summary").closest("details")).toHaveTextContent("Change -50 raw UMIs");
+  fireEvent.click(screen.getByRole("button", { name: "Export current region" }));
+  expect(api.exportCytAssistRegion).toHaveBeenCalledWith({
+    id: section1.id, source_id: source1.id, source_sha256: source1.sha256, feature_id: feature,
+    annotation_id: redrawn.annotation_id, annotation_revision: redrawn.annotation_revision, region_sha256: redrawn.region_sha256,
+  });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Export saved count" })).toBeEnabled());
+  expect(screen.getByLabelText("Saved count")).toHaveValue(ref.count_sha256);
+  fireEvent.click(screen.getByRole("button", { name: "Export saved count" }));
+  expect(api.exportCytAssistRegion).toHaveBeenCalledWith(expect.objectContaining(ref));
+  view.unmount();
+  renderSpatialView(api);
+  await waitFor(() => expect(screen.getByLabelText("Saved count")).toHaveValue(ref.count_sha256));
+  expect(await screen.findByText("Region raw UMI sum")).toBeVisible();
+  expect(screen.getByText("Inspect 1 position").closest("details")).not.toHaveAttribute("open");
+  expect(api.getCytAssistRegion).toHaveBeenLastCalledWith({ id: section1.id, feature_id: feature, ...ref });
+  loadFeature("Other-gene");
+  expect(screen.queryByText("Region raw UMI sum")).toBeNull();
 });

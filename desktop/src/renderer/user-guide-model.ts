@@ -14,6 +14,7 @@ export interface GuideSection {
   groupLabel: string;
   body: string;
   headings: GuideHeading[];
+  labels?: ReadonlyMap<string, GuideHeading | null>;
   searchText: string;
   task?: GuideTask;
 }
@@ -26,6 +27,7 @@ export interface GuideGroup {
 
 export interface GuideSearchMatch {
   section: GuideSection;
+  target?: GuideHeading;
   matchedHeadings: GuideHeading[];
   excerpt: string;
   score: number;
@@ -35,7 +37,7 @@ const GROUP_LABELS: Record<GuideGroupId, string> = {
   start: "Start here",
   view: "View & display",
   analyze: "Annotate & analyze",
-  results: "Review & export",
+  results: "Details & export",
   reference: "Settings & automation",
 };
 
@@ -53,7 +55,7 @@ const SECTION_GROUP_MAP: Record<string, GuideGroupId> = {
   "run-practical-analysis-workflows": "analyze",
   "cell-model-training": "analyze",
   "medical-temporal-and-registration-work": "analyze",
-  "review-batch-and-export-results": "results",
+  "find-and-export-results": "results",
   "export-rendered-figures": "results",
   "settings-recovery-and-help": "reference",
   "work-with-external-agents": "reference",
@@ -96,11 +98,22 @@ export const taskSections: GuideSection[] = taskGroups.flatMap((chapter) =>
   })),
 );
 
-export function sectionHeadings(body: string): GuideHeading[] {
-  return [...body.matchAll(/^### (.+)$/gm)].map((match) => ({
-    title: match[1].trim(),
-    id: slug(match[1].trim()),
-  }));
+// Bold labels usually name controls. Index them once, keeping a chapter-level
+// match when the same label occurs in different parts of the chapter.
+function indexTopics(body: string) {
+  const headings: GuideHeading[] = [];
+  const labels = new Map<string, GuideHeading | null>();
+  let topic: GuideHeading | null = null;
+  for (const [, heading, label] of body.matchAll(/^### (.+)$|\*\*([^*\n]+)\*\*/gm)) {
+    if (heading) {
+      topic = { title: heading.trim(), id: slug(heading) };
+      headings.push(topic);
+    } else {
+      const key = plainText(label).toLowerCase();
+      labels.set(key, labels.has(key) && labels.get(key) !== topic ? null : topic);
+    }
+  }
+  return { headings, labels };
 }
 
 const PUBLIC_MANUAL_DOCS_BASE = "https://github.com/sidd-bme/loci-app/blob/main/docs/";
@@ -169,7 +182,7 @@ export function parseGuide(markdown: string): { sections: GuideSection[]; groups
           group,
           groupLabel: GROUP_LABELS[group],
           body,
-          headings: sectionHeadings(body),
+          ...indexTopics(body),
           searchText: plainText(body),
         };
       }
@@ -184,7 +197,7 @@ export function parseGuide(markdown: string): { sections: GuideSection[]; groups
         group,
         groupLabel: GROUP_LABELS[group],
         body,
-        headings: sectionHeadings(body),
+        ...indexTopics(body),
         searchText: plainText(body),
       };
     })
@@ -204,6 +217,8 @@ export function resolveGuideTarget(
   targetId?: string,
 ): { section: GuideSection; headingId: string | null } | null {
   if (!targetId) return null;
+  // Keep earlier Settings links to the renamed Results chapter working.
+  if (targetId === "review-batch-and-export-results") targetId = "find-and-export-results";
   const direct = sections.find((section) => section.id === targetId);
   if (direct) return { section: direct, headingId: null };
   for (const section of sections) {
@@ -256,15 +271,20 @@ export function searchGuide(sections: GuideSection[], rawQuery: string): GuideSe
       if (bodyLower.includes(term)) score += 10;
     }
 
+    const target = titleLower.includes(phrase) ? undefined :
+      section.headings.find(heading => heading.title.toLowerCase() === phrase) ?? section.labels?.get(phrase) ?? undefined;
     const matchedHeadings = section.headings.filter((heading) => {
+      if (heading === target) return false;
       const headingLower = heading.title.toLowerCase();
       return terms.some((term) => headingLower.includes(term));
     });
-    if (matchedHeadings.length > 0) score += 28;
+    if (target) score += 80;
+    else if (matchedHeadings.length > 0) score += 28;
     if (bodyLower.includes(phrase)) score += 22;
 
     matches.push({
       section,
+      target,
       matchedHeadings: matchedHeadings.slice(0, 4),
       excerpt: buildExcerpt(section.searchText, terms),
       score,

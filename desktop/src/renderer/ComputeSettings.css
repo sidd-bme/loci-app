@@ -18,7 +18,17 @@
   font-weight: 620;
 }
 .compute-settings h4 { font-size: var(--type-md); flex-wrap: nowrap; }
-.compute-settings h3 span { color: var(--ink-secondary); font-size: var(--type-md); font-weight: 450; }
+.compute-settings__activity {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  color: var(--accent);
+  font-size: var(--type-md);
+}
+.compute-settings__activity [role="timer"] {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
 .compute-settings svg { flex: none; }
 .compute-settings :is(h3, h4) svg { color: var(--accent); }
 .compute-settings p, .compute-settings__policy, .compute-settings dt {
@@ -68,10 +78,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
-}
-.compute-settings__readiness span + span::before, .compute-settings__readiness strong + span::before {
-  content: "·";
-  margin-inline-end: var(--space-2);
 }
 .compute-settings__policy { margin-top: var(--space-1); }
 .compute-settings button, .compute-settings input, .compute-settings select {

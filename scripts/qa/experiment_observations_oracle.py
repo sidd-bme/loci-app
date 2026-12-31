@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Independent engineering oracle for two prepared CC0 BBBC039 training fields."""
+"""Independent engineering oracle for two pinned CC0 BBBC039 training fields."""
 
 from __future__ import annotations
 
@@ -19,7 +18,16 @@ from statistics import mean
 import numpy as np
 import tifffile
 
-SELECTION = {"x": 17, "y": 23, "width": 650, "height": 474, "c": 0, "z": 0, "t": 0, "level": 0}
+SELECTION = {
+    "x": 17,
+    "y": 23,
+    "width": 650,
+    "height": 474,
+    "c": 0,
+    "z": 0,
+    "t": 0,
+    "level": 0,
+}
 THRESHOLD = 500
 MIN_SIZE = 8
 FIELDS = (
@@ -36,6 +44,10 @@ FIELDS = (
         "752e82710bb09be8c87cc7739619c74febf2653f3b475f4844ab2333baa32018",
     ),
 )
+PUBLISHER_SHA = {
+    "A06": "f9a51ae558e53416980ca152c740ad9dced85eedbd105261841139aada16b77d",
+    "A15": "79d8d52851dd1fdff52bc8b480e5201415c124f2793c6e3a7c9c9926cf5658fa",
+}
 ORIGINAL_GRIDS = {
     "A06": (
         "e9b6ef68cff10a9582ae768b130ffd337890cec7b0dcc1a7b108be326b975917",
@@ -50,6 +62,29 @@ ORIGINAL_GRIDS = {
 }
 
 
+def publisher_name(name):
+    return name.replace(".ome.tif", ".tif")
+
+
+def capture_fields(directory):
+    # A fresh download supplies original TIFFs. Historical prepared OME copies
+    # have their own byte identities, including the writer's generated UUID.
+    originals = tuple(
+        (well, site, publisher_name(name), PUBLISHER_SHA[well]) for well, site, name, _ in FIELDS
+    )
+    present = {
+        name
+        for _, _, name, _ in (*FIELDS, *originals)
+        if (directory / name).exists() or (directory / name).is_symlink()
+    }
+    for pair in (originals, FIELDS):
+        if present == {field[2] for field in pair} and all(
+            not (directory / name).is_symlink() and (directory / name).is_file() for name in present
+        ):
+            return pair
+    raise ValueError("Use one complete pair of original or archived BBBC039 training files")
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -61,12 +96,17 @@ def read_pixels(path, expected_sha, *, require_ome=True):
     with tifffile.TiffFile(io.BytesIO(raw)) as tiff:
         assert (tiff.is_ome or not require_ome) and len(tiff.series) == 1
         series = tiff.series[0]
-        assert (series.axes, series.shape, series.dtype) == ("YX", (520, 696), np.uint16)
+        assert (series.axes, series.shape, series.dtype) == (
+            "YX",
+            (520, 696),
+            np.uint16,
+        )
         return series.asarray()
 
 
 def read_crop(path, expected_sha):
-    return crop_pixels(read_pixels(path, expected_sha))
+    pixels = read_pixels(path, expected_sha, require_ome=expected_sha not in PUBLISHER_SHA.values())
+    return crop_pixels(pixels)
 
 
 def crop_pixels(pixels):
@@ -134,7 +174,12 @@ def check_artifact(study, record, expected_labels, expected_rows):
     assert provenance["geometry"]["unit"] == "pixel"
     np.testing.assert_array_equal(
         provenance["geometry"]["affine"],
-        [[1, 0, 0, SELECTION["x"]], [0, 1, 0, SELECTION["y"]], [0, 0, 1, 0], [0, 0, 0, 1]],
+        [
+            [1, 0, 0, SELECTION["x"]],
+            [0, 1, 0, SELECTION["y"]],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1],
+        ],
     )
     assert all(provenance["selection"][key] == value for key, value in SELECTION.items())
     assert provenance["measurement_basis"] == "raw-selected-channel-values-on-result-grid"
@@ -274,7 +319,7 @@ def plot_summary(fields):
 def build_oracle(training, study=None, bindings=None):
     results = saved_results(study, bindings) if study is not None else {}
     fields = []
-    for well, site, name, source_sha in FIELDS:
+    for well, site, name, source_sha in capture_fields(training):
         raw = read_crop(training / name, source_sha)
         labels = components(raw)
         crop_sha, labels_sha, count = ORIGINAL_GRIDS[well]
@@ -317,7 +362,7 @@ def build_oracle(training, study=None, bindings=None):
             )
     assert study is None or len(fields) == len(bindings)
     return {
-        "dataset": "BBBC039v1, prepared historically exposed training fields",
+        "dataset": "BBBC039v1, historically exposed training fields",
         "license": "CC0",
         "source": "https://bbbc.broadinstitute.org/BBBC039",
         "purpose": "Engineering QA of raw channel values and native coordinates",

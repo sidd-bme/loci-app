@@ -2,7 +2,7 @@
 import { EventEmitter } from "node:events";
 import { type BrowserWindow, screen } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_WINDOW_STATE, readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./window-state";
+import { DEFAULT_WINDOW_STATE, keepWindowOnScreen, readWindowState, trackWindowState, WORKBENCH_MINIMUM } from "./window-state";
 
 const profile = vi.hoisted(() => ({
   readFile: vi.fn(),
@@ -69,12 +69,15 @@ describe("restoring the workbench", () => {
     expect(await restore(onTablet)).toEqual(DEFAULT_WINDOW_STATE);
   });
 
-  it("preserves a snapped Windows rectangle when the screen and scale change", async () => {
-    vi.stubGlobal("process", { ...process, platform: "win32" });
+  it.each([
+    ["darwin", { minWidth: 620, minHeight: 600 }],
+    ["win32", { minWidth: 600, minHeight: 520 }],
+  ] as const)("preserves a half-screen %s rectangle when the screen and scale change", async (platform, minimum) => {
+    vi.stubGlobal("process", { ...process, platform });
     try {
       vi.resetModules();
       const win = await import("./window-state");
-      expect(win.WORKBENCH_MINIMUM).toEqual({ minWidth: 600, minHeight: 520 });
+      expect(win.WORKBENCH_MINIMUM).toEqual(minimum);
       const half = { x: 720, y: 0, width: 720, height: 852 };
       profile.displays = [{ id: 1, workArea: { ...half, x: 0, width: 1440 } }];
       profile.readFile.mockResolvedValueOnce(JSON.stringify(half));
@@ -101,7 +104,7 @@ describe("restoring the workbench", () => {
 
 describe("live workbench placement", () => {
   const windows: EventEmitter[] = [];
-  function track(bounds = onTablet) {
+  function track(bounds = onTablet, minimum?: typeof WORKBENCH_MINIMUM) {
     const window = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
       isFullScreen: vi.fn(() => false),
@@ -111,7 +114,8 @@ describe("live workbench placement", () => {
       setBounds: vi.fn(),
     });
     windows.push(window);
-    trackWindowState(window as unknown as BrowserWindow);
+    if (minimum) keepWindowOnScreen(window as unknown as BrowserWindow, minimum);
+    else trackWindowState(window as unknown as BrowserWindow);
     return window;
   }
 
@@ -120,6 +124,19 @@ describe("live workbench placement", () => {
     for (const event of ["display-removed", "display-added", "display-metrics-changed"]) {
       expect(screen.listenerCount(event)).toBe(0);
     }
+  });
+
+  it("brings a compact molecular window back without resizing it or tracking its study layout", () => {
+    const compact = { ...onTablet, width: 540, height: 540 };
+    const minimum = { minWidth: 540, minHeight: 460 };
+    const child = track(compact, minimum);
+    const visible = track({ ...compact, x: 120, y: 75 }, minimum);
+    profile.displays = [primary];
+    screen.emit("display-removed");
+    expect(child.setBounds).toHaveBeenCalledExactlyOnceWith({ ...compact, x: 0, y: 30 });
+    expect(visible.setBounds).not.toHaveBeenCalled();
+    expect(child.listenerCount("move")).toBe(0);
+    expect(child.listenerCount("close")).toBe(0);
   });
 
   it("preserves a usable span, recovers from a changed work area and stops tracking on close", () => {
@@ -149,6 +166,16 @@ describe("live workbench placement", () => {
     window.emit(event);
     window.emit(event);
     expect(window.setBounds).toHaveBeenCalledExactlyOnceWith({ ...onTablet, x: 0, y: 30 });
+  });
+
+  it("recovers a work-area-sized presentation that macOS considers maximized", () => {
+    const presentation = track(tablet.workArea, { minWidth: 480, minHeight: 320 });
+    presentation.isMaximized.mockReturnValue(true);
+    profile.displays = [primary];
+    screen.emit("display-removed", {}, tablet);
+    expect(presentation.setBounds).toHaveBeenCalledExactlyOnceWith({ ...tablet.workArea, x: 0, y: 30 });
+    presentation.emit("unmaximize");
+    expect(presentation.setBounds).toHaveBeenCalledTimes(1);
   });
 
   it("waits out a transient empty display list", () => {

@@ -5,9 +5,54 @@
 .histogram-axis { display: flex; justify-content: space-between; margin: 3px 0 8px; color: var(--ink-muted); font-size: var(--type-xs); }
 .histogram-range { display: grid; grid-template-columns: 7em minmax(0, 1fr); align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
 .histogram-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 8px; }
-.histogram-actions > label { display: flex; align-items: center; gap: 5px; }
-.histogram-actions input[type=checkbox] { width: auto; }
+.display-histogram .histogram-actions > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-height: var(--control-height-compact);
+  cursor: pointer;
+}
+.display-histogram .histogram-actions input[type=checkbox] { width: 14px; margin: 0; }
+/* Reserve the feedback line while a slider crosses the first occupied bin.
+   RGB Auto reports pixel clipping above the plot instead of per-component counts. */
+.source-display .histogram-coverage {
+  display: block;
+  min-block-size: 1.5em;
+  font-size: var(--type-xs);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.source-display .histogram-coverage:empty { visibility: hidden; }
 .source-histogram-basis { font-size: var(--type-xs); line-height: 1.5; color: var(--ink-muted); }
+.source-display .source-histogram-basis { margin: 6px 0 2px; }
+.display-levels {
+  display: grid;
+  grid-column: 1 / -1;
+  min-width: 0;
+  gap: 6px;
+  font-size: var(--type-sm);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.display-level {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) min(45%, calc(11ch + 14px));
+  align-items: center;
+  gap: 4px var(--space-2);
+}
+.research-panel .display-level > input:not([type]) {
+  grid-column: 3;
+  padding-inline: 5px;
+  text-align: end;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.display-level > input:not([type]):not(:focus) { text-overflow: ellipsis; }
+.display-level > small { grid-column: 1 / -1; color: var(--state-error); text-wrap: pretty; }
+.source-display .display-level input[aria-invalid="true"] { border-color: var(--state-error); }
+.source-channel .source-histogram-disclosure:not([open]) + .display-levels .display-point input[type=range] { display: none; }
+
 .source-histogram-disclosure { grid-column: 1 / -1; }
 .source-histogram-disclosure > summary { padding: 6px 0; display: list-item; font-size: var(--type-sm); }
 .source-histogram-disclosure > summary::after { content: none; }

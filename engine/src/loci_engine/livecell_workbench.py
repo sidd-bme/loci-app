@@ -73,10 +73,13 @@ def execute(w, operation, request, job_id, publication_guard=None):
         if publication_guard:
             publication_guard()
         j = w.project.job(checked_id(job_id))
+        if j.get("owner") is not None:
+            from .agent_zoo_native import require_owned_native_job
+
+            require_owned_native_job(j, publication_guard, operation, request)
         if (
             operation not in {"livecell_preview", "livecell_segment"}
             or j["operation"] != operation
-            or j.get("owner") is not None
             or j["request"] != {"source_id": request["source_id"], "task_request": request}
         ):
             raise PermissionError("Start a matching native LIVECell job")

@@ -1,0 +1,195 @@
+{
+  "modelId": "biapy-multiresunet-mitochondria",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "P7 mouse hippocampus in FIB-SEM",
+  "attribution": "CellMap Project Team, Wei-Ping Li, Zhiyuan Lu, Stephan Preibisch, Wei Qiu and Eric T. Trautman, Janelia Research Campus (2023). Loci cropped the volume and rendered the scores. Model by Daniel Franco-Barranco.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.25378/janelia.24085176.v1",
+  "sourceAssetUrl": "https://janelia-cosem-datasets.s3.amazonaws.com/jrc_mus-hippocampus-1/jrc_mus-hippocampus-1.zarr/recon-1/em/fibsem-uint8/.zattrs",
+  "publicationUrl": "https://doi.org/10.1038/s41592-025-02699-y",
+  "displayTransform": "Top 160 rows of the same 256 × 256 section at 8 nm per pixel. Grayscale spans 58–220. The continuous tint runs from violet through orange to yellow as the score rises. Both models use the same cube-root color scale from 0 to 1.",
+  "predictionOrigin": "Loci ran BiaPy MultiResUNet on Janelia data. The model cites Lucchi++, a different acquisition. The scores are uncalibrated and unthresholded. They yield no organelle count or validation of mitochondrial identity.",
+  "imageLabel": "FIB-SEM",
+  "comparisonLabel": "Mitochondrial score",
+  "dataset": "Near-isotropic, reconstructed volume electron microscopy (FIB-SEM) of P7 mouse hippocampus (jrc_mus-hippocampus-1)",
+  "modelArtifactId": "fearless-deer",
+  "modelSource": "https://hypha.aicell.io/bioimage-io/artifacts/fearless-deer/files/rdf.yaml?version=v0",
+  "modelLicense": "CC-BY-4.0",
+  "modelWeightsSha256": "1f55da54ad583ee6789629fff9c944b8dcc2640be86e4f9516fa25e9e52564e8",
+  "weightsSha256": "1f55da54ad583ee6789629fff9c944b8dcc2640be86e4f9516fa25e9e52564e8",
+  "modelWeightsBytes": 29276961,
+  "coordinateConvention": "Zero-based YX on the model input. Crop order is top, left, height, width in native pixels.",
+  "descriptorSha256": "354f23f12ec2eb617c678e8106e865c526dde9564f81096e42db1b9a23f100f9",
+  "modelAuthor": "Daniel Franco-Barranco",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "selection": {
+    "volume": "jrc_mus-hippocampus-1",
+    "arrayUrl": "https://janelia-cosem-datasets.s3.amazonaws.com/jrc_mus-hippocampus-1/jrc_mus-hippocampus-1.zarr/recon-1/em/fibsem-uint8",
+    "level": "s0",
+    "sourceShapeZYX": [
+      24548,
+      17829,
+      17672
+    ],
+    "spacingZYXNanometers": [
+      8,
+      8,
+      8
+    ],
+    "inputCropZYXHalfOpen": [
+      12274,
+      [
+        8832,
+        9088
+      ],
+      [
+        8704,
+        8960
+      ]
+    ],
+    "displayCropZYXHalfOpen": [
+      12274,
+      [
+        8832,
+        8992
+      ],
+      [
+        8704,
+        8960
+      ]
+    ],
+    "polarity": "unchanged"
+  },
+  "runtimeVersions": {
+    "torch": "2.13.0",
+    "numpy": "2.4.6",
+    "numcodecs": "0.16.5",
+    "imagecodecs": "2026.8.16",
+    "cpu_threads": 1
+  },
+  "predictionRunReceiptSha256": "9cbae065f269c5d2263b6efde04270e45ce2e2ae02487f1ce8a44ba4a249a88d",
+  "predictionSettings": {
+    "patchSizeYX": [
+      256,
+      256
+    ],
+    "normalization": "Per-patch z-score using population SD + 1e-6",
+    "activation": "sigmoid",
+    "patchCount": 1,
+    "output": "Uncalibrated semantic score",
+    "threshold": null
+  },
+  "sourceFiles": {
+    "s0/191/69/68": "1daf74a758bd590492bc8f91bc3bc6cd0049c07c9d628497e392b71ff206b1b1",
+    "s0/191/69/69": "73e3f312aec8adb938723a62b2bafc3caf672a1b5dd43dd75020cf7cf82c99c0",
+    "s0/191/70/68": "28be38e7383166076dff9fd0d9dcf5c97b42e8ce77a69d9709e79628015140aa",
+    "s0/191/70/69": "0f19d1c808293ff4dc03419f66b4c23cd9bf5b3753fedbab1ced10f09b6a2732",
+    "raw.tif": "d18e59d93c56cbad3887902837b6a3f0c9926d72d0542a868fa098d110d9fa2a",
+    "fearless-deer-probability.tif": "c5b9b9f711d2fa20e410a8ae9944981f018dddf6dd2b075fb3800522cb50574c"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    256,
+    256
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "31ffb00f75091200f0da3758355901b604a6a49f32a1b57ee1d35fe3d8d1aa60",
+  "cropYXHW": [
+    0,
+    0,
+    160,
+    256
+  ],
+  "arrayHashBasis": "Complete 256 × 256 YX arrays in C order, uint8 source and little-endian float32 scores.",
+  "scoreArraySha256": {
+    "probability": "6ef6d01971af1eb7c3ce9592746fbb3f90711cffeefac71cf8cfe5dc946bfbd3"
+  },
+  "displayWindow": {
+    "inputLimits": [
+      58,
+      220
+    ],
+    "mapping": "linear",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "rounding": "nearest integer, ties to even"
+  },
+  "displayOverlay": {
+    "score": "probability",
+    "range": [
+      0,
+      1
+    ],
+    "calibrated": false,
+    "mapping": "t = cube root of the saved score. Linear RGB interpolation between stops in t. Opacity is t raised to 0.65.",
+    "stops": [
+      0,
+      0.25,
+      0.5,
+      0.75,
+      1
+    ],
+    "paletteRgb": [
+      [
+        20,
+        20,
+        34
+      ],
+      [
+        96,
+        38,
+        112
+      ],
+      [
+        211,
+        53,
+        92
+      ],
+      [
+        251,
+        131,
+        57
+      ],
+      [
+        255,
+        238,
+        130
+      ]
+    ],
+    "threshold": null,
+    "composite": "Blend 8-bit RGB channel values on the native grid, round to nearest integer (ties to even), then crop."
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "field": "Same crop as the original and overlay.",
+    "resampling": "None",
+    "encoding": "lossless WebP"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "20b67afc4802240d8dbc72baca7b710a4237ee4dac1ab4361b0a6d6e14738f24",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "1beb398ab816e652cfabc62700ffca2279b183bcd2a2c87749d27f6ef603fde9",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "1beb398ab816e652cfabc62700ffca2279b183bcd2a2c87749d27f6ef603fde9",
+      "dimensionsXY": [
+        256,
+        160
+      ]
+    }
+  }
+}

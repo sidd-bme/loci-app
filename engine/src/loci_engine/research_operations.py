@@ -330,6 +330,10 @@ OPERATION_CATALOG = {
         "mutates": True,
         "summary": "Segment cells with PlantSeg on a calibrated native cell-wall volume crop",
     },
+    "microsam_prompts": {
+        "mutates": False,
+        "summary": "List cached boxes drawn by the researcher for this µSAM model and image",
+    },
     "microsam_preview": {
         "mutates": False,
         "summary": "Preview microsam instance labels on a native region",
@@ -345,6 +349,22 @@ OPERATION_CATALOG = {
     "instanseg_segment": {
         "mutates": True,
         "summary": "Segment paired nuclei and cells on selected native fluorescence channels",
+    },
+    "specialist_predict": {
+        "mutates": True,
+        "summary": "Save a model prediction on one native channel or a declared H&E image",
+    },
+    "cell_painting_profile": {
+        "mutates": False,
+        "summary": "Compare Cell Painting features around saved nuclei in one five-channel field",
+    },
+    "nimbus_score": {
+        "mutates": False,
+        "summary": "Score one marker on registered cell masks in a complete single-field dataset",
+    },
+    "trackastra_compare": {
+        "mutates": False,
+        "summary": "Compare Trackastra links with a saved 2D track without changing assignments",
     },
     "livecell_preview": {
         "mutates": False,
@@ -386,9 +406,25 @@ OPERATION_CATALOG = {
         "mutates": False,
         "summary": "Inspect exact workflow run review and export state",
     },
+    "spotiflow3d_run": {
+        "mutates": True,
+        "summary": "Save fractional Spotiflow centers on one calibrated native stack",
+    },
     "puncta_preview": {
         "mutates": False,
         "summary": "Preview declared bright-blob candidates on an explicit physical grid",
+    },
+    "stack_spots_outline": {
+        "mutates": False,
+        "summary": "Locate an object and draw its exact pixel edges in a counted label grid",
+    },
+    "stack_spots_count": {
+        "mutates": False,
+        "summary": "Count saved peaks by exact 3D labels or explicitly selected XY footprints",
+    },
+    "stack_spots_compare": {
+        "mutates": False,
+        "summary": "Compare two saved 3D peak lists on the same acquired voxel grid",
     },
     "puncta_run": {
         "mutates": True,
@@ -477,6 +513,10 @@ OPERATION_CATALOG = {
     "correct_result": {
         "mutates": True,
         "summary": "Correct labels and recompute measurements in a new revision",
+    },
+    "remeasure_labels": {
+        "mutates": True,
+        "summary": "Measure explicit raw scalar channels on an exact saved label revision",
     },
     "roi_add": {
         "mutates": True,
@@ -635,6 +675,29 @@ OPERATION_CATALOG = {
 }
 
 
+REMOTE_PROFILE_KEYS = {
+    "alias",
+    "known_host",
+    "known_hosts_file",
+    "host_key_sha256",
+    "runtime_python",
+    "remote_project_root",
+    "remote_output_root",
+    "scheduler",
+    "scheduler_bin_dir",
+    "identity_file",
+    "queue",
+    "account",
+    "pbs_gpu_resource",
+    "allow_direct_compute",
+    "remote_input_roots",
+    "connect_timeout_seconds",
+    "resources",
+    "expected_revision",
+}
+REMOTE_RESOURCE_KEYS = {"cpus", "memory_mb", "wall_minutes", "gpus"}
+REMOTE_STAGE_KEYS = {"alias", "request_key", "sources", "tasks", "transfer_authority"}
+
 for _remote_name, _remote_summary in {
     "profile_save": "Save a declared SSH connection, host key and resource policy",
     "profile_list": "List saved remote connections with private paths redacted",
@@ -751,9 +814,9 @@ for _name, _mutates, _summary in (
     ("training_reviews", False, "List saved development comparisons"),
     ("training_review", False, "Inspect one comparison and ranked correction candidates"),
     ("training_view", False, "Reproduce one linked field from a saved comparison"),
-    ("training_adopt", True, "Add the inspected private checkpoint to My models"),
+    ("training_adopt", True, "Save a verified comparison as a private model in this study"),
     ("training_predict", False, "Preview one adopted cell model on an exact native plane"),
-    ("training_save", True, "Reproduce the preview and measure raw channels"),
+    ("training_save", True, "Segment and measure raw channels directly or reproduce a preview"),
     ("training_calibration", False, "Read measured detection settings on training fields"),
     ("training_calibrate", True, "Measure operating points using only training examples"),
     ("training_holdout", False, "Check eligibility and read a saved final evaluation"),
@@ -792,6 +855,7 @@ TASK_OPERATIONS = frozenset(
         "plantseg_preview",
         "microsam_preview",
         "stardist2d_preview",
+        "specialist_predict",
         "livecell_segment",
         "livecell_preview",
         "stardist2d_segment",
@@ -823,6 +887,7 @@ TASK_OPERATIONS = frozenset(
         "classical_run",
         "model_preview",
         "correct_result",
+        "remeasure_labels",
         "roi_add",
         "roi_import",
         "track_results",
@@ -832,6 +897,7 @@ TASK_OPERATIONS = frozenset(
         "resample_grid",
         "puncta_preview",
         "puncta_run",
+        "spotiflow3d_run",
         "field_assay_preview",
         "field_assay_run",
         "associate_results",

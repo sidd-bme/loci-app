@@ -207,6 +207,40 @@ def test_run_review_correct_reopen_and_portable(monkeypatch, scene, tmp_path, ba
     assert submit_job(w, req, "native-stardist2d", "stardist2d_segment")["id"] == job["id"]
 
 
+def test_summary_uses_same_stardist_procedure_across_different_fields(monkeypatch, tmp_path):
+    monkeypatch.setattr(backend, "run_stardist2d", test_double)
+    wb = Workbench(ResearchProject.create(tmp_path / "study", "StarDist 2D summaries"))
+    try:
+        fields = []
+        for index, scale in enumerate([1, 4]):
+            path = tmp_path / f"field-{index}.tif"
+            pixels = np.arange(64 * 80, dtype=np.uint16).reshape(64, 80) * scale
+            tifffile.imwrite(path, pixels, photometric="minisblack")
+            fields.append(wb.import_native(str(path)))
+
+        def run_field(field, tag, threshold=backend.DEFAULT_PROB_THRESH):
+            request = {
+                "source_id": field["id"],
+                "source_sha256": field["sha256"],
+                "series": 0,
+                "selection": dict(t=0, c=0, z=0, x=0, y=0, width=80, height=64, level=0),
+                "prob_thresh": threshold,
+                "nms_thresh": backend.DEFAULT_NMS_THRESH,
+            }
+            job = submit_job(wb, request, tag, "stardist2d_segment")
+            return run_job(wb, job["id"])["result"]["id"]
+
+        ids = [run_field(field, f"field-{i}") for i, field in enumerate(fields)]
+        request = {"purpose": "provisional", "result_ids": ids}
+        summary = wb.execute("study_summary", request)
+        assert [row["mean"] for row in summary["images"]] == [7.5, 7.5]
+        ids[1] = run_field(fields[1], "different-threshold", 0.65)
+        with pytest.raises(ValueError, match="methods"):
+            wb.execute("study_summary", request)
+    finally:
+        wb.close()
+
+
 def test_uncalibrated_plane_uses_pixel_area_units(monkeypatch, tmp_path):
     raw = np.arange(64 * 80, dtype=np.uint8).reshape(64, 80)
     path = tmp_path / "plain.tif"

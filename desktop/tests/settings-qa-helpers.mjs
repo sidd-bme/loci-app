@@ -3,6 +3,47 @@ import path from "node:path";
 
 const dialogIn = (page) => page.getByRole("dialog", { name: "Settings", exact: true });
 
+const THEME_LABELS = {
+  black: "Black",
+  graphite: "Graphite",
+  midnight: "Midnight",
+  paper: "Paper",
+  aurora: "Aurora",
+  ember: "Ember",
+  lagoon: "Lagoon",
+  fiji: "FIJI",
+};
+
+function settingsDialog(target) {
+  return target && typeof target === "object" && "dialog" in target ? target.dialog : target;
+}
+
+export function settingsThemeGroup(target) {
+  return settingsDialog(target).getByRole("radiogroup", { name: "Application theme", exact: true });
+}
+
+export function settingsThemeOption(target, theme) {
+  const label = THEME_LABELS[String(theme).toLowerCase()];
+  assert.ok(label, `Unknown Loci theme: ${theme}`);
+  return settingsThemeGroup(target).getByRole("radio", { name: label, exact: true });
+}
+
+export async function selectedSettingsTheme(target) {
+  const checked = settingsThemeGroup(target).locator('[role="radio"][aria-checked="true"]');
+  assert.equal(await checked.count(), 1, "Expected exactly one selected theme radio");
+  const label = await checked.getAttribute("aria-label");
+  const entry = Object.entries(THEME_LABELS).find(([, name]) => name === label);
+  assert.ok(entry, `Unexpected selected theme label: ${label}`);
+  return entry[0];
+}
+
+export async function selectSettingsTheme(target, theme) {
+  const option = settingsThemeOption(target, theme);
+  await option.click();
+  assert.equal(await option.getAttribute("aria-checked"), "true", `Theme ${theme} did not become checked`);
+  return option;
+}
+
 /** The launcher can paint before the first worker inventory resolves. Wait for
  * the real wizard and confirm the saved choice before interacting behind it. */
 export async function skipFreshSetup(page, variant) {
@@ -45,7 +86,7 @@ async function awaitSettingsClose(settings, action) {
   await settings.dialog.waitFor({ state: "hidden", timeout: 30_000 });
 }
 
-export async function closeSettings(settings, name = "Done") {
+export async function closeSettings(settings, name = "Close settings") {
   return awaitSettingsClose(settings, () => settings.dialog.getByRole("button", { name, exact: true }).click());
 }
 
@@ -160,9 +201,9 @@ export async function checkSettingsAndManual(app, page, screenshots) {
   await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
   const evidence = [];
   const themes = ["Graphite", "Midnight", "Paper", "Aurora", "Ember", "Lagoon"];
-  if (await dialog.locator('option[value="black"]').count()) themes.push("Black");
+  if (await settingsThemeOption(dialog, "black").count()) themes.push("Black");
   for (const theme of themes) {
-    await dialog.getByRole("combobox", { name: "Application theme" }).selectOption(theme.toLowerCase());
+    await selectSettingsTheme(dialog, theme);
     for (const size of ["Standard", "Large"]) {
       await dialog.getByRole("radio", { name: new RegExp(`^${size}`) }).click();
       await page.waitForFunction(({ theme, size }) => document.documentElement.dataset.theme === theme &&
@@ -183,7 +224,7 @@ export async function checkSettingsAndManual(app, page, screenshots) {
       evidence.push({ theme, size, geometry, screenshot: file });
     }
   }
-  await dialog.getByRole("combobox", { name: "Application theme" }).selectOption("graphite");
+  await selectSettingsTheme(dialog, "graphite");
   await dialog.getByRole("radio", { name: /^Standard/ }).click();
   await dialog.getByRole("radio", { name: /^Reduce motion/ }).click();
   await dialog.getByRole("combobox", { name: "Interface font" }).selectOption("verdana");
@@ -215,7 +256,8 @@ export async function checkSettingsAndManual(app, page, screenshots) {
   await page.getByRole("button", { name: "Save study", exact: true }).hover();
   const tip = page.getByRole("tooltip");
   await tip.waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Close tip", exact: true }).click();
+  assert.equal(await page.locator(".context-tooltip :is(button, a, [tabindex])").count(), 0);
+  await page.mouse.move(0, 0);
   await tip.waitFor({ state: "hidden" });
   await page.keyboard.press("F1");
   const manual = page.getByRole("dialog", { name: "User manual", exact: true });

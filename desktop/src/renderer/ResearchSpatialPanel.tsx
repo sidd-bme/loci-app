@@ -1,13 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot, ResearchSource } from "../shared/research-contracts";
-import { populationDisplayUnit } from "./PopulationChart";
+import { displayMeasurementUnit } from "./measurement-unit";
 import PopulationChartDialog from "./PopulationChartDialog";
-import { resultTitle } from "./result-title";
+import { maskChoiceTitle } from "./result-title";
+import { ScientificNumber, ScientificNumberRow } from "./ScientificNumber";
 import "./ResearchSpatialPanel.css";
 
 export type SpatialRecord = {
   schema: "loci.spatial-distance-bands/v1";
   distance_unit: string; area_unit: string;
+  rules?: Record<string, string>;
   inputs: Record<"objects" | "compartment" | "boundary", { result_id: string; revision_hash: string; labels_sha256: string }>;
   bands: Array<{ lower: number; upper: number; pixel_count: number; area: number; object_count: number; density: number | null }>;
 };
@@ -105,27 +107,42 @@ export function SpatialSummary({ value, api, result }: { value: unknown; api?: R
     const counted = record.bands.reduce((sum, band) => sum + band.object_count, 0);
     if (!Number.isSafeInteger(counted) || (result && (!Number.isSafeInteger(result.object_count) || result.object_count < counted)))
       throw new Error("The saved band counts exceed the retained object count or are invalid.");
-    const distanceUnit = populationDisplayUnit(record.distance_unit);
-    const areaUnit = populationDisplayUnit(record.area_unit).replace("^2", "²");
+    const distanceUnit = displayMeasurementUnit(record.distance_unit);
+    const areaUnit = displayMeasurementUnit(record.area_unit).replace("^2", "²");
     return <section className="spatial-summary" aria-label="Saved tissue distance bands">
       <p className="spatial-counts"><strong>{counted} counted in bands</strong>{result && <> of {result.object_count} retained objects<br /><span>{result.object_count - counted} excluded from bands</span></>}</p>
-      <p>Distances to the declared boundary pixels. Area covers the sampled compartment only.</p>
+      {!record.rules?.distance_evaluation && <p role="note">Earlier distance calculation. Remeasure before combining with new fields.</p>}
       <div className="research-result-table spatial-table" role="region" aria-label="Tissue distance table" tabIndex={0}>
         <table><thead><tr><th scope="col">Band <span>({distanceUnit})</span></th><th scope="col">Count</th><th scope="col">Area <span>({areaUnit})</span></th><th scope="col">Density <span>(objects/{areaUnit})</span></th></tr></thead>
-          <tbody>{record.bands.map((band) => <tr key={band.lower}><th scope="row">[{band.lower}, {band.upper})</th><td>{band.object_count}</td><td>{band.area}</td><td title={band.density === null ? undefined : String(band.density)}>{band.density === null ? <span className="spatial-undefined">Undefined: no sampled area</span> : band.density.toPrecision(6)}</td></tr>)}</tbody>
+          <tbody>{record.bands.map((band) => <ScientificNumberRow key={band.lower}>
+            <th scope="row">[{band.lower}, {band.upper})</th>
+            <td>{band.object_count}</td>
+            <td><ScientificNumber value={band.area} /></td>
+            <td>{band.density === null ? <span className="spatial-undefined">Undefined: no sampled area</span> : <ScientificNumber value={band.density} />}</td>
+          </ScientificNumberRow>)}</tbody>
         </table>
       </div>
+      <p>Distance to the declared boundary pixels. Area covers only the sampled compartment.</p>
       {api && result && <SpatialMaskInspection key={`${result.id}:${result.revision_hash}`} api={api} result={result} />}
-      <p>Use Statistics to plot distance and select individual objects. Correct the input masks, then rerun to create a new version.</p>
     </section>;
   } catch (error) { return <p role="alert">{(error as Error).message}</p>; }
+}
+
+// Mirror the worker's plane check for early feedback. Different channels may share the same grid.
+function maskGrid(r: ResearchResult) {
+  const s = r.selection;
+  return JSON.stringify([
+    r.source_sha256, r.geometry?.unit, r.geometry?.frame, r.geometry?.affine, r.arrays?.labels?.shape,
+    s?.level, s?.t, s?.z, s?.z_stop, s?.x, s?.y, s?.width, s?.height,
+  ]);
 }
 
 export function ResearchSpatialPanel({ api, snapshot, source, busy, active, workingBytes, onBusyChange, onPublished }: {
   api: ResearchDesktopApi; snapshot: ResearchSnapshot; source: ResearchSource; busy: boolean; active: boolean;
   workingBytes: number; onBusyChange: (value: boolean) => void; onPublished: (result: ResearchResult) => Promise<void>;
 }) {
-  const candidates = snapshot.results.filter((r) => r.source_id === source.id && r.arrays?.labels && r.geometry?.axes === "YX" && r.geometry.unit !== "pixel" && r.kind !== "spatial-distance-bands");
+  const planes = snapshot.results.filter((r) => r.source_id === source.id && r.arrays?.labels && r.geometry?.axes === "YX" && r.kind !== "spatial-distance-bands");
+  const candidates = planes.filter((r) => r.geometry?.unit && r.geometry.unit !== "pixel");
   const [objects, setObjects] = useState(""); const [compartment, setCompartment] = useState(""); const [boundary, setBoundary] = useState("");
   const [edges, setEdges] = useState(""); const [control, setControl] = useState(""); const [coverage, setCoverage] = useState("");
   const [exclude, setExclude] = useState(true); const [pending, setPending] = useState(false); const [error, setError] = useState("");
@@ -134,7 +151,8 @@ export function ResearchSpatialPanel({ api, snapshot, source, busy, active, work
   const selected = [objects, compartment, boundary].map((id) => candidates.find((r) => `${r.id}:${r.revision_hash}` === id));
   const parts = edges.split(",").map((s) => s.trim()); const values = parts.map(Number);
   const valid = parts.length >= 2 && parts.length <= 33 && parts.every(Boolean) && values.every((v, i) => Number.isFinite(v) && v >= 0 && v <= 1e12 && (i === 0 || v > values[i - 1]));
-  const ready = selected.every(Boolean) && valid && control.trim() && coverage.trim();
+  const mismatched = new Set(selected.filter((r): r is ResearchResult => !!r).map(maskGrid)).size > 1;
+  const ready = !mismatched && selected.every(Boolean) && valid && control.trim() && coverage.trim();
   async function run() {
     if (!ready || submitting.current || busy) return;
     submitting.current = true; setPending(true); setError(""); onBusyChange(true);
@@ -152,18 +170,21 @@ export function ResearchSpatialPanel({ api, snapshot, source, busy, active, work
     finally { submitting.current = false; setPending(false); onBusyChange(false); }
   }
   return <section className="research-perinuclear" aria-label="Tissue distance measurement">
-    <h2>Tissue distance bands</h2><p>Choose object labels, an analyzable tissue compartment and a reference boundary on the same calibrated plane.</p>
-    {!candidates.length && <p>Import or create calibrated 2D masks before measuring tissue distances.</p>}
+    <h2>Tissue distance bands</h2><p>Choose three masks on the same calibrated plane.</p>
+    {!candidates.length && <p>{planes.length
+      ? "These masks have no physical pixel size. Choose an image with calibrated X and Y spacing and create or import masks on that grid."
+      : "Import or create calibrated 2D masks before measuring tissue distances."}</p>}
     {([ ["Objects", objects, setObjects], ["Compartment", compartment, setCompartment], ["Boundary", boundary, setBoundary] ] as const).map(([label, value, setter]) =>
       <label key={label}>{label}<select aria-label={`Spatial ${label.toLowerCase()}`} value={value} disabled={busy || pending} onChange={(e) => setter(e.target.value)}>
-        <option value="">Choose a saved mask…</option>{candidates.map((r, index) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{resultTitle(r)}, Run {index + 1}, {r.revision_hash.slice(0, 8)}</option>)}
+        <option value="">Choose a saved mask…</option>{candidates.map((r, index) => <option key={r.id} value={`${r.id}:${r.revision_hash}`}>{maskChoiceTitle(r)}{r.selection && `, Z ${r.selection.z + 1}, T ${r.selection.t + 1}`}, Run {index + 1}, {r.revision_hash.slice(0, 8)}</option>)}
       </select></label>)}
-    <label>Band edges ({selected[0]?.geometry?.unit ?? "physical units"})<input aria-label="Spatial band edges" value={edges} disabled={busy || pending} placeholder="0, 100, 300" onChange={(e) => setEdges(e.target.value)} /></label>
+    {mismatched && <p role="alert">Choose masks from the same Z plane, time, crop and calibrated grid. Channels may differ.</p>}
+    <label>Band edges ({selected[0]?.geometry?.unit ? displayMeasurementUnit(selected[0].geometry.unit) : "physical units"})<input aria-label="Spatial band edges" value={edges} disabled={busy || pending} placeholder="0, 100, 300" onChange={(e) => setEdges(e.target.value)} /></label>
     {edges && !valid && <p role="alert">Enter increasing, nonnegative numbers separated by commas.</p>}
     <label>Boundary definition and controls<textarea aria-label="Spatial controls" maxLength={2048} value={control} disabled={busy || pending} onChange={(e) => setControl(e.target.value)} /></label>
     <label>Boundary coverage and exclusions<textarea aria-label="Spatial boundary coverage" maxLength={2048} value={coverage} disabled={busy || pending} onChange={(e) => setCoverage(e.target.value)} /></label>
     <label className="research-check"><input type="checkbox" checked={exclude} disabled={busy || pending} onChange={(e) => setExclude(e.target.checked)} />Exclude objects touching the crop border</label>
-    <p>Distances use boundary pixel centers and half-open bands. A cropped or incomplete boundary can change distances. This measurement does not infer epidermis or tissue thickness.</p>
+    <p>Each band includes its lower edge and excludes its upper edge. Only the supplied boundary pixels contribute, so a crop can change the distances.</p>
     <button className="research-primary" disabled={!ready || busy || pending} onClick={() => void run()}>{pending ? "Measuring…" : "Measure tissue distances"}</button>
     {error && <p role="alert">{error}</p>}
   </section>;

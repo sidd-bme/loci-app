@@ -1,9 +1,11 @@
-/** Packaged publisher-graph journey. The lead runs this with the secondary-display loader.
+/** Packaged publisher-graph journey. Select the authorized display explicitly.
  * Dialog responses are simulated. All import, inspection, plane and save actions use the UI.
  * LOCI_PACKAGED_APP, LOCI_QA_OUTPUT_ROOT (new directory), LOCI_QA_ORGANOID_FIXTURE
- * (the prepared publisher pair), LOCI_QA_SOURCE_COMMIT, LOCI_QA_SECONDARY_DISPLAY.
+ * (the prepared publisher pair), LOCI_QA_SOURCE_COMMIT, and LOCI_QA_SECONDARY_DISPLAY
+ * with the secondary-display loader, or LOCI_QA_PRIMARY_DISPLAY=1.
  */
 import assert from "node:assert/strict";
+import { placeQaWindow } from "../../scripts/qa/display-placement.mjs";
 import { AUDIT, auditPath, exerciseReview } from "./lineage-review.qa.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -66,7 +68,9 @@ async function chooseFileAction(header, name) {
 
 async function journey() {
   assert.equal(process.platform, "darwin");
-  assert.ok(process.env.LOCI_QA_SECONDARY_DISPLAY && process.env.NODE_OPTIONS?.includes("secondary-display-loader.mjs"));
+  const primary = process.env.LOCI_QA_PRIMARY_DISPLAY === "1";
+  assert.notEqual(primary, Boolean(process.env.LOCI_QA_SECONDARY_DISPLAY));
+  assert.equal(Boolean(process.env.NODE_OPTIONS?.includes("secondary-display-loader.mjs")), !primary);
   const bundle = requiredPath("LOCI_PACKAGED_APP");
   const out = requiredPath("LOCI_QA_OUTPUT_ROOT");
   const executablePath = path.join(bundle, "Contents/MacOS/Loci");
@@ -85,6 +89,11 @@ async function journey() {
       stage = `${phase}: launch`;
       const session = await launch(path.join(out, `${phase}-profile`), [], { executablePath });
       app = session.app;
+      if (primary) {
+        const id = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().id);
+        const placed = await placeQaWindow(app, { requestedDisplay: String(id), launch: phase }, report);
+        assert.equal(placed.actual.display_id, id);
+      }
       const page = session.page;
       const workspace = page.getByRole("main", { name: "Research workspace", exact: true });
       const header = workspace.locator(":scope > header");

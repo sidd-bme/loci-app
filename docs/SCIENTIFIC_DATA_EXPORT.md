@@ -1,30 +1,33 @@
 # Scientific data packages
 
-In **Results → Review & export**, ordinary results open in **Review** with their
-quantitative summary and review controls. Choose **Export → Export scientific
-data** to select the current result or explicit study result revisions. Indexed
-large results keep their dedicated inspector and export panel.
+Choose a measured result, then **Statistics & objects → Export data** or
+**Results → Details & export → Export**. Large indexed results also have an
+export panel in their own inspector.
 
-Editable export choices survive a Review/Export roundtrip and tool navigation.
-Prepared plans require a fresh preview when the panel is reopened. **Reviewed data** requires every
-requested revision to be reviewed. **Provisional data for review** preserves
-pending and excluded statuses; it does not approve results. Existing result,
-image, figure and study exports remain available in their existing workflows.
+For a new measurement, choose **Export data package…** and a new destination.
+The default exports every object in the current result as provisional data.
+An already reviewed revision starts with **Reviewed data**. Choosing **Preview
+data** first is optional for either of these single tables. Loci verifies the
+exact result, source, object count and review state before the file picker.
 
-This workflow supports stored label-object measurements, including paged large
-results. Other result types retain their existing exporters.
+- **Reviewed data** requires researcher approval for every selected revision.
+  **Provisional data** keeps the existing status of each result. Exporting
+  measurements never records a review.
+- To include excluded or agent-triaged revisions, choose provisional data and
+  preview the selection first.
+- To combine study revisions or select saved groups, choose **Preview data**
+  to check counts and stored measurements before exporting. Choose at least
+  one group per revision when filtering by group. The object table holds
+  their unique union. Membership rows retain overlaps. Plot filters and zoom
+  do not restrict these tables.
 
-Choose all objects or named groups for each selected revision. A subset requires
-at least one group per result. Its objects are the unique union of those groups;
-membership rows retain overlaps. Preview validates the complete requested scope,
-shows its counts and a few exact stored values, then **Export data package…**
-opens the native destination picker. Changes to scope, revisions, source binding,
-review or sample metadata invalidate an existing preview with an explicit caution
-and require a new preview before exporting. When a selected revision is still
-pending review or has no saved groups, inline recovery actions let you inspect
-that revision in **Review & export**, open **Statistics & objects** to create a
-group, or switch explicitly to **Provisional data for review** or **All objects**.
-A stale package request fails instead of silently exporting newer scientific state.
+Loci retains the editable choices when switching tools. Reopen the panel to
+prepare a fresh preview. A change to scope, revision, source, review state or
+sample metadata invalidates the previous plan. Loci stops a stale export.
+
+For arrays and a result-specific methods package, open **Result bundle** on a
+reviewed result. You can mark the current revision reviewed from the bundle
+itself. Image and chart figures have separate export controls.
 
 ## Files and values
 
@@ -87,7 +90,6 @@ import runpy
 
 reader = runpy.run_path("/path/to/package/read_data.py")
 read_package = reader["read_package"]
-numeric_value = reader["numeric_value"]
 data = read_package("/path/to/package")
 tables = data["tables"]
 objects = tables["objects.csv"]
@@ -95,6 +97,7 @@ measurements = tables["measurements.csv"]
 
 # Original columns remain str or None. Request an exact int/Decimal explicitly.
 row = next(row for row in measurements if row["status"] == "value")
+numeric_value = reader["numeric_value"]
 exact_value = numeric_value(row, "value")
 ```
 
@@ -212,17 +215,18 @@ image/model or sends data to a service.
 
 ## Local CLI
 
-The existing local research CLI accepts the same explicit bindings as the UI.
-The request contains `purpose` (`reviewed` or `provisional`) and a `bindings` list;
-each binding requires `source_id`, `source_sha256`, `result_id`, `revision_hash`,
+After **Preview data**, open **Prepared package identity** and choose
+**Copy CLI request**. Save the JSON as `request.json` for the same saved study.
+It contains `purpose` (`reviewed` or `provisional`) and a `bindings` list.
+Each binding requires `source_id`, `source_sha256`, `result_id`, `revision_hash`,
 `subset` (`all` or `groups`) and `group_ids` (empty for all objects).
 
 ```sh
-python -m loci_engine.research_cli plan-data-export --project STUDY --request @request.json > plan.json
-python -m loci_engine.research_cli export-data --project STUDY --plan @plan.json --destination NEW_DIRECTORY
+loci plan-data-export --project "$LOCI_STUDY" --request @request.json > plan.json
+loci export-data --project "$LOCI_STUDY" --plan @plan.json --destination "$PWD/exported-data"
 ```
 
-Use the configured engine environment. Keep the complete plan response unchanged;
-the CLI consumes its opaque `plan_json` without reconstructing numeric values.
+Use the [local CLI](CLI.md) from the same build. Keep the full plan response
+unchanged so `plan_json` retains the original numeric values.
 The destination must be absent. The trusted desktop RPC uses the same planner and
 publisher through a private destination grant; no new agent permission is added.

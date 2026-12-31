@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 import os
 import re
 import stat
@@ -223,6 +224,18 @@ def _calibration(tif: tifffile.TiffFile, session: NativeImageSession, geometry: 
     }
 
 
+def _check_allowance(estimated: int, working_bytes: int, subject: str) -> None:
+    if estimated <= working_bytes:
+        return
+    needed = math.ceil(estimated / 1024**2)
+    if needed > 8192:
+        raise ValueError(f"{subject} need at least {needed} MiB, above the 8192 MiB import limit")
+    raise ValueError(
+        f"{subject} exceed working memory bounds. This import needs at least {needed} MiB. "
+        "Choose a larger memory allowance if available, then select the labels again."
+    )
+
+
 def _read_labels(
     path: Path,
     binding: dict[str, Any],
@@ -251,8 +264,9 @@ def _read_labels(
     # load_scalar's 96 bytes/pixel plus label decode/canonical arrays, compact
     # measurement arrays and preview working arrays coexist. Bound their sum.
     estimated = pixels * 192 + before[2]
-    if estimated > working_bytes or pixels * 8 + 4096 > MAX_ARTIFACT_BYTES:
-        raise ValueError("Combined label import arrays exceed working or export artifact bounds")
+    if pixels * 8 + 4096 > MAX_ARTIFACT_BYTES:
+        raise ValueError("Combined label import arrays exceed export artifact bounds")
+    _check_allowance(estimated, working_bytes, "Combined label import arrays")
     from .workbench import geometry_from_dict
 
     with tifffile.TiffFile(path) as tif:
@@ -338,8 +352,7 @@ def _read_labels(
     # Measurement rows contain Python dictionaries, lists, strings, bounding
     # slices and a centroid KD-tree. Pixel buffers alone do not bound them.
     estimated += count * 8192
-    if estimated > working_bytes:
-        raise ValueError("Combined object measurement allocations exceed the import budget")
+    _check_allowance(estimated, working_bytes, "Combined object measurement allocations")
     if _identity(path) != before:
         raise ValueError("External label file changed during validation")
     record = {

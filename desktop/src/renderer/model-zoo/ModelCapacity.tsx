@@ -34,14 +34,14 @@ export default function ModelCapacity({ entry }: { entry: Readonly<ModelLibraryE
     </summary>
     {open && <div className="model-library-details__body">
       <dl className="model-library-details__kv">
-        <div><dt>Model file</dt><dd>{bytes == null ? "Size unavailable" : memorySize(bytes)} · excludes the runtime</dd></div>
+        <div><dt>Model file</dt><dd>{bytes == null ? "Size unavailable" : memorySize(bytes)} (excludes the runtime)</dd></div>
         <div><dt>System RAM</dt><dd aria-live="polite">
           {reading === undefined ? "Checking…" : reading === null ? "Reading unavailable" :
             <>{memorySize(reading.total_memory_bytes)} installed
               {reading.free_memory_bytes !== undefined && <>, {memorySize(reading.free_memory_bytes)} free now</>}</>}
         </dd></div>
-        {budget && <div><dt>Working memory</dt><dd>{budget.control} · up to {memorySize(budget.max_bytes)}
-          {reading && <> · suggested starting point {memorySize(Math.max(budget.min_bytes, reading.recommended_working_bytes))}</>}
+        {budget && <div><dt>Working memory</dt><dd>{budget.control}, up to {memorySize(budget.max_bytes)}
+          {reading && <> (suggested starting point {memorySize(Math.max(budget.min_bytes, reading.recommended_working_bytes))})</>}
         </dd></div>}
       </dl>
       <p>File size and free RAM do not predict peak memory. The runtime, image dimensions and intermediate arrays all contribute. Free RAM can change as caches are reclaimed.</p>

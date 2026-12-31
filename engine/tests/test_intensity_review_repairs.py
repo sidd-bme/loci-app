@@ -1,4 +1,4 @@
-"""Review regressions at measurement and atomic-publication boundaries."""
+"""PR46 review regressions at measurement and atomic-publication boundaries."""
 
 from __future__ import annotations
 

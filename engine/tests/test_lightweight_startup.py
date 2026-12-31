@@ -26,7 +26,8 @@ else:
     from loci_engine.worker import dispatch
     output = dispatch(route, {})
     assert output.get('status') == 'ready' if route == 'health' else len(output['profiles']) > 0
-heavy = {'numpy', 'scipy', 'skimage', 'cv2', 'torch', 'SimpleITK', 'onnxruntime'}
+heavy = {'numpy', 'scipy', 'skimage', 'cv2', 'torch', 'SimpleITK', 'onnxruntime',
+         'loci_engine.agent_zoo', 'loci_engine.trackastra_native'}
 assert not heavy.intersection(sys.modules), sorted(heavy.intersection(sys.modules))
 print(json.dumps({'route': route, 'heavy_imports': []}))
 """

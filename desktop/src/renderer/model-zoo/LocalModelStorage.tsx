@@ -1,8 +1,10 @@
 import { ChevronRight, HardDrive, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CELLPOSE_ZOO_FAMILY } from "../../shared/cellpose-zoo-family";
+import { STAR_CHOICES } from "../../shared/stardist-zoo-family";
+import { isSpotiflow3D, SPOTIFLOW_3D } from "../../shared/spotiflow3d";
 import { isSpotiflowId, SPOTIFLOW_MODELS } from "../../shared/spotiflow";
-import { isMicrosamId } from "../../shared/microsam";
+import { isMicrosamId, microsamIsEM } from "../../shared/microsam";
 import { MICROSAM_FAMILY } from "../../shared/microsam-zoo-family";
 import { MODEL_LIBRARY_ENTRIES, type ModelLibrarySelectionId } from "../../shared/model-library";
 import type { ModelStorage, SetupApi, StorageKey } from "../../shared/setup";
@@ -22,9 +24,11 @@ function group(id: StorageKey): id is keyof typeof groups {
   return Object.hasOwn(groups, id);
 }
 function title(id: ModelLibrarySelectionId) {
-  if (id === "stardist-2d-paper-dsb2018") return "StarDist 2D · DSB 2018";
+  const star = STAR_CHOICES.find(choice => choice.id === id);
+  if (star) return `StarDist 2D · ${star.name}`;
+  if (isSpotiflow3D(id)) return `Spotiflow · ${SPOTIFLOW_3D[id].label}`;
   if (isSpotiflowId(id)) return `Spotiflow · ${SPOTIFLOW_MODELS[id].label}`;
-  if (isMicrosamId(id)) return `µSAM · ${MICROSAM_FAMILY[id].label}`;
+  if (isMicrosamId(id)) return `µSAM ${microsamIsEM(id) ? "EM" : "LM"} · ${MICROSAM_FAMILY[id].label}`;
   if (id === "cellpose-sam" || id === "cellpose-sam-v2") return CELLPOSE_ZOO_FAMILY[id].title;
   return MODEL_LIBRARY_ENTRIES.find(entry => entry.id === id)?.title;
 }
@@ -68,7 +72,7 @@ export function LocalModelStorage({ api, onInspect, disabled, installing = false
         onClick={() => setRequest(n => n + 1)}><RefreshCw size={13} aria-hidden />Check storage</button>
     </header>
     <p role="status">{reading ? "Reading storage…" : error ? "Storage unavailable. Try checking again." :
-      data && <>{data.incomplete ? "Partial count · " : ""}{format(bytes)} in managed files · {format(data.freeBytes)} free on this drive</>}</p>
+      data && <>{format(bytes)} in managed files{data.incomplete && " (partial count)"}, {format(data.freeBytes)} free on this drive</>}</p>
     {data && !error && <>
       {items.length > 0 && <ul>{items.map(({ id, bytes }) => (
         <li key={id}>

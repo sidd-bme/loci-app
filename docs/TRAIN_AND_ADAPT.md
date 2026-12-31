@@ -7,8 +7,8 @@ The compact and large networks here are 2D instance models. Both start with a si
 ## Before fitting
 
 1. **Prepare examples.** Save native-grid instance labels in the study. Include every object covered by the same counting rule in each field or crop. Use explicit empty negatives for fields you know contain no relevant objects. Incomplete annotation outside a few drawn cells would teach the model to suppress the other cells.
-2. In **Examples**, inspect the source and mask together. Select fields with the same assignment, give them an **acquisition group**, then set their partition and reference. Give related crops, time points, alternate channels and technical repeats the same group. Use an opaque group label without personal identifiers or file paths. Record correction time when known. Missing time and zero minutes have different meanings.
-3. Mark predictions from an earlier model as **Machine labels**. Choose **Human reviewed** only for a matching saved human review. Machine labels can support exploratory comparisons and training. A high score against them measures agreement with that method.
+2. In **Examples**, inspect the source and mask together. Check fields that share an assignment. **Show selected** lists the checked fields across all pages. Confirm the image and revision, give the fields an **acquisition group**, then set their partition and reference. Give related crops, time points, alternate channels and technical repeats the same group. Use an opaque group label without personal identifiers or file paths. Record correction time when known. Missing time and zero minutes have different meanings.
+3. Mark predictions from an earlier model as **Machine labels**. Choose **Human reviewed** only for a matching saved human review. Machine labels can support exploratory comparisons and training. A high score against them measures agreement with that method. Choose **Add complete field** for complete labels. **Add verified negative** is for an image known to contain no target objects.
 4. **Review the set.** Check counts for each group. For a standard fit use separate training, validation and test groups with foreground, reviewed validation masks and reviewed test masks. For early work with one acquisition, choose **Exploratory training** and explain the narrower scope. Duplicate pixels, conflicting groups and repeated revisions can block a split. Loci cannot detect an unrecorded relationship between two acquisitions.
 5. **Freeze the set.** Record the permission basis and confirm you may train on every input. Transfer to another machine and weight export require separate choices. Keep both off when permission is local only. Freezing binds the exact revisions, grid, input and label hashes and split. Use **Copy to draft** for another round. Corrected labels belong in a new set.
 
@@ -32,7 +32,7 @@ In **Train**, start from scratch or select a compatible private parent through *
 
 - Set typical cell diameter in **original pixels** and minimum area in **original square pixels**. A half- or quarter-resolution training grid preserves the original measurement grid. Choose a finer setting if thin objects vanish or a cell would span fewer than six training pixels.
 - In **Sampling and optimization**, choose patch side, patches per field, batch size, learning rate, geometric augmentation and seed. Increasing patches adds views of the same field. It does not add specimens. Set a maximum epoch count and optional early stopping. Use zero patience to disable early stopping.
-- **Review plan** estimates sampling, optimizer steps, memory, disk and any transfer. Actual use depends on the runtime and device. Reduce batch size or patch side when memory is tight. Check the scheduler’s allocation too. Review again after any change, then explicitly approve and start.
+- **Review plan** estimates sampling, optimizer steps, memory, disk and any transfer. Actual use depends on the runtime and device. Reduce batch size or patch side when memory is tight. Check the scheduler’s allocation too. If settings change, check the new estimate. **Start training** launches a local fit. Sending inputs to another computer and adapting separately licensed weights have their own permissions.
 
 New runs use sampler v2. Within training and validation separately, Loci orders the prepared image and mask pairs by pixel hashes before using the seed. Reimporting the same pixels under new study IDs no longer changes the order. Resuming a v1 run preserves its original order. To compare fits, also match the configuration, base weights, runtime and device. A seed alone cannot guarantee identical results across hardware. Study-specific approvals and identities remain distinct even when learned tensors agree.
 
@@ -74,21 +74,37 @@ For remote training, follow the submission in **Runs**. Loci shows the worker ch
 
 - After a local interruption, review the matching run. Resume uses the last complete checkpoint including optimizer and random state. Unfinished work within an epoch may repeat.
 - If SSH drops, check the existing job before starting another. A lost upload and a cancelled scheduler job require different recovery steps. Reconnecting to an existing submission retains the scheduler identity. Resuming after a stopped job creates a new attempt bound to the previous checkpoint. A mismatched plan, device environment or checkpoint blocks reuse.
+- If an upload stopped before submission, you can resume it. If the scheduler never confirmed a job ID, choose **Check and retrieve** first. When you have checked the scheduler separately and no longer need to reconnect, **Keep as history** permanently closes that launch in Loci. This local choice allows **Save as** and leaves any remote work and files untouched. It is unavailable for identified jobs.
 - Retrieve and verify remote results before cleaning up the run. Remote training cleanup is scoped to that run’s owned files. It leaves the installed worker and source images in place. In **Settings → Compute**, inspect study storage to distinguish retained weights, checkpoints and working files.
 
 ## Compare methods and keep a model
 
-In **Compare**, choose validation when available. Pick a brightfield or Otsu baseline with the appropriate polarity, or the parent of an adapted network. Run the comparison, then select a field. Use **Inspect native detail** to move the inspection area and slide the divider across registered layers. Check border cells, dense regions and empty fields as well as the largest count differences.
+In **Compare**, choose validation when available. Pick a brightfield or Otsu baseline with the appropriate polarity, or the parent of an adapted network. Run the comparison. To see individual predictions, select a field. Use **Inspect native detail** to move the inspection area and slide the divider across registered layers. Check border cells, dense regions and empty fields as well as the largest count differences.
+
+**Suggest settings** compares cutoffs and minimum areas on up to 15 training
+fields. Loci prefers reviewed examples when they include foreground. It keeps
+machine and reviewed references separate and leaves validation and test images
+out. New suggestions select fields within each acquisition group by the
+decoded image hash, so a fresh import of the same data and group assignments
+selects the same pixels. Earlier suggestions keep their original field IDs.
+Select a row in **Training suggestions** to compare field means. The F1 columns
+omit fields with two empty masks. **F1 fields** gives the contributing count.
+Count difference is predicted minus reference, while absolute difference
+counts errors in either direction. Expand **Ranking formula** for the ranking rule.
+Only **Use these settings** changes the draft. **Reset** restores the model
+defaults. Switch back to the saved comparison to resume the same field.
 
 The count difference is predicted minus reference. One merged pair and one extra cell can cancel in a count. Check split and merge counts and the one-to-one object matches at intersection-over-union thresholds of 0.50 and 0.75. The thresholds are inclusive. F1 balances missed and extra objects. Object Jaccard is matches divided by matches, misses and extras together. Foreground overlap ignores instance identity. Undefined ratios stay blank, with contributing field counts. Keep machine-labelled and human-reviewed fields separate. Group summaries prevent a large acquisition from dominating a group average.
 
 The suggested correction list uses disagreement, appearance novelty when available, and group coverage. Compare it with the random list from the same development pool. These are heuristics. Verify the counting rule and save corrections, record elapsed time, then freeze a new revision. Compare methods at similar review time and on the same validation groups.
 
-After inspection, name the candidate and choose **Keep model in study**. **My models** retains that version for comparison or another fit. Preview predictions on a plane or crop, inspect native detail and explicitly save masks and measurements. Measurements come from the selected acquisition plane or named RGB derivation. The training normalization is limited to model input.
+Select **Keep model in study** directly from the scores. Edit the suggested name if needed. Loci verifies the saved comparison against a development field. If you open a field first, Loci uses that field. Neither action changes any scientific review status.
+
+In **My models**, choose a region or the whole plane and the channels to measure. **Segment & measure** runs once and saves the masks and object measurements. For a visual check first, choose **Preview cells**. **Save masks and measurements** then repeats inference and requires the full-resolution labels and measurements to match the preview. Measurements come from the selected acquisition plane or named RGB derivation. The training normalization is limited to model input.
 
 ### Final test
 
-Use this only after choosing the model, baseline and decoder. Loci checks saved reviews and channel declarations before locking the choice to the test cohort. Evaluation reads test pixels only after that lock. If evaluation stops, resume the same choice. Another model cannot reuse an overlapping cohort through this study’s training workspace. The lock cannot prevent someone from independently reading the source images. Document prior exposure and any non-independence.
+Use **Freeze choice and evaluate** only after choosing the model, baseline and decoder. Loci checks saved reviews and channel declarations before locking the choice to the test cohort. Evaluation reads test pixels only after that lock. If evaluation stops, resume the same choice. Another model cannot reuse an overlapping cohort through this study’s training workspace. The lock cannot prevent someone from independently reading the source images. Document prior exposure and any non-independence.
 
 ### Model files
 
@@ -100,4 +116,4 @@ On import, check the model card, confirm the permissions you hold and verify the
 
 Choose a trusted assistant session with [the required permissions](AGENT_ACCESS.md#suggest-training-settings). Review the plan, use **Find sessions**, select the session and choose **Share plan summary**. Check the session’s existing access first. The invitation lasts up to 30 minutes. The assistant receives the settings, budget, location category and summary counts for that plan. It can estimate a change and propose epochs, patience, learning rate, patch size, patches per field, batch size or augmentation, when listed. For a pretrained run the original identity, trainable layers and patch size stay fixed. It receives no pixels, paths, account or weight files through this invitation.
 
-Choose **Check suggestion** to inspect the proposal. Applying settings requires another review and approval before training. Choose **Stop sharing** to revoke the invitation. Setup grants, other image permissions and training advice are separate. The training invitation cannot start a job, transfer data, open the sealed test or keep a model.
+Choose **Check suggestion** to inspect the proposal. After copying settings, check the new estimate and start the run yourself. Choose **Stop sharing** to revoke the invitation. Setup grants, other image permissions and training advice are separate. The training invitation cannot start a job, transfer data, open the sealed test or keep a model.

@@ -103,7 +103,11 @@ try {
     const probability = page.getByLabel("Probability channel", { exact: true });
     assert.equal(await probability.inputValue(), "0");
     assert.match(await probability.innerText(), /synthetic-probability/);
-    await page.getByText("raw · 1 × 1 × 64 × 64 BCYX", { exact: true }).waitFor();
+    const technical = page.locator(".research-model-records details.research-technical-record");
+    const summary = technical.locator(":scope > summary");
+    if (!(await technical.evaluate(node => node.open))) await summary.click();
+    await technical.getByText("raw, 1 × 1 × 64 × 64 BCYX", { exact: true }).waitFor();
+    await summary.click();
   }
   await page.screenshot({ path: path.join(output, "bindings.png") });
   report.stage = "Run inference and adopt only the displayed preview";

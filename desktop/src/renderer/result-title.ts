@@ -1,7 +1,7 @@
 import type { ResearchResult } from "../shared/research-contracts";
 
 const labels: Record<string, string> = {
-  "external-labels": "Imported labels", "corrected-labels": "Corrected segmentation", "large-corrected-labels": "Corrected segmentation",
+  "external-labels": "Imported labels", "corrected-labels": "Corrected segmentation", "remeasured-labels": "Remeasured channels", "large-corrected-labels": "Corrected segmentation",
   "large-segmentation": "Threshold segmentation",
   "large-components": "Threshold segmentation",
   "adaptive-segmentation": "Adaptive watershed segmentation", "cellpose-segmentation": "Cellpose segmentation",
@@ -24,6 +24,14 @@ const labels: Record<string, string> = {
 };
 
 export function resultTitle(result: ResearchResult): string {
-  return (result as ResearchResult & { method_label?: string }).method_label ??
+  if (result.tracking_summary?.edited) return "Edited tracks";
+  if (result.kind === "segmentation" && result.trained_model_name) return result.trained_model_name;
+  return result.method_label ??
     (Object.hasOwn(labels, result.kind) ? labels[result.kind] : "Analysis result");
+}
+
+/** Show the supplied mask name in selectors that bind multiple results from the same image. */
+export function maskChoiceTitle(result: ResearchResult): string {
+  const name = result.label_import?.file_name;
+  return name ? `${name} (${resultTitle(result)})` : resultTitle(result);
 }

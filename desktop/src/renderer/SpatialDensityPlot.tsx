@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SpatialDensityAggregation, SpatialDensityInput } from "../shared/spatial-density-contracts";
-import { populationDisplayUnit } from "./PopulationChart";
+import { displayMeasurementUnit } from "./measurement-unit";
 import { populationNumber } from "./population-chart-view";
 import { ScientificNumber } from "./ScientificNumber";
 import { densityPlotData, type DensityPlotMode } from "./spatial-density-plot";
@@ -16,7 +16,7 @@ export function SpatialDensityPlot({ aggregation, reportHash, onInspect, disable
   const [width, setWidth] = useState(420), host = useRef<HTMLDivElement>(null);
   const helpId = useId();
   const study = studies.includes(studyChoice) ? studyChoice : studies[0] ?? "";
-  const areaUnit = populationDisplayUnit(aggregation.contract.area_unit), distanceUnit = populationDisplayUnit(aggregation.contract.distance_unit);
+  const areaUnit = displayMeasurementUnit(aggregation.contract.area_unit), distanceUnit = displayMeasurementUnit(aggregation.contract.distance_unit);
   const unit = `objects/${areaUnit}`;
   useLayoutEffect(() => {
     const measure = () => { const value = host.current?.getBoundingClientRect().width; if (value && value >= 220) setWidth(value); };

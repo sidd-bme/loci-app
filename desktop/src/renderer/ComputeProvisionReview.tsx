@@ -11,6 +11,20 @@ function exactBytes(bytes: number) {
   return `${bytes.toLocaleString()} bytes`;
 }
 
+// The worker replies once per request. Report elapsed time without implying a transfer rate.
+function SetupActivity({ label }: { label: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div className="compute-settings__activity">
+    <span role="status">{label}</span>
+    {seconds >= 3 && <span role="timer" aria-label="Time elapsed">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
+  </div>;
+}
+
 export function samePlan(a: ProvisionPlan, b: ProvisionPlan) {
   return a.id === b.id && a.plan_sha256 === b.plan_sha256 && a.alias === b.alias && a.expected_revision === b.expected_revision
     && a.host_key_sha256 === b.host_key_sha256 && a.python_sha256 === b.python_sha256 && a.bundle_sha256 === b.bundle_sha256
@@ -23,8 +37,8 @@ export function samePlan(a: ProvisionPlan, b: ProvisionPlan) {
     && a.resources.wall_minutes === b.resources.wall_minutes;
 }
 
-export default function ComputeProvisionReview({ service, busy, blocked, perform, plan, stale, grant, onRefresh, onReview, onCancel }: SetupProps & {
-  plan: ProvisionPlan; stale: boolean; grant?: SetupGrant; onRefresh: () => void;
+export default function ComputeProvisionReview({ service, busy, blocked, perform, plan, stale, grant, onRefresh, onReview, onCancel }: Omit<SetupProps, "busy"> & {
+  busy: string | null; plan: ProvisionPlan; stale: boolean; grant?: SetupGrant; onRefresh: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [uncertain, setUncertain] = useState(false);
@@ -33,7 +47,11 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
   const device = plan.training === "cu126" ? "CUDA" : "CPU";
   const label = plan.training ? device + " training check passed" : stateNames.verified;
   const approval = state === "planned" || state === "uploading";
+  const awaitingReply = uncertain && Boolean(busy);
+  const status = uncertain ? stateNames.unknown : state === "verified" ? label : stateNames[state];
   const finished = state === "verified" || state === "cancelled" || state === "failed";
+  const message = typeof plan.message === "string" && plan.message.trim() && plan.message.length <= 350
+    && !/[\\/@\r\n]/.test(plan.message) ? plan.message : "";
   const expires = Date.parse(plan.expires_at);
   const permission = useSetupGrant(grant);
   const delegated = permission?.state === "active" || permission?.state === "paused";
@@ -65,9 +83,10 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
     });
   };
 
-  return <fieldset disabled={busy} onKeyDown={event => cancelOnEscape(event, onCancel)}>
-    <legend>{state === "planned" ? "Review worker setup" : "Worker setup"}</legend>
-    <h4 ref={heading} tabIndex={-1}>{plan.alias} · {state === "verified" ? label : stateNames[state]}</h4>
+  return <fieldset disabled={Boolean(busy)} onKeyDown={event => cancelOnEscape(event, onCancel)}>
+    <legend>{state === "planned" && !uncertain ? "Review worker setup" : "Worker setup"}</legend>
+    <h4 ref={heading} tabIndex={-1}>{plan.alias}{!awaitingReply && ` (${status})`}</h4>
+    {busy && <SetupActivity key={busy} label={busy} />}
     {stale && !finished && <p role="alert" className="settings-field-error">The saved setup or target changed. Close this plan and review the latest settings.</p>}
     {state === "verified" && stale && <p role="alert" className="compute-settings__warning">
       The target changed. This receipt describes a previous setup.
@@ -77,25 +96,26 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
         This check used synthetic pixels. Queue and device availability can change.</p> :
       <p role="status">Synthetic CPU check passed <CheckTime value={plan.verified_at!} />.
         Select this target under Run on. GPU access and analysis on your images require separate checks.</p>)}
-    {state === "failed" && <p className="settings-field-error" role="alert">Check the bundle, quota and site limits with your administrator.
-      Close this setup and start a new plan.</p>}
-    {state === "unknown" && <p className="compute-settings__warning">Check the existing job with your site before starting another setup.</p>}
+    {state === "failed" && <p className="settings-field-error" role="alert">
+      {message || "Check the bundle, storage quota and site limits, then start a new plan."}
+    </p>}
+    {!uncertain && state === "unknown" && <p className="compute-settings__warning">Check the existing job with your site before starting another setup.</p>}
     {state === "cancelled" && <p>Setup cancelled. Remote files and any running installer may remain.</p>}
-    {typeof plan.message === "string" && plan.message.length > 0 && plan.message.length <= 350
-      && !/[\\/@\r\n]/.test(plan.message) && <p>{plan.message}</p>}
+    {!finished && !uncertain && state !== "unknown" && message && <p>{message}</p>}
     <dl className="compute-settings__facts compute-settings__plan">
       <div><dt>Workspace</dt><dd>{workspaceNames[plan.workspace]}</dd></div>
-      <div><dt>Where it runs</dt><dd>{schedulerNames[scheduler]}{plan.queue && ` · ${plan.queue}`}{plan.account && ` · account ${plan.account}`}</dd></div>
-      {plan.training && <div><dt>Cell training</dt><dd>Torch 2.13 · {plan.training === "cu126" ? "CUDA 12.6" : "CPU"}</dd></div>}
-      <div><dt>{resources.gpus ? "Allocation" : "CPU request"}</dt><dd>{resources.gpus ? "1 GPU · " : ""}{resources.cpus} CPU · {resources.memory_mb / 1024} GiB · {resources.wall_minutes} min</dd></div>
-      <div><dt>Worker · {plan.arch}</dt><dd>Loci {plan.engine_version} · Python {plan.python}</dd></div>
-      <div><dt>Bundle · {plan.wheel_count} wheels</dt><dd>{exactBytes(plan.total_bytes)}</dd></div>
-      <div><dt>Upload · no images</dt><dd>{exactBytes(plan.transfer_bytes)}</dd></div>
+      <div><dt>Where it runs</dt><dd>{schedulerNames[scheduler]}{plan.queue && `, queue ${plan.queue}`}{plan.account && `, account ${plan.account}`}</dd></div>
+      {plan.training && <div><dt>Cell training</dt><dd>Torch 2.13 on {plan.training === "cu126" ? "CUDA 12.6" : "CPU"}</dd></div>}
+      <div><dt>{resources.gpus ? "Allocation" : "CPU request"}</dt><dd>{resources.gpus ? "1 GPU, " : ""}{resources.cpus} CPU{resources.cpus === 1 ? "" : "s"}, {resources.memory_mb / 1024} GiB for {resources.wall_minutes} min</dd></div>
+      <div><dt>Worker ({plan.arch})</dt><dd>Loci {plan.engine_version} on Python {plan.python}</dd></div>
+      <div><dt>Bundle ({plan.wheel_count} wheels)</dt>
+        <dd>{plan.total_bytes === plan.transfer_bytes ? memorySize(plan.total_bytes) : exactBytes(plan.total_bytes)}</dd></div>
+      <div><dt>Upload (no images)</dt><dd>{exactBytes(plan.transfer_bytes)}</dd></div>
       <div><dt>Space required</dt><dd>{memorySize(plan.required_bytes)}</dd></div>
       <div><dt>Filesystem free at review</dt><dd>{filesystemSpace(plan.available_bytes)}</dd></div>
       {plan.job_id && <div><dt>Job</dt><dd>{plan.job_id}</dd></div>}
       {state === "verified" && <div><dt>{plan.reused ? "Reused worker" : "Installed worker"}</dt><dd>{exactBytes(plan.installed_bytes!)}</dd></div>}
-      {state === "uploading" && <div><dt>Uploaded</dt><dd>{exactBytes(plan.uploaded_bytes)}</dd></div>}
+      {state === "uploading" && !uncertain && <div><dt>Uploaded</dt><dd>{exactBytes(plan.uploaded_bytes)}</dd></div>}
     </dl>
     <div className="compute-settings__copy">
       <p>Bundle manifest SHA-256</p><code>{plan.bundle_sha256}</code>
@@ -106,19 +126,19 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
       <p>Trusted host identity</p><code>{plan.host_key_sha256}</code>
       <p>Plan SHA-256</p><code>{plan.plan_sha256}</code>
     </details>
-    {approval && !delegated && <>
+    {approval && !delegated && !uncertain && <>
       {expired || Date.now() >= expires ? <p className="compute-settings__warning">Approval expired. Close this plan and start again.</p> :
         <p>Approve by <CheckTime value={plan.expires_at} />. Loci saves the private worker after a synthetic {device} check. Site charges may apply.</p>}
       {plan.expected_revision > 0 && <p className="compute-settings__warning">This replaces the saved setup for {plan.alias} after verification.</p>}
     </>}
-    {!finished && <p>Installed files stay on the server. You can close this panel and resume in Compute.</p>}
+    {!finished && !busy && <p>Installed files stay on the server. You can close this panel and resume in Compute.</p>}
     <div className="compute-settings__decision">
     <div className="compute-settings__actions">
       {canApprove &&
         <button type="button" className="compute-settings__primary" disabled={blocked} onClick={() => run("apply_setup")}>
           {state === "planned" ? "Approve and install" : "Resume upload"}
         </button>}
-      {(!approval || uncertain) && !finished && <button type="button" className="compute-settings__primary"
+      {(!approval || uncertain) && !awaitingReply && !finished && <button type="button" className="compute-settings__primary"
         disabled={blocked} onClick={() => run("setup_status")}>Check setup status</button>}
       <button type="button" onClick={onCancel}>Close</button>
     </div>
@@ -127,7 +147,7 @@ export default function ComputeProvisionReview({ service, busy, blocked, perform
       onRefresh={onRefresh} />}
     </div>
     {finished && <CompletedDownload key={plan.id} plan={plan} service={service} perform={perform} blocked={blocked} />}
-    {!finished && <details>
+    {!finished && !awaitingReply && <details>
       <summary>Cancel this setup</summary>
       <p>Prevent this setup from saving a target. This leaves remote files in place and cannot stop an installer that has already started.</p>
       <button type="button" disabled={blocked} onClick={() => run("cancel_setup")}>Cancel setup</button>

@@ -61,6 +61,66 @@ describe("snapshot version fence", () => {
   });
 });
 describe("main agent workspace host", () => {
+  it("hands off the newest docked packet, forwards updates during detach, and stops mirroring on return", async () => {
+    const f = setup(); await settle();
+    const refresh = (title: string) => {
+      f.setContext({ ...f.context(), packet: { ...f.context().packet!, snapshot: snapshot(title) } });
+      f.host.publishPassive();
+    };
+    refresh("docked"); await settle();
+    const gate = deferred<void>(), publish = vi.mocked(f.api.publish).getMockImplementation()!;
+    vi.mocked(f.api.publish).mockImplementationOnce(async (...args) => { await gate.promise; return publish(...args); });
+    const opening = f.host.open(); await settle();
+    refresh("during detach"); await settle();
+    gate.resolve(); await opening; await settle();
+    refresh("detached"); await settle();
+    f.emit({ status: "closing" });
+    refresh("queued at close");
+    f.emit({ status: "docked", binding: { ...binding, generation: 3 }, presentation: { ...empty, section: "approvals" } });
+    await settle();
+    refresh("returned"); await settle();
+    expect(f.order).toEqual(["publish:old", "publish:docked", "publish:during detach", "publish:detached"]);
+    expect(vi.mocked(f.api.publish).mock.calls[2][1]).not.toHaveProperty("presentation");
+    expect(f.onReturn).toHaveBeenCalledOnce();
+    expect(f.onPresentation.mock.lastCall?.[0].section).toBe("approvals");
+    expect(f.onError).not.toHaveBeenCalled();
+    await f.host.open();
+    expect(f.order.at(-1)).toBe("publish:returned");
+    expect(f.api.open).toHaveBeenLastCalledWith({ ...empty, section: "approvals" });
+    f.host.dispose();
+  });
+  it("rechecks the owner after a failed initial publish and rejects a different project while docked", async () => {
+    const f = setup();
+    vi.mocked(f.api.publish).mockRejectedValueOnce(new Error("Lost")).mockRejectedValueOnce(new Error("Lost"));
+    await settle();
+    expect(f.onError).toHaveBeenCalledExactlyOnceWith("Lost");
+    f.host.publishPassive(); await settle();
+    expect(f.api.publish).toHaveBeenCalledTimes(3);
+    const other = { ...snapshot(), project: { project_id: "d".repeat(32), title: "Other" } };
+    f.setContext({ ...f.context(), packet: { ...f.context().packet!, snapshot: other } });
+    f.host.publishPassive(); await settle();
+    expect(f.api.publish).toHaveBeenCalledTimes(3);
+    expect(f.onError).toHaveBeenLastCalledWith("The native study binding does not match the current snapshot.");
+    f.host.dispose();
+  });
+  it("ignores a late detached publication after the newer native draft was returned", async () => {
+    const f = setup(); await settle(); await f.host.open();
+    const pending = deferred<AgentWorkspaceState>();
+    const detached = f.onState.mock.lastCall![0] as AgentWorkspaceState;
+    vi.mocked(f.api.publish).mockReturnValueOnce(pending.promise);
+    f.setContext({ ...f.context(), packet: { ...f.context().packet!, snapshot: snapshot("detached") } });
+    f.host.publishPassive(); await settle();
+    expect(f.api.publish).toHaveBeenCalledTimes(3);
+    f.emit({ status: "closing" });
+    const presentation = { ...empty, section: "activity" as const };
+    f.emit({ status: "docked", binding: { ...binding, generation: 3 }, presentation });
+    pending.resolve({ ...detached, sequence: detached.sequence + 1 }); await settle();
+    expect(f.onState.mock.lastCall?.[0].status).toBe("docked");
+    expect(f.onPresentation.mock.lastCall?.[0]).toEqual(presentation);
+    expect(f.onReturn).toHaveBeenCalledOnce();
+    expect(f.onError).not.toHaveBeenCalled();
+    f.host.dispose();
+  });
   it("publishes the returned control snapshot before acknowledging", async () => {
     const f = setup(); await settle(); f.order.length = 0;
     f.command({ kind: "control", request: { action: "pause_session", policy_sha256: "b".repeat(64) } });

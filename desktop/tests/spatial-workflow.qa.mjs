@@ -7,7 +7,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron } from 'playwright';
-import { fileMenuAction, selectResultSection, selectWorkbenchTool } from './workbench-qa-helpers.mjs';
+import { selectMeasurement, fileMenuAction, selectResultSection, selectWorkbenchTool } from './workbench-qa-helpers.mjs';
 
 const exec = promisify(execFile), repo = path.resolve(import.meta.dirname, '../..');
 const bundle = process.env.LOCI_PACKAGED_APP, python = process.env.LOCI_QA_PYTHON;
@@ -69,7 +69,7 @@ async function close() {
 }
 async function selectResult(result) {
   await page.locator(`button[data-result-id="${result.id}"]`).click();
-  await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Review');
+  await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Details');
   await page.getByRole('region', { name: 'Saved tissue distance bands', exact: true }).waitFor();
 }
 async function exportResult(destination) {
@@ -83,7 +83,7 @@ try {
   assert.equal(receipt.build_manifest.sourceRevision, sourceCommit); assert.equal(receipt.build_manifest.sourceDirty, false);
   fixture = JSON.parse((await exec(python, [helper, 'create', '--root', path.join(output, 'fixture')], { cwd: repo, timeout: 60000 })).stdout);
   receipt.fixture = fixture; exportPath = path.join(output, 'export-before'); await launch();
-  await selectWorkbenchTool(page, 'Quantify'); await page.getByRole('button', { name: 'Tissue distances', exact: true }).click();
+  await selectWorkbenchTool(page, 'Quantify'); await selectMeasurement(page, "Tissue distances");
   const panel = page.getByRole('region', { name: 'Tissue distance measurement', exact: true });
   const run = panel.getByRole('button', { name: 'Measure tissue distances', exact: true });
   assert.equal(await run.isEnabled(), false);
@@ -99,9 +99,27 @@ try {
   const state = await wait(snapshot, state => state.results.some(r => r.kind === 'spatial-distance-bands'), 'durable GUI spatial result');
   const result = state.results.find(r => r.kind === 'spatial-distance-bands'); receipt.result = result;
   assert.equal(state.jobs.filter(j => j.operation === 'spatial_distance_run' && j.state === 'succeeded').length, 1);
-  const before = await inspect(result.id); await selectResult(result);
+  const before = await inspect(result.id);
+  const table = page.getByRole('region', { name: 'Tissue distance table' });
+  await table.waitFor({ state: 'visible' });
+  assert.equal(await table.locator('tbody tr').count(), fixture.expected.bands.length);
+  assert.equal(await page.getByText(/Earlier distance calculation/).count(), 0);
   assert.deepEqual(before.provenance.spatial.bands, fixture.expected.bands);
   await shot('02-saved-spatial-table');
+  const firstDensity = table.locator('tbody tr').first().locator('td').last();
+  const approximate = firstDensity.locator('summary');
+  await approximate.focus();
+  await approximate.press('Enter');
+  const exact = firstDensity.locator('code');
+  assert.equal(await exact.innerText(), String(fixture.expected.bands[0].density));
+  assert.ok(await exact.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const row = el.closest('tr').getBoundingClientRect();
+    return box.left >= row.left && box.right <= row.right && el.scrollWidth <= el.clientWidth &&
+      box.bottom <= row.bottom && box.top >= el.previousElementSibling.getBoundingClientRect().bottom;
+  }), 'Full density value must fit below the visible measurements');
+  await approximate.press('Enter');
+  assert.equal(await exact.isVisible(), false);
   await page.getByRole('button', { name: 'Explore in Statistics & objects', exact: true }).click();
   await page.getByLabel('Population X metric', { exact: true }).selectOption('spatial:distance');
   await page.getByRole('table', { name: 'Population object table', exact: true }).getByRole('button', { name: '#3', exact: true }).click();
@@ -110,7 +128,7 @@ try {
   await shot('03-distance-linked-object'); receipt.checks.push('distance-metric-and-object-navigation');
   await selectResult(result); await selectResultSection(page, 'Export');
   assert.equal(await page.getByRole('button', { name: 'Export result', exact: true }).isEnabled(), false);
-  await selectResultSection(page, 'Review'); await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
+  await selectResultSection(page, 'Details'); await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
   await wait(snapshot, s => s.results.find(r => r.id === result.id)?.review?.disposition === 'reviewed', 'simulated GUI review');
   await exportResult(exportPath); await fileMenuAction(page, 'Save study');
   receipt.before = await inspect(result.id); receipt.snapshot = await snapshot(); await close();

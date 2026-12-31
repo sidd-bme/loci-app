@@ -59,7 +59,7 @@ def catalog() -> dict:
     try:
         from loci_engine.research_action_registry import operation_catalog
 
-        return operation_catalog()
+        return operation_catalog(include_model_bindings=False)
     finally:
         sys.path.pop(0)
 
@@ -110,6 +110,7 @@ def inventory(build: int, profiles: list[dict], operations: dict, tools: dict) -
 | --- | --- |
 | [**{RELEASE} · build {RELEASE_BUILD}**]({release_url}) | Apple silicon, macOS 14 or later. \
 Recommended Mac ZIP, ad-hoc signed and unnotarized. |
+| [**Microsoft Store · build 177**](https://apps.microsoft.com/detail/9N9HLLK187WN) | Windows x64. The Store manages signing and updates. |
 | [**Windows x64 beta 5 · build 116**]({records}) | Unsigned per-user installer. Tested on Windows 11 x64 and in hosted Windows CI. |
 | [**Mac Preview · build 99**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) | Optional Apple silicon ZIP for macOS 14 or later. Ad-hoc signed and unnotarized. Use a copy of your study. |
 | **Linux, Intel Mac and Windows ARM** | No installer in this release. Linux supports the engine \

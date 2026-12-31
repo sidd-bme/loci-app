@@ -636,7 +636,7 @@ def test_aggregate_memory_budget_refuses_before_array_decode(wound, monkeypatch)
     monkeypatch.setattr(
         wb.project, "load_array", lambda descriptor: pytest.fail("Budget must refuse before decode")
     )
-    with pytest.raises(ValueError, match="working-memory budget before decode"):
+    with pytest.raises(ValueError, match="working-memory budget before decode.*at least 2 MiB"):
         preview(wb.project, request)
 
 

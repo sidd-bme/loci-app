@@ -119,7 +119,7 @@ export async function runAgentCellpose({ page, source, sdk, submitAction, snapsh
     const boundId = record.id;
     await page.locator(`.research-sources [data-result-id="${boundId}"]`).click();
     await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await waitForSnapshot(page, s => s?.results.find(r => r.id === boundId)?.review?.disposition === "reviewed", "native review");
     const reviewed = await page.evaluate(id => window.lociResearch.execute("result", { result_id: id }), boundId);

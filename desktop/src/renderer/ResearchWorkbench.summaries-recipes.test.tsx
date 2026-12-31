@@ -3,7 +3,8 @@ import React, { useState } from "react";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ResearchWorkbench, { computeResultStats, formatStatValue, Info } from "./ResearchWorkbench";
+import { computeResultStats, formatStatValue } from "./result-stats";
+import ResearchWorkbench, { Info } from "./ResearchWorkbench";
 import type { ResearchDesktopApi, ResearchSnapshot } from "../shared/research-contracts";
 import { PERINUCLEAR_RULES, PERINUCLEAR_VIEWS } from "../shared/perinuclear-contracts";
 
@@ -327,7 +328,7 @@ describe("computeResultStats and formatStatValue (WP B1)", () => {
   });
 });
 
-describe("Info Review & export rendered summary component", () => {
+describe("Info Details & export rendered summary component", () => {
   const mockSource = {
     id: "src-1",
     name: "Specimen 1",
@@ -371,22 +372,53 @@ describe("Info Review & export rendered summary component", () => {
   it.each([
     ["annotation-reference", "Frozen annotation reference", "Frozen reference"],
     ["annotation-agreement", "Annotation agreement", "Agreement report"],
-  ])("uses report-kind summary for %s in review and saved-result recovery", (kind, title, summary) => {
+  ])("uses report-kind summary for %s in details and saved-result recovery", (kind, title, summary) => {
     const result = { ...mockResult, kind, created_at: "2026-11-06", object_count: 0 };
     const props = { source: mockSource, snapshot: { ...mockSnapshot, results: [result] }, api: createMockApi(),
       rows: [], onSave: vi.fn(), report: async <T,>(work: () => Promise<T>) => work(),
       busy: false, onSnapshot: vi.fn(), onSelectResult: vi.fn() };
     const { rerender, container } = render(<Info {...props} result={null} />);
     const recovery = screen.getByRole("group", { name: "Results on this image" });
-    expect(recovery).toHaveTextContent(`${summary}, To review`);
+    expect(recovery).toHaveTextContent(summary);
+    expect(recovery).not.toHaveTextContent("To review");
     expect(recovery).not.toHaveTextContent("0 objects");
-    fireEvent.click(within(recovery).getByRole("button", { name: /Select rev/ }));
+    fireEvent.click(within(recovery).getByRole("button", { name: /Revision [a-f0-9]{8}$/ }));
     expect(props.onSelectResult).toHaveBeenCalledWith(result);
     rerender(<Info {...props} result={result} />);
     expect(screen.getByRole("heading", { name: title })).toBeVisible();
-    expect(container.querySelector(".research-result-source")?.nextElementSibling).toHaveTextContent(`${summary}, Review pending`);
-    expect(container.querySelector(".research-result-source")?.nextElementSibling).not.toHaveTextContent("0 objects");
+    expect(container.querySelector(".research-result-source")).toHaveTextContent(`${summary}, Unreviewed`);
+    expect(container.querySelector(".research-result-source")).not.toHaveTextContent("0 objects");
     expect(result.object_count).toBe(0);
+  });
+
+  it("saves full-precision working layers separately from an optional reviewed bundle", async () => {
+    const save = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ layerCount: 2, manifestSha256: "a".repeat(64) });
+    const api = { ...createMockApi(), exportWorkingLayers: save };
+    const result = { ...mockResult, kind: "specialist-maps-2d", created_at: "now", review: undefined, object_count: 0,
+      arrays: { raw: { shape: [64, 128], dtype: "uint16" }, image: { shape: [64, 128], dtype: "float32" } } };
+    const props = { source: mockSource, snapshot: { ...mockSnapshot, results: [result] }, api, rows: [],
+      onSave: vi.fn(), report: async <T,>(work: () => Promise<T>) => work(), busy: false, onSnapshot: vi.fn() };
+    const { rerender } = render(<Info {...props} result={result} />);
+    expect(screen.queryByText("Unreviewed")).toBeNull();
+    expect(screen.queryByText("Mark reviewed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const button = screen.getByRole("button", { name: "Export OME-TIFF layers…" });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByText(/Saved 2 OME-TIFF/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText("Saved 2 OME-TIFF layers and methods.")).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith(result.id, result.revision_hash);
+    expect(api.reviewResult).not.toHaveBeenCalled();
+    expect(api.exportResult).not.toHaveBeenCalled();
+    const summary = screen.getByText("Reviewed result bundle");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(summary);
+    expect(screen.getByRole("button", { name: "Export result" })).toBeDisabled();
+    rerender(<Info {...props} result={{ ...result, review: { disposition: "excluded" } }} />);
+    expect(screen.queryByText("Export OME-TIFF layers…")).toBeNull();
+    expect(screen.queryByText(/Saved 2 OME-TIFF/)).toBeNull();
   });
 
   it("reviews original and predicted voxel layers and exports their exact revision without object-table actions", async () => {
@@ -456,17 +488,19 @@ describe("Info Review & export rendered summary component", () => {
     expect(execute).not.toHaveBeenCalledWith("perinuclear_run", expect.anything());
   });
 
-  it("opens Review with evidence, partial coverage and units before exposing export configuration", () => {
+  it("opens Details with evidence, partial coverage and units before exposing export configuration", () => {
     const api = createMockApi();
     const result = { ...mockResult, kind: "segmentation", created_at: "now", object_count: 201 };
     render(<Info source={mockSource} snapshot={mockSnapshot} api={api} result={result}
       rows={[{ label: 1, measure: -0.00001, measure_kind: "area", measure_unit: "µm²" }]}
       onSave={vi.fn()} report={async (work) => await work()} busy={false} onSnapshot={vi.fn()} onOpenPopulation={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("region", { name: "Review result" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Result details" })).toBeVisible();
     expect(screen.getByText("Quantitative summary")).toBeVisible();
-    expect(screen.getByText(/First 1 of 201 objects/)).toBeVisible();
-    expect(screen.getAllByText("µm²").some((item) => item.closest(".research-stat-value"))).toBe(true);
+    expect(screen.getByText(/Showing 1 of 201 objects/)).toBeVisible();
+    expect(screen.queryByText("Mean Area")).toBeNull();
+    expect(screen.queryByText("Range")).toBeNull();
+    expect(screen.getByText("µm²")).toHaveAttribute("title", "µm²");
     expect(screen.getByRole("button", { name: "Explore in Statistics & objects" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Export result" })).not.toBeInTheDocument();
     expect(screen.getByText(/^Preview rows/).closest("details")).not.toHaveAttribute("open");
@@ -478,9 +512,10 @@ describe("Info Review & export rendered summary component", () => {
     expect(screen.getByText("Review history").closest("details")).not.toHaveAttribute("open");
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     expect(screen.getByRole("button", { name: "Export result" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Mark reviewed" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(screen.getByText(/First 1 of 201 objects/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeEnabled();
+    expect(screen.queryByRole("region", { name: "Result details" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(/Showing 1 of 201 objects/)).toBeVisible();
   });
 
   it.each([
@@ -496,7 +531,10 @@ describe("Info Review & export rendered summary component", () => {
     fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("grid", { name: "Measurements and object table" });
     expect(within(table).getByText(display)).toHaveAttribute("title", unit);
-    expect(within(table).getByRole("columnheader", { name: "Measure" })).toHaveAttribute("data-align", "numeric");
+    const heading = within(table).getByRole("columnheader", { name: kind === "area" ? /Area.*µm²/ : /Volume.*µm³/ });
+    expect(heading).toHaveTextContent(`${kind === "area" ? "Area" : "Volume"} (${display})`);
+    expect(heading).toHaveAttribute("data-align", "numeric");
+    expect(within(table).queryByRole("columnheader", { name: /Quantity|Unit/ })).toBeNull();
     expect(within(table).getByRole("gridcell", { name: "42" })).toHaveAttribute("data-align", "numeric");
     expect(computeResultStats(rows)?.unit).toBe(unit);
     expect(computeResultStats([...rows, { ...rows[0], measure_unit: display }])?.hasMixedUnits).toBe(true);
@@ -757,6 +795,22 @@ describe("Info Review & export rendered summary component", () => {
     expect(within(table).getByText("[1.00e-3, -1.00e-3]")).toBeVisible();
   });
 
+  it("matches sparse mean columns by channel identity, keeping a real zero distinct from missing", () => {
+    const rows = [
+      { label: 23, intensity: { "1: violet": { mean: 0 }, "3: red": { mean: null } } },
+      { label: 96, intensity: { "3: red": { mean: -12 } } },
+    ];
+    render(<Info source={mockSource} snapshot={mockSnapshot} api={createMockApi()}
+      result={{ ...mockResult, kind: "segmentation", created_at: "now", object_count: 2 }}
+      rows={rows} onSave={vi.fn()} report={async (work) => work()} busy={false} onSnapshot={vi.fn()} />);
+    fireEvent.click(screen.getByText(/^Preview rows/));
+    const table = screen.getByRole("grid", { name: "Measurements and object table" });
+    expect(within(table).getByRole("columnheader", { name: "Mean intensity, 3: red" })).toHaveTextContent("Mean C3");
+    const cells = within(table).getAllByRole("row").slice(1).map(row =>
+      within(row).getAllByRole("gridcell").slice(0, 3).map(cell => cell.textContent));
+    expect(cells).toEqual([["23", "0", "—"], ["96", "—", "-12"]]);
+  });
+
   it("presents per-channel statistics without JSON and retains signed precision", () => {
     const original = { label: 1, measure: 12, intensity: {
       "1: acquired signal": { mean: -0.000012345, sum: -0.002469, std_population: 0.0000001 },
@@ -771,12 +825,15 @@ describe("Info Review & export rendered summary component", () => {
     fireEvent.click(screen.getByText(/^Preview rows/));
     const table = screen.getByRole("region", { name: "Result measurements" });
     expect(within(table).getByRole("columnheader", { name: "Channel intensity" })).toBeVisible();
-    const channels = within(table).getByText("2 channels");
-    const details = channels.closest("details")!;
-    expect(details).not.toHaveAttribute("open");
+    expect(within(table).getByRole("columnheader", { name: "Mean intensity, 2: acquired reference" })).toHaveTextContent("Mean C2");
+    expect(within(table).getByRole("gridcell", { name: "103.457" }).firstChild).toHaveAttribute("title", "103.456789");
+    const channels = within(table).getByRole("button", { name: "Channel statistics for object 1" });
+    expect(channels).toHaveAttribute("aria-expanded", "false");
+    expect(within(table).queryByText("Population SD")).toBeNull();
     fireEvent.click(channels);
     expect(onSelect).not.toHaveBeenCalled();
-    details.setAttribute("open", "");
+    expect(channels).toHaveAttribute("aria-expanded", "true");
+    const details = within(table).getByRole("group", { name: "Channel statistics for object 1" });
     expect(within(details).getByText("1: acquired signal")).toBeVisible();
     expect(within(details).getByText("Population SD")).toBeVisible();
     expect(within(details).getByTitle("-0.000012345")).toHaveTextContent("-1.23e-5");
@@ -785,7 +842,7 @@ describe("Info Review & export rendered summary component", () => {
     expect(rows).toEqual([original]);
   });
 
-  it("lets returning researchers pick a source revision in Review & export when no result is active and jump to Statistics & objects", () => {
+  it("lets returning researchers pick a source revision in Details & export when no result is active and jump to Statistics & objects", () => {
     const api = createMockApi();
     const onSelectResult = vi.fn();
     const onOpenPopulation = vi.fn();
@@ -821,7 +878,7 @@ describe("Info Review & export rendered summary component", () => {
     );
 
     expect(screen.getByRole("group", { name: "Results on this image" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Select rev 99887766" }));
+    fireEvent.click(screen.getByRole("button", { name: /Revision 99887766$/ }));
     expect(onSelectResult).toHaveBeenCalledWith(secondResult);
 
     view.rerender(

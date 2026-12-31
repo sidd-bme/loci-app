@@ -1,3 +1,4 @@
+import { Slider } from "./Slider";
 import { DetachedControlPanel } from "./DetachedControlPanel";
 import type { ImageWindowState } from "../shared/image-window-api";
 import {
@@ -37,7 +38,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  type CSSProperties,
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -213,12 +213,7 @@ interface RangeFieldProps {
   onChange: (value: number) => void;
 }
 
-export function rangeProgress(value: number, minimum: number, maximum: number): string {
-  const span = maximum - minimum;
-  if (!Number.isFinite(span) || span <= 0) return "0%";
-  const percentage = Math.min(100, Math.max(0, ((value - minimum) / span) * 100));
-  return `${percentage}%`;
-}
+export { rangeProgress } from "./Slider";
 
 function normalizedSettingsEntries(settings: AnalysisSettings): Array<[string, unknown]> {
   return Object.entries(settings).sort(([left], [right]) => left.localeCompare(right));
@@ -253,7 +248,6 @@ function RangeField({
   disabled,
   onChange,
 }: RangeFieldProps): React.JSX.Element {
-  const progress = rangeProgress(value, min, max);
   const decimals = step < 1 ? 2 : 0;
 
   return (
@@ -266,15 +260,13 @@ function RangeField({
         </span>
       </div>
       <div className="range-row">
-        <input
+        <Slider
           id={id}
-          type="range"
           min={min}
           max={max}
           step={step}
           value={value}
           disabled={disabled}
-          style={{ "--range-progress": progress } as CSSProperties}
           onChange={(event) => onChange(Number(event.currentTarget.value))}
         />
         <div className="number-shell">
@@ -602,7 +594,6 @@ export default function App(): React.JSX.Element {
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [recoverableBatches, setRecoverableBatches] = useState<DurableBatchSession[]>([]);
   const [sourceMenu, setSourceMenu] = useState<SourceMenuState | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -2209,12 +2200,6 @@ export default function App(): React.JSX.Element {
   }, [api, isRunning, legacyWorkspaceActive, projectStateSignature, projectSummary, results, sources.length]);
 
   useEffect(() => {
-    if (!api) return undefined;
-    void api.getWindowPresentation().then((state) => setIsFullscreen(state.fullscreen));
-    return api.onWindowPresentationChanged((state) => setIsFullscreen(state.fullscreen));
-  }, [api]);
-
-  useEffect(() => {
     if (!api || !legacyWorkspaceActive) return undefined;
     let cancelled = false;
     void api.listRecoverableBatchRuns().then(
@@ -2783,7 +2768,6 @@ export default function App(): React.JSX.Element {
     <main
       className="app-shell"
       data-platform={platform}
-      data-fullscreen={isFullscreen ? "true" : "false"}
       data-text-size={preferences.textSize}
       data-result-restoration-state={isRestoringActiveResult ? "pending" : "settled"}
     >
@@ -3214,9 +3198,8 @@ export default function App(): React.JSX.Element {
               {(correctionTool === "paint" || correctionTool === "erase") && (
                 <label className="brush-radius-control">
                   <span>Radius</span>
-                  <input
+                  <Slider
                     aria-label="Brush radius in source pixels"
-                    type="range"
                     min={1}
                     max={MAX_BRUSH_RADIUS_PX}
                     step={1}

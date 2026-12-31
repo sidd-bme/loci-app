@@ -49,7 +49,13 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   const [mapped, setMapped] = useState(false);
   const [choices, setChoices] = useState<Record<string, ChannelChoices>>({});
   const referenceChannels = mappingChannels(source, channelDeclarations);
-  const raw = definition.nodes.find(node => node.type === "measure")?.settings.measurement_channels as number[];
+  const rgbIntensity = definition.nodes.some(node => node.type === "source" && node.settings.input_transform === "rgb_intensity");
+  const describeStep = (node: WorkflowNode) =>
+    rgbIntensity && node.type === "measure" ? "Measure RGB intensity" : nodeLabel(node);
+  const intensityBasis = rgbIntensity
+    ? "Measurements use weighted RGB intensity before preprocessing."
+    : "Intensity measurements use the original channels.";
+  const raw = (definition.nodes.find(node => node.type === "measure")?.settings.measurement_channels ?? []) as number[];
   const referenceRoles = { segmentation: referenceChannels[selection.c], measurement: referenceChannels[raw?.[0]] };
   const mappingKey = exactJson([source.id, source.sha256, saved?.id, saved?.revision, referenceRoles]);
   const fieldKey = (target: ResearchSource) => exactJson([mappingKey, target.id, target.sha256]);
@@ -185,7 +191,7 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
       if (value.workflow?.id !== saved.id || value.workflow.revision !== saved.revision || value.workflow.definition_sha256 !== saved.data.definition_sha256 || value.target_node_id !== selected.id) throw new Error("The preview does not match this exact workflow prefix.");
       if (!current()) return;
       if (typeof value.image !== "string") throw new Error("The workflow preview did not return an image.");
-      onPreview(value.image); setPreviewScope(scopeRef.current); setNotice("Preview through " + nodeLabel(selected) + (typeof value.object_count === "number" ? ", " + value.object_count + " objects" : "") + ". Display only; no result was saved.");
+      onPreview(value.image); setPreviewScope(scopeRef.current); setNotice("Preview through " + describeStep(selected) + (typeof value.object_count === "number" ? ", " + value.object_count + " objects" : "") + ". Display only; no result was saved.");
     });
   };
   const execute = async () => {
@@ -206,7 +212,9 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
       if (!["waiting_review", "reviewed", "excluded", "exported"].includes(status.state)) throw new Error("The workflow status response is invalid.");
       if (action === "review" && (displayedRef.current?.id !== run.response.result.id || displayedRef.current.revision_hash !== run.response.result.revision_hash)) throw new Error("The displayed result changed before approval. Inspect this exact result again.");
       if (action === "inspect") { setPreviewScope(null); await onReview(run.response.result, run.response.run.id); }
-      if (action === "review") await api.reviewResult(run.response.result.id, run.response.result.revision_hash, "reviewed");
+      if (action === "review" && !["reviewed", "exported"].includes(status.state)) {
+        await api.reviewResult(run.response.result.id, run.response.result.revision_hash, "reviewed");
+      }
       if (action === "export") {
         if (!["reviewed", "exported"].includes(status.state)) throw new Error("Human review must approve this exact result before export.");
         await onExport(run.response.result, run.response.run.id);
@@ -423,6 +431,8 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
   const focusInvalid = () => { if (firstInvalid) { setSelectedId(firstInvalid.split(":")[0]); setFocusField(firstInvalid); } };
   const runResult = run?.response.result;
   const currentRun = Boolean(run && !edited && !outdated && runState !== "outdated");
+  const reviewed = runState === "reviewed" || runState === "exported";
+  const reviewLabel = reviewed ? "Reviewed" : runState === "waiting_review" ? "Review required" : runState;
   const resultStatus = !run ? "No result yet." : outdated || runState === "outdated" ? "Parameters or image scope changed since execution. Run again before review or export." : run.response.result.object_count.toLocaleString() + " objects, " + (runState === "waiting_review" ? "review required" : runState.replaceAll("_", " "));
   return <section ref={panelRef} className="workflow-panel" aria-label="Visual workflow builder"
     data-agent-workflow-id={!edited && saved?.id || undefined}
@@ -443,7 +453,7 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
           <ol className="workflow-graph" aria-label="Connected workflow nodes">{definition.nodes.map((node, index) => { const Icon = icon(node); const selectedNode = selected.id === node.id;
             return <li key={node.id} className={"workflow-node-row " + (selectedNode ? "is-selected" : "")}>
               {index > 0 && <div className="workflow-wire" aria-hidden="true" />}
-              <button aria-label={"Select " + nodeLabel(node)} aria-pressed={selectedNode} disabled={Boolean(pending)} onClick={() => setSelectedId(node.id)} onKeyDown={(event) => {
+              <button aria-label={"Select " + describeStep(node)} aria-pressed={selectedNode} disabled={Boolean(pending)} onClick={() => setSelectedId(node.id)} onKeyDown={(event) => {
                 const next = event.key === "ArrowRight" ? Math.min(index + 1, definition.nodes.length - 1) : event.key === "ArrowLeft" ? Math.max(index - 1, 0) : event.key === "Home" ? 0 : event.key === "End" ? definition.nodes.length - 1 : null;
                 if (next === null) return;
                 event.preventDefault(); setSelectedId(definition.nodes[next].id);
@@ -451,20 +461,28 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
               }}>
                 <span className="workflow-node-index">{index + 1}</span><Icon size={16} />
                 <strong>{stepLabel(node)}</strong>
-                {runResult && <span className="workflow-node-status">{outdated ? "Outdated" : node.type === "review" ? runState === "waiting_review" ? "Review required" : runState.replaceAll("_", " ") : node.type === "export" ? runState === "exported" ? "Exported" : "Awaiting export" : "Executed"}</span>}
+                {runResult && <span className="workflow-node-status">{outdated ? "Outdated" : node.type === "review" ? reviewLabel : node.type === "export" ? runState === "exported" ? "Exported" : "Awaiting export" : "Executed"}</span>}
               </button>
             </li>; })}</ol>
         </div>
         <div className="workflow-add"><label>Add processing<select aria-label="Add workflow processing" value="" disabled={blocked || definition.nodes.filter((node) => node.type === "process").length >= 32} onChange={(event) => { if (event.target.value) addProcess(event.target.value); }}><option value="">Choose operation…</option>{PROCESS_OPTIONS.map((op) => <option value={op} key={op}>{op.replaceAll("_", " ")}</option>)}</select></label>
           {!definition.nodes.some((node) => node.type === "population") && <button disabled={blocked} onClick={() => { const nodes = [...definition.nodes]; nodes.splice(nodes.findIndex((node) => node.type === "review"), 0, { id: "population", type: "population", settings: { filters: [] } }); mutate(connected(definition, nodes)); setSelectedId("population"); }}><Plus size={14} />Population filter</button>}</div>
       </section>
-      <section className="workflow-inspector" aria-label="Selected node parameters"><div className="workflow-inspector-heading"><h3>{nodeLabel(selected)}</h3></div>
-        {selected.type === "source" && <><p>The active image and exact selected region bind every preview and execution.</p><label>Input interpretation<select aria-label="Workflow input interpretation" value={String(selected.settings.input_transform ?? "native")} onChange={(event) => mutate({ ...definition, nodes: definition.nodes.map((node) => node.id === selected.id ? { ...node, settings: event.target.value === "native" ? {} : { input_transform: "rgb_intensity" } } : node) })}><option value="native">Native selected channel</option><option value="rgb_intensity">RGB intensity</option></select></label><p>RGB components are display samples, not declared biological channels.</p><label>Working memory<select aria-label="Workflow working memory" value={definition.working_bytes} onChange={(event) => mutate({ ...definition, working_bytes: Number(event.target.value) })}>{[512 * 1024 ** 2, 1024 ** 3, 2 * 1024 ** 3, 4 * 1024 ** 3].map((bytes) => <option key={bytes} value={bytes}>{bytes / 1024 ** 2} MiB</option>)}</select></label></>}
+      <section className="workflow-inspector" aria-label="Selected node parameters"><div className="workflow-inspector-heading"><h3>{describeStep(selected)}</h3></div>
+        {selected.type === "source" && <><p>The active image and exact selected region bind every preview and execution.</p><label>Input interpretation<select aria-label="Workflow input interpretation" value={String(selected.settings.input_transform ?? "native")} onChange={(event) => mutate({ ...definition, nodes: definition.nodes.map((node) => node.id === selected.id ? { ...node, settings: event.target.value === "native" ? {} : { input_transform: "rgb_intensity" } } : node) })}><option value="native">Native selected channel</option><option value="rgb_intensity">RGB intensity</option></select></label><p>RGB intensity is derived from colour samples. It cannot identify biological channels.</p><label>Working memory<select aria-label="Workflow working memory" value={definition.working_bytes} onChange={(event) => mutate({ ...definition, working_bytes: Number(event.target.value) })}>{[512 * 1024 ** 2, 1024 ** 3, 2 * 1024 ** 3, 4 * 1024 ** 3].map((bytes) => <option key={bytes} value={bytes}>{bytes / 1024 ** 2} MiB</option>)}</select></label></>}
         {(selected.type === "process" || selected.type === "segment") && <>{Object.entries(selected.settings).map(([key, value]) => typeof value === "number" ? <label key={key}>{key === "min_size" ? "Minimum " + (selection.z_stop !== undefined ? "volume" : "area") : key === "threshold" ? "Intensity threshold" : key.replaceAll("_", " ")}{["min_size", "radius", "sigma", "split_height"].includes(key) && <small>{sourceMetrics.find((metric) => metric.id === (key === "min_size" ? "measure" : "nearest_centroid_distance"))?.unit ?? "Source geometry units, resolve on save"}</small>}{numberInput(key, value, ["min_size", "radius", "sigma"].includes(key) ? 0 : key === "split_height" ? Number.MIN_VALUE : undefined)}</label> : typeof value === "boolean" ? <label key={key} className="workflow-checkbox"><input type="checkbox" checked={value} onChange={(event) => patch({ [key]: event.target.checked })} />{key.replaceAll("_", " ")}</label> : null)}
           {selected.type === "segment" && <><label>Threshold method<select aria-label="Workflow threshold method" value={selected.settings.threshold === "otsu" ? "otsu" : "manual"} onChange={(event) => { const field = selected.id + ":threshold"; setDrafts((old) => { const next = { ...old }; delete next[field]; return next; }); setInvalid((old) => { const next = { ...old }; delete next[field]; return next; }); patch({ threshold: event.target.value === "otsu" ? "otsu" : 0 }); }}><option value="otsu">Otsu on selected image</option><option value="manual">Manual numeric threshold</option></select></label><label>Method<select aria-label="Workflow segmentation method" value={String(selected.settings.method)} onChange={(event) => patch(event.target.value === "watershed" ? { method: "watershed", split_height: selected.settings.split_height ?? 1 } : { method: "components" })}><option value="components">Connected components</option><option value="watershed">Watershed</option></select></label><label>Polarity<select aria-label="Workflow polarity" value={String(selected.settings.polarity ?? "bright")} onChange={(event) => patch({ polarity: event.target.value })}><option value="bright">Bright objects</option><option value="dark">Dark objects</option></select></label></>}
           {selected.type === "process" && <><label>Connect image input after<select aria-label="Connect processing input after" value={definition.edges.find((edge) => edge.to === selected.id)?.from ?? ""} onChange={(event) => { try { mutate(reconnectProcess(definition, selected.id, event.target.value)); } catch (caught) { setError(failure(caught)); } }}>{definition.nodes.filter((node) => node.id !== selected.id).map((node) => <option key={node.id} value={node.id}>{nodeLabel(node)}, {node.id}</option>)}</select></label><p>Image inputs accept the source or another processing output. Moving a node reconnects the ordered chain.</p><div className="workflow-actions"><button aria-label="Move workflow node up" disabled={definition.nodes[definition.nodes.indexOf(selected) - 1]?.type !== "process"} onClick={() => move(-1)}><ArrowUp size={14} />Up</button><button aria-label="Move workflow node down" disabled={definition.nodes[definition.nodes.indexOf(selected) + 1]?.type !== "process"} onClick={() => move(1)}><ArrowDown size={14} />Down</button><button onClick={remove}><Trash2 size={14} />Remove node</button></div></>}
         </>}
-        {selected.type === "measure" && <><p>Measurements use original source pixels. Processing affects segmentation only.</p><fieldset><legend>Raw measurement channels</legend>{Array.from({ length: source.metadata.dimensions?.c ?? 1 }, (_, channel) => <label className="workflow-checkbox" key={channel}><input type="checkbox" checked={(selected.settings.measurement_channels as number[]).includes(channel)} onChange={(event) => patch({ measurement_channels: event.target.checked ? [...selected.settings.measurement_channels as number[], channel].sort((a, b) => a - b) : (selected.settings.measurement_channels as number[]).filter((item) => item !== channel) })} />{source.metadata.channel_names?.[channel] ?? "Channel " + (channel + 1)}</label>)}</fieldset><p>{(selected.settings.gates as unknown[]).length} configured gates retained.</p></>}
+        {(selected.type === "source" || selected.type === "measure") && rgbIntensity && raw.length > 0 && <>
+          <p role="alert">Clear the raw channel selection to use RGB intensity, or choose a native channel in Source.</p>
+          <button onClick={() => mutate({ ...definition, nodes: definition.nodes.map(node => node.type === "measure"
+            ? { ...node, settings: { ...node.settings, measurement_channels: [] } } : node) })}>Clear raw channels</button>
+        </>}
+        {selected.type === "measure" && <>
+          <p>{intensityBasis} Processing affects which pixels belong to each object.</p>
+          {!rgbIntensity && <fieldset><legend>Raw measurement channels</legend>{raw.length === 0 && <p>Choose at least one channel.</p>}{Array.from({ length: source.metadata.dimensions?.c ?? 1 }, (_, channel) => <label className="workflow-checkbox" key={channel}><input type="checkbox" checked={(selected.settings.measurement_channels as number[]).includes(channel)} onChange={(event) => patch({ measurement_channels: event.target.checked ? [...selected.settings.measurement_channels as number[], channel].sort((a, b) => a - b) : (selected.settings.measurement_channels as number[]).filter((item) => item !== channel) })} />{source.metadata.channel_names?.[channel] ?? "Channel " + (channel + 1)}</label>)}</fieldset>}
+          <p>{(selected.settings.gates as unknown[]).length} configured gates retained.</p></>}
         {selected.type === "population" && <PopulationSettings node={selected} metrics={sourceMetrics} drafts={drafts} invalid={invalid} onEdit={() => { userEdited.current = true; generation.current++; }} onDraft={setDrafts} onInvalid={setInvalid} onPatch={patch} onRemove={remove} />}
         {selected.type === "review" && <><p>Inspect the saved result in the image and object explorer. Review records this exact revision.</p><p>Current displayed result: {exactDisplayed ? "matches this execution" : "inspect the exact execution before approval"}.</p></>}
         {selected.type === "export" && <p>Export opens the native destination picker after exact human approval. Population filters retain membership receipts; they do not remove segmentation labels.</p>}
@@ -482,7 +500,11 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
         {run.response.run.data.population && <><p>{run.response.run.data.population.filtered_count.toLocaleString()} of {run.response.run.data.population.total_count.toLocaleString()} objects match.</p>
           <details><summary>Technical record</summary><p>Membership SHA-256 <code>{run.response.run.data.population.membership_sha256}</code></p></details></>}
         </>}
-      <p className="workflow-help">Select a node to edit or preview its prefix. Jobs reports measured execution status; nodes do not imply individual progress.</p>
+      {currentRun ? <p className="workflow-help">
+        {run?.response.run.data.population && <>The export retains every label. <code>objects.csv</code> keeps all objects. <code>selected_measurements.csv</code> contains the matches. </>}
+        {definition.nodes.some(node => node.type === "process") && "The exported segmentation image includes preprocessing. "}
+        {intensityBasis}
+      </p> : <p className="workflow-help">Select a step to edit or preview it. See Jobs for execution progress.</p>}
     </section>
     {api.submitBatch && <details className="workflow-batch"><summary>Batch sources, {targets.length} selected</summary><p>Use the same exact region and axes on every source. All sources must pass compatibility checks before submission.</p><div className="workflow-batch-sources">{sources.map((target) => <label key={target.id} className="workflow-checkbox"><input type="checkbox" checked={targets.includes(target.id)} disabled={Boolean(pending)} onChange={(event) => setTargets((old) => event.target.checked ? [...old, target.id] : old.filter((id) => id !== target.id))} />{target.name}</label>)}</div>
       <label className="workflow-checkbox"><input type="checkbox" checked={mapped} disabled={Boolean(pending)} onChange={event => setMapped(event.target.checked)} />Map channels per field</label>
@@ -521,7 +543,7 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
           <li key={job.request_hash}>
             <div className="workflow-field-heading">
               <strong>{sourcesById.get(String(job.request.source_id))?.name ?? "Unavailable source"}</strong>
-              <span>{fieldStatus[job.state]} · {attempts} {attempts === 1 ? "attempt" : "attempts"}</span>
+              <span>{fieldStatus[job.state]} ({attempts} {attempts === 1 ? "attempt" : "attempts"})</span>
             </div>
             {recordedRoleLabels(taskRequest(job).channel_roles).map(text => <span key={text}>{text}</span>)}
             {canInspectMappedJob(job) && <button disabled={draftBlocked} onClick={() => void inspectMappedJob(job)}>Inspect mapped result</button>}
@@ -534,8 +556,8 @@ function WorkflowEditor({ configurationValid = true, api, source, sources, chann
       <div className="workflow-actions">
         {currentRun && !showRunControls ? <>
           <button aria-label="Inspect exact result" disabled={blocked} onClick={() => void resultAction("inspect")}>Inspect result</button>
-          <button disabled={blocked || !exactDisplayed} onClick={() => void resultAction("review")}>Mark reviewed</button>
-          <button aria-label="Export reviewed result" disabled={blocked || !["reviewed", "exported"].includes(runState)} onClick={() => void resultAction("export")}>Export</button>
+          <button disabled={blocked || !exactDisplayed || reviewed} onClick={() => void resultAction("review")}>Mark reviewed</button>
+          <button aria-label="Export reviewed result" disabled={blocked || !reviewed} onClick={() => void resultAction("export")}>Export</button>
           <button onClick={() => setShowRunControls(true)}>Rerun / check</button>
         </> : <>
           {!currentRun && <button aria-label={saved ? "Save revision" : "Save workflow"} disabled={draftBlocked || unsupported} onClick={() => void save()}><Save size={14} />Save</button>}

@@ -104,26 +104,20 @@ Inspect the result on its source image, then deliberately mark that exact revisi
 reviewed. Execution never grants review automatically. Export uses the native
 destination picker and the existing atomic reviewed-result exporter. A workflow
 bundle preserves the full result and adds the workflow definition and population
-selection receipt. Its selected-measurement table contains the full matching
-population, independent of plot sampling or table paging. Filtering does not
-renumber labels or erase the full segmentation. File hashes bind the receipt to
-the published bundle.
+selection receipt. File hashes bind the receipt to the published bundle.
 
-### Verify channel mapping on a packaged macOS build
+Read **methods.md** before comparing the tables with the image.
 
-Run this [packaged journey](../desktop/tests/plate-channel-roles.qa.mjs) from the
-checkout matching the app. Set `LOCI_PACKAGED_APP` and `LOCI_QA_OUTPUT_ROOT` to
-the absolute app and evidence-directory paths. The fixture writer uses the
-checkout's `engine/.venv/bin/python` by default. Set `LOCI_QA_PYTHON` to select
-another interpreter with the engine dependencies.
-
-```sh
-node desktop/tests/plate-channel-roles.qa.mjs
-```
-
-The journey generates two OME-TIFF fields with different channel orders, checks
-the raw reporter means and label arrays, reopens the study, retries a cancelled
-field, and verifies the reviewed exports.
+- **objects.csv** and the label image keep every object and its original ID.
+  **selected_measurements.csv** contains all matches across every page. With
+  no population filter the two tables contain the same rows.
+- **image.npy** is the segmentation input. If the workflow smoothed the
+  image, measuring this array can give a different mean. To check a raw
+  intensity, use the original measurement channel over the same label and
+  source region. The segmentation channel may be different.
+- Explicit RGB intensity uses a weighted value derived from the colour
+  samples before processing. Choose **Clear raw channels** in **Source** or
+  **Measure** when switching a saved channel selection to RGB intensity.
 
 ## Composed workflows
 
@@ -246,8 +240,8 @@ visible. [CellProfiler's pipeline workflow](https://cellprofiler-manual.s3.amazo
 informed testing an analysis on one image before a batch. These are design
 references, accessed 3 October 2026, not claims of feature or performance parity.
 
-Qualification requires declared analysis settings, authorized fixtures and
-independent numerical checks on the exact candidate source and packaged app.
-Numerical and workflow correctness are separate from segmentation agreement with
-manual annotations, biological validity and usability validation. See
-[release status](RELEASE_STATUS.md) for published artifacts and remaining gates.
+The real-image acceptance uses retained CC0 BBBC039 fields, fixed analysis
+settings and independent direct-pixel checks. Numerical and workflow correctness
+are separate from segmentation agreement with manual annotations, biological
+validity and usability validation. Exact source/app identities, actual check
+outcomes and remaining gaps belong in [release status](RELEASE_STATUS.md).

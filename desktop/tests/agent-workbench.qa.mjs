@@ -14,7 +14,7 @@ import { applyBackgroundQaWindow } from '../../scripts/packaged-qa-platform.mjs'
 import { parseDevelopmentBuildIdentity } from '../src/main/build-identity.ts';
 import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from './agent-sessions.qa.mjs';
 import { executableFile, plainDirectory, plainFile, projectRoot, run as exec, sha256 as hash } from './research-model-workbench.qa.mjs';
-import { closeSettings, openSettings } from './settings-qa-helpers.mjs';
+import { closeSettings, openSettings, selectSettingsTheme } from './settings-qa-helpers.mjs';
 import { selectResultSection, selectWorkbenchTool, setSelectionField } from './workbench-qa-helpers.mjs';
 
 const { appPath, executable: executablePath, worker, asar, buildFile, platform, arch, python, sourceCommit, root } =
@@ -412,7 +412,7 @@ try {
   for (const theme of ['graphite', 'paper']) {
     const settings = await openSettings(app, page);
     await settings.dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-    await settings.dialog.getByLabel('Application theme', { exact: true }).selectOption(theme);
+    await selectSettingsTheme(settings, theme);
     await closeSettings(settings, 'Close settings');
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
     for (const surface of ['vision', 'connection']) {
@@ -504,7 +504,7 @@ try {
   await reopened.locator(`.research-sources [data-result-id="${child.result.id}"]`).click();
   await selectWorkbenchTool(reopened, 'Info');
   await reopened.getByRole('status').filter({ hasText: /^Reviewed by agent$/u }).waitFor();
-  await selectResultSection(reopened, "Review");
+  await selectResultSection(reopened, "Details");
   const humanReview = reopened.getByRole('button', { name: 'Mark reviewed', exact: true });
   await reopened.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Mark reviewed' && !button.disabled));
   assert.equal(await humanReview.isEnabled(), true);

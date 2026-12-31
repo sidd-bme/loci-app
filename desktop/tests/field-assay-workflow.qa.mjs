@@ -14,7 +14,7 @@ import {
   preparePythonEnv,
   resolveQaRuntimeLayout,
 } from "../../scripts/packaged-qa-platform.mjs";
-import { selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { selectMeasurement, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 // Synthetic, bounded reviewed-adoption journey. It exercises no protected source data.
 const run = promisify(execFile);
@@ -250,7 +250,7 @@ try {
   await annotationPanel.getByRole("table", { name: "Stored points, level0-pixel-edges", exact: true }).waitFor({ state: "visible" });
   await page.screenshot({ path: annotationScreenshot, fullPage: true });
   await selectWorkbenchTool(page, "Quantify");
-  await page.getByRole("button", { name: "Field assay", exact: true }).click();
+  await selectMeasurement(page, "Field assay");
   const readiness = page.getByLabel("Field assay readiness", { exact: true });
   await readiness.waitFor({ state: "visible" });
   assert.equal(await readiness.getAttribute("data-source-id"), source.id);

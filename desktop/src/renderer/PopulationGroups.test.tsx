@@ -2,10 +2,13 @@
 import "@testing-library/jest-dom/vitest";
 import { createHash } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult } from "../shared/research-contracts";
+import { statisticsFigurePixels, type StatisticsFigureExportReceipt } from "../shared/statistics-figure-contracts";
+import { linearScatterAxes } from "./PopulationChart";
 import { checkedMembership, PopulationGroups } from "./PopulationGroups";
-import type { PopulationResponse } from "./ResearchPopulationExplorer";
+import { ResearchPopulationExplorer, type PopulationResponse } from "./ResearchPopulationExplorer";
 import { fullChartView } from "./population-chart-view";
 
 const X = "intensity:7261772058:mean", Y = "intensity:7261772059:mean";
@@ -41,11 +44,17 @@ function membership(labels = [2, 3, 4], current = result) {
   };
 }
 type MembershipFixture = ReturnType<typeof membership>;
-function populationData(current = result, xMetric = X): PopulationResponse {
-  const value = (label: number, metric: string) => metric === X ? label : metric === Y ? label * 2 : 1;
+function populationData(current = result, xMetric = X, xOffset = 0): PopulationResponse {
+  const value = (label: number, metric: string) => metric === X ? label - xOffset : metric === Y ? label * 2 : 1;
   const summary = (metric: string) => ({ metric, count: 1000, missing_count: 0,
     min: value(1, metric), max: value(1000, metric), mean: value(500.5, metric), median: value(500.5, metric) });
+  const points = allLabels.filter((label) => label % 2 === 1).map((label) => ({ label, x: value(label, xMetric), y: label * 2 }));
+  const log = (v: number) => v > 0 ? Math.log10(v) : null;
+  const axis = (key: "x" | "y", metric: string) => ({
+    min: log(summary(metric).min), max: log(summary(metric).max), values: points.map(p => log(p[key])),
+  });
   return {
+    scatter_log10: { x: axis("x", xMetric), y: axis("y", Y) },
     schema: "loci.population/v1", ...binding(current),
     metrics: [xDescriptor, yDescriptor,
       { id: "measure", label: "Area", kind: "area", unit: "pixel^2" }],
@@ -53,11 +62,11 @@ function populationData(current = result, xMetric = X): PopulationResponse {
       bins: 2, plot_limit: 500, selected_label: null }, total_count: 1000, filtered_count: 1000,
     accounting: { filter_excluded_count: 0, filter_missing_count: 0, scatter_missing_count: 0,
       metric_missing_counts: { [X]: 0, [Y]: 0, measure: 0 } },
-    rows: allLabels.slice(0, 25).map((label) => ({ label, values: { [X]: label, [Y]: label * 2, measure: 1 },
+    rows: allLabels.slice(0, 25).map((label) => ({ label, values: { [X]: value(label, X), [Y]: label * 2, measure: 1 },
       index_axes: "YX", centroid_index: [Math.floor((label - 1) / 10), (label - 1) % 10] })), selected: null,
-    scatter: { points: allLabels.filter((label) => label % 2 === 1).map((label) => ({ label, x: value(label, xMetric), y: label * 2 })),
+    scatter: { points,
       total_count: 1000, displayed_count: 500, sampled: true, sampling: "deterministic-evenly-spaced-label-order" },
-    histogram: { metric: xMetric, edges: xMetric === "measure" ? [1, 1] : [1, 501, 1000],
+    histogram: { metric: xMetric, edges: xMetric === "measure" ? [1, 1] : [1, 501, 1000].map((label) => value(label, xMetric)),
       counts: xMetric === "measure" ? [1000] : [500, 500], finite_count: 1000,
       missing_count: 0, endpoints: "left-closed-right-open-last-closed" },
     summaries: { x: summary(xMetric), y: summary(Y) }, membership_sha256: "7".repeat(64), query_sha256: "8".repeat(64),
@@ -85,16 +94,20 @@ function mount(run?: Run, groups = [left, right]) {
   }));
   const api = { execute } as unknown as ResearchDesktopApi;
   const onHighlight = vi.fn(), onSelect = vi.fn(), onViewChange = vi.fn();
-  const element = (current = result, data = populationData(current)) => <PopulationGroups api={api} result={current}
-    data={data} disabled={false} selectedLabel={null} view={fullChartView()} onViewChange={onViewChange}
-    onSelect={onSelect} onBinChoose={vi.fn()} onHighlight={onHighlight} />;
+  function Connected({ current, data }: { current: ResearchResult; data: PopulationResponse }) {
+    const [scatterAxes, setScatterAxes] = useState(linearScatterAxes);
+    return <PopulationGroups api={api} result={current} scatterAxes={scatterAxes} onAxesChange={setScatterAxes}
+      data={data} disabled={false} selectedLabel={null} view={fullChartView()} onViewChange={onViewChange}
+      onSelect={onSelect} onHighlight={onHighlight} />;
+  }
+  const element = (current = result, data = populationData(current)) => <Connected current={current} data={data} />;
   const rendered = render(element());
   return { ...rendered, api, execute, onHighlight, onSelect, onViewChange,
     replace: (current = result, data = populationData(current)) => rendered.rerender(element(current, data)) };
 }
 function editor() { return within(screen.getByRole("region", { name: "Population gates and groups" })); }
 async function open() {
-  fireEvent.click(screen.getByText("Gates & named groups", { selector: "button" }));
+  fireEvent.click(screen.getByText("Axes, gates & groups", { selector: "button" }));
   await waitFor(() => expect(screen.getByLabelText("Combine group Left")).toBeInTheDocument());
 }
 function setRectangle(bounds = [2, 4, 4, 8]) {
@@ -105,7 +118,7 @@ function setRectangle(bounds = [2, 4, 4, 8]) {
 }
 function evaluate() { fireEvent.click(editor().getByRole("button", { name: "Evaluate gate on all objects" })); }
 async function highlighted(count = 3) {
-  await waitFor(() => expect(editor().getByText(`${count.toLocaleString()} of 1,000 objects in highlighted membership.`)).toBeInTheDocument());
+  await waitFor(() => expect(editor().getByText(`${count.toLocaleString()} of 1,000 objects highlighted.`)).toBeInTheDocument());
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -126,6 +139,7 @@ describe("Exact membership response validation", () => {
     ["source ID", (receipt) => { receipt.source_id = "f".repeat(32); }],
     ["source SHA", (receipt) => { receipt.source_sha256 = "f".repeat(64); }],
     ["hash", (receipt) => { receipt.membership_sha256 = "not-a-sha256"; }],
+    ["population size", (receipt) => { receipt.total_count = 999; }],
     ["count", (receipt) => { receipt.included_count = 2; }],
     ["over-limit population", (receipt) => { receipt.total_count = 100001; }],
     ["duplicate labels", (receipt) => { receipt.labels = [2, 2, 4]; }],
@@ -144,6 +158,67 @@ describe("Exact membership response validation", () => {
 });
 
 describe("Reproducible gate and named group controls", () => {
+  it("keeps the full detector, statistic, unit and transform on long axes", async () => {
+    const { replace, container } = mount();
+    const data = populationData(result);
+    data.metrics = data.metrics.map(metric => metric.id === Y ? { ...metric, label: "3: 605 nm emission mean" }
+      : metric.id === X ? { ...metric, label: "1: Far-red detector, maximum intensity of all assigned disjoint pixels" } : metric);
+    replace(result, data);
+    await open();
+    fireEvent.change(screen.getByLabelText("Relationship Y scale"), { target: { value: "log10" } });
+    const captions = container.querySelectorAll(".population-axis-caption");
+    expect(captions).toHaveLength(2);
+    expect(captions[0]).toHaveTextContent("log10(3: 605 nm emission mean (source units))");
+    expect(captions[1]).toHaveTextContent("maximum intensity of all assigned disjoint pixels (source units)");
+    expect(container.querySelector("svg.population-chart")).toHaveAccessibleName(/log10\(3: 605 nm emission mean .*versus.*maximum intensity/);
+  });
+
+  it("reserves the empty group message for a successful read and allows a retry", async () => {
+    const pending = deferred<unknown>();
+    let calls = 0;
+    mount(async () => ++calls === 1 ? pending.promise : { groups: [left] });
+    fireEvent.click(screen.getByText("Axes, gates & groups", { selector: "button" }));
+    const empty = "No named groups on this revision yet.";
+    expect(editor().getByText("Loading named groups…")).toBeVisible();
+    expect(screen.queryByText(empty)).toBeNull();
+    await act(async () => pending.resolve({ groups: null }));
+    expect(editor().getByRole("alert")).toHaveTextContent("Could not read saved groups");
+    expect(screen.queryByText(empty)).toBeNull();
+    fireEvent.click(editor().getByRole("button", { name: "Retry groups" }));
+    expect(await screen.findByLabelText("Combine group Left")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("discards a delayed list after the groups panel is closed and reopened", async () => {
+    const pending = deferred<unknown>();
+    let calls = 0;
+    mount(async () => ++calls === 1 ? pending.promise : { groups: [left] });
+    const toggle = screen.getByText("Axes, gates & groups", { selector: "button" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await open();
+    await act(async () => pending.resolve({ groups: [] }));
+    expect(screen.getByLabelText("Combine group Left")).toBeVisible();
+  });
+
+  it("keeps unused group actions out of axes setup and releases the download with the gate", async () => {
+    const { execute } = mount(undefined, []);
+    fireEvent.click(screen.getByText("Axes, gates & groups", { selector: "button" }));
+    await screen.findByText("No named groups on this revision yet.");
+    expect(screen.queryByLabelText("Population group name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save union" })).toBeNull();
+    setRectangle();
+    expect(editor().getByText(/Checks every eligible object/)).toBeVisible();
+    evaluate();
+    await highlighted();
+    expect(editor().getByText("Download exact membership record")).toBeEnabled();
+    expect(editor().getByRole("button", { name: "Save fixed group & gate" })).toBeDisabled();
+    fireEvent.click(editor().getByText("Clear highlight"));
+    expect(editor().queryByText("Download exact membership record")).toBeNull();
+    expect(screen.queryByLabelText("Population group name")).toBeNull();
+    expect(execute.mock.calls.map(([name]) => name)).toEqual(["population_group_list", "population_gate_evaluate"]);
+  });
+
   it("submits exact keyboard rectangle bounds and saves the evaluated membership hash with the trimmed name", async () => {
     const { execute, onHighlight, onSelect } = mount(); await open(); setRectangle(); evaluate(); await highlighted();
     expect(execute).toHaveBeenCalledWith("population_gate_evaluate", {
@@ -177,15 +252,26 @@ describe("Reproducible gate and named group controls", () => {
     const { execute } = mount(async (operation) => operation === "population_group_list" ? { groups: [left, right] } : membership(labels));
     await open();
     fireEvent.change(screen.getByLabelText("Population gate tool"), { target: { value: "polygon" } });
-    for (const axis of ["X", "Y"]) fireEvent.change(screen.getByLabelText(`Gate ${axis} transform`), { target: { value: "log10" } });
+    for (const axis of ["X", "Y"]) fireEvent.change(screen.getByLabelText(`Relationship ${axis} scale`), { target: { value: "log10" } });
     fireEvent.change(screen.getByLabelText("Gate polygon vertices"), { target: { value: "0, 0\n2, 0\n0, 2" } });
     evaluate(); await highlighted(7);
     expect(execute).toHaveBeenCalledWith("population_gate_evaluate", {
       result_id: result.id, revision_hash: result.revision_hash, include_centroids: true,
       gate: { kind: "polygon", x_metric: X, y_metric: Y, x_transform: "log10", y_transform: "log10", vertices: [[0, 0], [2, 0], [0, 2]] },
     });
-    expect(editor().getByText(/993 outside. Edges included/)).toBeInTheDocument();
+    expect(editor().getByText(/993 outside, 0 missing or non-finite, 0 nonpositive on log axes/)).toBeVisible();
+    expect(editor().getByText(/Includes edges/)).toBeVisible();
+    expect(screen.getByText("In view").closest("p")).toHaveTextContent(/pairs/);
+    const gate = editor().getByRole("button", { name: "Evaluate gate on all objects" })
+      .closest<HTMLElement>(".population-gate-panel")!;
+    const scope = within(gate).getByText("Full revision");
+    expect(scope.closest('[role="status"]')).toHaveTextContent("7 of 1,000 objects highlighted.");
+    expect(within(gate).getByText(/993 outside/)).toBeVisible();
     expect(document.querySelectorAll(".population-gate-outline")).toHaveLength(1);
+    expect(editor().getByText("Download exact membership record")).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Relationship Y scale"), { target: { value: "linear" } });
+    expect(editor().queryByText("Download exact membership record")).toBeNull();
+    expect(document.querySelector(".population-gate-outline")).toBeNull();
   });
 
   it.each(["blank", "nonfinite", "reversed"])("refuses %s rectangle drafts before an engine request", async (problem) => {
@@ -205,7 +291,27 @@ describe("Reproducible gate and named group controls", () => {
       result_id: result.id, revision_hash: result.revision_hash, group_id: left.id, include_centroids: true,
     });
     expect(onHighlight.mock.calls.at(-1)![0].labels).toEqual([1, 2, 3]);
-    expect(editor().getByRole("button", { name: "Save fixed group & gate" })).toBeDisabled();
+    expect(editor().queryByRole("button", { name: "Save fixed group & gate" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a different membership out of a saved group's highlight and download", async () => {
+    let stale = true;
+    const { onHighlight } = mount(async operation => {
+      if (operation === "population_group_list") return { groups: [left, right] };
+      if (operation === "population_group_export") return { json: JSON.stringify(saved(left.id, "Left", [2, 3, 4])) };
+      return { group: saved(left.id, "Left", [1, 2, 3]), membership: membership(stale ? [2, 3, 4] : [1, 2, 3]) };
+    });
+    await open();
+    fireEvent.click(editor().getByRole("button", { name: "Highlight Left" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("does not match");
+    expect(onHighlight).toHaveBeenLastCalledWith(null);
+    expect(editor().queryByText("Download exact membership record")).toBeNull();
+    stale = false;
+    fireEvent.click(editor().getByRole("button", { name: "Highlight Left" }));
+    await highlighted();
+    fireEvent.click(editor().getByRole("button", { name: "Download exact membership record" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("does not match");
+    expect(onHighlight.mock.calls.at(-1)![0].labels).toEqual([1, 2, 3]);
   });
 
   it.each(["union", "intersection", "unclassified"] as const)("creates an exact %s group from overlapping fixed groups", async (mode) => {
@@ -226,6 +332,12 @@ describe("Reproducible gate and named group controls", () => {
     }));
     const checkbox = await screen.findByLabelText(`Combine group ${generated.data.name}`);
     expect(checkbox.closest("li")).toHaveTextContent(`${generated.data.name}, ${labels.length}`);
+    // The saved combination replaces the previous highlight immediately.
+    await highlighted(labels.length);
+    expect(editor().getByRole("status")).toHaveTextContent(generated.data.name);
+    expect(execute).toHaveBeenCalledWith("population_group_get", {
+      result_id: result.id, revision_hash: result.revision_hash, group_id: generated.id, include_centroids: true,
+    });
     fireEvent.click(editor().getByRole("button", { name: `Highlight ${generated.data.name}` })); await highlighted(labels.length);
     expect(onHighlight.mock.calls.at(-1)![0].labels).toEqual(labels);
   });
@@ -238,6 +350,7 @@ describe("Reproducible gate and named group controls", () => {
     const { execute } = mount(async (operation) => {
       if (operation === "population_group_list") return { groups: [left, right, reference, ...(applied ? [summary(created.id, "Applied")] : [])] };
       if (operation === "population_gate_apply") { applied = true; return created; }
+      if (operation === "population_group_get") return { group: created, membership: membership() };
       throw new Error(`Unexpected operation: ${operation}`);
     });
     await open(); fireEvent.change(screen.getByLabelText("Population group name"), { target: { value: "Applied" } });
@@ -248,6 +361,9 @@ describe("Reproducible gate and named group controls", () => {
     }));
     expect(await screen.findByLabelText("Combine group Applied")).toBeInTheDocument();
     expect(created.id).not.toBe(reference.id);
+    await highlighted(3);
+    expect(editor().getByRole("status")).toHaveTextContent("Applied");
+    expect(screen.getByLabelText("Population group name")).toHaveValue("");
   });
 
   it("isolates unavailable-source groups while keeping intact current groups usable and reusable gates discoverable", async () => {
@@ -277,6 +393,9 @@ describe("Reproducible gate and named group controls", () => {
       result_id: result.id, revision_hash: result.revision_hash, group_id: unavailableOtherGate.id, name: "Applied Reused",
     }));
     expect(await screen.findByLabelText("Combine group Applied Reused")).toBeInTheDocument();
+    // Creation succeeded but the follow-up response belongs to the old group.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved “Applied Reused”");
+    expect(editor().queryByText("Download exact membership record")).toBeNull();
   });
 });
 
@@ -294,7 +413,7 @@ describe("Gate response invalidation", () => {
     await act(async () => { pending.resolve(membership()); await pending.promise; });
     expect(onHighlight.mock.calls.filter(([value]) => value !== null)).toHaveLength(0);
     expect(container.querySelectorAll("circle.population-point.selected")).toHaveLength(0);
-    expect(screen.queryByText(/objects in highlighted membership/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/objects highlighted/)).not.toBeInTheDocument();
   });
 
   it("clears fixed membership when a correction creates a new revision and keeps parent groups out of the new list", async () => {
@@ -304,6 +423,8 @@ describe("Gate response invalidation", () => {
     expect(onHighlight).toHaveBeenLastCalledWith(null);
     expect(container.querySelectorAll("circle.population-point.selected")).toHaveLength(0);
     expect(screen.queryByLabelText("Combine group Left")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Population gate tool")).toHaveValue("inspect");
+    expect(screen.queryByLabelText("Gate X minimum")).toBeNull();
     expect(editor().getByText("No named groups on this revision yet.")).toBeInTheDocument();
   });
 
@@ -314,7 +435,9 @@ describe("Gate response invalidation", () => {
     expect(editor().getByRole("button", { name: "Save union" })).toBeEnabled();
     replace({ ...result, id: "e".repeat(32), revision_hash: "f".repeat(64), parent_id: result.id });
     expect(screen.queryByLabelText("Combine group Left")).not.toBeInTheDocument();
-    expect(editor().getByRole("button", { name: "Save union" })).toBeDisabled();
+    expect(editor().queryByRole("button", { name: "Save union" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Population group name")).toHaveValue("");
+    expect(screen.getByText("Apply a saved gate to this result")).toBeVisible();
   });
 
   it("refuses an engine response carrying another source identity without highlighting it", async () => {
@@ -323,5 +446,175 @@ describe("Gate response invalidation", () => {
     await open(); setRectangle(); evaluate();
     expect(await screen.findByRole("alert")).toHaveTextContent("exact result revision");
     expect(onHighlight.mock.calls.filter(([value]) => value !== null)).toHaveLength(0);
+  });
+});
+
+describe("Relationship axes and figure export", () => {
+  async function figures(xOffset = 3) {
+    const data = populationData(result, X, xOffset);
+    data.query.bins = 16;
+    const exportStatisticsFigure = vi.fn<NonNullable<ResearchDesktopApi["exportStatisticsFigure"]>>(async () => null);
+    const api = { execute: async (operation: string) => operation === "population_query" ? data : { groups: [left, right] },
+      exportStatisticsFigure } as unknown as ResearchDesktopApi;
+    render(<ResearchPopulationExplorer api={api} result={result} selectedLabel={null} onSelect={vi.fn()} onLocate={vi.fn()} />);
+    await screen.findByRole("table", { name: "Population object table" });
+    await open();
+    fireEvent.click(screen.getByText("Export figure"));
+    const form = screen.getByRole("form", { name: "Statistics figure export" });
+    const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    return { data, exportStatisticsFigure, form, choose, save: within(form).getByRole("button", { name: "Export SVG + PNG…" }) };
+  }
+
+  it("separates a selected nonmember from the gate and preserves group colour on enlarge", async () => {
+    const data = populationData();
+    data.query.bins = 16;
+    data.query.selected_label = 1;
+    data.selected = { row: data.rows[0], filtered_index: 0 };
+    const api = { execute: async (operation: string) => {
+      if (operation === "population_query") return data;
+      if (operation === "population_group_list") return { groups: [left, right] };
+      if (operation === "population_gate_evaluate") return membership([2, 3, 4]);
+      throw new Error("Unexpected operation");
+    } } as unknown as ResearchDesktopApi;
+    render(<ResearchPopulationExplorer api={api} result={result} selectedLabel={1} onSelect={vi.fn()} onLocate={vi.fn()} />);
+    await screen.findByRole("table", { name: "Population object table" });
+    await open(); setRectangle(); evaluate(); await highlighted();
+    const inspect = (panel: Element) => {
+      const plot = panel.querySelector(".population-scatter")!;
+      const selected = plot.querySelector('[data-point-label="1"]')!;
+      expect(selected).toHaveAttribute("aria-pressed", "true");
+      expect(selected).toHaveAccessibleDescription("Outside highlighted group");
+      expect(plot.querySelector(".population-selection-ring circle:last-child")).toHaveAttribute("fill", "var(--mineral)");
+      expect(Array.from(plot.querySelectorAll("circle.selected"), p => p.getAttribute("data-point-label"))).toEqual(["3"]);
+      expect(panel.querySelector(".population-chart-readout")).toHaveTextContent("Object #1, outside group");
+    };
+    inspect(document.querySelector(".population-groups")!);
+    fireEvent.click(screen.getByText("Axes, gates & groups", { selector: "button" }));
+    fireEvent.click(screen.getByLabelText("Enlarge relationship chart"));
+    inspect(screen.getByRole("dialog"));
+  });
+
+  it("shares log axes, zoom and sample accounting with the enlarged chart after Gates collapses", async () => {
+    const { data, choose, form, save, exportStatisticsFigure } = await figures();
+    choose("Relationship X scale", "log10");
+    const plot = screen.getByRole("group", { name: /log10\(raw X mean \(source units\)\)/ });
+    expect(plot.querySelectorAll("circle")).toHaveLength(498);
+    const full = [Math.log10(2), Math.log10(997)].join(",");
+    expect(plot).toHaveAttribute("data-view-x", full);
+    fireEvent.pointerEnter(plot.querySelector("circle")!);
+    expect(screen.getByText(/Object #5, log10/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText("Zoom in relationship"));
+    expect(plot).not.toHaveAttribute("data-view-x", full);
+    expect(screen.queryByText(/Object #5, log10/)).toBeNull();
+    fireEvent.click(screen.getByText("Axes, gates & groups"));
+    const chart = screen.getByRole("region", { name: "Relationship chart" });
+    expect(chart).toHaveTextContent("X log10, Y linear");
+    expect(chart).not.toHaveTextContent("Figure export uses linear axes");
+    expect(chart).toHaveTextContent("500 of 1000 valid pairs");
+    expect(chart).toHaveTextContent("2 sampled pairs omitted for nonpositive values");
+    const caption = `${plot.querySelectorAll("circle").length} of 500 sampled pairs in view`;
+    expect(chart).toHaveTextContent(caption);
+    fireEvent.click(screen.getByLabelText("Enlarge relationship chart"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(caption);
+    expect(dialog).toHaveTextContent("X log10, Y linear");
+    const enlarged = within(dialog).getByRole("group", { name: /log10/ });
+    expect(enlarged).toHaveAttribute("data-view-x", plot.getAttribute("data-view-x"));
+    fireEvent.keyDown(enlarged, { key: "ArrowRight" });
+    expect(plot).toHaveAttribute("data-view-x", enlarged.getAttribute("data-view-x"));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    choose("Figure chart", "scatter");
+    expect(within(form).getByRole("option", { name: "Current chart view" })).toBeEnabled();
+    expect(form).toHaveTextContent("X log10, Y linear");
+    expect(form).toHaveTextContent("500-point sample from 1,000 valid pairs");
+    expect(form).not.toHaveTextContent(/same .*display sample|Uses the visible axes/);
+    expect(within(form).getByRole("option", { name: "Full data range" })).toBeEnabled();
+    expect(form).toHaveTextContent("498 points in figure. 2 omitted for nonpositive values.");
+    fireEvent.click(save);
+    await screen.findByText("Export cancelled.");
+    expect(exportStatisticsFigure).toHaveBeenCalledWith(expect.objectContaining({
+      schema_version: "loci.statistics-figure-request/v2", axes: { x: "log10", y: "linear" },
+      chart: "scatter", domain: { mode: "full" }, query: data.query, membership_sha256: data.membership_sha256,
+    }));
+    choose("Figure display domain", "current");
+    const inView = plot.querySelectorAll("circle").length;
+    expect(inView).toBeGreaterThan(0);
+    expect(inView).toBeLessThan(498);
+    expect(form).toHaveTextContent(`${inView} points in figure. 2 omitted for nonpositive values. ${498 - inView} outside this view.`);
+    fireEvent.click(save);
+    await screen.findByText("Export cancelled.");
+    expect(exportStatisticsFigure).toHaveBeenLastCalledWith(expect.objectContaining({
+      schema_version: "loci.statistics-figure-request/v2", axes: { x: "log10", y: "linear" },
+      domain: { mode: "view", x: [expect.closeTo(.29, 12), expect.closeTo(.99, 12)], y: [expect.closeTo(.15, 12), expect.closeTo(.85, 12)] },
+      query: data.query, membership_sha256: data.membership_sha256,
+    }));
+    expect(data.scatter.points[0].x).toBe(-2);
+  });
+
+  it("blocks both log figure domains when no pairs are positive and keeps the histogram linear", async () => {
+    const { choose, form, save, exportStatisticsFigure } = await figures(1000);
+    choose("Figure display domain", "current");
+    choose("Relationship X scale", "log10");
+    expect(screen.getByText(/No sampled pairs are positive/)).toBeVisible();
+    expect(screen.queryByText(/No objects have finite values/)).toBeNull();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await screen.findByText("Export cancelled.");
+    expect(exportStatisticsFigure).toHaveBeenCalledWith(expect.objectContaining({
+      chart: "histogram", domain: { mode: "current", x: [-999, 0], y: [0, 500] },
+    }));
+    choose("Figure chart", "scatter");
+    expect(save).toBeDisabled();
+    fireEvent.submit(form);
+    expect(exportStatisticsFigure).toHaveBeenCalledTimes(1);
+    choose("Figure display domain", "full");
+    expect(save).toBeDisabled();
+    expect(form).toHaveTextContent("No positive pairs");
+    fireEvent.submit(form);
+    expect(exportStatisticsFigure).toHaveBeenCalledTimes(1);
+    choose("Relationship X scale", "linear");
+    expect(save).toBeEnabled();
+  });
+
+  it("invalidates saved and pending Current receipts when the view or either axis changes", async () => {
+    const { data, choose, save, exportStatisticsFigure } = await figures();
+    const [width_px, height_px] = statisticsFigurePixels(85, 65);
+    const artifact = { sha256: "6".repeat(64), size_bytes: 10 };
+    const receipt: StatisticsFigureExportReceipt = { ...binding(), schema_version: "loci.statistics-figure-receipt/v1",
+      basename: "test.loci-figure", width_mm: 85, height_mm: 65, width_px, height_px, dpi: 600,
+      membership_sha256: data.membership_sha256, query_sha256: data.query_sha256,
+      artifacts: { "figure.png": artifact, "figure.svg": artifact, "manifest.json": artifact } };
+    const pending = deferred<StatisticsFigureExportReceipt>();
+    exportStatisticsFigure.mockResolvedValueOnce(receipt).mockReturnValueOnce(pending.promise);
+    choose("Figure chart", "scatter");
+    choose("Figure display domain", "current");
+    fireEvent.click(save);
+    await screen.findByText(/Saved test.loci-figure/);
+    fireEvent.click(screen.getByLabelText("Zoom in relationship"));
+    expect(screen.queryByText(/Saved test.loci-figure/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("Reset relationship view"));
+    fireEvent.click(save);
+    choose("Relationship Y scale", "log10");
+    const mode = screen.getByLabelText("Figure display domain");
+    expect(mode).toBeDisabled();
+    expect(mode).toHaveValue("current");
+    choose("Relationship Y scale", "linear");
+    await act(async () => { pending.resolve(receipt); await pending.promise; });
+    expect(save).toBeEnabled();
+    expect(screen.queryByText(/Saved test.loci-figure/)).toBeNull();
+    choose("Relationship Y scale", "log10");
+    expect(within(mode).getByText("Current chart view")).toBeEnabled();
+    const logReceipt: StatisticsFigureExportReceipt = { ...receipt, schema_version: "loci.statistics-figure-receipt/v2",
+      axes: { x: "linear", y: "log10" }, domain: { mode: "view", ...fullChartView() } };
+    exportStatisticsFigure.mockResolvedValueOnce({ ...logReceipt, domain: { mode: "full" } })
+      .mockResolvedValueOnce(logReceipt);
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("requested axes and view");
+    expect(screen.queryByText(/Saved test.loci-figure/)).toBeNull();
+    fireEvent.click(save);
+    await screen.findByText(/Saved test.loci-figure/);
+    choose("Relationship X scale", "log10");
+    expect(screen.queryByText(/Saved test.loci-figure/)).toBeNull();
   });
 });

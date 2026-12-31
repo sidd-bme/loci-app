@@ -1,9 +1,12 @@
+import { Slider } from "./Slider";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CytAssistSection, CytAssistView } from "../shared/cytassist";
 import type { ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 import { sanitizeRendererError } from "./ContextHelp";
 import { ImageViewport, type ViewerChannel } from "./ImageViewport";
+import { CytAssistMeasuredRegions, type RegionFocus } from "./CytAssistMeasuredRegions";
+import { imageExtent, type ViewportSize } from "./viewer-camera";
 import {
   buildCytAssistSpotOverlay,
   displayMax, NORMALIZED_UNIT, NORMALIZATION_NOTE, formatDisplayValue, normalizedReadout, perTenThousand,
@@ -46,16 +49,30 @@ function comparisonChannels(value: unknown, sourceId: string, sourceSha256: stri
   return response.channels;
 }
 
-function SectionImage({ api, source, section, slot, overlay, onInspect }: {
-  api: ResearchDesktopApi;
+export function SectionImage({ api, source, section, slot, overlay, onInspect, region }: {
+  api: Pick<ResearchDesktopApi, "execute" | "readZarrTiles">;
   source: ResearchSource;
   section: CytAssistSection;
   slot: "active" | "comparison";
   overlay: ViewportSpotOverlay | null;
+  region?: RegionFocus;
   onInspect: (barcode: string | null) => void;
 }) {
   const [view, setView] = useState<{ channels: ViewerChannel[] } | { error: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [size, setSize] = useState<ViewportSize>();
+  // Hand this pane back to the user after manual navigation. A new rank
+  // selection, including the same rank again, can then recenter it.
+  const [manual, setManual] = useState<RegionFocus>();
+  const onGesture = useCallback(() => setManual(region), [region]);
+  const camera = useMemo(() => {
+    if (!size || !region) return null;
+    const { x, y } = region.spots[0];
+    const padding = 2 * section.spot_diameter_hires_px;
+    const dx = Math.max(...region.spots.map(spot => Math.abs(spot.x - x))) + padding;
+    const dy = Math.max(...region.spots.map(spot => Math.abs(spot.y - y))) + padding;
+    return { x, y, scale: Math.min(size.width / dx, size.height / (dy * imageExtent(source).aspectY)) / 2 };
+  }, [region, size, source, section.spot_diameter_hires_px]);
   const { id, sha256 } = source;
   const channelCount = source.metadata.dimensions?.c ?? 1;
   const selection = useMemo(() => ({
@@ -88,11 +105,14 @@ function SectionImage({ api, source, section, slot, overlay, onInspect }: {
     source={source}
     selection={selection}
     channels={view.channels}
-    dockedControls
+    dockedControls="compact"
     showNavigator={false}
     showScaleBar={false}
     requestLane={`cytassist-split-${slot}`}
     spotOverlay={overlay}
+    controlledCamera={region === manual ? null : camera}
+    onCameraGesture={region ? onGesture : undefined}
+    onViewportSize={setSize}
     onSpotClick={(spot, point) => {
       if (point.x >= 0 && point.y >= 0 && point.x < section.width && point.y < section.height) {
         onInspect(spot?.barcode ?? null);
@@ -103,7 +123,7 @@ function SectionImage({ api, source, section, slot, overlay, onInspect }: {
 }
 
 function SectionPane({
-  api, input, slot, studyScope, featureId, scaleMax, display, onRetryCounts,
+  api, input, slot, studyScope, featureId, scaleMax, display, onRetryCounts, region, reference, onReference,
 }: {
   api: ResearchDesktopApi;
   input: SectionInput;
@@ -113,28 +133,43 @@ function SectionPane({
   scaleMax: number;
   display: Display;
   onRetryCounts: () => void;
+  region?: RegionFocus;
+  reference?: string | null;
+  onReference?: (barcode: string | null) => void;
 }) {
   const heading = useId();
   const { section, source, gene, geneError } = input;
-  const [inspection, setInspection] = useState<{ gene: LoadedCytAssistGene; barcode: string } | null>(null);
+  const [inspection, setInspection] = useState<{
+    gene: LoadedCytAssistGene; barcode: string | null; region?: RegionFocus;
+  } | null>(null);
   // The same barcode can belong to different observations in the two sections.
-  const requestedBarcode = gene && inspection?.gene === gene ? inspection.barcode : null;
+  const requestedBarcode = onReference ? reference :
+    gene && inspection?.gene === gene && inspection.region === region ? inspection.barcode : region?.spots[0].barcode;
   useEffect(() => { setInspection(null); }, [gene]);
   const spot = requestedBarcode ? gene?.rows.find((row) => row.barcode === requestedBarcode) : null;
   const selectedBarcode = spot?.barcode ?? null;
   const { show_overlay, show_excluded, opacity, color_transform } = display;
-  const overlay = useMemo(() => !show_overlay ? null : buildCytAssistSpotOverlay({
-    studyScope, section, source, gene, expectedFeatureId: featureId, scaleMax,
-    transform: color_transform, opacity, showExcluded: show_excluded, selectedBarcode,
-  }), [studyScope, section, source, gene, featureId, scaleMax, color_transform,
-    opacity, show_excluded, show_overlay, selectedBarcode]);
+  const overlay = useMemo(() => {
+    if (!show_overlay) return null;
+    const base = buildCytAssistSpotOverlay({
+      studyScope, section, source, gene, expectedFeatureId: featureId, scaleMax,
+      transform: color_transform, opacity, showExcluded: show_excluded, selectedBarcode,
+    });
+    if (!base || !region) return base;
+    const members = new Set(region.spots.map(row => row.barcode));
+    const id = `neighborhood:${region.spots[0].barcode}`;
+    return { ...base, key: `${base.key}:${id}`, regionAnnotationId: id, regionSelectedCount: members.size,
+      spots: base.spots.map(row => ({ ...row, inRegion: members.has(row.barcode) })) };
+  }, [studyScope, section, source, gene, featureId, scaleMax, color_transform,
+    opacity, show_excluded, show_overlay, selectedBarcode, region]);
   const summary = gene?.state === "measured" ? gene.summary : null;
   const spotState = requestedBarcode ? spot?.state ?? "missing_observation" : undefined;
   const outside = spot && (spot.x < 0 || spot.y < 0 || spot.x >= section.width || spot.y >= section.height);
   const hashes = section.input_sha256;
 
   const inspect = (barcode: string | null) => {
-    setInspection(gene?.state === "measured" && barcode ? { gene, barcode } : null);
+    if (onReference) onReference(gene?.state === "measured" ? barcode : null);
+    else setInspection(gene?.state === "measured" ? { gene, barcode, region } : null);
   };
 
   return <figure className="cytassist-comparison-pane" aria-labelledby={heading}
@@ -151,26 +186,57 @@ function SectionPane({
     <figcaption>
       <h3 id={heading}>{section.section_id}</h3>
       <span>{section.library_id}</span>
+      <form className="cytassist-comparison-lookup" key={featureId} onSubmit={(event) => {
+        event.preventDefault();
+        const barcode = String(new FormData(event.currentTarget).get("barcode") ?? "").trim();
+        inspect(barcode || null);
+        if (gene?.rows.some(row => row.barcode === barcode)) event.currentTarget.reset();
+      }}>
+        <input type="text" name="barcode" maxLength={64} placeholder="Spot barcode"
+          aria-label={`Spot barcode for ${section.section_id}`} disabled={!summary} required />
+        <button type="submit" disabled={!summary}>Inspect</button>
+      </form>
+      <div className="cytassist-comparison-spot" role="status" aria-label={`Spot in ${section.section_id}`} aria-atomic="true"
+        data-spot-barcode={requestedBarcode ?? undefined} data-spot-state={spotState}
+        data-spot-umi={spot?.umi ?? undefined} data-spot-library-umi={spot?.library_umi ?? undefined}
+        data-normalized-value={spot && color_transform === "per_10000" ? perTenThousand(spot) ?? undefined : undefined}>
+        {requestedBarcode && <strong>{requestedBarcode}</strong>}
+        {spot ? <>
+          <strong>{spot.state === "excluded" ? "Excluded (no UMI)" : `${spot.umi?.toLocaleString()} UMI`}</strong>
+          <span title={`Full-res column ${spot.fullres_col}, row ${spot.fullres_row}`}>
+            Hires x {spot.x.toFixed(2)}, y {spot.y.toFixed(2)} px{outside ? ", center outside image" : ""}
+          </span>
+          {color_transform === "per_10000" && spot.state === "measured" &&
+            <span className="cytassist-spot-normalized">{normalizedReadout(spot)}</span>}
+        </> : requestedBarcode ? <span>Barcode absent from this section.</span>
+          : summary && <span>Click a spot or enter its barcode.</span>}
+      </div>
+      {region && <div className="cytassist-region-readout" data-region-total={region.library}
+        data-region-umi={region.umi} data-region-center={region.spots[0].barcode}>
+        <strong>{slot === "active" ? "Reference" : "Selected region"}</strong>
+        <span>{gene?.symbol || featureId} {region.umi.toLocaleString()} raw UMI</span>
+        <span>{region.library.toLocaleString()} library UMI across 7 spots</span>
+      </div>}
     </figcaption>
     <div className="cytassist-comparison-image">
       {source ? <SectionImage api={api} source={source} section={section} slot={slot}
-        overlay={overlay} onInspect={inspect} /> :
+        overlay={overlay} onInspect={inspect} region={region} /> :
         <p className="cytassist-comparison-placeholder" role="status">
           Exact H&amp;E image unavailable. Reconnect the registered image to inspect this section.
         </p>}
     </div>
     <div className="cytassist-comparison-readout">
       {summary ? <>
+        {show_overlay && (scaleMax > 0 ? <div className="cytassist-comparison-legend">
+          <div className="cytassist-colorbar" aria-hidden="true" />
+          <div className="cytassist-colorbar-labels"><span>0</span><span>{formatDisplayValue(scaleMax, color_transform)} {color_transform === "per_10000" ? NORMALIZED_UNIT : "UMI"}</span></div>
+        </div> : <p className="cytassist-hint">No positive display values.</p>)}
         <dl className="cytassist-comparison-counts" aria-label="Raw section counts">
           <div><dt>Total UMI</dt><dd>{summary.total_umi.toLocaleString()}</dd></div>
           <div><dt>Positive spots</dt><dd>{summary.positive_spots.toLocaleString()}</dd></div>
           <div><dt>Measured zero</dt><dd>{summary.zero_spots.toLocaleString()}</dd></div>
           <div><dt>Excluded</dt><dd>{(section.position_count - section.in_tissue_count).toLocaleString()}</dd></div>
         </dl>
-        {show_overlay && (scaleMax > 0 ? <div className="cytassist-comparison-legend">
-          <div className="cytassist-colorbar" aria-hidden="true" />
-          <div className="cytassist-colorbar-labels"><span>0</span><span>{formatDisplayValue(scaleMax, color_transform)} {color_transform === "per_10000" ? NORMALIZED_UNIT : "UMI"}</span></div>
-        </div> : <p className="cytassist-hint">No positive display values.</p>)}
       </> : source && <div>
         <p className="cytassist-status" role="status">
           {geneError ? `Assay read unavailable. ${geneError}` :
@@ -179,29 +245,6 @@ function SectionPane({
         </p>
         {geneError && <button type="button" onClick={onRetryCounts}>Retry feature counts</button>}
       </div>}
-      <form className="cytassist-comparison-lookup" key={featureId} onSubmit={(event) => {
-        event.preventDefault();
-        const barcode = String(new FormData(event.currentTarget).get("barcode") ?? "").trim();
-        inspect(barcode || null);
-      }}>
-        <input type="text" name="barcode" maxLength={64} placeholder="Spot barcode"
-          aria-label={`Spot barcode for ${section.section_id}`} disabled={!summary} required />
-        <button type="submit" disabled={!summary}>Inspect</button>
-      </form>
-      <div className="cytassist-comparison-spot" role="status" aria-atomic="true"
-        data-spot-barcode={requestedBarcode ?? undefined} data-spot-state={spotState}
-        data-spot-umi={spot?.umi ?? undefined} data-spot-library-umi={spot?.library_umi ?? undefined}
-        data-normalized-value={spot && color_transform === "per_10000" ? perTenThousand(spot) ?? undefined : undefined}>
-        {requestedBarcode && <strong>{requestedBarcode}</strong>}
-        {spot ? <>
-          <span>{spot.state === "excluded" ? "Excluded (no UMI)" : `${spot.umi?.toLocaleString()} UMI`}</span>
-          {color_transform === "per_10000" && spot.state === "measured" && <span>{normalizedReadout(spot)}</span>}
-          <span title={`Full-res column ${spot.fullres_col}, row ${spot.fullres_row}`}>
-            Hires x {spot.x.toFixed(2)}, y {spot.y.toFixed(2)} px{outside ? ", center outside image" : ""}
-          </span>
-        </> : requestedBarcode ? <span>Barcode absent from this section.</span>
-          : summary && <span>Click a spot or enter its barcode.</span>}
-      </div>
       <details className="cytassist-comparison-binding">
         <summary>Image and assay binding</summary>
         <dl>
@@ -221,7 +264,7 @@ function SectionPane({
 }
 
 export function CytAssistComparison({
-  api, studyScope, featureId, activeInput, comparisonInput, initialDisplay, selectionControls, onRetryCounts, onClose,
+  api, studyScope, featureId, activeInput, comparisonInput, initialDisplay, initialBarcode, selectionControls, onRetryCounts, onClose,
 }: {
   api: ResearchDesktopApi;
   studyScope: string;
@@ -229,6 +272,7 @@ export function CytAssistComparison({
   activeInput: SectionInput;
   comparisonInput: SectionInput;
   initialDisplay: Display;
+  initialBarcode?: string | null;
   selectionControls: ReactNode;
   onRetryCounts: () => void;
   onClose: () => void;
@@ -289,23 +333,26 @@ export function CytAssistComparison({
           onChange={(event) => update("show_overlay", event.target.checked)} /> Spot overlay</label>
         <label><input type="checkbox" checked={display.show_excluded} disabled={!display.show_overlay}
           onChange={(event) => update("show_excluded", event.target.checked)} /> Show excluded</label>
-        <label>Opacity <input type="range" aria-label="Comparison spot opacity" min={0.15} max={1} step={0.05}
+        <label>Opacity <Slider aria-label="Comparison spot opacity" min={0.15} max={1} step={0.05}
           disabled={!display.show_overlay} value={display.opacity}
           onChange={(event) => update("opacity", Number(event.target.value))} /></label>
+        <details className="cytassist-comparison-selection">
+          <summary>Feature and section</summary>
+          {selectionControls}
+        </details>
       </div>
-      <details className="cytassist-comparison-selection">
-        <summary>Change feature or comparison section</summary>
-        {selectionControls}
-      </details>
-      <div className="cytassist-comparison-grid-view">
-        <SectionPane key={`active:${cytAssistComparisonKey(activeInput.section)}`} api={api} input={activeInput}
-          studyScope={studyScope} featureId={featureId} slot="active" scaleMax={scale.maxValue}
-          display={display} onRetryCounts={onRetryCounts} />
-        <SectionPane key={`comparison:${cytAssistComparisonKey(comparisonInput.section)}`} api={api} input={comparisonInput}
-          studyScope={studyScope} featureId={featureId} slot="comparison"
-          scaleMax={scale.scope === "shared" ? scale.maxValue : displayMax(comparisonInput.gene, display.color_transform)}
-          display={display} onRetryCounts={onRetryCounts} />
-      </div>
+      <CytAssistMeasuredRegions api={api} active={activeInput} peer={comparisonInput} initialBarcode={initialBarcode}>
+        {({ reference, onReference, query, match }) => <div className="cytassist-comparison-grid-view">
+          <SectionPane key={`active:${cytAssistComparisonKey(activeInput.section)}`} api={api} input={activeInput}
+            region={query} reference={reference} onReference={onReference}
+            studyScope={studyScope} featureId={featureId} slot="active" scaleMax={scale.maxValue}
+            display={display} onRetryCounts={onRetryCounts} />
+          <SectionPane key={`comparison:${cytAssistComparisonKey(comparisonInput.section)}`} api={api} input={comparisonInput}
+            region={match} studyScope={studyScope} featureId={featureId} slot="comparison"
+            scaleMax={scale.scope === "shared" ? scale.maxValue : displayMax(comparisonInput.gene, display.color_transform)}
+            display={display} onRetryCounts={onRetryCounts} />
+        </div>}
+      </CytAssistMeasuredRegions>
       {display.show_overlay && <div className="cytassist-legend-swatches">
         <span className="cytassist-swatch"><i className="cytassist-swatch-dot cytassist-swatch-zero" aria-hidden="true" /> Measured zero</span>
         {display.show_excluded && <span className="cytassist-swatch">

@@ -1,4 +1,6 @@
-import type { ModelLibraryWorkbenchRouteKind } from "../shared/model-library";
+import { isSpotiflow3D, spotiflow3DSourceIssue } from "../shared/spotiflow3d";
+import { isSpecialist, specialist, specialistSourceIssue } from "../shared/specialists";
+import type { ModelLibraryWorkbenchRouteKind, ModelLibrarySelectionId } from "../shared/model-library";
 import type { ResearchDesktopApi, ResearchSelection, ResearchSource } from "../shared/research-contracts";
 import { nativeZooSourceIssue } from "../shared/native-zoo";
 import { carePlanariaSourceIssue } from "../shared/care-planaria";
@@ -36,8 +38,16 @@ export function modelDestinations({
     if (labelSelectionLocked || switching()) return "Wait for the current operation and source display to finish.";
     return atlasLabelTarget(route, source, shownSelection);
   };
-  const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind) => {
+  const zooRouteUnavailable = (route: ModelLibraryWorkbenchRouteKind, id?: ModelLibrarySelectionId) => {
     if (sourceChanged) return "Reopen Model Zoo for the newly selected source.";
+    if (route === "specialist" || route === "compare-tracks") {
+      if (!isSpecialist(id) || !api.specialistStatus || !api.setupSpecialist)
+        return "This installation does not include the model runner.";
+      if (following || labelSelectionLocked || switching()) return "Wait for the active image or take control of the display.";
+      if (route === "compare-tracks") return source ? null : "Open a study with a saved track.";
+      return source ? specialistSourceIssue(specialist(id), source, shownSelection) :
+        specialist(id).family === "histology" ? "Open a calibrated RGB image." : "Open an original image and select a channel.";
+    }
     if (route === "open-restored-volume") return null;
     if (route === "livecell-segment" || route === "embryo-boundary") {
       if (!source) return route === "embryo-boundary" ? "Open a membrane-labelled embryo volume." : "Open a phase-contrast field.";
@@ -93,6 +103,12 @@ export function modelDestinations({
         return "Wait for the active source or take control of the image.";
       const target = stardist2DTarget(source, { ...shownSelection, z_stop: undefined });
       return typeof target === "string" ? target : null;
+    }
+    if (route === "spotiflow-points" && isSpotiflow3D(id)) {
+      if (!source) return "Open a calibrated scalar Z stack.";
+      if (following || labelSelectionLocked || switching()) return "Wait for the active image or take control of the display.";
+      if (!api.spotiflow3DStatus) return "Spotiflow 3D is unavailable in this engine.";
+      return spotiflow3DSourceIssue(source, shownSelection);
     }
     if (route === "spotiflow-points") {
       if (!source || planeIssue) return planeIssue ?? "Open a native scalar image.";

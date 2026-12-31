@@ -1,4 +1,5 @@
 import type { ModelLibraryId } from "./model-library";
+import { specialistIds, specialist, type SpecialistId } from "./specialists";
 
 /** Completed package checks describe the named build and fixture only. */
 export interface ModelWorkflowCoverage {
@@ -15,6 +16,17 @@ const windowsCPU = "Local CPU workflow on NTFS. Full installed inference and off
 const windowsOptional = "Optional verified CPU environment for Windows x64. Packaged inference remains unverified.";
 
 export const MODEL_WORKFLOW_COVERAGE: Readonly<Record<ModelLibraryId, ModelWorkflowCoverage>> = {
+  ...Object.fromEntries(specialistIds.map(id => [id, {
+    macosArm64: "Local CPU inference. Installed desktop qualification is pending.",
+    windowsX64: windowsCPU, linux: linuxCPU,
+    testedUse: specialist(id).family === "tracking"
+      ? "A 16-frame yeast sequence reproduced the original link comparison. Training overlap limits interpretation."
+      : specialist(id).family === "painting"
+      ? "Computed 44 profiles from a saved JUMP mask. Copy the features or similarities to keep them after closing the image."
+      : specialist(id).family === "marker"
+      ? "Scored cells from saved masks in two mouse liver fields. Copy the score table to keep it after closing the image."
+      : "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference.",
+  }])) as Record<SpecialistId, ModelWorkflowCoverage>,
   "cellpose-sam-v2": {
     macosArm64: "Build 97 verified a desktop preview and saved segmentation against a separately approved connected-agent prediction on BBBC034.",
     windowsX64: "Build 116 ran both Cellpose versions on CPU. A separate v2 run used an RTX 4070 Laptop GPU. Both routes saved six objects on one BBBC034 crop and reopened offline.",

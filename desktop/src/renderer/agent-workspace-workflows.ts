@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ResearchAgentTargetReference, ResearchDesktopApi, ResearchSnapshot } from "../shared/research-contracts";
 import { checkedGraphWorkflow } from "../shared/workflow-graph-contracts";
 import { checkedWorkflow } from "./workflow-editor";
@@ -20,17 +20,38 @@ export function assertAgentWorkflow(record: { id: string; revision: number; data
     throw new Error("The recorded workflow revision changed. Refresh its evidence before opening it.");
 }
 
+type WorkflowTarget = ResearchAgentTargetReference & { version: 1 | 2 };
+
+function workflowSignature(sessions: ResearchSnapshot["agent_sessions"]): string | null {
+  const workflows: ResearchAgentTargetReference[] = [];
+  const collect = (item: { targets?: ResearchAgentTargetReference[] }) => {
+    for (const target of item.targets ?? []) if (target.kind === "workflow") workflows.push(target);
+  };
+  sessions?.events?.forEach(collect);
+  sessions?.approvals?.forEach(collect);
+  for (const task of sessions?.tasks ?? []) {
+    collect(task);
+    task.steps?.forEach(collect);
+    task.assessments?.forEach(collect);
+  }
+  return workflows.length ? JSON.stringify(workflows) : null;
+}
+
 /** Bounded document metadata reads, triggered by retained workflow evidence, never a snapshot poller. */
 export function useAgentWorkflowTargets(api: ResearchDesktopApi, snapshot: ResearchSnapshot | null, scope: string, enabled: boolean) {
-  const [value, setValue] = useState<{ scope: string; targets: Array<ResearchAgentTargetReference & { version: 1 | 2 }> }>({ scope: "", targets: [] });
-  const current = useRef(scope); current.current = scope;
-  const signature = JSON.stringify([...(snapshot?.agent_sessions?.events ?? []), ...(snapshot?.agent_sessions?.tasks ?? []),
-    ...(snapshot?.agent_sessions?.approvals ?? [])].flatMap(item => item.targets ?? []).filter(target => target.kind === "workflow"));
   const classic = Boolean(snapshot?.operations.workflow_list), graph = Boolean(snapshot?.operations.workflow_graph_list);
+  const sessions = enabled && (classic || graph) ? snapshot?.agent_sessions : undefined;
+  const signature = useMemo(() => workflowSignature(sessions), [sessions]);
+  const projectId = snapshot?.project.project_id;
+  // Hide a previous response in the very render that changes its study or evidence.
+  const request = useMemo(() => signature ? { api, scope, projectId, classic, graph, signature } : null,
+    [api, scope, projectId, classic, graph, signature]);
+  const empty = useMemo<WorkflowTarget[]>(() => [], []);
+  const [value, setValue] = useState<{ request: NonNullable<typeof request>; targets: WorkflowTarget[] } | null>(null);
   useEffect(() => {
+    if (!request) { setValue(null); return; }
+    const { api, classic, graph } = request;
     let alive = true;
-    if (!enabled || (!classic && !graph)) { setValue({ scope, targets: [] }); return; }
-    setValue({ scope, targets: [] });
     void Promise.all(([1, 2] as const).map(async version => {
       if (version === 1 ? !classic : !graph) return [];
       const output = await api.execute(version === 1 ? "workflow_list" : "workflow_graph_list", {}) as { workflows?: unknown[] };
@@ -39,9 +60,9 @@ export function useAgentWorkflowTargets(api: ResearchDesktopApi, snapshot: Resea
         const record = version === 1 ? checkedWorkflow(raw) : checkedGraphWorkflow(raw);
         return { kind: "workflow" as const, id: record.id, revision: record.revision, sha256: record.data.definition_sha256, version };
       });
-    })).then(groups => { if (alive && current.current === scope) setValue({ scope, targets: groups.flat() }); })
-      .catch(() => { if (alive && current.current === scope) setValue({ scope, targets: [] }); });
+    })).then(groups => { if (alive) setValue({ request, targets: groups.flat() }); })
+      .catch(() => { if (alive) setValue(null); });
     return () => { alive = false; };
-  }, [api, scope, enabled, classic, graph, signature]);
-  return useMemo(() => value.scope === scope ? value.targets : [], [scope, value]);
+  }, [request]);
+  return value?.request === request ? value.targets : empty;
 }

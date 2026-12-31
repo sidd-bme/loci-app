@@ -1,0 +1,181 @@
+{
+  "kind": "prediction",
+  "modelId": "scsplit-htlif24",
+  "modelArtifactId": "amiable-otter",
+  "modelVersion": "BioImage.IO amiable-otter v0",
+  "modelAuthors": [
+    "Mehdi Seifi",
+    "Ashesh"
+  ],
+  "modelPublicationUrl": "https://doi.org/10.52202/085713-2160",
+  "modelLicense": "BSD-3-Clause",
+  "modelLicenseUrl": "https://opensource.org/license/bsd-3-clause",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/amiable-otter/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "514947df278b1bc6f8350203143be52989e37e5d1ce3050b22ed2e300846ef85",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/amiable-otter/files/joint_indi_plus_HTLIF24.pth?version=v0",
+  "modelWeightsBytes": 29470213,
+  "modelWeightsSha256": "077e584cbdc7055a8c40f7817cd8bbb0bf66f4a4cd3d153010c2c1c2e2f73adf",
+  "modelCheckpointSha256": "077e584cbdc7055a8c40f7817cd8bbb0bf66f4a4cd3d153010c2c1c2e2f73adf",
+  "attribution": "Ashesh et al., MicroSplit, Human Technopole. Ashesh, Casagrande, Restelli, Di Sante, Barozzi, Pasqualini, Maghelli and Jug prepared the scSplit datasets (2025). Loci cropped the acquired mixture, ran scSplit and coloured the estimates.",
+  "sourceCreators": [
+    "Ashesh",
+    "Francesca Casagrande",
+    "Elena Restelli",
+    "Moises Di Sante",
+    "Sara Barozzi",
+    "Francesco Pasqualini",
+    "Nicola Maghelli",
+    "Florian Jug"
+  ],
+  "sourceUrl": "https://doi.org/10.5281/zenodo.17752782",
+  "publicationUrl": "https://doi.org/10.1038/s41592-026-03082-1",
+  "sourceAssetUrl": "https://zenodo.org/records/17752782/files/scSplit_data.zip?download=1",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseNotice": "The Zenodo record and HT_LIF24/README.md identify CC BY 4.0 for the split and original data. Source attribution and changes are above. https://creativecommons.org/licenses/by/4.0/ No weights are bundled.",
+  "sourceFiles": {
+    "HT_LIF24/500ms/Ch_B-Ch_D-Ch_BD/test/test_500ms_Ch_B-Ch_D-Ch_BD.tif": "11ed79157711802fdfe87a2c19b59b005f0b8b35f3e1297470607dc7faa2d063",
+    "HT_LIF24/README.md": "e7d116300d8eda33b74208d2f2faa3c472be25d84d339d249d27da83428f0c71"
+  },
+  "sourceShape": [
+    10,
+    1608,
+    1608,
+    3
+  ],
+  "sourceSpacingZYXum": null,
+  "sourceIndex": 5,
+  "inputChannel": 2,
+  "referenceChannels": {
+    "microtubules": 0,
+    "centromeres": 1
+  },
+  "cropYXHW": [
+    548,
+    548,
+    512,
+    512
+  ],
+  "indexConvention": "Zero-based. Central 512 × 512 native pixels.",
+  "inputAxes": "YX",
+  "inputDtype": "float32",
+  "inputSha256": "de237a89b768d46c7a80d9746b144954bea7724fa94654a46edfb7540212b4e5",
+  "scoreSha256": {
+    "microtubules": "17a22418315d93a3f4268aee42cbf5a3a4c6341a6a9f6674e0787f354cf905b0",
+    "centromeres": "6626a44c4fb70ad0bd294ac0da816400a201c23336f8157b62faba14e11acba1"
+  },
+  "referenceSha256": {
+    "microtubules": "e9c4903d7f16bc018fbf45a9e4474c1f75f7aac67b873a5b826f1dd556a94df1",
+    "centromeres": "c9fec42c08d6b7f8f5fc6a45b69a0f74a6d32a5d931f4bb33de53c2911cdf003"
+  },
+  "arrayHashBasis": "C-order native YX bytes, little-endian. Outputs are float32.",
+  "pairedChecks": {
+    "microtubules": {
+      "rOwn": 0.9892864625593972,
+      "rOther": 0.48606787049375255,
+      "rRawOwn": 0.8775137635543954,
+      "rReferences": 0.4346999217265022,
+      "referenceSd": 812.1632254069203,
+      "errorMean": -82.03570673998911,
+      "rmse": 176.0848609158921,
+      "otherSlope": 0.0597405924580824,
+      "negativePixels": 0,
+      "predictionSha256": "17a22418315d93a3f4268aee42cbf5a3a4c6341a6a9f6674e0787f354cf905b0"
+    },
+    "centromeres": {
+      "rOwn": 0.972280718892795,
+      "rOther": 0.48469429761658755,
+      "rRawOwn": 0.7945389040256015,
+      "rReferences": 0.43469992172650224,
+      "referenceSd": 753.4080831925648,
+      "errorMean": -64.17627062933752,
+      "rmse": 273.3581049754247,
+      "otherSlope": 0.054179927058287586,
+      "negativePixels": 0,
+      "predictionSha256": "6626a44c4fb70ad0bd294ac0da816400a201c23336f8157b62faba14e11acba1"
+    }
+  },
+  "imageLabel": "Acquired mixture",
+  "comparisonLabel": "Predicted components",
+  "resultLabel": "Predicted components",
+  "predictionOrigin": "Loci split one optically mixed field with the published dropout and noise sequence. Signals can leak or disappear. The colours cannot establish stain identity, intensity or colocalization.",
+  "processing": "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 1383.904296875) / 1700.3511962890625. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates.",
+  "displayEncoding": "Each screen entry gives low, high, power and RGB. Scale to the window, clip to [0, 1], raise to the stated power and multiply by RGB. Add the two estimates without input, clip to 255 and round to nearest, ties to even. Thumbnail uses Lanczos on the composite. All three views are lossless WebP.",
+  "runtimeVersions": {
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "numpy": "2.4.6",
+    "tifffile": "2026.8.23",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "Pillow": "13.0.0",
+    "webp": "1.6.0"
+  },
+  "kernelSha256": {
+    "zoo_scsplit.py": "ed8cd73e3f5bf4e68a38f9a801357e3d55dd6e1d88ae65a6b735b2dac05cf6cd",
+    "zoo_scsplit_network.py": "8c8e7401ef9283255da83caad0f68b3e6a28381fef8a43a9fc166466ef1dc891",
+    "zoo_gel_network.py": "e5389e22c49f7bc4cd089a2458b685986b3f4efb73c87cf9e771241eacdf81be"
+  },
+  "reproduction": "scripts/qa/zoo_scsplit_verify.py",
+  "subject": "Microtubules and centromeres imaged together in fixed HeLa cells",
+  "originalData": "https://download.fht.org/jug/msplit/ht_lif24/data/ht_lif24_500ms.zip",
+  "origin": "Human Technopole Light Imaging Facility, 500 ms",
+  "sourceMember": "HT_LIF24/500ms/Ch_B-Ch_D-Ch_BD/test/test_500ms_Ch_B-Ch_D-Ch_BD.tif",
+  "sourceAxes": "field,Y,X,channel",
+  "screen": {
+    "input": [
+      505,
+      12600,
+      0.65,
+      [
+        255,
+        255,
+        255
+      ]
+    ],
+    "microtubules": [
+      155,
+      3900,
+      0.68,
+      [
+        56,
+        217,
+        244
+      ]
+    ],
+    "centromeres": [
+      335,
+      4200,
+      0.75,
+      [
+        255,
+        139,
+        42
+      ]
+    ]
+  },
+  "displayTransform": "The acquired mixture is grayscale. Cyan shows estimated microtubules and amber shows estimated centromeres. Each plane has its own window.",
+  "files": {
+    "original.webp": {
+      "dimensionsXY": [
+        512,
+        512
+      ],
+      "sha256": "0747093bd34febb94818eb3a20625e16c2f3be84affb90a5c069c2d2988ed617"
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        512,
+        512
+      ],
+      "sha256": "53287ff1512485a5faf0799891ecce513992efcbf09288cc02c85f54d96f083b"
+    },
+    "thumbnail.webp": {
+      "dimensionsXY": [
+        256,
+        256
+      ],
+      "sha256": "8a6256eba766b71a148bdb8251810dab1a97e09183ed1b1ad64e92a73467c278"
+    }
+  }
+}

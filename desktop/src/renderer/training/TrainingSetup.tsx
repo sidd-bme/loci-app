@@ -9,13 +9,13 @@ export function PlanDetails({ plan }: { plan: Plan }) {
   const { estimate: est, target, spec } = plan;
   const c = spec.config;
   return <>
-    <h4>{target?.alias ?? "This computer"} · {c.device === "cpu" ? "CPU" : "CUDA"}</h4>
+    <h4>{target?.alias ?? "This computer"} ({c.device === "cpu" ? "CPU" : "CUDA"})</h4>
     <Info values={[
       ["Network", modelNames[c.architecture]],
       ["Examples per epoch", est.samples_per_epoch.toLocaleString()],
       ["Maximum updates", est.max_steps.toLocaleString()],
       ["Cell diameter", c.diameter_px + " px"],
-      ["Detection", "Cutoff " + (c.foreground_threshold ?? 0.5) + " · " + c.min_area_px + " px² minimum"],
+      ["Detection", "Cutoff " + (c.foreground_threshold ?? 0.5) + ", " + c.min_area_px + " px² minimum"],
       ["Estimated working memory", bytes(est.peak_estimate_bytes)],
       ["Local disk budget", bytes(est.disk_upper_bytes)],
     ]} />
@@ -33,7 +33,7 @@ export function PlanDetails({ plan }: { plan: Plan }) {
     <details><summary>Reproducibility and permissions</summary>
       <Info values={[
         ["Trainable parameters",est.parameters.toLocaleString()],["Sampler", c.augment ? "Cell and background, rotations and reflections" : "Cell and background, no augmentation"],
-        ["Optimizer", "AdamW · float32"],["Seed",c.seed], ["Working limit",bytes(c.working_bytes)],
+        ["Optimizer", "AdamW (float32)"],["Seed",c.seed], ["Working limit",bytes(c.working_bytes)],
         ["Export weights",plan.rights.export_weights ? "Allowed" : "Withheld"],["Permission basis",plan.rights.basis],
         ["Data split",plan.split_sha256],["Starting weights",c.pretrained?.sha256 ?? plan.base_sha256 ?? "Random initialization"],["Plan",plan.authorization_sha256],
       ]} />
@@ -91,6 +91,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
   };
   const identity = JSON.stringify([spec, parentKey, profile?.revision, profile?.app_target, profile?.runtime_ready, base?.card.weights_sha256]);
   const plan = review?.identity === identity ? review.data : null;
+  const needsConsent = !!plan?.target || adapt;
   if (!library.datasets.length) return <Empty title="Choose training examples">
     <p>Freeze an example set to keep the exact image grids, label revisions, permissions and acquisition groups together.</p>
     <button className="cs-primary" onClick={() => desk.navigate("Examples")}>Choose examples</button>
@@ -119,7 +120,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
     }, data => setReview({ data, identity }));
   }
   function submit() {
-    if (cuda.blocked || !consent || !plan || desk.pending) return;
+    if (cuda.blocked || (needsConsent && !consent) || !plan || desk.pending) return;
     const runId = id();
     const key = jobKey("start");
     setConsent(false);
@@ -147,27 +148,27 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
       <fieldset className="cs-form" disabled={!!desk.pending}>
         <label>Frozen example set<select value={datasetId} onChange={e => { setDataset(e.currentTarget.value); update({}); }}>
           {!dataset && <option value="">Choose a set</option>}
-          {[...library.datasets].reverse().map(d => <option value={d.id} key={d.id}>{d.name} · {when(d.created_at)}</option>)}
+          {[...library.datasets].reverse().map(d => <option value={d.id} key={d.id}>{d.name} ({when(d.created_at)})</option>)}
         </select></label>
         {dataset && <p>{dataset.counts.train} training, {dataset.counts.validation} validation, {dataset.counts.test} sealed test fields.
           {dataset.exploratory && " Exploratory set."}</p>}
         <div className="cs-pair">
           <label>Starting weights<select value={baseId} onChange={e => setBase(e.currentTarget.value)}>
             <option value="">Train from scratch</option>
-            {(supported || adapt) && <option value={ORIGINAL}>Adapt Cellpose-SAM · experimental</option>}
-            {library.models.filter(m => m.card.config.architecture !== "cpsam_neck").map(m => <option key={m.id} value={m.id}>Fine-tune {m.card.name} · {m.card.weights_sha256.slice(0, 8)}</option>)}
+            {(supported || adapt) && <option value={ORIGINAL}>Adapt Cellpose-SAM (experimental)</option>}
+            {library.models.filter(m => m.card.config.architecture !== "cpsam_neck").map(m => <option key={m.id} value={m.id}>Fine-tune {m.card.name} ({m.card.weights_sha256.slice(0, 8)})</option>)}
           </select></label>
-          {adapt ? <div className="cs-frozen-model"><span>Trainable layers</span><strong>Neck and output · 919k</strong></div> :
+          {adapt ? <div className="cs-frozen-model"><span>Trainable layers</span><strong>Neck and output (919k)</strong></div> :
           <label>Residual U-Net<select value={actual.architecture} disabled={!!base}
             onChange={e => update({ architecture: e.target.value as Config["architecture"] })}>
-            <option value="compact">Compact · 165k parameters</option><option value="large">Large · 5.94M parameters</option>
+            <option value="compact">Compact (165k parameters)</option><option value="large">Large (5.94M parameters)</option>
           </select></label>}
         </div>
         {adapt ? <section className="cs-adapter-note" aria-label="Cellpose-SAM requirements">
           <p>Start each round from the original checkpoint with all your corrected fields. Loci keeps 24 encoder blocks fixed and trains its own cell readout.</p>
           <p>Private research only. Export is disabled. Predictions use Loci’s instance decoder, so they can differ from standard Cellpose.</p>
           <OriginalWeights desk={desk} />
-          <details><summary>Required weights · {bytes(originalProfile.bytes)}</summary>
+          <details><summary>Required weights ({bytes(originalProfile.bytes)})</summary>
             <p>In Model Zoo, install the original Cellpose-SAM checkpoint (April 2025) for local training and predictions. Version 2 uses different weights.</p>
             {profile && <p>On {profile.alias}, place the same verified original at <code>~/.cellpose/models/cpsam</code>. Loci checks it before sending images.</p>}
             <Info values={[["Original SHA-256", originalProfile.sha256]]} />
@@ -179,7 +180,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
           <label>Compute target<select value={target} onChange={e => { setTarget(e.target.value); update({}); }}>
             <option value="">This computer</option>
             {target && !profile && <option value={target}>Unavailable target</option>}
-            {desk.profiles.map(p => <option key={p.alias} value={p.alias}>{p.alias} · {p.resources.gpus ? p.resources.gpus+" GPU" : "CPU"}</option>)}
+            {desk.profiles.map(p => <option key={p.alias} value={p.alias}>{p.alias} ({p.resources.gpus ? p.resources.gpus+" GPU" : "CPU"})</option>)}
           </select></label>
           <label>Device<select value={actual.device} disabled={!!profile}
             onChange={e => update({ device: e.target.value as Config["device"] })}>
@@ -218,7 +219,7 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
       </fieldset>
     </div>
     <aside className="cs-aside cs-scroll cs-pad">
-      <h3>Resources and approval</h3>
+      <h3>{target ? "Resources and transfer" : "Resources"}</h3>
       <Numeric label="Working memory limit (MiB)" value={config.working_bytes / 2**20} min={64} max={524288}
         change={n => update({ working_bytes: n * 2**20 })} />
       {adapt && <p>256 px patches. GPU recommended for larger sets. CPU inference runs one patch at a time.
@@ -228,10 +229,10 @@ export function TrainingSetup({ desk, datasetId, setDataset, baseId, setBase }: 
       {!plan && <><p>Estimate the budget and check permissions. {profile?.app_target && "This also connects the saved target to this study. "}No training or upload starts here.</p>
         <button className="cs-primary" disabled={cuda.blocked || !!desk.pending || !!reason} onClick={checkPlan}>Review plan</button></>}
       {plan && <><PlanDetails plan={plan} />
-        <label className="cs-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+        {needsConsent && <label className="cs-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
           <span>{adapt && "Use the original Cellpose-SAM weights for private research. "}{plan.target ? `I approve sending these inputs to ${plan.target.alias}, running the job and retrieving its model.` :
-            "I approve training this model within the reviewed budget."}</span></label>
-        <button className="cs-primary" data-testid="training-start" disabled={cuda.blocked || !consent || !!reason || !!desk.pending} onClick={submit}>
+            "I approve training this model within the reviewed budget."}</span></label>}
+        <button className="cs-primary" data-testid="training-start" disabled={cuda.blocked || (needsConsent && !consent) || !!reason || !!desk.pending} onClick={submit}>
           {plan.target ? "Send and train" : adapt ? "Start adaptation" : base ? "Start fine-tuning" : "Start training"}
         </button></>}
       <TrainingAdvice desk={desk} plan={plan} copy={update} clearApproval={() => setConsent(false)} />

@@ -345,7 +345,7 @@ it("discloses site fields after explicit local import, pins replacement revision
   expect(importButton).toHaveAccessibleDescription(/does not connect or send images/);
   fireEvent.click(importButton);
   await screen.findByText(/Saving replaces the setup/);
-  const advanced = screen.getByText(/Advanced · Workspaces/).closest("details")!;
+  const advanced = screen.getByText(/Advanced settings for workspaces/).closest("details")!;
   expect(advanced).toHaveAttribute("open");
   for (const [label, value] of [["Loci runtime executable", "/opt/loci/python"], ["Input workspace", "/work/in"], ["Result workspace", "/work/out"]])
     fireEvent.change(within(advanced).getByLabelText(label), { target: { value } });

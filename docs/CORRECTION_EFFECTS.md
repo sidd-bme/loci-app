@@ -1,10 +1,9 @@
 # Correction effects on an experiment
 
-This guide describes the implemented correction-effect calculation. See
-[release status](RELEASE_STATUS.md) for published artifacts and remaining gates.
-Qualification requires checks on the exact source and packaged app being released.
+Status: implemented, 10 October 2026. Technical qualification, exact tested
+identities and external gaps are recorded in [release status](RELEASE_STATUS.md).
 
-## Compare the effect of a correction
+## Researcher outcome
 
 From an immutable corrected-label revision, choose **Show experiment effect**.
 Inspect its direct parent versus corrected child, explicitly choose the other
@@ -17,7 +16,7 @@ test, biological accuracy claim or arbitrary rerun matching is part of this step
 
 ## Paired scientific contract
 
-The operation is `study_correction_effect`, separate from existing
+The new operation is `study_correction_effect`, separate from existing
 `study_compare` v1, whose independent-side semantics remain unchanged. Request:
 `{before_result_ids: [...], after_result_ids: [...], value: "measure"}`.
 The two unique bounded lists must name the same source set, exactly one ordinary
@@ -90,13 +89,14 @@ unit and biological n. Include no private input paths or internal grants. CLI
 must expose the same calculation and bounded trusted export path. Existing agent
 policy permissions do not expand merely because this operation exists.
 
-## Inspect the comparison
+## Renderer integration contract
 
-A selected correction child offers **Show experiment effect** in the Study
-workflow. It begins with that direct-parent/child pair. Select other source
-revisions explicitly; the comparison does not guess the latest segmentation.
-The desktop comparison starts with one corrected image and selected unchanged
-context images; the engine supports one or more validated direct-child pairs.
+Use a separate typed component in the existing Study workflow; a selected
+correction child offers **Show experiment effect** in correction/review context.
+Seed only its explicit direct-parent/child pair. Other source revisions require
+researcher selection; never guess the latest segmentation. The initial GUI may
+focus on one corrected image with explicitly selected unchanged context images;
+the engine supports one or more validated direct-child pairs.
 
 Display named before/after revisions, endpoint and weighting, a compact condition
 comparison, biological-replicate rows and image contributions. Reveal correction
@@ -107,12 +107,14 @@ remain exact integers. Receipt and export precision is unchanged. Keep
 empty/excluded/unassigned rows legible.
 Selection, project, review or metadata changes must invalidate in-flight responses
 and stale export readiness. Restored reports must pass schema checks and remain
-visibly distinct from generic run comparisons.
+visibly distinct from generic run comparisons. No generic dashboard, new visual
+identity or decorative animation.
 
-The desktop interface `ResearchDesktopApi.exportCorrectionEffect` takes
+Shared integration interface: `ResearchDesktopApi.exportCorrectionEffect` takes
 one receipt SHA-256 and returns the native export result (or cancellation).
 Common execute request stays as specified above. Snapshot `comparisons` contains
-`{request, receipt}` documents, with a distinct correction-effect receipt schema.
+`{request, receipt}` documents as before. Engine and renderer owners coordinate
+exact receipt TypeScript field names before either freezes their implementation.
 
 ## CLI use
 
@@ -128,10 +130,7 @@ The destination must not exist. Calculation can retain pending review for
 inspection; export requires reviewed or excluded revisions and current captured
 metadata/reviews. Recalculate explicitly after changing either.
 
-## Required verification
-
-The following checks are required for changes to this workflow. This list is an
-acceptance requirement, not a receipt of a passing candidate run.
+## Acceptance evidence
 
 - Independent arithmetic: a replicate with image means `4,8` before and `10,8`
   after has change `3`; another unchanged replicate has change `0`; the equal-

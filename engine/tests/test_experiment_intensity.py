@@ -37,9 +37,8 @@ def sample(project, result, condition="A", replicate="R1", **changes):
     )
 
 
-@pytest.fixture
-def study(tmp_path):
-    project = ResearchProject.create(tmp_path / "study", "Synthetic intensity")
+def _open_study(root):
+    project = ResearchProject.create(root / "study", "Synthetic intensity")
     workbench = Workbench(project)
     created = []
 
@@ -49,7 +48,7 @@ def study(tmp_path):
         for index, value in enumerate(values):
             image.flat[index] = 0 if value is None else value
             labels.flat[index] = index + 1
-        path = tmp_path / f"image-{len(created)}.ome.tif"
+        path = root / f"image-{len(created)}.ome.tif"
         tifffile.imwrite(
             path, image, ome=True, metadata={"axes": "YX", "Channel": {"Name": ["raw.mean:核/β"]}}
         )
@@ -92,8 +91,31 @@ def study(tmp_path):
         created.append((result, path))
         return result
 
-    yield project, add, created
-    workbench.close()
+    return project, workbench, add, created
+
+
+@pytest.fixture
+def study(tmp_path):
+    project, workbench, add, created = _open_study(tmp_path)
+    try:
+        yield project, add, created
+    finally:
+        workbench.close()
+
+
+@pytest.fixture(scope="module")
+def _single_object_report_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("single_object_report")
+    project, workbench, add, _ = _open_study(root)
+    try:
+        return intensity.preview(project, request([add([1])]))
+    finally:
+        workbench.close()
+
+
+@pytest.fixture
+def single_object_report(_single_object_report_template):
+    return copy.deepcopy(_single_object_report_template)
 
 
 def actual_compartment_scene(
@@ -165,6 +187,21 @@ def actual_compartment_scene(
     wb.project.review(result["id"], result["revision_hash"], "reviewed")
     sample(wb.project, result)
     return wb, result, parents, raw
+
+
+@pytest.fixture(scope="module")
+def _compartment_cell_report_template(tmp_path_factory):
+    root = tmp_path_factory.mktemp("compartment_cell_report")
+    wb, result, _, _ = actual_compartment_scene(root, declaration={"marker": "IL4R"})
+    try:
+        return intensity.preview(wb.project, request([result], "cell"))
+    finally:
+        wb.close()
+
+
+@pytest.fixture
+def compartment_cell_report(_compartment_cell_report_template):
+    return copy.deepcopy(_compartment_cell_report_template)
 
 
 def request(results, compartment="object", channel=CHANNEL):
@@ -440,12 +477,10 @@ def test_source_and_artifact_bytes_are_verified_without_mutation(study):
         lambda r: r.update(unknown=True),
     ],
 )
-def test_saved_report_corruption_rejected_even_with_recomputed_hash(study, mutate):
-    project, add, _ = study
-    report = intensity.preview(project, request([add([1])]))
-    mutate(report)
+def test_saved_report_corruption_rejected_even_with_recomputed_hash(single_object_report, mutate):
+    mutate(single_object_report)
     with pytest.raises(ValueError):
-        intensity.validate_report(reseal(report))
+        intensity.validate_report(reseal(single_object_report))
 
 
 def test_content_hash_binds_every_field_and_reference_check_catches_coherent_forgery(study):
@@ -585,13 +620,12 @@ def test_compartment_endpoint_uses_measurement_epoch_and_keeps_label_producers(
         lambda b: b["compartment_channels"][0]["selection"].update(c=1),
     ],
 )
-def test_compartment_measurement_snapshot_and_literal_binding_reject_forgery(tmp_path, mutate):
-    wb, result, _, _ = actual_compartment_scene(tmp_path, declaration={"marker": "IL4R"})
-    report = intensity.preview(wb.project, request([result], "cell"))
-    mutate(report["bindings"][0])
+def test_compartment_measurement_snapshot_and_literal_binding_reject_forgery(
+    compartment_cell_report, mutate
+):
+    mutate(compartment_cell_report["bindings"][0])
     with pytest.raises(ValueError):
-        intensity.validate_report(reseal(report))
-    wb.close()
+        intensity.validate_report(reseal(compartment_cell_report))
 
 
 @pytest.mark.parametrize("epoch", [0, 1])
@@ -778,12 +812,10 @@ def test_total_object_bound_and_malformed_request_rejected(study, monkeypatch):
         lambda r: r["observations"][0].update(value=True),
     ],
 )
-def test_saved_binding_structures_fail_closed(study, mutate):
-    project, add, _ = study
-    report = intensity.preview(project, request([add([1])]))
-    mutate(report)
+def test_saved_binding_structures_fail_closed(single_object_report, mutate):
+    mutate(single_object_report)
     with pytest.raises(ValueError):
-        intensity.validate_report(reseal(report))
+        intensity.validate_report(reseal(single_object_report))
 
 
 def test_different_actual_segmentation_input_channels_cannot_share_raw_mean_scope(tmp_path):

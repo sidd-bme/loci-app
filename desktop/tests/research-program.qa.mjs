@@ -73,6 +73,49 @@ async function exportDensity(panel, destination) {
   await wait(async () => { try { return await json(path.join(destination, 'manifest.json')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }, Boolean, 'atomic density export');
   await panel.getByText(/Exact report values and provenance were exported/).waitFor();
 }
+// A long inspector must not scroll the application root when revealing its results.
+async function checkDensityLayout(panel) {
+  const table = panel.getByRole('table', { name: 'Condition density summaries' });
+  await table.locator('tbody td').first().waitFor();
+  const geometry = await table.evaluate(element => {
+    const header = document.querySelector('main.image-first-workbench > header').getBoundingClientRect();
+    const bounds = element.parentElement.getBoundingClientRect();
+    const firstMean = element.querySelector('tbody tr:has(td) td:nth-child(3)').getBoundingClientRect();
+    const heading = element.querySelector('thead th');
+    return {
+      headerTop: header.top, rootTop: document.getElementById('root').scrollTop,
+      meanRight: firstMean.right - bounds.left, visibleWidth: bounds.width,
+      meanBottom: firstMean.bottom, availableBottom: Math.min(bounds.bottom, innerHeight),
+      headingLines: (heading.offsetHeight - 8) / parseFloat(getComputedStyle(heading).lineHeight),
+    };
+  });
+  assert.equal(geometry.headerTop, 0, 'showing the report must leave the workbench header on screen');
+  assert.equal(geometry.rootTop, 0);
+  assert.ok(geometry.meanRight <= geometry.visibleWidth + 1 && geometry.meanBottom <= geometry.availableBottom + 1,
+    'the first condition mean should be visible without scrolling the table');
+  assert.ok(geometry.headingLines <= 3.25, 'column labels should wrap at word boundaries');
+}
+async function checkDensityAudit(panel, report) {
+  const open = async text => {
+    const summary = panel.locator('summary').filter({ hasText: text });
+    if (!await summary.evaluate(el => el.parentElement.open)) await summary.click();
+  };
+  await open(/^Exclusions and field audit$/u);
+  const audit = panel.getByRole('table', { name: 'Density exclusion audit' });
+  await audit.locator('tbody td').first().waitFor();
+  const rows = await audit.locator('tbody tr').evaluateAll(items =>
+    items.map(tr => Array.from(tr.querySelectorAll('td'), td => td.innerText)));
+  // The four generated fields have complete metadata, one measured band each and no excluded objects.
+  assert.deepEqual(rows, report.aggregation.exclusion_audit.map(() => ['Included', 'None']));
+  await open(/^Field counts and exact result links/u);
+  const bands = panel.getByRole('table', { name: 'Field density measurements' });
+  await bands.locator('tbody td').first().waitFor();
+  assert.equal(await bands.getByRole('button', { name: 'Inspect exact result' }).count(),
+    report.aggregation.input_snapshots.length);
+  assert.deepEqual(await bands.locator('tbody tr:has(td) td:first-of-type').allInnerTexts(),
+    report.aggregation.field_rows.map(row => String(row.object_count)));
+  assert.equal(await panel.getByRole('alert').count(), 0);
+}
 async function graphPanel() {
   await selectWorkbenchTool(page, 'Workflow');
   const disclosure = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Composed workflows' }) }).last();
@@ -97,12 +140,14 @@ try {
   await panel.getByLabel('Density right condition', { exact: true }).selectOption('B');
   await preview.click();
   await panel.getByRole('region', { name: 'Density preview', exact: true }).waitFor();
+  await checkDensityLayout(panel);
   await shot('01-donor-preview');
   await panel.getByRole('button', { name: 'Save density report', exact: true }).click();
   await panel.getByRole('region', { name: 'Saved density report', exact: true }).waitFor();
   const library = await execute('spatial_density_list'); assert.equal(library.reports.length, 1);
   const reportId = library.reports[0].id;
   const before = await execute('spatial_density_get', { report_id: reportId });
+  await checkDensityLayout(panel);
   receipt.density = before;
   assert.equal(before.report.schema, 'loci.spatial-density-report/v2');
   assert.equal(before.summary.report_hash, before.report.report_hash);
@@ -144,6 +189,8 @@ try {
   assert.equal(before.report.aggregation.unmatched_donors[0].biological_replicate, 'D2');
   const densityState = await snapshot();
   assert.equal(densityState.jobs.filter(j => j.operation === 'spatial_density_save' && j.state === 'succeeded').length, 1);
+  await checkDensityAudit(panel, before.report);
+  receipt.checks.push('visible-field-counts-and-audit-bound-to-exact-results');
   await exportDensity(panel, exportPath); await shot('02-donor-report-export');
   receipt.checks.push('explicit-stratum-pairing-and-durable-report-save', 'native-atomic-donor-report-export');
 
@@ -185,6 +232,9 @@ try {
   await panel.getByRole('button', { name: `Open density report ${reportId}`, exact: true }).click();
   await panel.getByRole('region', { name: 'Saved density report', exact: true }).waitFor();
   assert.deepEqual((await execute('spatial_density_get', { report_id: reportId })).report, before.report);
+  await checkDensityLayout(panel);
+  await checkDensityAudit(panel, before.report);
+  receipt.checks.push('stable-workbench-header-and-visible-condition-mean');
   await exportDensity(panel, exportPath); await fileMenuAction(page, 'Save study'); await shot('06-cold-report-reopen'); await close();
   receipt.oracle = JSON.parse((await exec(python, [helper, 'verify', '--root', path.join(output, 'fixture'),
     '--export', path.join(output, 'export-before'), '--export', path.join(output, 'export-after')], { cwd: repo, timeout: 60000 })).stdout);

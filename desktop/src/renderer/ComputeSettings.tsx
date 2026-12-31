@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Server } from "lucide-react";
 import type { ProvisionPlan, SetupGrant } from "../shared/compute-provision";
 import { sanitizeRendererError } from "./ContextHelp";
@@ -42,7 +42,7 @@ function Readiness({ target, failure, verified }: { target: Target; failure?: Fa
   const latest = newerConnection ? connection : runtime;
   return <>
     <p className="compute-settings__readiness">
-      {failure ? <strong className="compute-settings__failure">Last check failed{failure.workerMissing && " · Worker missing"}</strong>
+      {failure ? <strong className="compute-settings__failure">Last check failed{failure.workerMissing && " (Worker missing)"}</strong>
         : verified ? <strong>{verified.training === "cu126" ? "CUDA training check passed" :
           verified.training === "cpu" ? "CPU training check passed" : "CPU check passed"}</strong>
         : latest ? <><strong>{newerConnection ? "Connected at last check" : "Worker checked"}</strong>
@@ -52,7 +52,7 @@ function Readiness({ target, failure, verified }: { target: Target; failure?: Fa
     </p>
     <p>{failure ? <>Failed <CheckTime value={failure.at} /></> : verified ? <>Verified <CheckTime value={verified.verified_at!} /></> : latest
       ? <>Last check <CheckTime value={latest} /></> : "No recorded check"}
-      {runtime && (failure || newerConnection) && <> · Worker last passed <CheckTime value={runtime} /></>}
+      {runtime && (failure || newerConnection) && <>. Worker last passed <CheckTime value={runtime} /></>}
     </p>
     {failure && <p className="compute-settings__failure" role="alert">{failure.help}</p>}
   </>;
@@ -80,6 +80,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
   const performing = useRef(false);
   const checkHelp = useId();
   const addButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
 
   const updateTarget = async (
     operation: "save" | "test" | "resources" | "remember" | "forget",
@@ -179,13 +180,19 @@ export default function ComputeSettings({ api, onStudyChanged }: {
 
   const blocked = Boolean(busy || listingPending || listError);
   const cancel = () => { if (!busy) { setEditor(null); setError(null); } };
-  useEffect(() => {
-    if (!editor && !blocked && opener.current) {
-      if (document.activeElement === document.body || document.activeElement === opener.current)
-        (opener.current.isConnected ? opener.current : addButton.current)?.focus();
-      opener.current = null;
+  useLayoutEffect(() => {
+    if (editor || busy || listingPending || !opener.current) return;
+    const active = document.activeElement;
+    // Never steal focus if the researcher moved on while the list was loading.
+    if (active === document.body || active === opener.current || active === retryButton.current) {
+      if (listError) {
+        retryButton.current?.focus();
+        return; // The original control stays disabled until a successful refresh.
+      }
+      (opener.current.isConnected ? opener.current : addButton.current)?.focus();
     }
-  }, [editor, blocked]);
+    opener.current = null;
+  }, [editor, busy, listingPending, listError]);
 
   const editing = editor && typeof editor === "object" && "id" in editor ? editor : null;
   const guide = editor && typeof editor === "object" && "draft" in editor ? editor.draft : null;
@@ -205,7 +212,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
   const waitingForStudy = changingStudy || (listingPending && !hasListed);
   const studyOnly = studyProfiles.filter(profile => !targets.some(target => target.alias === profile.alias));
   const feedback = <>
-    {(busy || message) && <p role="status">{busy || message}</p>}
+    {!review && (busy || message) && <p role="status">{busy || message}</p>}
     {error && <p className="settings-field-error" role="alert">{error}</p>}
   </>;
 
@@ -228,7 +235,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
         {listError && <div className="settings-field-error" role="alert">
           {listError !== error && <p>{listError}</p>}
           {targets.length > 0 && <p>Showing the last saved list. Refresh before making changes.</p>}
-          <button type="button" disabled={listingPending} onClick={() => void refresh()}>Refresh targets</button>
+          <button type="button" ref={retryButton} disabled={listingPending} onClick={() => void refresh()}>Refresh targets</button>
         </div>}
         {typeof editor === "string" &&
           <NewTarget service={service} targets={targets} busy={Boolean(busy)} blocked={blocked} perform={perform} onCancel={cancel}
@@ -239,7 +246,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
             }} />}
         {guide && <ComputeProvision service={service} draft={guide} busy={Boolean(busy)} blocked={blocked}
           perform={perform} onCancel={cancel} onReview={onReview} />}
-        {review && <ComputeProvisionReview service={service} plan={review} busy={Boolean(busy)} blocked={blocked} stale={stale}
+        {review && <ComputeProvisionReview service={service} plan={review} busy={busy} blocked={blocked} stale={stale}
           grant={permission(review)}
           onRefresh={() => { setError(null); void refresh(); }}
           perform={perform} onCancel={cancel} onReview={onReview} />}
@@ -248,7 +255,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
           {pending.map(plan => <li key={plan.id} className="compute-settings__row">
             <div id={`${checkHelp}-setup-${plan.id}`}>
               <h4>{plan.alias}</h4>
-              <p>{stateNames[plan.state]}{plan.job_id && ` · Job ${plan.job_id}`}</p>
+              <p>{stateNames[plan.state]}{plan.job_id && ` (job ${plan.job_id})`}</p>
               {!editor && <AssistantAccessNote grant={permission(plan)} />}
             </div>
             <button type="button" aria-describedby={`${checkHelp}-setup-${plan.id}`} disabled={blocked}
@@ -283,7 +290,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
                     opener.current = event.currentTarget;
                     setEditor(target); setMessage(""); setError(null);
                   }}>Resources<ChevronDown size={14} aria-hidden="true" /></button>
-                <span>Requested · <span>{resourceSummary(target)}</span></span>
+                <span>Requested <span>{resourceSummary(target)}</span></span>
                 {verified && <button type="button" aria-describedby={identity} disabled={blocked || Boolean(editor)}
                   onClick={event => openEditor(event.currentTarget, { plan: verified })}>View setup receipt</button>}
               </div>
@@ -319,7 +326,7 @@ export default function ComputeSettings({ api, onStudyChanged }: {
             <div className="compute-settings__copy">
               <h4 id={`${checkHelp}-study-${target.id}`}><Server size={16} aria-hidden="true" />{target.alias}</h4>
               <Readiness target={target} />
-              <p>Requested · <span>{resourceSummary(target)}</span></p>
+              <p>Requested <span>{resourceSummary(target)}</span></p>
             </div>
             <button type="button" aria-describedby={`${checkHelp}-study-${target.id}`} disabled={blocked || Boolean(editor)}
               onClick={() => void perform("Saving target for other studies…", async () => {

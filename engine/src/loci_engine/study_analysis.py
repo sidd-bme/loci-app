@@ -75,14 +75,27 @@ def _number(value: Any, name: str) -> float:
     return result
 
 
-def _records(records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _records(
+    records: Iterable[Mapping[str, Any]], *, provisional: bool = False
+) -> list[dict[str, Any]]:
     result = [dict(record) for record in records]
     seen_sources: set[Any] = set()
     seen_results: set[Any] = set()
     for record in result:
+        review = record.get("review")
+        if (
+            isinstance(review, Mapping)
+            and review.get("actor") == "agent"
+            and not (provisional and review.get("disposition") == "pending")
+            and not record.get("excluded", False)
+        ):
+            raise ValueError(
+                "Human researcher signoff is required before pooling an agent-triaged revision"
+            )
         if "metadata" not in record or "objects" not in record:
             raise ValueError("Each measurement record requires metadata and objects")
-        validate_sample_metadata(record["metadata"])
+        if not provisional or record["metadata"] is not None:
+            validate_sample_metadata(record["metadata"])
         for key, seen in (("source_id", seen_sources), ("result_id", seen_results)):
             if key in record and record[key] is not None:
                 if record[key] in seen:
@@ -123,48 +136,70 @@ def _sd(values: list[float]) -> float | None:
 
 
 def summarize_measurements(
-    records: Iterable[Mapping[str, Any]], *, value: str = "measure"
+    records: Iterable[Mapping[str, Any]], *, value: str = "measure", purpose: str | None = None
 ) -> dict[str, Any]:
     """Summarize records, with condition statistics based only on replicates.
 
     A record is one image/result and must contain ``metadata`` and ``objects``.
     Excluded records are omitted from estimates but their exact revision and
-    review state are retained in ``record_audit``.
+    review state are retained in ``record_audit``. For an explicit provisional
+    read, missing sample assignments allow image means only, never partial pooling.
     """
-    all_records = _records(records)
+    if purpose not in (None, "provisional", "reviewed"):
+        raise ValueError("Choose reviewed or provisional as the study summary purpose")
+    all_records = _records(records, provisional=purpose == "provisional")
     active = [record for record in all_records if not record.get("excluded", False)]
     if any(not isinstance(record.get("excluded", False), bool) for record in all_records):
         raise ValueError("excluded must be boolean")
+    images_only = any(record["metadata"] is None for record in active)
     units: set[Any] = set()
+    kinds: set[Any] = set()
     methods: set[Any] = set()
     scopes: set[Any] = set()
     studies: set[str] = set()
     for record in active:
-        studies.add(validate_sample_metadata(record["metadata"]).study)
+        if record["metadata"] is not None:
+            studies.add(validate_sample_metadata(record["metadata"]).study)
         for row in record["objects"]:
-            if "measure_unit" in row:
-                units.add(row["measure_unit"])
+            kinds.add(row.get("measure_kind"))
+            units.add(row.get("measure_unit"))
         if "method" in record:
             methods.add(record["method"])
         if "run_scope" in record:
             scopes.add(record["run_scope"])
     if len(units) > 1:
         raise ValueError("Incompatible measurement units cannot be pooled")
-    if len(methods) > 1:
-        raise ValueError("Incompatible methods cannot be pooled")
+    if len(kinds) > 1:
+        raise ValueError("Incompatible measurement kinds cannot be pooled")
+    if len(methods) > 1 or len({record.get("producer_identity") for record in active}) > 1:
+        raise ValueError("Incompatible methods or input channels cannot be pooled")
     if len(scopes) > 1:
         raise ValueError("Incompatible run scopes cannot be pooled")
     if len(studies) > 1:
         raise ValueError("Different studies cannot be pooled into one replicate summary")
     unit = next(iter(units), None)
-    groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+    groups: dict[tuple[str, str, str | None], dict[str, Any]] = {}
+    image_rows = []
     # Reduce each image to its object mean, retaining object n separately.
     for record in active:
+        values = [_row_value(row, value) for row in record["objects"]]
+        image = {
+            "mean": _mean(values),
+            "n_objects": len(values),
+            "revision": record.get("revision_hash", record.get("revision")),
+            "source_id": record.get("source_id"),
+            "result_id": record.get("result_id"),
+            "sample_revision": record.get("sample_revision"),
+        }
+        if purpose is not None:
+            image_rows.append(image)
+        if images_only:
+            continue
         metadata = validate_sample_metadata(record["metadata"])
         key = (
             metadata.condition,
             metadata.study,
-            metadata.biological_replicate or "__unassigned__",
+            metadata.biological_replicate,
         )
         entry = groups.setdefault(
             key,
@@ -174,16 +209,7 @@ def summarize_measurements(
                 "images": [],
             },
         )
-        values = [_row_value(row, value) for row in record["objects"]]
-        entry["images"].append(
-            {
-                "mean": _mean(values),
-                "n_objects": len(values),
-                "revision": record.get("revision_hash", record.get("revision")),
-                "source_id": record.get("source_id"),
-                "result_id": record.get("result_id"),
-            }
-        )
+        entry["images"].append(image)
     replicate_rows: list[dict[str, Any]] = []
     for entry in groups.values():
         images = entry["images"]
@@ -191,9 +217,7 @@ def summarize_measurements(
         replicate_rows.append(
             {
                 "condition": entry["condition"],
-                "biological_replicate": None
-                if entry["biological_replicate"] == "__unassigned__"
-                else entry["biological_replicate"],
+                "biological_replicate": entry["biological_replicate"],
                 "mean": _mean(image_means),
                 "n_images": len(images),
                 "n_objects": sum(image["n_objects"] for image in images),
@@ -258,6 +282,16 @@ def summarize_measurements(
         "summaries": summaries,
         "replicates": replicate_rows,
         "record_audit": audit,
+        **(
+            {
+                "purpose": purpose,
+                "images": image_rows,
+                "images_only": images_only,
+                "measure_kind": next(iter(kinds), None),
+            }
+            if purpose is not None
+            else {}
+        ),
         "method": next(iter(methods), None),
         "run_scope": next(iter(scopes), None),
         "independent_n_basis": "biological replicate means; objects and images are correlated",

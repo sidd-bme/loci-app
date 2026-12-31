@@ -1,0 +1,98 @@
+{
+  "modelId": "trailmap-axon-210409",
+  "modelVersion": "TRAILMAP AXON 210409",
+  "kind": "prediction",
+  "subject": "Noradrenergic projections in cleared mouse brain, light-sheet fluorescence.",
+  "attribution": "Marjolein Oostrom et al. (2024), PNNL and OHSU, Cube 1. Copyright 2023 Battelle Memorial Institute. Loci cropped the volume and rendered TRAILMAP scores. Model by Drew Friedmann and Albert Pun.",
+  "imageLicense": "BSD-2-Clause",
+  "licenseUrl": "https://github.com/pnnl/brain_ohsu/blob/11f32f59ff161e6e57628fbc453eb99e8b82ade3/LICENSE",
+  "licenseNotice": "Simplified BSD\n____________________________________________\nCopyright 2023 Battelle Memorial Institute\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+  "sourceUrl": "https://doi.org/10.25584/2308772",
+  "sourceAssetUrl": "https://github.com/pnnl/brain_ohsu/blob/11f32f59ff161e6e57628fbc453eb99e8b82ade3/data/testing/testing-original_test_1/volumes/cube1_188.tif",
+  "publicationUrl": "https://doi.org/10.1371/journal.pone.0293856",
+  "modelPublicationUrl": "https://doi.org/10.1073/pnas.1918465117",
+  "displayTransform": "Single XY plane at source Z index 88, zero-based. Grayscale uses an inverse hyperbolic sine window from 335 to 3000. Cyan shows the unthresholded axon score over dim grayscale. No projection or resampling.",
+  "predictionOrigin": "Loci ran the AXON model on a native 72 × 72 × 72 block. This example has different sampling from the original study. Scores are uncalibrated. A crossing does not establish a connection.",
+  "modelLicense": "MIT",
+  "modelUrl": "https://huggingface.co/dfriedma/trailmap/tree/f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff",
+  "modelSource": "https://huggingface.co/dfriedma/trailmap/resolve/f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff/AXON_model_210409.hdf5",
+  "modelCheckpointSha256": "8d181a8ada8348ce57c9efd5672ee3911da610566b8a200bfcc6cac363a1dc59",
+  "sourceFiles": {
+    "cube1_188.tif": "fc2d4dbb75b4dd0a32c35565e1362e84f0ddc0e9bfa43c27e5db3f361059468e",
+    "cube1_label.tif": "c1dbfd69d189b5f7238bbd0a6fa3ae588fa04bff38431ba08443b322edb57ae9"
+  },
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    188,
+    188,
+    188
+  ],
+  "sourceDtype": "uint16",
+  "sourceSpacingZYXum": [
+    2.0,
+    1.866,
+    1.866
+  ],
+  "inputCropZYXHalfOpen": [
+    [
+      58,
+      130
+    ],
+    [
+      58,
+      130
+    ],
+    [
+      58,
+      130
+    ]
+  ],
+  "inputPixelSha256": "35d4684e10207beb7ecb11f25c97b368d7d2443e1353c8b8d024e2ce5d5b3ce8",
+  "scoreSha256": {
+    "axon": "d9cf7acd143fdf5f01a757ea9032a32ea375ed2a8a9600de0a7d903514ac140c"
+  },
+  "zeroBasedZ": 30,
+  "cropYXHW": [
+    0,
+    0,
+    72,
+    72
+  ],
+  "reproduction": "scripts/qa/verify_trailmap.py uses block Z index 30. Let g = clip(asinh((raw − 335)/180) / asinh(2665/180), 0, 1). Grayscale = 255g. Overlay RGB = 80g + axon × [20,159,175]. Round to nearest integer, ties to even. The thumbnail duplicates the overlay. Volume digests use C order ZYX little-endian uint16 and float32.",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "h5py": "3.16.0",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "files": {
+    "original.webp": {
+      "sha256": "92d44026483cd01a8b5f52aa5b911919798e92c6b2a73fe311c32d370187d822",
+      "dimensionsXY": [
+        72,
+        72
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "390c697085be297441905dbb28d6ab2f956ecb9d44b0aa729b5954ef9a928842",
+      "dimensionsXY": [
+        72,
+        72
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "390c697085be297441905dbb28d6ab2f956ecb9d44b0aa729b5954ef9a928842",
+      "dimensionsXY": [
+        72,
+        72
+      ]
+    }
+  }
+}

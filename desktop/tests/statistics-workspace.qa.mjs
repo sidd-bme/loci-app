@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from 'playwright';
-import { closeSettings, openSettings } from './settings-qa-helpers.mjs';
+import { closeSettings, openSettings, selectSettingsTheme } from './settings-qa-helpers.mjs';
 import { selectWorkbenchTool } from './workbench-qa-helpers.mjs';
 
 const appPath = process.env.LOCI_PACKAGED_APP;
@@ -46,17 +46,25 @@ try {
     await openSource(result.source_id);
     await page.locator(`button[data-result-id="${id}"]`).click();
     await selectWorkbenchTool(page, 'Population');
-    await panel.getByText(`${result.object_count} of ${result.object_count} objects match.`, { exact: true }).waitFor();
+    await panel.getByText(`${result.object_count} objects`, { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector('.population-explorer')?.getAttribute('aria-busy') === 'false');
   };
   // Raw images offer an actionable path to the existing source histogram.
   await openSource(oracle.source_id);
   await selectWorkbenchTool(page, 'Population');
   await page.getByRole('heading', { name: 'Statistics & objects', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Open image & channels', exact: true }).waitFor();
+  const choices = page.getByRole("group", { name: "Results on this image", exact: true });
+  for (const result of snapshot.results.filter(r => r.source_id === oracle.source_id)) {
+    await choices.getByRole("button", { name: new RegExp(`Revision ${result.revision_hash.slice(0, 8)}$`) }).waitFor();
+  }
+  const pixelValues = page.getByRole('button', { name: 'Histogram & levels', exact: true });
+  await pixelValues.waitFor();
   await page.waitForFunction((id) => document.querySelector(`[data-viewer-source="${id}"]`)?.getAttribute('data-prepared') === 'true', oracle.source_id);
   await page.screenshot({ path: path.join(output, '01-raw-image-guidance.png') });
-  await page.getByRole('button', { name: 'Open image & channels', exact: true }).click();
+  await pixelValues.click();
+  const histogram = page.locator(".source-channel[open] .source-histogram-disclosure[open]");
+  await histogram.getByRole("img", { name: "Channel 1 histogram", exact: true }).waitFor();
+  await page.screenshot({ path: path.join(output, '01b-raw-plane.png'), scale: 'css' });
   await openResult(oracle.dense);
   const populationReady = async () => page.waitForFunction(() => document.querySelector('.population-explorer')?.getAttribute('aria-busy') === 'false');
   const selectedObject = async label => {
@@ -127,10 +135,10 @@ try {
   await panel.getByRole('button', { name: 'Pan relationship right', exact: true }).click();
   const pannedDomain = await scatter.getAttribute('data-view-x');
   assert.notEqual(pannedDomain, zoomedDomain);
-  await panel.getByText('625 of 625 objects match.', { exact: true }).waitFor();
+  await panel.getByText('625 objects', { exact: true }).waitFor();
   await selectWorkbenchTool(page, 'Display');
   await selectWorkbenchTool(page, 'Population');
-  await panel.getByText('625 of 625 objects match.', { exact: true }).waitFor();
+  await panel.getByText('625 objects', { exact: true }).waitFor();
   assert.equal(await scatter.getAttribute('data-view-x'), pannedDomain);
   await panel.getByRole('button', { name: 'Enlarge relationship chart', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Relationship, enlarged chart', exact: true });
@@ -144,6 +152,26 @@ try {
   assert.equal(await scatter.getAttribute('data-view-x'), pannedDomain);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await panel.evaluate((e) => e.scrollWidth > e.clientWidth + 2), false, 'Focused workspace does not overflow');
+  const assertChartAlignment = async () => {
+    const bounds = await panel.locator('.population-charts svg.population-chart').evaluateAll(async plots => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return plots.map(chart => {
+        const rect = chart.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+    });
+    assert.equal(bounds.length, 2);
+    const [histogram, relationship] = bounds;
+    assert.ok(histogram.width > 0 && relationship.x >= histogram.x + histogram.width, 'Side-by-side plots');
+    assert.ok(Math.abs(relationship.y - histogram.y) <= 1 && Math.abs(relationship.height - histogram.height) <= 1,
+      'Keep plot baselines aligned across detector labels and gate controls');
+  };
+  const axes = panel.getByRole('button', { name: 'Axes, gates & groups', exact: true });
+  await assertChartAlignment();
+  await axes.click();
+  await panel.getByLabel('Relationship Y scale', { exact: true }).waitFor();
+  await assertChartAlignment();
+  await axes.click();
   await page.screenshot({ path: path.join(output, '04-focused-statistics.png') });
   await panel.getByRole('button', { name: 'Return to image and statistics', exact: true }).click();
   assert.equal(await image.isVisible(), true);
@@ -153,7 +181,7 @@ try {
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, bundle);
     if ((await panel.locator('.population-figure-export').getAttribute('open')) === null) await panel.getByText('Export figure', { exact: true }).click();
     await panel.getByLabel('Figure chart', { exact: true }).selectOption(chart);
-    await panel.getByLabel('Figure display domain', { exact: true }).selectOption(mode);
+    await panel.getByLabel('Figure display domain', { exact: true }).selectOption(mode === 'view' ? 'current' : mode);
     await panel.getByRole('button', { name: 'Export SVG + PNG…', exact: true }).click();
     await panel.getByText(new RegExp(`^Saved ${name}`)).waitFor({ timeout: 30000 });
     assert.deepEqual((await fs.readdir(bundle)).sort(), ['figure.png', 'figure.svg', 'manifest.json']);
@@ -181,6 +209,26 @@ try {
   assert.deepEqual(currentExport.domains.effective.x, pannedDomain.split(',').map(Number));
   assert.equal(currentExport.scatter.sampled, true); assert.equal(currentExport.scatter.displayed_count, 500);
   await panel.getByRole('button', { name: 'Reset relationship view', exact: true }).click();
+  const gateOptions = panel.getByRole('button', { name: 'Axes, gates & groups', exact: true });
+  await gateOptions.click();
+  const scale = panel.getByLabel('Relationship X scale', { exact: true });
+  await scale.selectOption('log10');
+  await gateOptions.click();
+  await panel.getByRole('button', { name: 'Zoom in relationship', exact: true }).click();
+  const visibleLabels = await scatter.locator('[data-point-label]').evaluateAll(nodes => nodes.map(el => Number(el.dataset.pointLabel)));
+  assert.ok(visibleLabels.length > 0 && visibleLabels.length < 500);
+  const zoomed = await exportFigure('dense-log-view', 'scatter', 'view');
+  assert.equal(zoomed.schema_version, 'loci.statistics-figure/v2');
+  assert.equal(zoomed.membership_sha256, currentExport.membership_sha256);
+  assert.deepEqual(zoomed.axes, { x: 'log10', y: 'linear' });
+  assert.deepEqual(zoomed.visible_primitives, visibleLabels);
+  assert.deepEqual(zoomed.scatter.points, currentExport.scatter.points);
+  assert.equal(zoomed.log_omitted_count, 0);
+  assert.equal(zoomed.view_excluded_count, 500 - visibleLabels.length);
+  await gateOptions.click();
+  await scale.selectOption('linear');
+  await gateOptions.click();
+  assert.equal(await scatter.getAttribute('data-view-x'), fullDomain);
   await panel.getByRole('button', { name: /^Object 625:/ }).click();
   await panel.getByRole('heading', { name: 'Object #625', exact: true }).waitFor();
   await panel.getByRole('button', { name: 'Locate selected object', exact: true }).click();
@@ -208,14 +256,14 @@ try {
   assert.equal(await panel.getByRole('button', { name: 'Export SVG + PNG…', exact: true }).isEnabled(), false);
   await page.screenshot({ path: path.join(output, '05-empty-filter-selection-retained.png') });
   await panel.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await panel.getByText('625 of 625 objects match.', { exact: true }).waitFor();
+  await panel.getByText('625 objects', { exact: true }).waitFor();
   await panel.getByLabel('Histogram bins', { exact: true }).selectOption('32');
   await page.waitForFunction(() => document.querySelector('.population-explorer')?.getAttribute('aria-busy') === 'false');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 1024, height: 768 }));
   for (const theme of ['graphite', 'paper']) {
     const settings = await openSettings(app, page);
     await settings.dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-    await settings.dialog.getByLabel('Application theme', { exact: true }).selectOption(theme);
+    await selectSettingsTheme(settings, theme);
     await closeSettings(settings, 'Close settings');
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
     await panel.evaluate((e) => { e.parentElement.scrollTop = 0; });
@@ -230,7 +278,7 @@ try {
   }
   await openResult(oracle.tiled);
   assert.equal(await panel.getByLabel('Histogram bins').inputValue(), '16');
-  await panel.getByText('625 of 625 objects match.', { exact: true }).waitFor();
+  await panel.getByText('625 objects', { exact: true }).waitFor();
   await goToObject(25);
   await panel.getByRole('button', { name: 'Next object', exact: true }).click(); await selectedObject(26);
   const tiled = await query(oracle.tiled);
@@ -251,7 +299,7 @@ try {
   assert.match(staleError, /changed|Refresh/);
   assert.deepEqual(errors, []); assert.deepEqual(await identity(), receipt.build);
   for (const [file, digest] of Object.entries(oracle.sources)) assert.equal(await hash(file), digest);
-  receipt.checks = ['raw-source-guidance', 'side-by-side-default', 'zoom-pan-membership-separation', 'tool-state-retention', 'enlargement-escape-focus', 'focused-workspace', 'sample-disclosure', 'exact-object-625-selection', 'filter-empty-recovery', 'query-replay-and-figure-hashes', '600dpi-physical-size', 'stale-query-rejection', 'dense-tiled-3d-parity', 'compact-light-dark-no-overflow', 'exact-label-jump', 'cross-page-button-and-keyboard-traversal', 'selection-leaves-camera-unchanged', 'absent-invalid-filtered-label-recovery', 'indexed-and-3d-label-navigation'];
+  receipt.checks = ['raw-source-guidance', 'side-by-side-default', 'zoom-pan-membership-separation', 'tool-state-retention', 'enlargement-escape-focus', 'focused-workspace', 'sample-disclosure', 'exact-object-625-selection', 'filter-empty-recovery', 'query-replay-and-figure-hashes', 'log-scatter-label-parity', '600dpi-physical-size', 'stale-query-rejection', 'dense-tiled-3d-parity', 'compact-light-dark-no-overflow', 'exact-label-jump', 'cross-page-button-and-keyboard-traversal', 'selection-leaves-camera-unchanged', 'absent-invalid-filtered-label-recovery', 'indexed-and-3d-label-navigation'];
   receipt.status = 'passed';
 } catch (error) {
   receipt.status = 'failed'; receipt.failure = error.stack;

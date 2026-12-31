@@ -440,6 +440,16 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
         params = request.get("params") or {}
         if not isinstance(params, dict):
             raise TypeError("params must be an object")
+        if (
+            request.get("binary") is True
+            and method == "research_execute"
+            and params.get("operation") == "viewer_volume"
+            and isinstance(params.get("request"), dict)
+        ):
+            params = {
+                **params,
+                "request": {**params["request"], "_binary_transport": True},
+            }
         return {"id": request_id, "result": dispatch(method, params)}
     except Exception as exc:  # process boundary: errors must be serializable
         print(traceback.format_exc(), file=sys.stderr, flush=True)
@@ -447,6 +457,28 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any]:
             "id": request_id,
             "error": {"type": type(exc).__name__, "message": str(exc)},
         }
+
+
+def _extract_binary_parts(
+    response: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[bytes]]:
+    """Detach opt-in raw binary volume buffers from JSON envelopes for LOCIBIN1 framing."""
+    result = response.get("result")
+    if not isinstance(result, dict):
+        return [], []
+    parts: list[dict[str, Any]] = []
+    chunks: list[bytes] = []
+    offset = 0
+    for section in ("context", "focus"):
+        payload = result.get(section)
+        if isinstance(payload, dict) and isinstance(
+            payload.get("_binary_data"), (bytes, bytearray)
+        ):
+            raw = bytes(payload.pop("_binary_data"))
+            parts.append({"path": [section, "data_bytes"], "offset": offset, "length": len(raw)})
+            chunks.append(raw)
+            offset += len(raw)
+    return parts, chunks
 
 
 def main() -> None:
@@ -508,6 +540,30 @@ def main() -> None:
             }
         if timing is not None:
             handled_ns = time.perf_counter_ns()
+        binary_parts, binary_chunks = _extract_binary_parts(response)
+        if binary_parts:
+            response["_binary_parts"] = binary_parts
+            header_bytes = json.dumps(response, separators=(",", ":")).encode("utf-8")
+            total_bin = sum(len(chunk) for chunk in binary_chunks)
+            if timing is not None:
+                encoded_ns = time.perf_counter_ns()
+            out_buf = getattr(sys.stdout, "buffer", None)
+            if out_buf is None:
+                raise RuntimeError("Binary framing requires a buffered stdout stream")
+            out_buf.write(f"LOCIBIN1 {len(header_bytes)} {total_bin}\n".encode("ascii"))
+            out_buf.write(header_bytes)
+            for chunk in binary_chunks:
+                out_buf.write(chunk)
+            out_buf.flush()
+            if timing is not None:
+                timing.update(
+                    handle_ns=handled_ns - started_ns,
+                    encode_ns=encoded_ns - handled_ns,
+                    write_ns=time.perf_counter_ns() - encoded_ns,
+                )
+                print("LOCI_VOLUME_TIMING " + json.dumps(timing), file=sys.stderr, flush=True)
+            del response, binary_parts, binary_chunks, header_bytes
+            continue
         message = json.dumps(response, separators=(",", ":"))
         if timing is not None:
             encoded_ns = time.perf_counter_ns()

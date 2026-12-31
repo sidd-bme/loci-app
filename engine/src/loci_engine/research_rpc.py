@@ -9,6 +9,7 @@ from .quantitative import exact_keys
 from .research_jobs import (
     TASK_OPERATIONS,
     cancel_job,
+    public_job,
     reconcile_jobs,
     run_job,
     submit_batch,
@@ -18,6 +19,22 @@ from .research_project import ResearchProject, parse_json
 from .workbench import Workbench
 
 _ACTIVE: Workbench | None = None
+_ACTIVE_READONLY: bool = False
+
+# Strictly read-only viewer operations that may open an identity-checked
+# query_only handle without re-validating every saved report on the viewer
+# worker. Mutations, adoption, snapshots, and report reads always use `_open`.
+_READONLY_VIEWER_OPERATIONS = frozenset(
+    {
+        "viewer_defaults",
+        "viewer_tile",
+        "viewer_histogram",
+        "viewer_volume",
+        "result_view",
+        "source_annotations",
+        "source_view",
+    }
+)
 
 
 def _research_export_basename(filename: str) -> str:
@@ -31,9 +48,9 @@ def _research_export_basename(filename: str) -> str:
 
 
 def _open(path: str) -> Workbench:
-    global _ACTIVE
+    global _ACTIVE, _ACTIVE_READONLY
     requested = Path(path).expanduser()
-    if _ACTIVE is not None and requested == _ACTIVE.project.root:
+    if _ACTIVE is not None and not _ACTIVE_READONLY and requested == _ACTIVE.project.root:
         project = _ACTIVE.project
         if requested.resolve(strict=True) != requested:
             raise ValueError("Active study location became linked")
@@ -47,15 +64,138 @@ def _open(path: str) -> Workbench:
                 raise ValueError("Active study project identity changed")
         return _ACTIVE
     project = ResearchProject(path)
-    if _ACTIVE is not None and _ACTIVE.project.root != project.root:
+    if _ACTIVE is not None:
         _ACTIVE.close()
         _ACTIVE = None
-    if _ACTIVE is None:
-        _ACTIVE = Workbench(project)
+    _ACTIVE = Workbench(project)
+    _ACTIVE_READONLY = False
     return _ACTIVE
 
 
+def _open_viewer(path: str) -> Workbench:
+    """Reuse an active handle or open a strictly read-only viewer handle."""
+    global _ACTIVE, _ACTIVE_READONLY
+    requested = Path(path).expanduser()
+    if _ACTIVE is not None and requested == _ACTIVE.project.root:
+        project = _ACTIVE.project
+        if requested.resolve(strict=True) != requested:
+            raise ValueError("Active study location became linked")
+        with project.connection() as connection:
+            row = connection.execute("SELECT value FROM metadata WHERE key='project'").fetchone()
+            if row is None or parse_json(row[0]).get("project_id") != project.meta["project_id"]:
+                raise ValueError("Active study project identity changed")
+        return _ACTIVE
+    project = ResearchProject.open_readonly_viewer(path)
+    if _ACTIVE is not None:
+        _ACTIVE.close()
+        _ACTIVE = None
+    _ACTIVE = Workbench(project)
+    _ACTIVE_READONLY = True
+    return _ACTIVE
+
+
+def _verify_view_target(workbench: Workbench, target: Any) -> None:
+    """Authoritatively verify detached image-view target source/result on the viewer worker."""
+    from .research_project import SHA_PATTERN, checked_id
+
+    if not isinstance(target, dict):
+        raise ValueError("Invalid image view target verification payload")
+    exact_keys(
+        target,
+        {"source_id", "source_sha256", "result_id", "result_revision_hash"},
+        "verify_view_target",
+    )
+    source_id = checked_id(target.get("source_id"))
+    source_sha = target.get("source_sha256")
+    if not isinstance(source_sha, str) or not SHA_PATTERN.fullmatch(source_sha):
+        raise ValueError("Image view source is stale or no longer belongs to the current study.")
+    try:
+        source = workbench.project.source(source_id)
+    except ValueError as exc:
+        raise ValueError(
+            "Image view source is stale or no longer belongs to the current study."
+        ) from exc
+    if source["sha256"] != source_sha or source.get("locator_state") == "relink-required":
+        raise ValueError("Image view source is stale or no longer belongs to the current study.")
+    result_id = target.get("result_id")
+    if result_id is None:
+        if target.get("result_revision_hash") is not None:
+            raise ValueError(
+                "Image view result is stale or no longer belongs to the captured source."
+            )
+        return
+    result_rev = target.get("result_revision_hash")
+    if not isinstance(result_rev, str) or not SHA_PATTERN.fullmatch(result_rev):
+        raise ValueError("Image view result is stale or no longer belongs to the captured source.")
+    try:
+        result = workbench.project.result(checked_id(result_id))
+    except ValueError as exc:
+        raise ValueError(
+            "Image view result is stale or no longer belongs to the captured source."
+        ) from exc
+    if (
+        result["source_id"] != source_id
+        or result["revision_hash"] != result_rev
+        or (result.get("source_sha256") is not None and result["source_sha256"] != source_sha)
+    ):
+        raise ValueError("Image view result is stale or no longer belongs to the captured source.")
+
+
 def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    if method.startswith("research_cytometry_"):
+        from .cytometry_session import dispatch as cytometry_dispatch
+
+        return cytometry_dispatch(method.removeprefix("research_cytometry_"), params)
+    if method.startswith("research_instrument_"):
+        from .instrument_runs import dispatch as instrument_dispatch
+
+        action = method.removeprefix("research_instrument_")
+        request = dict(params)
+        workbench = None if action in ("preview", "create") else _open(request.pop("project"))
+        return instrument_dispatch(workbench, action, request)
+    if method.startswith("research_visium_"):
+        from .hd_session import dispatch as visium_action
+
+        return visium_action(method.removeprefix("research_visium_"), params)
+    if method == "research_xenium_inspect":
+        from .xenium_field import inspect
+
+        exact_keys(params, {"path"}, method)
+        return inspect(params["path"])
+    if method == "research_boundary_list":
+        from .boundary_study import catalog
+
+        exact_keys(params, {"project"}, method)
+        return catalog(_open(params["project"]).project)
+    if method in {"research_boundary_get", "research_boundary_export", "research_boundary_save"}:
+        from . import boundary_study
+
+        args = dict(params)
+        project = _open(args.pop("project")).project
+        if method == "research_boundary_save":
+            from .xenium_review import dispatch
+
+            if args.get("action") != "save":
+                raise ValueError("Choose Save in study.")
+            return dispatch(args, study=project)
+        expected = {"project_id", "content_sha256"}
+        write = method == "research_boundary_export"
+        exact_keys(args, expected | ({"destination"} if write else set()), method)
+        if args["project_id"] != project.meta["project_id"]:
+            raise ValueError("Reopen the intended study.")
+        if write:
+            return boundary_study.export(project, args["content_sha256"], args["destination"])
+        return boundary_study.read(project, args["content_sha256"])
+    if method in {"research_xenium_field", "research_xenium_save"}:
+        from .xenium_review import dispatch as field_action
+
+        if (method == "research_xenium_save") != (params.get("action") == "save"):
+            raise ValueError("Choose the matching boundary comparison operation.")
+        return field_action(params)
+    if method in {"research_anndata_inspect", "research_anndata_marker"}:
+        from .anndata_reader import read
+
+        return read(params, marker=method == "research_anndata_marker")
     if method in {
         "research_training_inspect",
         "research_training_export",
@@ -186,6 +326,22 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(params.get("archive_path"), str):
             raise ValueError("Choose the local CARE Planaria model archive.")
         return care_planaria_setup.install_model(params["archive_path"])
+    if method in {"research_spotiflow3d_status", "research_spotiflow3d_install"}:
+        from . import spotiflow3d_workbench
+
+        if method == "research_spotiflow3d_status":
+            exact_keys(params, {"model_id"}, method)
+            return spotiflow3d_workbench.status(params.get("model_id"))
+        exact_keys(params, {"model_id", "checkpoint_path"}, method)
+        return spotiflow3d_workbench.install(params.get("model_id"), params.get("checkpoint_path"))
+    if method in {"research_specialist_status", "research_specialist_install"}:
+        from . import zoo_specialists
+
+        if method == "research_specialist_status":
+            exact_keys(params, {"model_id"}, method)
+            return zoo_specialists.status(params.get("model_id"))
+        exact_keys(params, {"model_id", "checkpoint_path"}, method)
+        return zoo_specialists.install(params.get("model_id"), params.get("checkpoint_path"))
     if method in {"research_embryo_status", "research_embryo_install"}:
         from . import embryo_boundary
 
@@ -290,7 +446,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         action = method.removeprefix("research_cytassist_")
         request = {key: value for key, value in params.items() if key != "project"}
         options = {}
-        if "_cancel_marker" in request and action in {"import", "gene", "search", "lookup"}:
+        if "_cancel_marker" in request and action in {
+            "import",
+            "gene",
+            "search",
+            "lookup",
+            "measured_regions",
+        }:
             check = cancellation_check(request.pop("_cancel_marker"))
             check()
             options["check"] = check
@@ -397,11 +559,16 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         from .research_project import checked_id
         from .viewer_image import zarr_display_tiles
 
-        if set(params) != {"project", "request"} or not isinstance(params["request"], dict):
+        allowed_keys = {"project", "request", "verify_view_target"}
+        if not ({"project", "request"} <= set(params) <= allowed_keys) or not isinstance(
+            params["request"], dict
+        ):
             raise ValueError("Choose a study and exact tile request")
         request = params["request"]
         source_id = checked_id(request.get("source_id"))
-        workbench = _open(params["project"])
+        workbench = _open_viewer(params["project"])
+        if "verify_view_target" in params and params["verify_view_target"] is not None:
+            _verify_view_target(workbench, params["verify_view_target"])
         source = workbench.project.source(source_id)
         if source.get("source_kind") != "ome_zarr" or source["sha256"] != request.get(
             "source_sha256"
@@ -672,11 +839,31 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             params["revision_hash"],
             params["destination"],
         )
+    if method == "research_particle_motion_export":
+        from .particle_motion import export_motion
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_motion(_open(params["project"]), params["request"], params["destination"])
+    if method == "research_radial_profile_export":
+        from .radial_profile import export_profile
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_profile(_open(params["project"]), params["request"], params["destination"])
     if method == "research_volume_contacts_export":
         from .volume_contacts import export_contacts
 
         exact_keys(params, {"project", "request", "destination"}, method)
         return export_contacts(_open(params["project"]), params["request"], params["destination"])
+    if method == "research_stack_spots_counts_export":
+        from .research_spot_counts import export_counts
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_counts(_open(params["project"]), params["request"], params["destination"])
+    if method == "research_stack_spots_export":
+        from .research_spot_comparison import export_comparison
+
+        exact_keys(params, {"project", "request", "destination"}, method)
+        return export_comparison(_open(params["project"]), params["request"], params["destination"])
     if method == "research_volume_region_export":
         from .volume_region_export import export_membership
 
@@ -746,6 +933,36 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         return run(
             _open(params["project"]), params["request"], params["destination"], params["checkpoint"]
         )
+    if method == "research_acquisition":
+        from .native_acquisition import browse
+
+        exact_keys(params, {"source"}, method)
+        return browse(params["source"])
+    if method == "research_acquisition_preview":
+        from .native_acquisition import preview
+
+        fields = {"source", "identity", "series", "c", "z", "t", "thumbnail"}
+        if "detail" in params and params["detail"] is not None:
+            fields.add("detail")
+        exact_keys(params, fields, method)
+        return preview(**params)
+    if method == "research_lif_spectrum":
+        from .vendor_conversion import inspect_lif
+
+        if set(params) != {"source", "roi", "expected_sha256"}:
+            raise ValueError("Incomplete or unknown Leica spectrum request")
+        return {"scan": inspect_lif(**params)}
+    if method in {"research_lif_unmix", "research_lif_unmix_export"}:
+        from .lif_unmix import unmix
+
+        keys = {"source", "expected_sha256", "areas"}
+        if method == "research_lif_unmix_export":
+            keys.update(("destination", "result_sha256"))
+            if not params.get("destination"):
+                raise ValueError("Choose a destination for the spectral maps.")
+        if set(params) != keys:
+            raise ValueError("Incomplete or unknown reference map request")
+        return unmix(**params)
     if method == "research_vendor_inspect":
         from .vendor_conversion import inspect_vendor
 
@@ -762,6 +979,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
         fields = dict(params)
         indexed = fields.pop("include_indexed", False)
+        boundary_fields = fields.pop("include_boundary_fields", False)
         include = fields.pop("include_cytassist", False)
         exact_keys(fields, {"project", "destination"}, method)
         return export_project(
@@ -769,6 +987,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             fields["destination"],
             include_cytassist=include,
             include_indexed=indexed,
+            include_boundary_fields=boundary_fields,
         )
     if method == "research_project_import":
         from .research_interchange import import_project
@@ -818,10 +1037,51 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if source["sha256"] != params["source_sha256"]:
             raise ValueError("Vision handoff source identity changed")
         return create_vision_handoff(workbench, params["request"], params["destination"])
+    if method in (
+        "research_boundary_access",
+        "research_share_instrument",
+        "research_share_plate_groups",
+        "research_share_plate_assay",
+    ):
+        from .research_agent_setup import create_agent_access
+
+        instrument = method != "research_boundary_access"
+        preset = {
+            "research_boundary_access": "boundary-counts-only",
+            "research_share_instrument": "instrument-view-only",
+            "research_share_plate_groups": "plate-groups-only",
+            "research_share_plate_assay": "plate-assay-only",
+        }[method]
+        key = "instrument_view" if instrument else "content_sha256"
+        exact_keys(params, {"project", "project_id", key, "expires_at", "destination"}, method)
+        workbench = _open(params["project"])
+        if workbench.project.meta["project_id"] != params["project_id"]:
+            raise ValueError("Reopen the intended study.")
+        return create_agent_access(
+            workbench,
+            {
+                "preset": preset,
+                "client": "other",
+                ("instrument_view" if instrument else "boundary_sha256"): params[key],
+                "expires_at": params["expires_at"],
+                "limits": {"cpu_seconds": 60, "memory_bytes": 4 * 1024**3, "concurrency": 1},
+            },
+            params["destination"],
+        )
     if method == "research_agent_access":
         from .research_agent_setup import create_agent_access
 
         exact_keys(params, {"project", "request", "destination", "export_root"}, method)
+        if not isinstance(params["request"], dict):
+            raise ValueError("Choose an agent access request.")
+        if params["request"].get("preset") in (
+            "instrument-view-only",
+            "plate-groups-only",
+            "plate-assay-only",
+        ):
+            raise ValueError("Open the saved comparison in Data Analysis to share it.")
+        if params["request"].get("preset") == "boundary-counts-only":
+            raise ValueError("Open the saved comparison and grant field counts there.")
         return create_agent_access(
             _open(params["project"]),
             params["request"],
@@ -871,7 +1131,7 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             return workbench.navigation_snapshot()
         return workbench.snapshot()
     if method == "research_import":
-        if set(params) - {"include_import_receipt"} not in (
+        if set(params) - {"include_import_receipt", "acquisition"} not in (
             {"project", "paths", "kind"},
             {"project", "paths", "kind", "relative_paths"},
             {"project", "paths", "kind", "relative_paths", "import_root"},
@@ -882,6 +1142,27 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("include_import_receipt must be a boolean")
         workbench = _open(params["project"])
         paths = params["paths"]
+        acquisition = {}
+        if "acquisition" in params:
+            selection = params["acquisition"]
+            exact_keys(selection, {"series", "identity"}, "acquisition selection")
+            if (
+                params["kind"] != "files"
+                or "import_root" in params
+                or not isinstance(paths, list)
+                or len(paths) != 1
+                or not isinstance(paths[0], str)
+                or Path(paths[0]).suffix.lower() not in {".lif", ".czi"}
+                or type(selection["series"]) is not int
+                or not 0 <= selection["series"] < 4096
+                or not isinstance(selection["identity"], str)
+                or len(selection["identity"]) != 64
+            ):
+                raise ValueError("Choose one series from an inspected acquisition.")
+            acquisition = {
+                "series": selection["series"],
+                "acquisition_identity": selection["identity"],
+            }
         relative_paths = params.get("relative_paths")
         if relative_paths is None and isinstance(paths, list):
             relative_paths = [Path(item).name if isinstance(item, str) else "" for item in paths]
@@ -915,7 +1196,11 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
                 if source.lower().endswith((".nii", ".nii.gz", ".nrrd", ".nhdr")):
                     imported.append(workbench.project.register_medical_source(source))
                 else:
-                    imported.append(workbench.import_native(source, relative_path=relative_path))
+                    if Path(source).suffix.lower() in {".lif", ".czi"} and not acquisition:
+                        raise ValueError("Open a microscope acquisition and choose a series.")
+                    imported.append(
+                        workbench.import_native(source, relative_path=relative_path, **acquisition)
+                    )
         else:
             raise ValueError("Unknown import kind")
         associate_import_root(workbench.project, imported, root_plan)
@@ -972,9 +1257,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
                 or source["sha256"] != binding["source_sha256"]
             ):
                 raise ValueError("A selected result no longer matches its exact source revision")
+            from .research_review import is_human_reviewed
+
             review = workbench.project.review_state(result["id"])
-            if review is None or review["disposition"] != "reviewed":
-                raise ValueError("Every batch export result must be explicitly reviewed")
+            if not is_human_reviewed(review):
+                raise ValueError(
+                    "Every batch export result must be explicitly reviewed by a human researcher"
+                )
             relative_path = source.get("private_relative_path") or source["name"]
             relative = Path(relative_path)
             if relative.is_absolute() or ".." in relative.parts or not relative.name:
@@ -1003,12 +1292,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             )
         return {"items": items}
     fields = {
-        "research_execute": {"project", "operation", "request"},
+        "research_execute": {"project", "operation", "request", "verify_view_target"},
         "research_submit_batch": {"project", "batch_id", "tasks"},
         "research_submit": {"project", "request", "request_key", "operation"},
         "research_run": {"project", "job_id"},
         "research_cancel": {"project", "job_id"},
         "research_review": {"project", "result_id", "revision_hash", "disposition"},
+        "research_export_working_layers": {"project", "result_id", "revision_hash", "destination"},
         "research_export": {"project", "result_id", "revision_hash", "destination"},
         "research_export_correction_effect": {"project", "receipt_sha256", "destination"},
         "research_workflow_export": {
@@ -1023,8 +1313,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
     if method not in fields:
         raise ValueError("Unknown research desktop method")
     exact_keys(params, fields[method], method)
-    workbench = _open(params["project"])
+    if method == "research_execute" and params.get("operation") in _READONLY_VIEWER_OPERATIONS:
+        workbench = _open_viewer(params["project"])
+    else:
+        workbench = _open(params["project"])
     if method == "research_execute":
+        if params.get("verify_view_target") is not None:
+            _verify_view_target(workbench, params["verify_view_target"])
         if params["operation"] == "tissue_model_import":
             from .research_tissue_integration import native_import
 
@@ -1049,7 +1344,20 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
             from .research_tissue_integration import run_disposable
 
             return run_disposable(workbench.project, params["job_id"])
-        return run_job(workbench, params["job_id"])
+        try:
+            return run_job(workbench, params["job_id"])
+        except InterruptedError:
+            # A running stack detector raises at a cancellation checkpoint.
+            # Give the desktop the same receipt as a cancellation before start.
+            job = workbench.project.job(params["job_id"])
+            if (
+                job["operation"] == "spotiflow3d_run"
+                and job["state"] == "cancelled"
+                and job["cancel_requested"]
+                and not job["result_ids"]
+            ):
+                return {"job": public_job(job)}
+            raise
     if method == "research_cancel":
         return cancel_job(workbench.project, params["job_id"])
     if method == "research_review":
@@ -1074,8 +1382,13 @@ def dispatch_research(method: str, params: dict[str, Any]) -> dict[str, Any]:
                 workbench.project, params["source_id"], params["candidate"]
             )
         return workbench.project.relink(params["source_id"], params["candidate"])
-    from .research_export import export_research_result
+    from .research_export import export_research_result, export_working_layers
 
-    return export_research_result(
+    writer = (
+        export_working_layers
+        if method == "research_export_working_layers"
+        else export_research_result
+    )
+    return writer(
         workbench.project, params["result_id"], params["revision_hash"], params["destination"]
     )

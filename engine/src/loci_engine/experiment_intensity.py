@@ -19,6 +19,14 @@ from statistics import mean, stdev
 from typing import Any
 
 from .models import ENGINE_VERSION
+from .producer_capabilities import (
+    channel_entries_by_index,
+    is_scoped_channel_metadata,
+    measurement_channel_metadata,
+    resolve_measured_channel_key,
+    validate_channel_epoch_pair,
+    validate_scoped_channel_metadata,
+)
 from .quantitative import Geometry
 from .research_channels import channel_metadata, validate_declarations
 from .research_data_export import _artifacts, _references, _review_record, _safe
@@ -27,6 +35,7 @@ from .research_population import intensity_metric_id
 from .research_project import SHA_PATTERN, canonical_json, checked_id, checked_text, timestamp
 from .research_review import LEGACY_KEYS, REVIEW_SCHEMA, review_sha256, validate_review
 from .study_analysis import validate_sample_metadata
+from .study_producers import study_model_settings
 from .working_result import _sha256_file_stable
 
 REPORT_SCHEMA = "loci.experiment-intensity-report/v1"
@@ -37,6 +46,9 @@ MAX_RESULTS = 100
 MAX_OBJECTS = 50_000
 MAX_REPORT_BYTES = 8 * 1024**2
 COMPARTMENTS = {"object", "cell", "nuclear", "cytoplasm"}
+SCOPE_POLICY_EXACT = "exact-grid"
+SCOPE_POLICY_PER_FIELD_FOCAL_ROI = "per-field-focal-roi"
+SCOPE_POLICIES = {SCOPE_POLICY_EXACT, SCOPE_POLICY_PER_FIELD_FOCAL_ROI}
 AGGREGATION = {
     "object_to_image": "equal weight of finite stored object means",
     "image_to_replicate": (
@@ -47,6 +59,10 @@ AGGREGATION = {
     "missing_replicate": "unassigned; excluded from condition estimates",
     "review": "reviewed contributes; excluded is audit only; pending blocks",
     "interpretation": "raw source-intensity; no calibration or biological independence established",
+}
+AGGREGATION_PER_FIELD_FOCAL_ROI = {
+    **AGGREGATION,
+    "scope_policy": SCOPE_POLICY_PER_FIELD_FOCAL_ROI,
 }
 _ACQUISITION_FIELDS = ("exposure_time", "gain", "laser_power", "detector", "bit_depth")
 _REPORT_FIELDS = {
@@ -228,7 +244,45 @@ def _mean_descriptor(value: Any, endpoint: dict | None = None) -> bool:
     )
 
 
-def _method(provenance: dict) -> dict:
+# Earlier v1 snapshots predate these additional producers and per-image exclusions.
+# Both projections hash the full method before applying the export-safe projection.
+_ADDITIONAL_PRODUCERS = (
+    "profile",
+    "cellpose",
+    "adaptive",
+    "stardist2d",
+    "instanseg",
+    "instanseg_layer",
+    "microsam",
+    "livecell",
+    "tapenade",
+    "plantseg",
+    "external_labels",
+)
+_PER_IMAGE_FIELDS = {
+    "output_sha256",
+    "labels_sha256",
+    "input_voxel_sha256",
+    "input_planes_sha256",
+    "pixel_sha256",
+    "file_sha256",
+    "file_name",
+    "source_sha256",
+    "source_selection",
+    "source_geometry",
+    "measurement_channel",
+    "shape",
+    "shape_yx",
+    "shape_cyx",
+    "context_selection",
+    "context_geometry",
+    "crop_in_context",
+    "box_xyxy",
+    "input_sha256",
+}
+
+
+def _method(provenance: dict, *, legacy=False) -> dict:
     """Separate producing settings from per-image segmentation outcomes/locators."""
     method = {}
     recipe = provenance.get("recipe")
@@ -245,6 +299,7 @@ def _method(provenance: dict) -> dict:
         "processing",
         "segmentation",
         "model",
+        *(() if legacy else _ADDITIONAL_PRODUCERS),
         "resolved_settings",
         "model_settings",
         "settings",
@@ -278,6 +333,7 @@ def _method(provenance: dict) -> dict:
                         "elapsed_s",
                         "elapsed_time_s",
                     }
+                    and (legacy or k not in _PER_IMAGE_FIELDS)
                 }
             method[key] = value
     if isinstance(provenance.get("compartment_measurement"), dict):
@@ -296,18 +352,27 @@ def _producer_input_channel(result: dict, source: dict) -> dict:
     declared = provenance.get("channel_metadata")
     _validate_source_channels(declared, source)
     index = provenance.get("selection", {}).get("c")
-    records = declared["channels"]
-    if type(index) is not int or not 0 <= index < len(records):
+    by_index = channel_entries_by_index(declared)
+    original_names = (
+        list(source.get("metadata", {}).get("channel_names") or ["Intensity"])
+        if is_scoped_channel_metadata(declared)
+        else declared["original_names"]
+    )
+    if type(index) is not int or index not in by_index or not 0 <= index < len(original_names):
         raise ValueError("Label producer requires an explicit producing input channel")
     dtypes = source.get("metadata", {}).get("channel_dtypes", [])
 
     def descriptor(channel):
-        if type(channel) is not int or not 0 <= channel < len(records):
+        if (
+            type(channel) is not int
+            or channel not in by_index
+            or not 0 <= channel < len(original_names)
+        ):
             raise ValueError("Label producer input channel is absent from its exact declarations")
         return {
             "index": channel,
-            "original_name": declared["original_names"][channel],
-            "metadata": records[channel],
+            "original_name": original_names[channel],
+            "metadata": by_index[channel],
             "dtype": dtypes[channel] if channel < len(dtypes) else None,
         }
 
@@ -344,22 +409,56 @@ def _producer_input_channel(result: dict, source: dict) -> dict:
     return output
 
 
-def _producer_scope(result: dict, source: dict) -> dict:
-    """Normalize verifiable label-production evidence, without per-source IDs."""
+def study_measurement_identity(result: dict, source: dict) -> str:
+    """Compare production settings and actual inputs independently of per-field outcomes."""
     provenance = result["provenance"]
+    segmentation = provenance.get("segmentation") or {}
+    if provenance.get("recipe_sha256"):
+        # Automatic thresholds and foreground counts vary legitimately by image.
+        method = provenance["recipe_sha256"]
+    elif segmentation.get("method") == "loci-adaptive-watershed" and provenance.get("settings"):
+        method = _method(
+            {
+                **provenance,
+                "segmentation": {
+                    k: v
+                    for k, v in segmentation.items()
+                    if k not in {"threshold", "resolved_polarity"}
+                },
+            }
+        )["sha256"]
+    else:
+        method = _method(study_model_settings(provenance))["sha256"]
+    trained = provenance.get("cell_model") or {}
+    return _hash(
+        {
+            "producer": method,
+            "engine": result.get("engine_version"),
+            "sample_semantics": source["metadata"].get("sample_semantics"),
+            "input_mapping": (provenance.get("accepted_request") or {}).get("input_mapping"),
+            "segmentation": segmentation.get("method"),
+            "input": _producer_input_channel(result, source),
+            "level": provenance.get("selection", {}).get("level", 0),
+            "detection": trained.get("detection"),
+            "decoder": trained.get("decoder"),
+        }
+    )
+
+
+def _has_verified_producer_evidence(result: dict, provenance: dict) -> bool:
     recipe = provenance.get("recipe")
     executed = provenance.get("segmentation")
     if isinstance(recipe, dict):
         segmentation = recipe.get("segmentation")
-        if (
-            not isinstance(segmentation, dict)
-            or segmentation.get("method") not in {"components", "watershed"}
-            or not isinstance(executed, dict)
-            or executed.get("method") != segmentation["method"]
-        ):
-            raise ValueError("Unsupported or missing exact label-producing recipe/method evidence")
-    elif isinstance(provenance.get("model"), dict):
-        if not provenance["model"] or not all(
+        return (
+            isinstance(segmentation, dict)
+            and segmentation.get("method") in {"components", "watershed"}
+            and isinstance(executed, dict)
+            and executed.get("method") == segmentation["method"]
+        )
+    if isinstance(provenance.get("model"), dict) and provenance["model"]:
+        # Managed BioImage.IO ONNX model
+        if all(
             isinstance(provenance.get(key), dict)
             for key in (
                 "source_scale",
@@ -369,9 +468,50 @@ def _producer_scope(result: dict, source: dict) -> dict:
                 "segmentation",
             )
         ):
-            raise ValueError("Unsupported or missing model label-producer settings evidence")
-    else:
-        raise ValueError("Unsupported or missing label-producing method evidence")
+            return True
+        # Local or adopted Cellpose-SAM
+        if (
+            isinstance(executed, dict)
+            and executed.get("method") == "cellpose"
+            and isinstance(provenance.get("settings"), dict)
+            and isinstance(provenance.get("profile"), dict)
+        ):
+            return True
+        # Trained cell model
+        if isinstance(executed, dict) and isinstance(provenance.get("runtime"), dict):
+            return True
+    # Remote Cellpose worker result
+    if isinstance(provenance.get("cellpose"), dict) and isinstance(executed, dict):
+        return True
+    # Adaptive watershed baseline
+    if result.get("kind") in {
+        "adaptive-segmentation",
+        "classical",
+        "corrected-labels",
+        "remeasured-labels",
+    } and (
+        isinstance(provenance.get("adaptive"), dict)
+        or (
+            isinstance(executed, dict)
+            and executed.get("method") in {"adaptive", "watershed", "components", "cellpose"}
+            and isinstance(provenance.get("runtime"), dict)
+        )
+    ):
+        return True
+    # Registered native Model Zoo 2D / 3D producers
+    for zoo_key in ("stardist2d", "instanseg", "microsam", "livecell", "tapenade", "plantseg"):
+        if isinstance(provenance.get(zoo_key), dict) and provenance[zoo_key]:
+            return True
+    # Verified external labels import
+    ext = provenance.get("external_labels")
+    return isinstance(ext, dict) and ext.get("schema") == "loci.external-labels/v1"
+
+
+def _producer_scope(result: dict, source: dict) -> dict:
+    """Normalize verifiable label-production evidence, without per-source IDs."""
+    provenance = result["provenance"]
+    if not _has_verified_producer_evidence(result, provenance):
+        raise ValueError("Unsupported or missing exact label-producing method evidence")
     geometry, selection = provenance.get("geometry"), provenance.get("selection")
     if not isinstance(geometry, dict) or not isinstance(selection, dict):
         raise ValueError("Label producer requires explicit geometry and full input selection")
@@ -672,7 +812,17 @@ def _validate_scope(scope: dict) -> None:
         raise ValueError("Missing acquisition settings must remain explicitly unavailable")
 
 
-def _validate_channels(record: dict, source_id: str, source_sha256: str) -> None:
+def _validate_channels(
+    record: dict,
+    source_id: str,
+    source_sha256: str,
+    *,
+    allow_scoped: bool = False,
+    channel_count: int | None = None,
+) -> None:
+    if allow_scoped and is_scoped_channel_metadata(record):
+        validate_scoped_channel_metadata(record, channel_count=channel_count)
+        return
     _exact(
         record,
         {"source_id", "source_sha256", "original_names", "revision", "channels", "basis"},
@@ -692,27 +842,39 @@ def _validate_channels(record: dict, source_id: str, source_sha256: str) -> None
 
 
 def _validate_source_channels(record: dict, source: dict) -> None:
-    _validate_channels(record, source["id"], source["sha256"])
     original = list(source.get("metadata", {}).get("channel_names") or ["Intensity"])
+    if is_scoped_channel_metadata(record):
+        validate_scoped_channel_metadata(record, channel_count=len(original))
+        return
+    _validate_channels(record, source["id"], source["sha256"])
     if record["original_names"] != original:
         raise ValueError("Intensity channel snapshot disagrees with acquisition channel names")
 
 
 def _validate_channel_epochs(binding: dict) -> None:
     """Declarations can change across epochs, never within one exact revision."""
+    full_current = binding["channels"]
+    _validate_channels(full_current, binding["source_id"], binding["source_sha256"])
+    channel_count = len(full_current["original_names"])
     snapshots = [binding["producing_channels"]]
     if "measurement_channel_metadata" in binding:
         snapshots.append(binding["measurement_channel_metadata"])
-    snapshots.append(binding["channels"])
-    for snapshot in snapshots:
-        _validate_channels(snapshot, binding["source_id"], binding["source_sha256"])
-        if snapshot["original_names"] != snapshots[0]["original_names"]:
-            raise ValueError("Intensity channel snapshots disagree on acquisition names")
-    for earlier, later in zip(snapshots, snapshots[1:], strict=False):
-        if earlier["revision"] > later["revision"] or (
-            earlier["revision"] == later["revision"] and earlier != later
+    snapshots.append(full_current)
+    for snapshot in snapshots[:-1]:
+        _validate_channels(
+            snapshot,
+            binding["source_id"],
+            binding["source_sha256"],
+            allow_scoped=True,
+            channel_count=channel_count,
+        )
+        if not is_scoped_channel_metadata(snapshot) and (
+            snapshot["original_names"] != full_current["original_names"]
         ):
-            raise ValueError("Intensity channel declaration epochs are inconsistent")
+            raise ValueError("Intensity channel snapshots disagree on acquisition names")
+    for index, earlier in enumerate(snapshots[:-1]):
+        for later in snapshots[index + 1 :]:
+            validate_channel_epoch_pair(earlier, later)
 
 
 def _binding(project: Any, result: dict, inspection: dict, check=None) -> dict:
@@ -730,7 +892,18 @@ def _binding(project: Any, result: dict, inspection: dict, check=None) -> dict:
     producing_channels = result["provenance"].get("channel_metadata")
     if not isinstance(producing_channels, dict):
         raise ValueError("Intensity comparison requires producing channel bindings")
-    if (
+    if is_scoped_channel_metadata(producing_channels):
+        validate_scoped_channel_metadata(
+            producing_channels, channel_count=len(channels["original_names"])
+        )
+        preview_meta = result["provenance"].get("cellpose_preview")
+        if (
+            isinstance(preview_meta, dict)
+            and preview_meta.get("channel_metadata_sha256")
+            != producing_channels["channel_metadata_sha256"]
+        ):
+            raise ValueError("Intensity scoped channel hash disagrees with preview receipt")
+    elif (
         producing_channels.get("source_id") != source["id"]
         or producing_channels.get("source_sha256") != source["sha256"]
     ):
@@ -764,6 +937,8 @@ def _binding(project: Any, result: dict, inspection: dict, check=None) -> dict:
         "object_count": inspection["total_count"],
         "references": references,
     }
+    if "channel_metadata" in result["provenance"].get("remeasurement", {}):
+        binding["measurement_channel_metadata"] = measurement_channel_metadata(result["provenance"])
     _validate_channel_epochs(binding)
     return binding
 
@@ -826,6 +1001,9 @@ def _catalog(project: Any, result_ids: Any, check=None, *, allow_indexed=False):
                 "review_status": binding["review"]["disposition"]
                 if binding["review"]
                 else "pending",
+                "review_actor": binding["review"].get("actor", "human")
+                if binding["review"]
+                else None,
                 "descriptors": [d for d in inspection["descriptors"] if _mean_descriptor(d)],
                 "binding": binding,
             }
@@ -847,32 +1025,16 @@ def catalog(project: Any, result_ids: Any, check=None, *, allow_indexed=False) -
     return copy.deepcopy(output)
 
 
-def _object_channel(provenance: dict, descriptor: dict, producing_channels: dict) -> dict:
-    recorded = producing_channels.get("channels", [])
-    measured = provenance.get("recipe", {}).get("measurement_channels")
-    if measured is None:
-        measured = provenance.get("measurement_channels")
-    if not isinstance(measured, list):
-        raise ValueError("Raw object channel lacks explicit measured acquisition indices")
-    candidates = []
-    for index in measured:
-        if type(index) is not int or not 0 <= index < len(recorded):
-            raise ValueError("Raw object channel lacks a producing acquisition index")
-        name = (
-            f"source_channel_{index}"
-            if "model" in provenance
-            else f"{index + 1}: {recorded[index]['name']}"
-        )
-        if name == descriptor["channel"]:
-            candidates.append({"index": index, "name": name})
-    if len(candidates) != 1:
-        raise ValueError("Raw object channel has no unique actual producer binding")
-    return candidates[0]
+def _object_channel(provenance: dict, descriptor: dict) -> dict:
+    return resolve_measured_channel_key(
+        provenance, descriptor["channel"], measurement_channel_metadata(provenance)
+    )
 
 
 def _channel_binding(binding: dict, descriptor: dict, endpoint: dict) -> dict:
     """Resolve a literal recorded key; no dotted strings or display-name guesses."""
     scope = binding["scope"]
+    producing = binding.get("measurement_channel_metadata", binding["producing_channels"])
     if endpoint["compartment"] != "object":
         partition = scope["partition"]
         expected = {
@@ -891,7 +1053,6 @@ def _channel_binding(binding: dict, descriptor: dict, endpoint: dict) -> dict:
         candidates = binding.get("compartment_channels", [])
         if not isinstance(candidates, list) or not 1 <= len(candidates) <= 256:
             raise ValueError("Missing or ambiguous raw compartment channel binding")
-        producing = binding.get("measurement_channel_metadata", binding["producing_channels"])
         _validate_channels(producing, binding["source_id"], binding["source_sha256"])
         indices = set()
         for item in candidates:
@@ -927,20 +1088,17 @@ def _channel_binding(binding: dict, descriptor: dict, endpoint: dict) -> dict:
             raise ValueError("Compartment channel/source binding is stale")
         index = chosen.get("index")
     else:
-        producing = binding["producing_channels"]
         chosen = binding.get("object_channel")
         if not isinstance(chosen, dict) or chosen.get("name") != descriptor["channel"]:
             raise ValueError("Missing actual raw object channel binding")
         index = chosen.get("index")
-    recorded = producing.get("channels")
-    if (
-        type(index) is not int
-        or not isinstance(recorded, list)
-        or not 0 <= index < len(recorded)
-        or recorded[index].get("index") != index
-    ):
+    by_index = channel_entries_by_index(producing)
+    entry = by_index.get(index) if type(index) is int else None
+    if entry is None or entry.get("index") != index:
         raise ValueError("Raw channel index is absent from producing channel metadata")
-    return {"key": descriptor["channel"], "index": index, "metadata": recorded[index]}
+    if descriptor["channel"] not in {f"source_channel_{index}", f"{index + 1}: {entry['name']}"}:
+        raise ValueError("Raw channel key disagrees with its acquisition declaration")
+    return {"key": descriptor["channel"], "index": index, "metadata": entry}
 
 
 def _summaries(bindings: list[dict], observations: list[dict]) -> tuple[list, list, list, list]:
@@ -1031,13 +1189,184 @@ def _summaries(bindings: list[dict], observations: list[dict]) -> tuple[list, li
     return images, replicates, conditions, audit
 
 
+def _focal_roi_grid_signature(geometry: dict, selection: dict) -> dict:
+    """Compatibility key for per-field focal-plane/ROI pooling: keeps calibration, linear
+    scale/orientation, dimensionality, level, time, channel, and 3D Z-thickness identical while
+    allowing per-field Z focal plane and XY ROI crop/origin to vary (still stored in full)."""
+    affine = geometry["affine"]
+    linear_3x3 = [[row[0], row[1], row[2]] for row in affine[:3]]
+    sig: dict[str, Any] = {
+        "axes": geometry["axes"],
+        "unit": geometry["unit"],
+        "frame": geometry["frame"],
+        "linear_3x3": linear_3x3,
+        "level": selection["level"],
+        "t": selection["t"],
+        "c": selection["c"],
+        "elapsed_time_s": selection.get("elapsed_time_s"),
+    }
+    if "z_stop" in selection:
+        sig["z_depth"] = selection["z_stop"] - selection["z"]
+    else:
+        sig["z_depth"] = None
+    return sig
+
+
+def _comparable_scope(scope: dict, scope_policy: str) -> dict:
+    if scope_policy == SCOPE_POLICY_EXACT:
+        return scope
+    out = {
+        key: value
+        for key, value in scope.items()
+        if key not in {"geometry", "shape", "selection", "label_producers"}
+    }
+    out["grid_signature"] = _focal_roi_grid_signature(scope["geometry"], scope["selection"])
+    parents = scope.get("label_producers")
+    if isinstance(parents, dict):
+        out["label_producers"] = {
+            role: {
+                **{k: v for k, v in pscope.items() if k not in {"geometry", "shape", "selection"}},
+                "grid_signature": _focal_roi_grid_signature(
+                    pscope["geometry"], pscope["selection"]
+                ),
+            }
+            for role, pscope in parents.items()
+        }
+    else:
+        out["label_producers"] = parents
+    return out
+
+
+def replicate_sensitivity(report: dict) -> dict:
+    """Compute within-replicate sensitivity & field-count imbalance diagnostics (C-14).
+
+    Preserves saved equal-field estimates and biological replicate N unchanged while
+    exposing valid-cell-weighted means, shifts, and per-field count distributions
+    without applying any unvalidated hard exclusion thresholds.
+    """
+    by_result: dict[str, list[float]] = defaultdict(list)
+    for obs in report["observations"]:
+        if obs["status"] == "value":
+            by_result[obs["result_id"]].append(float(obs["value"]))
+    image_by_id = {row["result_id"]: row for row in report["images"]}
+
+    rep_rows = []
+    reps_by_condition: dict[str, list[dict]] = defaultdict(list)
+    for rep in report["replicates"]:
+        fields = [image_by_id[rid] for rid in rep["result_ids"] if rid in image_by_id]
+        valid_fields = [f for f in fields if f["mean"] is not None and f["valid_object_count"] > 0]
+        all_values: list[float] = []
+        for f in valid_fields:
+            all_values.extend(by_result[f["result_id"]])
+        total_valid = len(all_values)
+        cell_weighted = _mean(all_values) if all_values else None
+        equal_mean = rep["mean"]
+        shift = (
+            equal_mean - cell_weighted
+            if equal_mean is not None and cell_weighted is not None
+            else None
+        )
+        valid_counts = [int(f["valid_object_count"]) for f in valid_fields]
+        min_valid = min(valid_counts) if valid_counts else 0
+        max_valid = max(valid_counts) if valid_counts else 0
+        imbalance_ratio = (
+            (max_valid / min_valid) if (len(valid_counts) >= 2 and min_valid > 0) else None
+        )
+        n_valid_fields = len(valid_fields)
+        field_breakdown = [
+            {
+                "result_id": f["result_id"],
+                "sample": f["sample"],
+                "valid_object_count": int(f["valid_object_count"]),
+                "object_count": int(f["object_count"]),
+                "mean": f["mean"],
+                "equal_field_weight": (1.0 / n_valid_fields)
+                if (n_valid_fields > 0 and f["mean"] is not None)
+                else 0.0,
+                "cell_weighted_share": (int(f["valid_object_count"]) / total_valid)
+                if (total_valid > 0 and f["mean"] is not None)
+                else 0.0,
+            }
+            for f in fields
+        ]
+        item = {
+            "condition": rep["condition"],
+            "biological_replicate": rep["biological_replicate"],
+            "field_count": rep["image_count"],
+            "valid_field_count": rep["valid_image_count"],
+            "valid_object_count": rep["valid_object_count"],
+            "equal_field_mean": equal_mean,
+            "valid_cell_weighted_mean": cell_weighted,
+            "mean_shift_equal_minus_weighted": shift,
+            "abs_mean_shift": abs(shift) if shift is not None else None,
+            "min_field_valid_objects": min_valid,
+            "max_field_valid_objects": max_valid,
+            "field_count_imbalance_ratio": imbalance_ratio,
+            "fields": field_breakdown,
+        }
+        rep_rows.append(item)
+        reps_by_condition[rep["condition"]].append(item)
+
+    cond_rows = []
+    for cond in report["conditions"]:
+        creps = reps_by_condition.get(cond["condition"], [])
+        cw_rep_means = [
+            r["valid_cell_weighted_mean"]
+            for r in creps
+            if r["valid_cell_weighted_mean"] is not None
+        ]
+        cw_cond_mean = _mean(cw_rep_means)
+        cw_cond_sd = _sd(cw_rep_means)
+        eq_mean = cond["mean"]
+        shift = eq_mean - cw_cond_mean if eq_mean is not None and cw_cond_mean is not None else None
+        ratios = [
+            r["field_count_imbalance_ratio"]
+            for r in creps
+            if r["field_count_imbalance_ratio"] is not None
+        ]
+        all_mins = [r["min_field_valid_objects"] for r in creps if r["valid_field_count"] > 0]
+        all_maxs = [r["max_field_valid_objects"] for r in creps if r["valid_field_count"] > 0]
+        cond_rows.append(
+            {
+                "condition": cond["condition"],
+                "biological_replicate_n": cond["valid_replicate_count"],
+                "equal_field_mean": eq_mean,
+                "equal_field_sd": cond["sd"],
+                "cell_weighted_replicate_mean": cw_cond_mean,
+                "cell_weighted_replicate_sd": cw_cond_sd,
+                "mean_shift_equal_minus_weighted": shift,
+                "min_field_valid_objects": min(all_mins) if all_mins else 0,
+                "max_field_valid_objects": max(all_maxs) if all_maxs else 0,
+                "max_imbalance_ratio": max(ratios) if ratios else None,
+            }
+        )
+
+    return {
+        "schema": "loci.intensity-sensitivity/v1",
+        "primary_inference": "equal-field-within-replicate",
+        "biological_replicate_n_unchanged": True,
+        "sparse_fields_retained": True,
+        "replicates": rep_rows,
+        "conditions": cond_rows,
+    }
+
+
 def _preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> dict:
     """Create a complete candidate immutable report from exact stored observations."""
-    _exact(
-        request,
-        {"result_ids", "endpoint", "metric_ids", "declaration"},
-        "intensity preview request",
-    )
+    if not isinstance(request, dict):
+        raise ValueError("Invalid intensity preview request")
+    required = {"result_ids", "endpoint", "metric_ids", "declaration"}
+    optional = {"allow_agent_triage", "scope_policy"}
+    if not set(request) >= required or set(request) - (required | optional):
+        raise ValueError(
+            "Invalid intensity preview request: exactly the declared fields are required"
+        )
+    allow_agent_triage = request.get("allow_agent_triage", False)
+    if type(allow_agent_triage) is not bool:
+        raise ValueError("allow_agent_triage must be a boolean")
+    scope_policy = request.get("scope_policy", SCOPE_POLICY_EXACT)
+    if not isinstance(scope_policy, str) or scope_policy not in SCOPE_POLICIES:
+        raise ValueError("scope_policy must be 'exact-grid' or 'per-field-focal-roi'")
     endpoint, declaration = _endpoint(request["endpoint"]), _declaration(request["declaration"])
     identities = _ids(request["result_ids"])
     metric_ids = request["metric_ids"]
@@ -1050,6 +1379,14 @@ def _preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> 
         binding = entry["binding"]
         if entry["review_status"] not in {"reviewed", "excluded"}:
             raise ValueError("Review each exact selected result; pending review blocks comparison")
+        if (
+            entry["review_status"] == "reviewed"
+            and entry["review_actor"] == "agent"
+            and not allow_agent_triage
+        ):
+            raise ValueError(
+                "Human researcher signoff is required before pooling an agent-triaged revision"
+            )
         if binding["sample_document"] is None:
             raise ValueError("Assign study/sample/condition metadata to every selected source")
         descriptor = next(
@@ -1061,9 +1398,7 @@ def _preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> 
             )
         provenance = result["provenance"]
         if endpoint["compartment"] == "object":
-            binding["object_channel"] = _object_channel(
-                provenance, descriptor, binding["producing_channels"]
-            )
+            binding["object_channel"] = _object_channel(provenance, descriptor)
         else:
             compartment = provenance.get("compartment_measurement", {})
             binding["compartment_channels"] = compartment.get("channels", [])
@@ -1096,7 +1431,11 @@ def _preview(project: Any, request: Any, check=None, *, allow_indexed=False) -> 
         "result_ids": list(identities),
         "bindings": bindings,
         "observations": observations,
-        "aggregation": copy.deepcopy(AGGREGATION),
+        "aggregation": copy.deepcopy(
+            AGGREGATION_PER_FIELD_FOCAL_ROI
+            if scope_policy == SCOPE_POLICY_PER_FIELD_FOCAL_ROI
+            else AGGREGATION
+        ),
     }
     report["images"], report["replicates"], report["conditions"], report["audit"] = _summaries(
         bindings, observations
@@ -1160,6 +1499,12 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
     bindings = value["bindings"]
     if not isinstance(bindings, list) or len(bindings) != len(identities):
         raise ValueError("Intensity report requires each exact selected binding")
+    if value["aggregation"] == AGGREGATION:
+        scope_policy = SCOPE_POLICY_EXACT
+    elif value["aggregation"] == AGGREGATION_PER_FIELD_FOCAL_ROI:
+        scope_policy = SCOPE_POLICY_PER_FIELD_FOCAL_ROI
+    else:
+        raise ValueError("Unsupported experiment intensity aggregation definition")
     seen_sources, scopes, studies = set(), set(), set()
     expected_count = {}
     for identity, binding in zip(identities, bindings, strict=True):
@@ -1186,9 +1531,8 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
         extras = (
             {"object_channel"} if endpoint["compartment"] == "object" else {"compartment_channels"}
         )
-        # Existing v1 snapshots are accepted unchanged only when their retained
-        # producing snapshot also describes the exact compartment measurement.
-        if endpoint["compartment"] != "object" and "measurement_channel_metadata" in binding:
+        # Remeasured labels and compartment measurements can have a later epoch.
+        if not indexed and "measurement_channel_metadata" in binding:
             extras.add("measurement_channel_metadata")
         if indexed:
             from .research_tiled_store import validate_object_table_descriptor
@@ -1250,7 +1594,8 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
         _validate_channel_epochs(binding)
         if not _mean_descriptor(binding["descriptor"], endpoint):
             raise ValueError("Invalid saved report mean descriptor")
-        if _channel_binding(binding, binding["descriptor"], endpoint) != binding["channel"]:
+        expected_channel = _channel_binding(binding, binding["descriptor"], endpoint)
+        if canonical_json(expected_channel) != canonical_json(binding["channel"]):
             raise ValueError("Intensity report literal channel mapping mismatch")
         if (
             type(binding["object_count"]) is not int
@@ -1301,7 +1646,7 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
                     ):
                         raise ValueError("Invalid exact label-input fingerprint")
         # A declaration cannot override software-verifiable unit/method/run facts.
-        scopes.add(canonical_json(scope))
+        scopes.add(canonical_json(_comparable_scope(scope, scope_policy)))
     if len(studies) != 1:
         raise ValueError("Intensity comparison requires one explicit study")
     if len(scopes) != 1:
@@ -1350,7 +1695,7 @@ def _validate_report(value: Any, *, allow_indexed=False) -> dict:
             raise ValueError("Missing/null intensity observations must preserve null")
     if any(counts[identity] != count for identity, count in expected_count.items()):
         raise ValueError("Intensity report object counts disagree with exact bindings")
-    if value["aggregation"] != AGGREGATION:
+    if value["aggregation"] not in (AGGREGATION, AGGREGATION_PER_FIELD_FOCAL_ROI):
         raise ValueError("Unsupported experiment intensity aggregation definition")
     for name, expected in zip(
         ("images", "replicates", "conditions", "audit"),
@@ -1415,6 +1760,10 @@ def current_status(project: Any, report: Any, check=None) -> dict:
                     "channel_metadata"
                 ) != binding.get("measurement_channel_metadata", binding["producing_channels"]):
                     reasons.append("measurement_channel_metadata")
+            elif current.get("measurement_channel_metadata") != binding.get(
+                "measurement_channel_metadata"
+            ):
+                reasons.append("measurement_channel_metadata")
             if reasons:
                 changes.append(
                     {"result_id": binding["result_id"], "reason": "changed: " + ", ".join(reasons)}
@@ -1474,6 +1823,54 @@ def validate_references(
     _check_retained_references(saved, results, sources, project=project, check=check)
 
 
+# Limit replay to recorded implementations of the earlier projection. The v1
+# schema and engine version alone cannot distinguish it from current reports.
+_EARLIER_METHOD_IMPLEMENTATIONS = {
+    # _software(False) from each distinct source revision from 8c04b265 to 80fb7990.
+    "source-modules-sha256": {
+        "fa8e945b289f6ff707aeb1ba23066c3d8d3435373ebb250baab6f577134361dc",
+        "25d02004725d8e3e199cd29f62039ebfcada9c8ec5018c37aa07e9830815e3a7",
+        "7178883c79275cee83d4f9a8e4e746e10f8a387f33d880bddf37609b2465c56a",
+        "de264be7062fdc753ee7f5c9ffcf2c5d6e6d96ac00521ec097a3b0b343f06c1d",
+        "1ef9a4e92f8e99b1cdcb5ea82fe4e05c4200fa005da9f25f96928c1613e8249e",
+        "0b9b3977a961275d5d688edcace9f0b7f1facd37dc64f3f33c635d4b6d702c51",
+        "d00a35428ca437d5ab41195cd26b1bef2f27ca8c139c663806dcc4b436d1c0a4",
+    },
+    # Frozen engine executable identities from the retained Mac build records.
+    "frozen-executable-sha256": {
+        "8b67fa14b0f51b6e7a7e8cbbc3e8209782fc783395c8ceab0a1cd9ab2867c611",
+        "5fb3b054dd6a2b466c3b551815c44c9006f1db171a3e64159e9ce35166c6065a",
+        "e094195a63de65108087d1f6e5a46c4f9b43239b88514a7ac69648afa8bb2573",
+        "677a8b274b6d67e55a244dae4939cf06b9c1f34ae5b137a0ce2ca133bf4c8d3f",
+    },
+}
+
+
+def _legacy_scope_matches(saved, binding, expected, provenance, results):
+    """Replay the complete earlier v1 method projection only for retained full snapshots."""
+    implementation = saved["software"]["implementation"]
+    if (
+        saved["schema"] != REPORT_SCHEMA
+        or saved["aggregation"] != AGGREGATION
+        or is_scoped_channel_metadata(binding["producing_channels"])
+        or "remeasurement" in provenance
+        or saved["software"]["engine"] != "0.2.0"
+        or implementation["sha256"] not in _EARLIER_METHOD_IMPLEMENTATIONS[implementation["kind"]]
+    ):
+        return False
+    # Use the immutable producer, never method settings supplied by the report.
+    # The current projection remains mandatory for previews and save-time status.
+    legacy = {**expected, "method": _method(provenance, legacy=True)}
+    if expected["label_producers"]:
+        legacy["label_producers"] = {}
+        for role, scope in expected["label_producers"].items():
+            parent = results[binding["label_inputs"][role]["result_id"]]["provenance"]
+            if is_scoped_channel_metadata(parent["channel_metadata"]) or "remeasurement" in parent:
+                return False
+            legacy["label_producers"][role] = {**scope, "method": _method(parent, legacy=True)}
+    return canonical_json(legacy) == canonical_json(binding["scope"])
+
+
 def _check_retained_references(
     saved, results, sources, *, project, check, reuse_indexed_rows=False
 ):
@@ -1510,13 +1907,22 @@ def _check_retained_references(
         label_inputs, label_scopes = _label_producers(result, results.get, sources.get)
         if canonical_json(label_inputs) != canonical_json(binding["label_inputs"]):
             raise ValueError("Saved intensity report exact label-input bindings mismatch")
-        if canonical_json(_scope(result, source, label_scopes)) != canonical_json(binding["scope"]):
+        expected_scope = _scope(result, source, label_scopes)
+        if canonical_json(expected_scope) != canonical_json(binding["scope"]) and not (
+            _legacy_scope_matches(saved, binding, expected_scope, provenance, results)
+        ):
             raise ValueError("Saved intensity report method/run scope mismatch")
         if provenance.get("channel_metadata") != binding["producing_channels"]:
             raise ValueError("Saved intensity report producing channel binding mismatch")
         _validate_source_channels(binding["producing_channels"], source)
         _validate_source_channels(binding["channels"], source)
-        if saved["endpoint"]["compartment"] != "object":
+        if saved["endpoint"]["compartment"] == "object":
+            measured = provenance.get("remeasurement", {}).get("channel_metadata")
+            if measured != binding.get("measurement_channel_metadata"):
+                raise ValueError("Saved intensity report measurement channel binding mismatch")
+            if measured is not None:
+                _validate_source_channels(measured, source)
+        else:
             measured = binding.get("measurement_channel_metadata", binding["producing_channels"])
             _validate_source_channels(measured, source)
             if provenance.get("compartment_measurement", {}).get("channel_metadata") != measured:
@@ -1571,8 +1977,7 @@ def _check_retained_references(
             raise ValueError("Saved intensity endpoint descriptor is absent from the exact result")
         if (
             saved["endpoint"]["compartment"] == "object"
-            and _object_channel(provenance, binding["descriptor"], binding["producing_channels"])
-            != binding["object_channel"]
+            and _object_channel(provenance, binding["descriptor"]) != binding["object_channel"]
         ):
             raise ValueError("Saved intensity object channel binding changed")
         if (

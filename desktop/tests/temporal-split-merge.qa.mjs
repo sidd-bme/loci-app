@@ -386,7 +386,7 @@ try {
       await setSelectionField(page, label, value);
     }
     await selectWorkbenchTool(page, "Process");
-    const preview = page.getByRole("button", { name: "Preview selected crop", exact: true });
+    const preview = page.getByRole("button", { name: "Preview recipe", exact: true });
     await preview.click();
     await waitFor(page, () => preview.isEnabled(), Boolean, `recipe preview for T=${timepoint}`);
     await noUiError(page, `recipe preview for T=${timepoint}`);
@@ -484,12 +484,12 @@ try {
     })),
   );
   const hypothesisItems = page
-    .getByRole("heading", { name: "Unresolved automatic hypotheses", exact: true })
-    .locator("xpath=following-sibling::ul[1]/li");
+    .getByRole("region", { name: "Ambiguous association rows", exact: true })
+    .getByRole("listitem");
   const visibleHypotheses = await hypothesisItems.allTextContents();
   assert.ok(visibleHypotheses.some((text) => text.includes("one source has multiple plausible targets")));
   assert.ok(visibleHypotheses.some((text) => text.includes("one target has multiple plausible sources")));
-  assert.ok(visibleHypotheses.every((text) => text.includes("Review candidates before publishing an association edit.")));
+  assert.equal(await page.getByText("Review candidates before publishing an association edit.", { exact: true }).count(), 1);
   await hypothesisItems.first().scrollIntoViewIfNeeded();
   await visible(page, hypothesisItems.first(), "visible unresolved split/merge interpretation");
   await screenshot(page, "03-visible-split-merge-hypotheses");
@@ -510,7 +510,7 @@ try {
   const correctedMetrics = await inspectTrajectoryMetrics(page, corrected, correctedGraph);
 
   await selectWorkbenchTool(page, "Info");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   const reviewed = await waitFor(
     page,
     () => snapshot(page),
@@ -584,8 +584,8 @@ try {
     "reopened non-biological interpretation",
   );
   const reopenedHypotheses = page
-    .getByRole("heading", { name: "Unresolved automatic hypotheses", exact: true })
-    .locator("xpath=following-sibling::ul[1]/li");
+    .getByRole("region", { name: "Ambiguous association rows", exact: true })
+    .getByRole("listitem");
   await reopenedHypotheses.first().scrollIntoViewIfNeeded();
   await visible(page, reopenedHypotheses.first(), "reopened unresolved split/merge interpretation");
   await screenshot(page, "06-reopened-exact-temporal-graph");

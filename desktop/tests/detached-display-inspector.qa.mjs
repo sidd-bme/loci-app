@@ -816,6 +816,17 @@ try {
   const afterZ = await waitForDistinctCanvas(main, kidney.id, detachedBaseline, "Z 12/16");
   report.canvas.after_z12 = { ...stripProbe(afterZ.sample), delta: afterZ.delta };
   await openChannel(child, 1);
+  const levels = child.locator('details.source-channel').first().locator('details.source-histogram-disclosure');
+  if (!(await levels.evaluate(el => el.open))) await levels.locator("summary").click();
+  await levels.getByRole("img", { name: "Channel 1 histogram" }).waitFor();
+  const planeBasis = levels.locator(".source-histogram-basis");
+  assert.ok((await planeBasis.innerText()).includes(`Z ${targetZ + 1}`));
+  assert.ok((await planeBasis.getAttribute("title")).includes(`Z ${targetZ + 1}, T 1, level 0`));
+  for (const point of ["black", "white"]) {
+    await child.getByRole("slider", { name: `Channel 1 ${point} point` }).waitFor();
+  }
+  await levels.locator("summary").click();
+  report.passed.push("detached histogram and range controls match the selected native plane");
   await setFirstOpacity(child, 0.35);
   assert.equal((await child.getByLabel("Channel 1 opacity value", { exact: true }).textContent())?.trim(), "0.35");
   const afterOp = await waitForDistinctCanvas(main, kidney.id, afterZ.sample, "Ch1 opacity 0.35");

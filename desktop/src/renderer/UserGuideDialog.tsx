@@ -232,7 +232,7 @@ function ManualVersion() {
     let mounted = true;
     // Only the local snapshot. Opening the manual never initiates an update check.
     window.lociUpdates?.getState().then(({ installedVersion, installedBuild }: UpdateState) => {
-      if (mounted) setInstalled(`Loci ${installedVersion}${installedBuild === null ? "" : ` · build ${installedBuild}`}`);
+      if (mounted) setInstalled(`Loci ${installedVersion}${installedBuild === null ? "" : ` (build ${installedBuild})`}`);
     }).catch(() => { /* The guide is also available in windows without update access. */ });
     return () => { mounted = false; };
   }, []);
@@ -588,7 +588,7 @@ export default function UserGuideDialog({
       const chosen = searchMatches[activeSearchIndex >= 0 ? activeSearchIndex : 0];
       if (chosen) {
         event.preventDefault();
-        openTopic(chosen.section.id);
+        openTopic(chosen.target?.id ?? chosen.section.id);
       }
     }
   };
@@ -761,7 +761,7 @@ export default function UserGuideDialog({
                   {searchMatches.length
                     ? `${searchMatches.length} matching ${searchMatches.length === 1 ? "topic" : "topics"}`
                     : "No matching section. Try a tool name such as “histogram”, “batch”, “MPR”, or “recovery”."}
-                  {activeSearchIndex >= 0 && ` · ${activeSearchIndex + 1}. ${searchMatches[activeSearchIndex].section.title}`}
+                  {activeSearchIndex >= 0 && ` (${activeSearchIndex + 1}. ${searchMatches[activeSearchIndex].target?.title ?? searchMatches[activeSearchIndex].section.title})`}
                 </p>
                 <ul className="manual-result-list">
                   {searchMatches.map((match, index) => (
@@ -773,11 +773,11 @@ export default function UserGuideDialog({
                       <button
                         type="button"
                         className="manual-result-card"
-                        onClick={() => openTopic(match.section.id)}
+                        onClick={() => openTopic(match.target?.id ?? match.section.id)}
                       >
-                        <span className="manual-result-group">{match.section.groupLabel}</span>
+                        <span className="manual-result-group">{match.target ? match.section.title : match.section.groupLabel}</span>
                         <strong>
-                          <HighlightText text={match.section.title} terms={terms} />
+                          <HighlightText text={match.target?.title ?? match.section.title} terms={terms} />
                         </strong>
                         <span className="manual-result-excerpt">
                           <HighlightText text={match.excerpt} terms={terms} />

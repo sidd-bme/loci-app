@@ -51,6 +51,7 @@ def test_guide_processing_variants_match_existing_validator(tmp_path):
         workbench.validate_recipe(
             {
                 "source_id": source["id"],
+                "selection": {"c": 0, "z": 1},
                 "recipe": {
                     "steps": [{"op": "unimplemented-step"}],
                 },

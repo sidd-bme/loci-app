@@ -28,12 +28,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# FCS is a local desktop and CLI operation. FlowIO publishes a source archive,
+# which must stay outside the wheel-only offline Linux worker.
+cytometry = ["flowio==1.4.0", "flowutils==1.2.2"]
 dev = [
+  "loci-engine[cytometry]",
   "pytest>=8.3,<10",
   "pytest-cov>=6,<8",
   "ruff>=0.9,<1",
 ]
-bundle = ["pyinstaller>=6.17,<7"]
+bundle = ["pyinstaller>=6.17,<7", "loci-engine[cytometry]"]
 cellpose = ["cellpose==4.2.1.1"]
 livecell = ["torch==2.13.0", "bioimage-cpp==0.10.0"]
 onnx = [

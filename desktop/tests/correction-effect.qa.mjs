@@ -14,7 +14,7 @@ import {
   resolveDevPython,
   resolvePackagedAppLayout,
 } from "../../scripts/packaged-qa-platform.mjs";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { fileMenuAction, revealExternalLabels, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 
 // Successful scientific actions use the real packaged controls. Read-only
@@ -90,6 +90,8 @@ function receiptOracle(receipt, parents, child, moved = false) {
   assert.equal(receipt.unit, "pixel^2");
   assert.equal(receipt.p_values, null);
   assert.equal(receipt.images.length, 5);
+  assert.deepEqual(receipt.images.map(row => row.metadata.sample).sort(), [...fields].sort());
+  assert.ok(receipt.images.every(row => row.metadata.condition === "synthetic-condition"));
   assert.equal(receipt.replicates.length, 2);
   assert.equal(receipt.conditions.length, 1);
   assert.deepEqual(receipt.before_bindings.map(item => item.result_id).sort(), parents.map(item => item.id).sort());
@@ -213,11 +215,24 @@ async function metadata(name, replicate) {
   await selectWorkbenchTool(page, "Info");
   const details = page.getByText("Study metadata", { exact: true }).locator("..");
   if (!(await details.evaluate(element => element.open))) await details.locator(":scope > summary").click();
-  for (const [label, value] of [["sample", name], ["condition", "synthetic-condition"], ["biological_replicate", replicate]])
-    await page.getByLabel(label, { exact: true }).fill(value);
+  // A regrouping changes only the replicate. Re-entering unchanged text in a
+  // background Electron window can append it if the input loses its selection.
+  const expected = { sample: name, condition: "synthetic-condition", biological_replicate: replicate };
+  for (const [label, value] of Object.entries(expected)) {
+    const input = page.getByLabel(label, { exact: true });
+    if (await input.inputValue() !== value) {
+      await input.clear();
+      assert.equal(await input.inputValue(), "", label + " did not clear");
+      await input.fill(value);
+    }
+    assert.equal(await input.inputValue(), value, label + " before saving " + name);
+  }
   await page.getByRole("button", { name: "Save metadata", exact: true }).click();
-  await wait(snapshot, state => state?.samples?.some(item => item.id === source.id && item.revision > old &&
-    item.data.biological_replicate === replicate), "explicit source metadata");
+  const saved = await wait(snapshot, state => state?.samples?.find(item => item.id === source.id && item.revision > old),
+    "explicit source metadata");
+  const data = saved.samples.find(item => item.id === source.id).data;
+  for (const [label, value] of Object.entries(expected))
+    assert.equal(data[label], value, label + " after saving " + name);
   if (name === fields[4]) {
     await screenshot("metadata-" + replicate + "-grouping", page.getByLabel("sample", { exact: true }));
     await screenshot("metadata-" + replicate + "-save-control", page.getByRole("button", { name: "Save metadata", exact: true }));
@@ -253,7 +268,7 @@ async function adopt(name, count) {
 }
 async function setReview(result, disposition) {
   await selectWorkbenchTool(page, "Study");
-  await page.getByLabel(`Mark ${result.id} ${disposition}`, { exact: true }).click();
+  await page.locator(`[data-run-result="${result.id}"] button[data-review="${disposition}"]`).click();
   await wait(snapshot, state => state?.results?.some(item => item.id === result.id &&
     item.review?.disposition === disposition), "explicit " + disposition + " review");
 }
@@ -442,7 +457,7 @@ async function restore(receipt) {
 async function theme(value) {
   const settings = await openSettings(app, page);
   await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-  await settings.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption(value);
+  await selectSettingsTheme(settings, value);
   await closeSettings(settings, "Close settings");
   await wait(() => page.locator("html").getAttribute("data-theme"), actual => actual === value, "applied real theme");
 }

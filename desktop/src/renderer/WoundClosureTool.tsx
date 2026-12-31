@@ -1,3 +1,4 @@
+import { maskChoiceTitle } from "./result-title";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ResearchDesktopApi, ResearchJob, ResearchResult, ResearchReview, ResearchSnapshot } from "../shared/research-contracts";
 import type { WoundClosureExportPlan, WoundClosureExportReceipt } from "../shared/wound-closure-contracts";
@@ -106,7 +107,7 @@ export function WoundClosureTool({ api, snapshot, active = true, busy = false, o
   const available = snapshot.results.flatMap((r) => {
     const b = binding(r); return b && snapshot.sources.some((s) => s.id === b.source_id && s.sha256 === b.source_sha256 && s.locator_state !== "relink-required") ? [b] : [];
   });
-  const choiceName = (r: ResearchResult) => `${snapshot.sources.find((s) => s.id === r.source_id)?.name ?? "Bound source"}, ${r.method_label ?? r.kind}, ${r.revision_hash.slice(0, 10)}`;
+  const choiceName = (r: ResearchResult) => `${snapshot.sources.find((s) => s.id === r.source_id)?.name ?? "Bound source"}, ${maskChoiceTitle(r)}, ${r.revision_hash.slice(0, 10)}`;
   const isAvailable = (b: WoundBinding) => snapshotRef.current.results.some((r) => binding(r) && exactKey(binding(r)!) === exactKey(b)) &&
     snapshotRef.current.sources.some((s) => s.id === b.source_id && s.sha256 === b.source_sha256 && s.locator_state !== "relink-required");
   const guard = () => {

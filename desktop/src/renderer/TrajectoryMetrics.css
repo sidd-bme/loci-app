@@ -1,11 +1,37 @@
 .trajectory-metrics { margin-block: 24px; min-width: 0; }
 .trajectory-metrics > h3 { margin-block: 0 12px; }
-.trajectory-table-scroll { overflow-x: auto; margin-block: 12px; }
-.trajectory-table-scroll:focus-visible { outline: 2px solid var(--mineral); outline-offset: 2px; }
-.trajectory-table-scroll td { font-variant-numeric: tabular-nums; }
+.trajectory-table-scroll { margin-block: 12px; }
 .trajectory-table-scroll td small { display: block; margin-top: 4px; color: var(--ink-secondary); }
 .trajectory-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 .trajectory-pages span { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.trajectory-observations {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px 16px;
+  padding-block: 12px;
+  border-block: 1px solid var(--border-subtle);
+  scroll-margin-block: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.trajectory-position, .trajectory-frame {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+}
+.trajectory-position strong { font-weight: 600; }
+.trajectory-frame { color: var(--ink-secondary); justify-content: flex-start; }
+.trajectory-frame > span:first-child { min-inline-size: 6ch; }
+.trajectory-frame > span:last-child { min-inline-size: 16ch; margin-inline-start: auto; text-align: end; }
+.trajectory-scrub {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.trajectory-scrub button, .trajectory-pages button { justify-content: center; min-width: 32px; padding: 4px; }
 .trajectory-plot { margin: 20px 0; }
 .trajectory-plot figcaption { color: var(--ink-secondary); max-width: 70ch; }
 .trajectory-plot svg { width: 100%; display: block; max-height: 300px; }
@@ -14,5 +40,7 @@
 .trajectory-point { cursor: pointer; outline: none; }
 .trajectory-point > circle { fill: var(--mineral); }
 .trajectory-point > .trajectory-hit { fill: transparent; stroke: transparent; }
+.trajectory-point[aria-pressed="true"] > .trajectory-hit { stroke: var(--accent); stroke-width: 2; }
+.trajectory-point[aria-pressed="true"] > circle:last-of-type { fill: var(--ink); }
 .trajectory-point:is(:hover, :focus-visible) > .trajectory-hit { stroke: var(--ink); stroke-width: 1; }
 .trajectory-point[aria-disabled="true"] { cursor: default; }

@@ -1,3 +1,6 @@
+import { checkedCatalogue, checkedChoice, checkedSamples, type Acquisition, type AcquisitionRequest } from "../shared/acquisition";
+import { checkedLifScan, validLifRegion, type LifRegionRequest } from "../shared/lif-emission";
+import { checkedFit, validAreas, type ExportLifRequest } from "../shared/lif-unmix";
 import { checkZarrGroup, checkedTileImages } from "../shared/zarr-display-tiles";
 import { ResultSearchReader } from "./result-search-reader";
 import { checkedReceipt as checkedLineageReceipt, checkedReview as checkedLineageReview,
@@ -11,9 +14,12 @@ import {
   type OrganoidPositionsBinding, type OrganoidPositionsPreview,
 } from "../shared/organoid-positions";
 import { checkedVolumePreview } from "../shared/volume-model-preview";
+import { assertSpotiflow3DRequest, checkedSpotiflow3DStatus, requireSpotiflow3D, SPOTIFLOW_3D,
+  SPOTIFLOW_3D_RUN, type Spotiflow3DId } from "../shared/spotiflow3d";
+import { assertSpecialistRequest, requireSpecialist, specialist, specialistDownloadArtifact, specialistStatus, type SpecialistId } from "../shared/specialists";
 import { nativeZooModels, checkedNativeZooStatus, assertNativeZooRequest, type NativeZooModel } from "../shared/native-zoo";
 import {
-  assertMicrosamRequest, checkedMicrosamStatus, isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS,
+  assertMicrosamRequest, checkedMicrosamStatus, isMicrosamId, microsamIsEM, MICROSAM_ID, MICROSAM_VARIANTS,
   type MicrosamId,
 } from "../shared/microsam";
 import { CARE_PLANARIA_DEMO, assertCarePlanariaRequest, checkedCarePlanariaStatus } from "../shared/care-planaria";
@@ -68,6 +74,12 @@ import {
   checkedCytAssistRegionsRequest,
   checkedCytAssistRegionsResponse,
 } from "../shared/cytassist-region";
+import { checkedMeasuredRegionRequest, checkedMeasuredRegionSearch } from "../shared/cytassist-measured-regions";
+import type { ComparisonReceipt, InstrumentPin, RunCatalog, RunKey, SavedRun, InstrumentPage } from "../shared/instrument";
+import type { InstrumentRead, InstrumentChange } from "./instrument-window";
+import { MolecularReader } from "./molecular-reader";
+import { comparisonCatalog } from "./boundary-session";
+import type { StudyComparisons } from "../shared/molecular";
 import { CytAssistRelink } from "./cytassist-relink";
 import { resolveCytAssistMatrixFile, resolveCytAssistSpatialDirectory } from "./cytassist-files";
 import { CYTASSIST_CANCELED, CytAssistOperation } from "./cytassist-operation";
@@ -211,6 +223,8 @@ const KEYED_TASK_PREFIXES = new Map<string, string>([
   ["instanseg_segment", "instanseg-run"],
   ["plantseg_segment", "plantseg-run"],
   ["microsam_segment", "microsam-run"],
+  [SPOTIFLOW_3D_RUN, "spotiflow3d-run"],
+  ["specialist_predict", "specialist-run"],
   [nativeZooModels.livecell.preview, nativeZooModels.livecell.previewKey],
   [nativeZooModels.livecell.run, nativeZooModels.livecell.runKey],
   [nativeZooModels.embryo.preview, nativeZooModels.embryo.previewKey],
@@ -365,15 +379,20 @@ interface PickedResearchSources {
   relativePaths: string[];
   /** Native-only picker grant; never returned to renderer state. */
   importRoot?: string;
+  acquisition?: { series: number; identity: string };
 }
 
 interface NativePickedResearchSources extends PickedResearchSources {
   dialogDirectory: string;
 }
 
+// Volume openings expose the binding for handoff. The 2D picker returns the snapshot only.
+type ViewerImport = "volume" | "store" | "acquisition";
+
 type DroppedResearchSelection =
   | { route: "files"; picked: PickedResearchSources }
   | { route: "ome_zarr"; picked: PickedResearchSources }
+  | { route: "acquisition"; picked: NativePickedResearchSources }
   | { route: "study"; path: string }
   | { route: "legacy"; path: string };
 
@@ -492,9 +511,21 @@ async function collectImageFolder(rootPath: string): Promise<string[]> {
   return images;
 }
 
+// Retire infrequently-used auxiliary workers when completely idle to bound
+// resident memory on 8 GB hosts while keeping control and viewer warm.
+const IDLE_COMPUTE_WORKER_MS = 60_000;
+const IDLE_SECTION_WORKER_MS = 60_000;
+const IDLE_BACKGROUND_WORKER_MS = 180_000;
+// Matches LIFETIME = 15 * 60 in engine/src/loci_engine/training_preview.py.
+const TRAINING_DISPLAY_LIFETIME_MS = 15 * 60_000;
+const TRAINING_DETAIL_PRODUCERS = new Set(["training_field", "training_predict", "training_view"]);
+const TRAINING_DISPLAY_EXPIRED_MESSAGE =
+  "This preview expired. Preview the same field again to inspect it.";
+const TRAINING_DISPLAY_TOKEN = /^[a-f0-9]{32}$/u;
+
 /** Only the trusted main process chooses study, input and export paths. */
 export class ResearchBridge {
-  private readonly worker = new EngineWorkerClient();
+  private readonly worker = new EngineWorkerClient(undefined, { idleTimeoutMs: IDLE_BACKGROUND_WORKER_MS });
   private readonly control = new EngineWorkerClient();
   private readonly resultSearch = new ResultSearchReader();
   private readonly spotiflowInstaller = new SpotiflowInstaller(this.control, () => app.getPath("temp"));
@@ -510,7 +541,7 @@ export class ResearchBridge {
   });
   private readonly stardistInstaller = new StarDistInstaller(this.control, () => app.getPath("temp"));
   private viewer = new EngineWorkerClient();
-  private readonly compute = new EngineWorkerClient();
+  private readonly compute = new EngineWorkerClient(undefined, { idleTimeoutMs: IDLE_COMPUTE_WORKER_MS });
   private readonly trainingPackages = new TrainingPackages();
   private viewerQueue = this.createViewerQueue();
   private cytassistImport: CytAssistOperation | null = null;
@@ -528,16 +559,29 @@ export class ResearchBridge {
   private agentPolicyRevocation = 0;
   private running: { id: string; project: string; graphRunId?: string }
     | { id: "tissue-model-import"; project: null; graphRunId?: never } | null = null;
-  private studySwitching = false;
-  private get switching(): boolean { return this.studySwitching; }
-  private set switching(value: boolean) {
+  // An instrument operation on an existing study holds the write lock but
+  // leaves the document identity intact. Navigation can still take a snapshot.
+  private studySwitching: boolean | "instrument" = false;
+  private get switching(): boolean { return this.studySwitching !== false; }
+  private set switching(value: boolean | "instrument") {
     this.studySwitching = value;
-    if (!value) this.tissueSetup?.resumeAfterSwitch?.();
+    if (!value) {
+      this.publicationView = null;
+      this.tissueSetup?.resumeAfterSwitch?.();
+    }
   }
-  private pinnedViewerImage: { project: string; epoch: number; id: string; sha256: string } | null = null;
+  // An image-bound picker can finish painting its image. Multi-image reports
+  // only permit a revision-checked view save in the original document.
+  private publicationView: {
+    project: string; epoch: number; image: { id: string; sha256: string } | null;
+  } | null = null;
+  private reserveReport(project: string) {
+    this.publicationView = { project, epoch: this.viewDocumentEpoch, image: null };
+    this.switching = true;
+  }
   private closing = false;
-  private directVolumeImport: Promise<unknown> | null = null;
-  private directVolumeSource: { project: string; epoch: number; id: string; sha256: string } | null = null;
+  private viewerImport: Promise<unknown> | null = null;
+  private viewerSource: { project: string; epoch: number; id: string; sha256: string } | null = null;
   private volumePreview: VolumePreviewOpening | null = null;
   private prioritizedVolumePreviewPath: string | null = null;
   private tissueSetup: TissueSetupOperation | null = null;
@@ -590,7 +634,7 @@ export class ResearchBridge {
   );
   private microsamDownload(modelId: MicrosamId) {
     const variant = MICROSAM_VARIANTS[modelId];
-    const label = modelId === MICROSAM_ID ? "µSAM" : `µSAM ${variant.name}`;
+    const label = modelId === MICROSAM_ID ? "µSAM" : `µSAM ${microsamIsEM(modelId) ? "EM " : ""}${variant.name}`;
     return new CheckpointDownload(
       label, variant, () => fs.realpath(app.getPath("userData")),
       filename => this.control.request(
@@ -618,24 +662,83 @@ export class ResearchBridge {
   private dataExportActive: { key: string; project: string; stage: "plan" | "export"; cancelled: boolean; jobId?: string; finished: Promise<void>; finish: () => void } | null = null;
   private viewDocumentEpoch = 0;
   private computeStudyBinding: string | null = null;
-  private readonly viewDocumentListeners = new Set<() => void>();
+  private trainingDisplay: {
+    token: string;
+    project: string;
+    epoch: number;
+    generation: number;
+    expiresAt: number;
+  } | null = null;
+  private trainingDisplayRequestSeq = 0;
+  private readonly viewDocumentListeners = new Set<(reason?: "copy" | "instrument") => void>();
+
+  constructor() {
+    this.compute.onInvalidated?.(({ generation }) => {
+      if (this.trainingDisplay?.generation === generation) {
+        this.trainingDisplay = null;
+      }
+    });
+  }
+
+  private clearTrainingDisplay(retireIdle = false): void {
+    const previous = this.trainingDisplay;
+    this.trainingDisplay = null;
+    if (!previous) return;
+    this.compute.clearIdleHold?.(previous.generation);
+    if (retireIdle) this.compute.retireIfIdle?.(previous.generation);
+  }
+  private acquisition: {
+    grant: Acquisition; epoch: number; picked: NativePickedResearchSources; identity: string;
+  } | null = null;
+  private lifPreview: {
+    project: string | null; source: string; sha: string; id: string; width: number; height: number;
+    bands: number; lastFit?: string;
+  } | null = null;
   private vendorGrants = new Map<string, {
     project: string; source: string; jar: string; java: string; sourceSha256: string; javaSha256: string;
   }>();
   private readonly viewAccess = new ResearchViewAccess({
-    documentState: () => ({
+    documentState: purpose => ({
       project: this.project,
       epoch: this.viewDocumentEpoch,
-      switching: this.switching || this.closing,
+      switching: this.closing || (purpose === "snapshot" ? this.studySwitching === true : this.switching),
     }),
     snapshot: (project) => this.engineSnapshot(project),
     executeControl: (project, operation, request) =>
       this.control.request("research_execute", { project, operation, request }),
     executeViewer: (project, operation, request, lane, scope) =>
       this.queueViewerRead(project, operation, request, lane, scope),
+    executeViewerVerified: (project, target, operation, request, lane, scope) =>
+      this.queueViewerRead(project, operation, request, lane, scope, {
+        source_id: target.sourceId,
+        source_sha256: target.sourceSha256,
+        result_id: target.resultId,
+        result_revision_hash: target.resultRevisionHash,
+      }),
+    executeViewerZarrTiles: (project, target, group, lane, scope) =>
+      this.viewerQueue.request(
+        "viewer_tile",
+        {
+          project,
+          epoch: this.viewDocumentEpoch,
+          request: group,
+          grouped: true,
+          verifyTarget: {
+            source_id: target.sourceId,
+            source_sha256: target.sourceSha256,
+            result_id: target.resultId,
+            result_revision_hash: target.resultRevisionHash,
+          },
+        },
+        lane,
+        scope,
+      ) as Promise<string[]>,
     cancelViewerScope: (scope, error) => this.viewerQueue.cancelScope(scope, error),
   });
 
+  private readonly molecular = new MolecularReader();
+  private sectionWorker?: EngineWorkerClient;
+  private readonly drainingSections = new Set<EngineWorkerClient>();
   private readonly cytAssistRelink = new CytAssistRelink();
 
   private requireProject(): string {
@@ -643,7 +746,8 @@ export class ResearchBridge {
     return this.project;
   }
 
-  private readCytAssist(method: "gene" | "search" | "lookup", params: object, scope?: CytAssistReadScope) {
+  private readCytAssist(method: "gene" | "search" | "lookup" | "measured_regions", params: object,
+    scope?: CytAssistReadScope | { lane: "molecular"; id?: undefined } | { lane: "measured_regions"; id: string }) {
     const project = this.requireProject();
     const epoch = this.viewDocumentEpoch;
     const lane = scope?.lane ?? method;
@@ -676,7 +780,13 @@ export class ResearchBridge {
   private createViewerQueue(): ViewerRequestQueue {
     const viewer = this.viewer;
     return new ViewerRequestQueue(async (operation, params) => {
-      const { project, epoch, request, grouped } = params as { project: string; epoch: number; request: object; grouped?: boolean };
+      const { project, epoch, request, grouped, verifyTarget } = params as {
+        project: string;
+        epoch: number;
+        request: object;
+        grouped?: boolean;
+        verifyTarget?: Record<string, unknown>;
+      };
       const assertCurrent = () => {
         if (this.closing || this.viewer !== viewer || this.project !== project || this.viewDocumentEpoch !== epoch)
           throw new Error("The image view is no longer current.");
@@ -684,23 +794,45 @@ export class ResearchBridge {
       assertCurrent();
       if (grouped) {
         checkZarrGroup(request);
-        const batch = await viewer.request("research_zarr_display_tiles", { project, request }, 0);
+        const batch = await viewer.request(
+          "research_zarr_display_tiles",
+          verifyTarget ? { project, request, verify_view_target: verifyTarget } : { project, request },
+          0,
+        );
         assertCurrent();
         return checkedTileImages(batch, request);
       }
-      const output = await viewer.request("research_execute", { project, operation, request }, 0);
+      const output = await viewer.request(
+        "research_execute",
+        verifyTarget
+          ? { project, operation, request, verify_view_target: verifyTarget }
+          : { project, operation, request },
+        0,
+      );
       assertCurrent();
       return output;
     });
   }
 
-  private queueViewerRead(project: string, operation: string, request: object, lane: string, scope?: string): Promise<unknown> {
-    return this.viewerQueue.request(operation, { project, epoch: this.viewDocumentEpoch, request }, lane, scope);
+  private queueViewerRead(
+    project: string,
+    operation: string,
+    request: object,
+    lane: string,
+    scope?: string,
+    verifyTarget?: Record<string, unknown>,
+  ): Promise<unknown> {
+    return this.viewerQueue.request(
+      operation,
+      { project, epoch: this.viewDocumentEpoch, request, ...(verifyTarget ? { verifyTarget } : {}) },
+      lane,
+      scope,
+    );
   }
 
   private async directSourceRead(project: string, operation: "viewer_defaults" | "source_annotations", request: object): Promise<unknown> {
     const params = { project, operation, request };
-    const source = this.directVolumeSource;
+    const source = this.viewerSource;
     if (!source || source.project !== project || source.epoch !== this.viewDocumentEpoch ||
         source.id !== (request as { source_id?: unknown }).source_id)
       return this.control.request("research_execute", params);
@@ -708,8 +840,8 @@ export class ResearchBridge {
     // The engine serializes this read with queued decoding and rechecks source
     // identity itself. The import receipt only selects the worker.
     const output = await this.viewer.request<{ source_id: string; source_sha256: string }>("research_execute", params);
-    if (this.closing || this.switching || this.directVolumeSource !== source)
-      throw new Error("The 3D image is no longer current.");
+    if (this.closing || this.switching || this.viewerSource !== source)
+      throw new Error("The image is no longer current.");
     if (output?.source_id !== source.id || output.source_sha256 !== source.sha256) {
       const label = operation === "viewer_defaults" ? "Display defaults" : "Source annotations";
       throw new Error(`${label} do not match the imported image.`);
@@ -717,7 +849,7 @@ export class ResearchBridge {
     return output;
   }
 
-  private replaceViewDocument(project: string | null, sessionId: string | null): void {
+  private replaceViewDocument(project: string | null, sessionId: string | null, reason?: "copy" | "instrument"): void {
     // Creating the initial managed study precedes preview launch. A later
     // document replacement revokes the bound opening immediately.
     if (this.volumePreview && this.volumePreview.epoch !== null) this.volumePreview.stop();
@@ -726,16 +858,27 @@ export class ResearchBridge {
     this.project = project;
     this.sessionId = sessionId;
     this.agentSetup = null;
+    this.acquisition = null;
     this.vendorGrants.clear();
-    this.directVolumeSource = null;
+    this.lifPreview = null;
+    this.viewerSource = null;
     this.viewerQueue.cancelPending(new Error("The image study changed."));
     this.cancelCytAssistReads();
     this.resultSearch.reset();
     this.cytAssistRelink.clear();
+    // A standalone boundary comparison has no study source or image grant.
+    // Keep its local strokes while revoking every study-bound reader.
+    const molecular = this.molecular.boundary?.data;
+    if (!molecular || (molecular.kind === "comparison" && molecular.study_id)) this.molecular.clear();
     this.viewDocumentEpoch += 1;
     this.trainingPackages.reset();
+    this.trainingDisplayRequestSeq += 1;
+    this.clearTrainingDisplay(true);
     this.computeStudyBinding = project ? randomUUID() : null;
-    for (const listener of [...this.viewDocumentListeners]) listener();
+    for (const listener of [...this.viewDocumentListeners]) {
+      if (reason === undefined) listener();
+      else listener(reason);
+    }
   }
 
   private async remember(project: string): Promise<void> {
@@ -770,7 +913,7 @@ export class ResearchBridge {
   }
 
   /** Subscribe the main coordinator to synchronous study replacement invalidation. */
-  onViewDocumentChanged(listener: () => void): () => void {
+  onViewDocumentChanged(listener: (reason?: "copy" | "instrument") => void): () => void {
     if (typeof listener !== "function") throw new Error("Document listener must be a function.");
     this.viewDocumentListeners.add(listener);
     return () => this.viewDocumentListeners.delete(listener);
@@ -798,8 +941,200 @@ export class ResearchBridge {
     );
   }
 
+  executeImageViewZarrTiles(
+    target: ImageViewTargetSnapshot,
+    group: unknown,
+    lane?: unknown,
+    assertTargetCurrent?: () => void,
+  ): Promise<string[]> {
+    return this.viewAccess.executeZarrTiles(target, group, lane, assertTargetCurrent);
+  }
+
   cancelImageView(viewId: string): void {
     this.viewAccess.cancel(viewId);
+  }
+
+  async savedComparisons(): Promise<StudyComparisons | null> {
+    if (!this.project) return null;
+    const { project, viewDocumentEpoch } = this;
+    const result = await this.control.request<StudyComparisons>("research_boundary_list", { project }, 0);
+    if (this.project !== project || viewDocumentEpoch !== this.viewDocumentEpoch || this.closing)
+      throw new Error("Reopen molecular data in the current study.");
+    return comparisonCatalog(result);
+  }
+
+  async openComparison(catalog: StudyComparisons, sha: string) {
+    return this.withBoundaryStudy(async project => {
+      const data = await this.molecular.openStored(this.control, project, catalog, sha);
+      this.sectionWorker ??= new EngineWorkerClient(undefined, { idleTimeoutMs: IDLE_SECTION_WORKER_MS });
+      return data;
+    });
+  }
+
+  async withBoundaryStudy<T>(run: (project: string) => Promise<T>): Promise<T> {
+    if (this.switching || this.running || this.closing) throw new Error("Finish the current study operation first.");
+    const project = this.requireProject();
+    this.switching = true;
+    try { return await run(project); }
+    finally { this.switching = false; }
+  }
+
+  async chooseMolecular(annDataOnly = false, onSectionRead?: () => void) {
+    if (this.switching || this.running || this.closing)
+      throw new Error("Finish the active operation before opening molecular data.");
+    const result = await this.molecular.open(this.control, annDataOnly,
+      () => {
+        onSectionRead?.();
+        return this.sectionWorker ??= new EngineWorkerClient(undefined, { idleTimeoutMs: IDLE_SECTION_WORKER_MS });
+      });
+    if (result && !this.molecular.boundary && !this.molecular.visium) this.releaseSectionWorker();
+    return result;
+  }
+
+  private releaseSectionWorker() {
+    const worker = this.sectionWorker;
+    if (!worker) return;
+    this.sectionWorker = undefined;
+    this.drainingSections.add(worker);
+    void worker.dispose().finally(() => this.drainingSections.delete(worker));
+  }
+
+  cancelSectionRead() {
+    return this.sectionWorker?.cancelCurrent() ?? false;
+  }
+
+  visiumAccess() {
+    const session = this.molecular.visium;
+    if (this.closing || !session || !this.sectionWorker) throw new Error("Reopen the Visium HD file.");
+    return { session, worker: this.sectionWorker, current: () => !this.closing && this.molecular.visium === session };
+  }
+
+  boundaryAccess() {
+    const session = this.molecular.boundary;
+    if (this.closing || !session || !this.sectionWorker) throw new Error("Reopen the molecular file.");
+    return { session, worker: this.sectionWorker, current: () => !this.closing && this.molecular.boundary === session };
+  }
+
+  clearMolecular() {
+    this.molecular.clear();
+    this.releaseSectionWorker();
+    this.cytassistReads.get("molecular")?.operation.cancel();
+  }
+
+  async readMarker(request: unknown) {
+    if (this.switching || this.closing) throw new Error("Reopen the AnnData file.");
+    return this.molecular.marker(this.control, request);
+  }
+
+  private async listCytAssistSections() {
+    const project = this.requireProject();
+    const epoch = this.viewDocumentEpoch;
+    const result = await this.control.request("research_cytassist_list", { project }, 0);
+    if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
+      throw new Error("The active study changed while reading CytAssist sections.");
+    return checkedCytAssistSections(result);
+  }
+
+  async instrumentCatalog(): Promise<RunCatalog> {
+    const project = this.project, epoch = this.viewDocumentEpoch;
+    if (!project) return { project: null, runs: [] };
+    const [{ project: meta }, session] = await Promise.all([this.engineSnapshot(project), this.sessionState()]);
+    if (!meta.project_id) throw new Error("Reopen the study to read its instrument runs.");
+    const { runs } = await this.control.request<Pick<RunCatalog, "runs">>("research_instrument_list",
+      { project, project_id: meta.project_id });
+    if (this.closing || epoch !== this.viewDocumentEpoch) throw new Error("The active study changed.");
+    return {
+      project: { project_id: meta.project_id, title: meta.title,
+        saved: session.status === "ready" && session.sessionId === this.sessionId && session.saved },
+      runs,
+    };
+  }
+
+  readInstrument(request: InstrumentRead) {
+    if (this.closing || this.switching) throw new Error("Wait for the study operation to finish.");
+    if ("paths" in request) return this.control.request<InstrumentPage>("research_instrument_preview", request);
+    return this.control.request<InstrumentPage>("research_instrument_read", { project: this.requireProject(), ...request });
+  }
+
+  async instrumentComparison(projectId: string, key: RunKey,
+    operation: { destination: string; view_sha256: string } | { source: string }) {
+    if (this.closing || this.switching) throw new Error("Wait for the study operation to finish.");
+    const project = this.requireProject();
+    const method = "source" in operation ? "research_instrument_verify" : "research_instrument_export";
+    this.switching = "instrument";
+    try {
+      return await this.control.request<ComparisonReceipt>(method, { project, project_id: projectId, ...key, ...operation });
+    } finally { this.switching = false; }
+  }
+
+  async shareInstrument(projectId: string, instrument_view: InstrumentPin, expires_at: string, destination: string) {
+    if (this.closing || this.running || this.switching) throw new Error("Finish the current study operation first.");
+    const project = this.requireProject();
+    this.switching = "instrument";
+    const method = instrument_view.scope === "plate-assay" ? "research_share_plate_assay"
+      : instrument_view.scope === "plate-groups" ? "research_share_plate_groups" : "research_share_instrument";
+    try {
+      return await this.control.request<{
+        schema: string; project_id: string; instrument_view: InstrumentPin; policy_sha256: string;
+        expires_at: string; disclosures: string[]; operations: string[];
+      }>(method, { project, project_id: projectId, instrument_view, expires_at, destination }, 0);
+    } finally { this.switching = false; }
+  }
+
+  /** Publishing the first run is the only data action that can create a study. */
+  async saveInstrument(projectId: string | null, command: InstrumentChange, assertCurrent: () => void) {
+    if (this.closing || this.running || this.switching)
+      throw new Error("Finish or cancel the active study operation first.");
+    assertCurrent();
+    const project = this.project;
+    if (!!project !== !!projectId) throw new Error("The study changed. Open the run again.");
+    this.switching = project ? "instrument" : true;
+    try {
+      const { action, ...payload } = command;
+      if (project) {
+        const receipt = await this.control.request<SavedRun>("research_instrument_" + action,
+          { project, project_id: projectId, ...payload });
+        return { receipt, created: null };
+      }
+      if (command.action !== "add") throw new Error("Select an export first.");
+      const title = path.basename(command.paths[0]).replace(/\.[^.]+$/u, "") || "Instrument study";
+      const reservation = await this.sessions.reserve(title);
+      try {
+        assertCurrent();
+        const folder = reservation.projectPath;
+        const { project_id, receipt } = await this.control.request<{ project_id: string; receipt: SavedRun }>(
+          "research_instrument_create", { path: folder, title, ...payload });
+        if (!project_id || receipt.sha256 !== command.sha256) throw new Error("Could not verify the new study.");
+        const session = await this.sessions.adopt(reservation);
+        this.replaceViewDocument(folder, session.sessionId, "instrument");
+        return { receipt, created: { project_id, title, saved: false } };
+      } catch (error) {
+        this.sessions.release(reservation);
+        throw error;
+      }
+    } finally {
+      this.switching = false;
+    }
+  }
+
+  async molecularStudy(): Promise<import("../shared/molecular").MolecularStudy | null> {
+    if (!this.project) return null;
+    const [sections, { project, sources }] = await Promise.all([this.listCytAssistSections(), this.getViewSnapshot()]);
+    return {
+      project: { project_id: project.project_id, title: project.title }, sections,
+      sources: sources.filter(s => sections.some(row => row.source_id === s.id && row.source_sha256 === s.sha256)),
+    };
+  }
+
+  async molecularGene(value: unknown) {
+    return this.cytAssistGene(value, { lane: "molecular" });
+  }
+
+  private async cytAssistGene(value: unknown, scope?: CytAssistReadScope | { lane: "molecular"; id?: undefined }) {
+    const validated = checkedCytAssistGeneRequest(value);
+    const result = await this.readCytAssist("gene", validated, scope);
+    checkCytAssistQueryIdentity(result, validated);
+    return checkedCytAssistGenePage(result, validated.feature_id, validated.limit);
   }
 
   private async sessionState(): Promise<ManagedSessionState> {
@@ -842,8 +1177,9 @@ export class ResearchBridge {
     };
   }
 
-  private async pickedSources(kind: unknown, singleVolume = false): Promise<NativePickedResearchSources | null> {
+  private async pickedSources(kind: unknown, singleVolume = false, allowScan = false): Promise<NativePickedResearchSources | null> {
     const options = this.pickerOptions(kind);
+    if (allowScan) options.filters?.[0]?.extensions.push("lif", "czi");
     if (singleVolume) {
       const acceptsDirectories = process.platform === "darwin";
       options.title = acceptsDirectories
@@ -927,6 +1263,36 @@ export class ResearchBridge {
     }
   }
 
+  private async openLifPreview(file: string, epoch: number) {
+    const result = await this.control.request<{ scan: unknown }>("research_lif_spectrum", {
+      source: file, expected_sha256: null, roi: null,
+    }, 0);
+    if (this.closing || epoch !== this.viewDocumentEpoch) throw new Error("Choose the file again.");
+    if (result.scan === null) return null;
+    const scan = checkedLifScan(result.scan);
+    const id = randomUUID();
+    this.lifPreview = { id, project: this.project, source: file, sha: scan.source_sha256,
+      width: scan.width, height: scan.height, bands: scan.bands.length };
+    return { source_name: path.basename(file), preview_id: id, scan };
+  }
+
+  private async browseAcquisition(picked: NativePickedResearchSources, epoch: number) {
+    if (picked.paths.length !== 1) throw new Error("Choose one Leica LIF or Zeiss CZI at a time.");
+    this.acquisition = null;
+    this.lifPreview = null;
+    const file = picked.paths[0];
+    if (path.extname(file).toLowerCase() === ".lif") {
+      const emission = await this.openLifPreview(file, epoch);
+      if (emission) return emission;
+    }
+    const { identity, ...catalogue } = checkedCatalogue(
+      await this.control.request("research_acquisition", { source: file }, 0));
+    if (this.closing || this.viewDocumentEpoch !== epoch) throw new Error("Choose the file again.");
+    const grant = { ...catalogue, acquisition_id: randomUUID(), source_name: path.basename(file) };
+    this.acquisition = { grant, picked, epoch, identity };
+    return grant;
+  }
+
   private async openImages(kind: unknown = "files", singleVolume = false, previewRequest?: VolumePreviewRequest): Promise<unknown> {
     if (this.closing) throw new Error("Loci is closing.");
     if (this.running || this.switching)
@@ -936,22 +1302,26 @@ export class ResearchBridge {
     let preview: VolumePreviewOpening | null = null;
     try {
       if (previewRequest) preview = this.watchVolumePreview(previewRequest);
-      const picked = await this.pickedSources(kind, singleVolume);
+      const allowScan = !singleVolume && kind === "files";
+      const picked = await this.pickedSources(kind, singleVolume, allowScan);
       if (!picked) return null;
       const route = singleVolume ? await this.volumeImportKind(picked.paths[0]) : kind;
       if (this.closing || this.viewDocumentEpoch !== epoch)
         throw new Error("The selected image no longer belongs to the active opening request.");
-      if (!singleVolume) return await this.importNativeSelection(picked, route);
-      // Keep the durable import protected even while its worker finishes earlier reads.
-      const pending = this.importNativeSelection(picked, route, true, preview);
-      this.directVolumeImport = pending;
+      if (allowScan && picked.paths.some(file => /\.(?:lif|czi)$/iu.test(file)))
+        return await this.browseAcquisition(picked, epoch);
+      if (!singleVolume && route !== "ome_zarr") return await this.importNativeSelection(picked, route);
+      // Single-store 2D opens can use the same verified reader for registration,
+      // display defaults and tiles. Keep the write protected behind pending reads.
+      const pending = this.importNativeSelection(picked, route, singleVolume ? "volume" : "store", preview);
+      this.viewerImport = pending;
       return await pending;
     } catch (error) {
       preview?.publish(null);
       throw error;
     } finally {
       preview?.stop();
-      this.directVolumeImport = null;
+      this.viewerImport = null;
       this.switching = false;
     }
   }
@@ -1048,18 +1418,19 @@ export class ResearchBridge {
   }
 
   private async importNativeSelection(
-    picked: NativePickedResearchSources, kind: unknown, directVolume = false, preview?: VolumePreviewOpening | null,
+    picked: NativePickedResearchSources, kind: unknown, direct?: ViewerImport, preview?: VolumePreviewOpening | null,
   ): Promise<unknown> {
-    const result = await this.importSelectedPaths(picked, kind, directVolume, preview);
+    const result = await this.importSelectedPaths(picked, kind, direct, preview);
     // Preference I/O cannot turn a completed import into a failure.
     await rememberDialogDirectory("imageOpen", picked.dialogDirectory).catch(() => undefined);
     return result;
   }
 
-  private async importSelectedPaths(picked: PickedResearchSources, kind: unknown, directVolume = false, preview?: VolumePreviewOpening | null): Promise<unknown> {
+  private async importSelectedPaths(picked: PickedResearchSources, kind: unknown, direct?: ViewerImport, preview?: VolumePreviewOpening | null): Promise<unknown> {
     const { paths, relativePaths } = picked;
-    if (directVolume && (!this.switching || paths.length !== 1 || picked.importRoot || (kind !== "files" && kind !== "ome_zarr")))
-      throw new Error("A direct 3D import requires one source from the native picker.");
+    if (direct && (!this.switching || paths.length !== 1 || picked.importRoot ||
+        (kind !== "ome_zarr" && !((direct === "volume" || direct === "acquisition") && kind === "files"))))
+      throw new Error("Choose one image from the native picker.");
     let project = this.project;
     if (!project) {
       const title = path.basename(paths[0]).replace(/\.[^.]+$/u, "") || "Untitled study";
@@ -1079,16 +1450,17 @@ export class ResearchBridge {
     }
     const params = {
       project, paths, relative_paths: relativePaths,
+      ...(picked.acquisition ? { acquisition: picked.acquisition } : {}),
       ...(picked.importRoot ? { import_root: picked.importRoot } : {}),
       kind: kind === "dicom" ? "dicom" : kind === "ome_zarr" ? "ome_zarr" : "files",
     };
-    if (!directVolume) return this.control.request("research_import", params, 0);
+    if (!direct) return this.control.request("research_import", params, 0);
 
     // Only the locked, single-source native picker may send a durable import
     // to the viewer. Keeping it on this worker retains the verified reader.
     const epoch = this.viewDocumentEpoch;
     this.viewerQueue.cancelPending();
-    if (kind === "ome_zarr") {
+    if (direct === "volume" && kind === "ome_zarr") {
       const prioritize = this.prioritizedVolumePreviewPath === paths[0];
       if (prioritize) this.prioritizedVolumePreviewPath = null;
       // This in-memory hint only schedules a fresh provisional read. Durable
@@ -1099,20 +1471,23 @@ export class ResearchBridge {
     const receipt = await this.viewer.request<ResearchImageImportReceipt>(
       "research_import", { ...params, include_import_receipt: true }, 0);
     if (this.project !== project || this.viewDocumentEpoch !== epoch)
-      throw new Error("The study changed while opening the 3D image.");
+      throw new Error("The study changed while opening the image.");
     const bindings = receipt?.imported_sources;
     const binding = Array.isArray(bindings) && bindings.length === 1 ? bindings[0] : null;
     const matches = receipt?.snapshot?.sources?.filter(source => source.id === binding?.id);
     if (!binding || !/^[a-f0-9]{32}$/u.test(binding.id) || !/^[a-f0-9]{64}$/u.test(binding.sha256) ||
         matches?.length !== 1 || matches[0].sha256 !== binding.sha256 || matches[0].locator_state === "relink-required")
-      throw new Error("The 3D import did not return an exact source binding.");
+      throw new Error("The import did not return an exact source binding.");
     const [source] = matches;
     const bytes = source.size_bytes ?? 0;
     if (kind === "ome_zarr" && source.source_kind === "ome_zarr" && preview?.published &&
         Number.isSafeInteger(bytes) && bytes >= VOLUME_PREVIEW_PRIORITY_MIN_BYTES)
       this.prioritizedVolumePreviewPath = paths[0];
-    this.directVolumeSource = { project, epoch, id: binding.id, sha256: binding.sha256 };
-    return receipt;
+    if (picked.acquisition && (source.source_kind !== "native" ||
+        source.metadata?.selected_series !== picked.acquisition.series))
+      throw new Error("The import did not return the selected acquisition series.");
+    this.viewerSource = { project, epoch, id: binding.id, sha256: binding.sha256 };
+    return direct === "store" ? receipt.snapshot : receipt;
   }
 
   private async checkedDroppedPaths(value: unknown): Promise<DroppedResearchSelection> {
@@ -1161,6 +1536,10 @@ export class ResearchBridge {
       } };
     }
     if (lower.endsWith(".loci-project")) return { route: "legacy", path: selected };
+    if (lower.endsWith(".lif") || lower.endsWith(".czi"))
+      return { route: "acquisition", picked: {
+        paths: [selected], relativePaths: [path.basename(selected)], dialogDirectory: path.dirname(selected),
+      } };
     if (!isFolderImage(selected))
       throw new Error("Drop a supported image, image folder, Loci study, or legacy Loci project.");
     return { route: "files", picked: {
@@ -1400,16 +1779,13 @@ export class ResearchBridge {
       throw new Error("Invalid research operation.");
     }
     if (this.switching) {
-      // Some publications reserve the study but keep its image in view. Let
-      // only that image finish painting and saving its revision-checked display.
-      const exportViewSave = operation === "save_source_view" &&
-        this.dataExportActive?.stage === "export" && this.dataExportActive.project === project;
-      const image = this.pinnedViewerImage;
+      const pin = this.publicationView;
       const binding = request as Record<string, unknown>;
-      const pinnedView = image?.project === project && image.epoch === this.viewDocumentEpoch &&
-        image.id === binding.source_id && BOUND_VIEW_OPERATIONS.has(operation) &&
-        (operation !== "save_source_view" || image.sha256 === binding.source_sha256);
-      if (!exportViewSave && !pinnedView) throw new Error("Wait for the study to finish opening.");
+      const permitted = pin?.project === project && pin.epoch === this.viewDocumentEpoch &&
+        (pin.image === null ? operation === "save_source_view" :
+          pin.image.id === binding.source_id && BOUND_VIEW_OPERATIONS.has(operation) &&
+          (operation !== "save_source_view" || pin.image.sha256 === binding.source_sha256));
+      if (!permitted) throw new Error("Wait for the study to finish opening.");
     }
     let viewerLane = "default";
     let taskKey: string | undefined;
@@ -1449,8 +1825,6 @@ export class ResearchBridge {
       if (typeof runId !== "string" || !/^[a-f0-9]{32}$/u.test(runId) || Object.keys(request).join(",") !== "run_id") throw new Error("Choose one exact composed workflow run.");
       this.running = { id: "graph-advance", project, graphRunId: runId };
       try {
-        await this.engineSnapshot(project);
-        if (!current()) throw new Error("The composed workflow study changed before scheduling.");
         const output = checkedGraphStatus(await this.control.request("research_execute", { project, operation, request }));
         if (!current()) throw new Error("The composed workflow study changed before execution.");
         if (output.run.id !== runId || output.run.data.owner !== null) throw new Error("Agent-owned runs must remain with their authorized agent session.");
@@ -1488,14 +1862,89 @@ export class ResearchBridge {
           operation, request as Record<string, unknown>);
       } finally { this.switching = false; }
     }
+    if (operation === "cell_painting_profile" || operation === "nimbus_score" || operation === "trackastra_compare") {
+      const body = request as Record<string, unknown>;
+      const marker = operation === "nimbus_score";
+      const painting = operation === "cell_painting_profile";
+      const order = body.channel_indices;
+      const keys = painting ? "channel_indices,result_id,revision_hash" :
+        marker ? "channel,result_id,revision_hash,single_field_dataset" : "limit,offset,result_id,revision_hash";
+      if (Object.keys(body).sort().join(",") !== keys ||
+          typeof body.result_id !== "string" || !/^[a-f0-9]{32}$/u.test(body.result_id) ||
+          typeof body.revision_hash !== "string" || !/^[a-f0-9]{64}$/u.test(body.revision_hash) ||
+          (painting ? !Array.isArray(order) || order.length !== 5 || ![0,1,2,3,4].every(i => order.includes(i)) :
+            marker ? !Number.isSafeInteger(body.channel) || Number(body.channel) < 0 || body.single_field_dataset !== true :
+            !Number.isSafeInteger(body.offset) || Number(body.offset) < 0 || body.limit !== 25)) {
+        if (painting) throw new Error("Choose a nuclear mask and five distinct Cell Painting channels.");
+        throw new Error(marker ? "Choose a saved mask and marker channel for this field." : "Select saved tracks and a valid page.");
+      }
+      if (this.running || this.checkpointSetup) throw new Error("Wait for the current job or model setup.");
+      const epoch = this.viewDocumentEpoch;
+      const output = await this.compute.request("research_execute", { project, operation, request }, 0);
+      if (this.project !== project || this.viewDocumentEpoch !== epoch) throw new Error(painting ? "The Cell Painting study changed." : marker ? "The marker study changed." : "The tracking study changed.");
+      return output;
+    }
     if (operation.startsWith("remote_") || [
       "training_remote", "training_view", "training_field", "training_freeze", "training_original",
       "training_predict", "training_adopt", "training_review", "training_detail", "training_release",
     ].includes(operation)) {
       const epoch = this.viewDocumentEpoch;
-      const output = await this.compute.request("research_execute", { project, operation, request }, 0);
-      if (this.project !== project || this.viewDocumentEpoch !== epoch)
+      const body = request as Record<string, unknown>;
+      const active = this.trainingDisplay;
+      if (operation === "training_detail" || operation === "training_release") {
+        const release = operation === "training_release";
+        const token = body.token;
+        if (release && (Object.keys(body).length !== 1 || typeof token !== "string" || !TRAINING_DISPLAY_TOKEN.test(token))) {
+          throw new Error("Cell inspection requires a valid token.");
+        }
+        const current = active && active.project === project && active.epoch === epoch &&
+          this.compute.activeGeneration() === active.generation && Date.now() < active.expiresAt;
+        if (!current) this.clearTrainingDisplay();
+        if (!current || active.token !== token) {
+          if (release) return { released: false };
+          throw new Error(TRAINING_DISPLAY_EXPIRED_MESSAGE);
+        }
+        if (release) {
+          this.clearTrainingDisplay();
+          // Dropping the hold can retire an idle worker, releasing its image.
+          if (this.compute.activeGeneration() !== active.generation) return { released: true };
+        }
+      }
+
+      const preparesDetail = TRAINING_DETAIL_PRODUCERS.has(operation) && body.include_detail === true;
+      const detailSeq = preparesDetail ? ++this.trainingDisplayRequestSeq : null;
+      if (preparesDetail) this.clearTrainingDisplay();
+      let output: unknown;
+      try {
+        output = await this.compute.request("research_execute", { project, operation, request }, 0);
+      } catch (error) {
+        if (operation === "training_detail" && active && this.trainingDisplay === active &&
+            (this.compute.activeGeneration() !== active.generation || (error instanceof Error && /expired/iu.test(error.message)))) {
+          this.clearTrainingDisplay();
+        }
+        throw error;
+      }
+      if (this.project !== project || this.viewDocumentEpoch !== epoch) {
+        // A later preview in the new study owns its own hold.
+        if (preparesDetail && !this.trainingDisplay) this.compute.retireIfIdle();
         throw new Error("The compute request belongs to a study that is no longer open. Its progress is saved in that study.");
+      }
+      if (preparesDetail && detailSeq === this.trainingDisplayRequestSeq) {
+        const detail =
+          output && typeof output === "object" && !Array.isArray(output)
+            ? (output as Record<string, unknown>).detail
+            : null;
+        const token =
+          detail && typeof detail === "object" && !Array.isArray(detail)
+            ? (detail as Record<string, unknown>).token
+            : null;
+        const generation = this.compute.activeGeneration();
+        if (typeof token === "string" && TRAINING_DISPLAY_TOKEN.test(token) && generation !== null) {
+          const expiresAt = Date.now() + TRAINING_DISPLAY_LIFETIME_MS;
+          this.trainingDisplay = { token, project, epoch, generation, expiresAt };
+          this.compute.holdIdleUntil(expiresAt, generation);
+        }
+      }
       return output;
     }
     if (operation === "sample_sheet_source_design") {
@@ -1564,6 +2013,61 @@ export class ResearchBridge {
     if (operation === "viewer_defaults" || operation === "source_annotations") {
       return this.directSourceRead(project, operation, request);
     }
+    if (operation === "radial_profile_export" || operation === "particle_motion_export") {
+      const motion = operation === "particle_motion_export";
+      const input = request as Record<string, unknown>;
+      const settings = (motion ? input.particle_motion : input.radial_profile) as Record<string, unknown>;
+      const id = (v: unknown) => typeof v === "string" && /^[a-f0-9]{32}$/u.test(v);
+      const digest = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v);
+      const integer = (v: unknown, min: number, max: number): v is number =>
+        typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+      const keys = motion ? "motion_sha256,particle_motion,result_id,revision_hash" : "profile_sha256,radial_profile,result_id,revision_hash";
+      if (Object.keys(input).sort().join() !== keys || !id(input.result_id) || !digest(input.revision_hash) ||
+          !digest(motion ? input.motion_sha256 : input.profile_sha256) ||
+          !settings || typeof settings !== "object" || Array.isArray(settings) ||
+          !id(settings.start_frame_id) || !integer(settings.start_label, 1, 0xffffffff) ||
+          typeof settings.unit !== "string" || !["nm", "um", "mm", "m", "pixel"].includes(settings.unit))
+        throw new Error(motion ? "Measure particle motion before exporting." : "Measure an exact radial profile before exporting.");
+      if (motion && (Object.keys(settings).sort().join() !== "lag_by,start_frame_id,start_label,unit" ||
+          (settings.lag_by !== "seconds" && settings.lag_by !== "schedule")))
+        throw new Error("Measure particle motion before exporting.");
+      const rings = settings.rings;
+      if (!motion && (Object.keys(settings).sort().join() !== "channel,rings,start_frame_id,start_label,unit,width" ||
+          !integer(settings.channel, 0, 255) || !integer(rings, 2, 32) ||
+          typeof settings.width !== "number" || !Number.isFinite(settings.width) ||
+          settings.width < 1e-12 || settings.width > 1e9))
+        throw new Error("Measure an exact radial profile before exporting.");
+      if (this.running) throw new Error("Finish the active study operation first.");
+      const epoch = this.viewDocumentEpoch;
+      const changed = () => this.project !== project || this.viewDocumentEpoch !== epoch;
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog(motion ? {
+          title: "Export particle motion", defaultPath: "Particle motion.zip",
+          filters: [{ name: "Displacements, MSD and tracking review", extensions: ["zip"] }],
+        } : {
+          title: "Export radial intensity profile", defaultPath: "Radial profile.zip",
+          filters: [{ name: "Radial table, settings and tracking review", extensions: ["zip"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (changed()) throw new Error("The study changed before track export.");
+        if (motion) {
+          const receipt = await this.control.request<{ motion_sha256: string; sha256: string; frames: number; lags: number }>(
+            "research_particle_motion_export", { project, request: input, destination: picked.filePath }, 0);
+          if (changed() || receipt?.motion_sha256 !== input.motion_sha256 || !digest(receipt.sha256) ||
+              !integer(receipt.frames, 2, 1000) || !integer(receipt.lags, 1, settings.lag_by === "schedule"
+                ? receipt.frames - 1 : Math.min(4096, receipt.frames * (receipt.frames - 1) / 2)))
+            throw new Error("The export receipt does not match this motion measurement.");
+          return { motion_sha256: receipt.motion_sha256, sha256: receipt.sha256, frames: receipt.frames, lags: receipt.lags };
+        }
+        const receipt = await this.control.request<{ profile_sha256: string; sha256: string; rows: number }>(
+          "research_radial_profile_export", { project, request: input, destination: picked.filePath }, 0);
+        if (changed() || receipt?.profile_sha256 !== input.profile_sha256 || !digest(receipt.sha256) ||
+            !integer(rings, 2, 32) || !integer(receipt.rows, 2 * rings, 1000 * rings) || receipt.rows % rings !== 0)
+          throw new Error("The export receipt does not match this radial profile.");
+        return { profile_sha256: receipt.profile_sha256, sha256: receipt.sha256, rows: receipt.rows };
+      } finally { this.switching = false; }
+    }
     if (operation === "volume_contacts_export") {
       const input = request as Record<string, unknown>;
       const fields = ["label_sha256", "result_id", "revision_hash", "source_id", "source_sha256", "t"];
@@ -1592,6 +2096,69 @@ export class ResearchBridge {
             !Number.isSafeInteger(receipt.rows) || receipt.rows < 1 || receipt.rows > 12288)
           throw new Error("The export receipt does not match this volume.");
         return { cancelled: false, filename: path.basename(picked.filePath) };
+      } finally { this.switching = false; }
+    }
+    if (operation === "stack_spots_compare" || operation === "stack_spots_export" ||
+        operation === "stack_spots_count" || operation === "stack_spots_counts_export" ||
+        operation === "stack_spots_outline") {
+      const input = request as Record<string, unknown>;
+      const counting = operation === "stack_spots_count" || operation === "stack_spots_counts_export";
+      const exporting = operation === "stack_spots_export" || operation === "stack_spots_counts_export";
+      const digest = (v: unknown) => typeof v === "string" && /^[a-f0-9]{64}$/u.test(v);
+      const valid = (v: unknown): v is { result_id: string; revision_hash: string } => {
+        const binding = v as Record<string, unknown>;
+        return !!v && typeof v === "object" && Object.keys(v).sort().join() === "result_id,revision_hash" &&
+          typeof binding.result_id === "string" && /^[a-f0-9]{32}$/u.test(binding.result_id) && digest(binding.revision_hash);
+      };
+      const keys = Object.keys(input).sort().join();
+      if (operation === "stack_spots_outline") {
+        if (keys !== "label_sha256,labels,object_id,z_index" || !valid(input.labels) || !digest(input.label_sha256) ||
+            !Number.isSafeInteger(input.object_id) || Number(input.object_id) < 1 || Number(input.object_id) > 0xffffffff ||
+            (input.z_index !== null && (!Number.isSafeInteger(input.z_index) || Number(input.z_index) < 0)))
+          throw new Error("Choose a counted object and a native plane.");
+      } else if (counting) {
+        if (keys !== (exporting ? "counts_sha256,labels,mode,spots" : "labels,mode,spots") ||
+            !valid(input.spots) || !valid(input.labels) || input.spots.result_id === input.labels.result_id ||
+            (input.mode !== "volume" && input.mode !== "footprint") || (exporting && !digest(input.counts_sha256)))
+          throw new Error("Choose a saved detection and a matching object grid.");
+      } else if (keys !== (exporting ? "a,b,comparison_sha256,radius,unit" : "a,b,radius,unit") ||
+          !valid(input.a) || !valid(input.b) || input.a.result_id === input.b.result_id ||
+          typeof input.radius !== "number" || !Number.isFinite(input.radius) || input.radius < 0 || input.radius > 1e9 ||
+          typeof input.unit !== "string" || !["pixel", "nm", "um", "mm", "m"].includes(input.unit) ||
+          (exporting && !digest(input.comparison_sha256)))
+        throw new Error("Choose two saved spot detections and a radius in the source units.");
+      const epoch = this.viewDocumentEpoch;
+      const changed = () => this.project !== project || this.viewDocumentEpoch !== epoch;
+      if (!exporting) {
+        const view = await this.control.request("research_execute", { project, operation, request });
+        if (changed()) throw new Error("The study changed while comparing spots.");
+        return view;
+      }
+      if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+      this.switching = true;
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: counting ? "Export reviewed spot counts" : "Export reviewed spot comparison",
+          defaultPath: counting ? "Spot counts.zip" : "Spot comparison.zip",
+          filters: [{ name: "Spot table, settings and review history", extensions: ["zip"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (changed()) throw new Error("The study changed before spot export.");
+        if (counting) {
+          const result = await this.control.request<{ counts_sha256: string; sha256: string; objects: number; peaks: number }>(
+            "research_stack_spots_counts_export", { project, request: input, destination: picked.filePath }, 0);
+          if (changed() || result?.counts_sha256 !== input.counts_sha256 || !digest(result.sha256) ||
+              !Number.isSafeInteger(result.objects) || result.objects < 0 || result.objects > 100000 ||
+              !Number.isSafeInteger(result.peaks) || result.peaks < 0 || result.peaks > 4096)
+            throw new Error("The export receipt does not match these spot counts.");
+          return { counts_sha256: result.counts_sha256, sha256: result.sha256, objects: result.objects, peaks: result.peaks };
+        }
+        const result = await this.control.request<{ comparison_sha256: string; sha256: string; rows: number }>(
+          "research_stack_spots_export", { project, request: input, destination: picked.filePath }, 0);
+        if (changed() || result?.comparison_sha256 !== input.comparison_sha256 || !digest(result.sha256) ||
+            !Number.isSafeInteger(result.rows) || result.rows < 0 || result.rows > 8192)
+          throw new Error("The export receipt does not match this spot comparison.");
+        return { comparison_sha256: result.comparison_sha256, sha256: result.sha256, rows: result.rows };
       } finally { this.switching = false; }
     }
     if (operation === "volume_region_export") {
@@ -1690,6 +2257,7 @@ export class ResearchBridge {
       "instanseg_segment",
       "microsam_preview",
       "microsam_segment",
+      "specialist_predict",
       nativeZooModels.livecell.preview, nativeZooModels.livecell.run,
       nativeZooModels.embryo.preview, nativeZooModels.embryo.run,
       "care_planaria_preview",
@@ -1697,6 +2265,7 @@ export class ResearchBridge {
       "cellpose_preview",
       "cellpose_adopt",
       "correct_result",
+      "remeasure_labels",
       "labels_import",
       "roi_add",
       "roi_import",
@@ -1705,6 +2274,7 @@ export class ResearchBridge {
       "registration_preview",
       "registration_run",
       "resample_grid",
+      SPOTIFLOW_3D_RUN,
       "puncta_preview",
       "puncta_run",
       "field_assay_preview",
@@ -1720,12 +2290,19 @@ export class ResearchBridge {
       "associate_results",
       "colocalisation_run",
     ]);
+    if (operation === SPOTIFLOW_3D_RUN) {
+      if (!taskKey) throw new Error("Start an explicit Spotiflow 3D detection.");
+      assertSpotiflow3DRequest(request);
+    }
+    if (operation === "specialist_predict") assertSpecialistRequest(request);
     if (operation === nativeZooModels.livecell.preview || operation === nativeZooModels.livecell.run) assertNativeZooRequest("livecell", request);
     if (operation === nativeZooModels.embryo.preview || operation === nativeZooModels.embryo.run) assertNativeZooRequest("embryo", request);
     if (operation === "plantseg_segment" || operation === "plantseg_preview") assertPlantSegRequest(request);
     if (operation === "tapenade_segment" || operation === "tapenade_preview") assertTapenadeRequest(request as Record<string, unknown>);
     if (operation === "instanseg_segment" || operation === "instanseg_preview") assertInstanSegRequest(request);
-    if (operation === "microsam_segment" || operation === "microsam_preview") assertMicrosamRequest(request);
+    if (operation === "microsam_segment" || operation === "microsam_preview") {
+      assertMicrosamRequest(request, operation === "microsam_segment");
+    }
     if (operation === "care_planaria_restore" || operation === "care_planaria_preview") assertCarePlanariaRequest(request);
     const detector = operation === "spotiflow_preview" ? spotiflowTarget(request) : null;
     const positionsRequest = operation === ORGANOID_POSITIONS_OPERATION ? checkedOrganoidPositionsRequest(request) : null;
@@ -2105,8 +2682,8 @@ export class ResearchBridge {
     this.switching = true;
     try {
       const picked = await dialog.showOpenDialog({
-        title: "Choose a parent folder for the review package",
-        buttonLabel: "Export review package",
+        title: "Choose a folder for counts and outlines",
+        buttonLabel: "Export counts & outlines",
         properties: ["openDirectory", "createDirectory"],
       });
       if (picked.canceled || !picked.filePaths[0]) return null;
@@ -2169,7 +2746,7 @@ export class ResearchBridge {
     const project = this.requireProject(), epoch = this.viewDocumentEpoch;
     const active = this.beginDataExport(key, project, "export");
     this.running = { id: "scientific-data-export", project };
-    this.switching = true;
+    this.reserveReport(project);
     try {
       const picked = await dialog.showSaveDialog({ title: "Export scientific data package", defaultPath: "Loci-data", buttonLabel: "Export data" });
       if (active.cancelled) throw new Error("Scientific data export cancelled.");
@@ -2285,7 +2862,8 @@ export class ResearchBridge {
     if (this.running || this.switching) throw new Error("Finish or cancel the active study operation first.");
     const project = this.requireProject(), epoch = this.viewDocumentEpoch;
     const active = this.beginDataExport(key, project, "export");
-    this.running = { id: `${schema}-report-export`, project }; this.switching = true;
+    this.running = { id: `${schema}-report-export`, project };
+    this.reserveReport(project);
     try {
       const picked = await dialog.showSaveDialog({ title: inputKind ? "Export cell table" : kind === "intensity" ? "Export intensity comparison" : kind === "spatial_density" ? "Export spatial donor density" : "Export wound closure report", defaultPath: inputKind ? "Loci-cell-table" : `Loci-${schema}`, buttonLabel: inputKind ? "Export cell table" : "Export report" });
       if (active.cancelled) throw new Error(`${label} report export cancelled.`);
@@ -2343,10 +2921,15 @@ export class ResearchBridge {
       return await exportStatisticsFigureBundle({
         request: value,
         applicationVersion: app.getVersion(),
-        verifyPopulation: (request) => this.control.request("research_execute", {
-          project, operation: "population_query",
-          request: { ...request.query, result_id: request.result_id, revision_hash: request.revision_hash },
-        }, 0),
+        verifyPopulation: (request) => {
+          // The user can open the picker before the last pan or locate has
+          // autosaved. Keep the validated image bound across both queries.
+          this.publicationView ??= { project, epoch: this.viewDocumentEpoch, image: { id: request.source_id, sha256: request.source_sha256 } };
+          return this.control.request("research_execute", {
+            project, operation: "population_query",
+            request: { ...request.query, result_id: request.result_id, revision_hash: request.revision_hash },
+          }, 0);
+        },
         pickDestination: async () => {
           const picked = await dialog.showSaveDialog({
             title: "Export statistics figure", defaultPath: "Statistics figure.loci-figure",
@@ -2371,6 +2954,7 @@ export class ResearchBridge {
           typeof record.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.source_sha256))
         throw new Error("Volume figure export needs an exact source binding.");
       const expected = { source_id: record.source_id, source_sha256: record.source_sha256 };
+      this.publicationView = { project, epoch: this.viewDocumentEpoch, image: { id: expected.source_id, sha256: expected.source_sha256 } };
       this.switching = true;
       try {
         const registeredSource = await this.control.request("research_execute", {
@@ -2731,7 +3315,7 @@ export class ResearchBridge {
           return checkedLineageReview(value, binding);
         }
         reviewTip(expected);
-        this.pinnedViewerImage = { project, epoch, id: binding.source_id, sha256: binding.source_sha256 };
+        this.publicationView = { project, epoch, image: { id: binding.source_id, sha256: binding.source_sha256 } };
         this.switching = true;
         try {
           await check();
@@ -2753,7 +3337,6 @@ export class ResearchBridge {
           await check();
           return checkedLineageReceipt(receipt, expected);
         } finally {
-          this.pinnedViewerImage = null;
           this.switching = false;
         }
       });
@@ -2784,13 +3367,7 @@ export class ResearchBridge {
     };
     handle("cytassist-list", async (...args) => {
       if (args.length) throw new Error("Invalid CytAssist section list request.");
-      const project = this.requireProject();
-      const epoch = this.viewDocumentEpoch;
-      const result = await this.control.request("research_cytassist_list", { project }, 0);
-      if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
-        throw new Error("The active study changed while reading CytAssist sections.");
-      }
-      return checkedCytAssistSections(result);
+      return this.listCytAssistSections();
     });
     handle("cytassist-get-view", async (...args) => {
       if (args.length) throw new Error("The spatial view is read from the current study.");
@@ -2835,7 +3412,7 @@ export class ResearchBridge {
           throw new Error(`The active study changed ${stage}.`);
         }
       };
-      this.pinnedViewerImage = { project, epoch, id: validated.source_id, sha256: validated.source_sha256 };
+      this.publicationView = { project, epoch, image: { id: validated.source_id, sha256: validated.source_sha256 } };
       this.cytassistImport = operation;
       this.switching = true;
       try {
@@ -2894,7 +3471,6 @@ export class ResearchBridge {
         if (error instanceof Error && error.message === CYTASSIST_CANCELED) return null;
         throw error;
       } finally {
-        this.pinnedViewerImage = null;
         this.cytassistImport = null;
         this.switching = false;
       }
@@ -2947,10 +3523,22 @@ export class ResearchBridge {
     });
     handle("cytassist-gene", async (value, scope, ...extra) => {
       if (extra.length) throw new Error("Invalid CytAssist gene request.");
-      const validated = checkedCytAssistGeneRequest(value);
-      const result = await this.readCytAssist("gene", validated, scope === undefined ? undefined : checkedReadScope(scope));
-      checkCytAssistQueryIdentity(result, validated);
-      return checkedCytAssistGenePage(result, validated.feature_id, validated.limit);
+      return this.cytAssistGene(value, scope === undefined ? undefined : checkedReadScope(scope));
+    });
+    handle("cytassist-find-regions", async (value, id, ...extra) => {
+      if (extra.length || typeof id !== "string" || !/^[0-9a-f-]{36}$/u.test(id)) {
+        throw new Error("Invalid CytAssist region search.");
+      }
+      const request = checkedMeasuredRegionRequest(value);
+      const response = await this.readCytAssist("measured_regions", request, { lane: "measured_regions", id });
+      return checkedMeasuredRegionSearch(response, request);
+    });
+    handle("cytassist-cancel-region-search", async (id, ...extra) => {
+      if (extra.length || typeof id !== "string" || !/^[0-9a-f-]{36}$/u.test(id)) {
+        throw new Error("Invalid CytAssist region search cancellation.");
+      }
+      const read = this.cytassistReads.get("measured_regions");
+      if (read?.id === id) read.operation.cancel();
     });
     handle("cytassist-lookup", async (value, ...extra) => {
       if (extra.length) throw new Error("Invalid CytAssist spot lookup request.");
@@ -2980,11 +3568,7 @@ export class ResearchBridge {
       const epoch = this.viewDocumentEpoch;
       const result = await this.control.request("research_cytassist_region", {
         project,
-        id: validated.id,
-        feature_id: validated.feature_id,
-        annotation_id: validated.annotation_id,
-        annotation_revision: validated.annotation_revision,
-        region_sha256: validated.region_sha256,
+        ...validated,
       }, 0);
       if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing) {
         throw new Error("The active study changed while evaluating the CytAssist region.");
@@ -3006,6 +3590,7 @@ export class ResearchBridge {
           throw new Error(`The active study changed ${stage}.`);
         }
       };
+      this.publicationView = { project, epoch, image: { id: validated.source_id, sha256: validated.source_sha256 } };
       this.switching = true;
       try {
         await assertCytAssistPngSource(project, epoch, validated.source_id, validated.source_sha256);
@@ -3025,13 +3610,7 @@ export class ResearchBridge {
           "research_cytassist_region_export",
           {
             project,
-            id: validated.id,
-            source_id: validated.source_id,
-            source_sha256: validated.source_sha256,
-            feature_id: validated.feature_id,
-            annotation_id: validated.annotation_id,
-            annotation_revision: validated.annotation_revision,
-            region_sha256: validated.region_sha256,
+            ...validated,
             destination: picked.filePath,
           },
           0,
@@ -3263,9 +3842,9 @@ export class ResearchBridge {
         const pendingPositions = this.organoidPositionsPreview?.preview;
         if (pendingPositions && !snapshot.sources.some(item => item.id === pendingPositions.source_id && item.sha256 === pendingPositions.source_sha256))
           this.organoidPositionsPreview = null;
-        const source = this.directVolumeSource;
+        const source = this.viewerSource;
         if (source && !snapshot.sources.some(item => item.id === source.id && item.sha256 === source.sha256))
-          this.directVolumeSource = null;
+          this.viewerSource = null;
         return snapshot;
       } finally { this.switching = false; }
     });
@@ -3323,7 +3902,10 @@ export class ResearchBridge {
       if (legacyKind !== "files") throw new Error("Dropped items choose their route from exact local type.");
       this.switching = true;
       try {
+        const epoch = this.viewDocumentEpoch;
         const selected = await this.checkedDroppedPaths(paths);
+        if (this.closing || this.viewDocumentEpoch !== epoch) throw new Error("Drop the file again.");
+        if (selected.route === "acquisition") return await this.browseAcquisition(selected.picked, epoch);
         if (selected.route === "study") {
           const snapshot = await this.engineSnapshot(selected.path);
           await this.remember(selected.path);
@@ -3364,7 +3946,7 @@ export class ResearchBridge {
         const remembered = await this.sessions.rememberSaved(this.sessionId, candidate).catch((error: unknown) => {
           throw new Error("The study copy was saved. The original is still open because Recent work could not be updated. Use Open study to select the saved copy after restoring access.", { cause: error });
         });
-        this.replaceViewDocument(candidate, remembered.sessionId);
+        this.replaceViewDocument(candidate, remembered.sessionId, "copy");
         return result;
       } finally {
         this.switching = false;
@@ -3390,13 +3972,14 @@ export class ResearchBridge {
       }
     });
     handle("recovery-list", () => this.sessions.listRecovery());
-    handle("recovery-keep", async (sessionId) => {
+    handle("recovery-keep", async (sessionId, copy) => {
       if (this.running || this.switching)
         throw new Error("Finish or cancel the active study operation first.");
-      if (typeof sessionId !== "string") throw new Error("Select a valid recovery session.");
+      if (typeof sessionId !== "string" || (copy !== undefined && copy !== "earlier"))
+        throw new Error("Select a valid recovery session.");
       this.switching = true;
       try {
-        const kept = await this.sessions.keep(sessionId, (folder) => this.engineSnapshot(folder));
+        const kept = await this.sessions.keep(sessionId, (folder) => this.engineSnapshot(folder), copy);
         this.replaceViewDocument(kept.projectPath, sessionId);
         return kept.result;
       } finally {
@@ -3429,28 +4012,135 @@ export class ResearchBridge {
       this.volumePreview?.publish(null);
       this.volumePreview?.stop();
       this.viewerQueue.cancelPending();
-      if (this.directVolumeImport || this.closing) {
+      if (this.viewerImport || this.closing) {
         this.viewerQueue.cancelScope("main");
       } else {
-        this.directVolumeSource = null;
+        this.viewerSource = null;
         this.viewer.forceDispose(new Error("View cancelled."));
         this.viewer = new EngineWorkerClient();
         this.viewerQueue = this.createViewerQueue();
       }
       return { cancelled: true };
     });
+    handle("close-acquisition", async (id) => {
+      if (this.acquisition?.grant.acquisition_id === id) this.acquisition = null;
+    });
+    handle("acquisition-preview", async (input) => {
+      const active = this.acquisition;
+      const field = checkedChoice(active?.grant, input, true);
+      if (!active || this.closing || active.epoch !== this.viewDocumentEpoch || this.switching)
+        throw new Error("Open the acquisition again.");
+      const request = input as AcquisitionRequest;
+      const { c, z, t, series, thumbnail, detail } = request;
+      const result = await this.control.request("research_acquisition_preview", {
+        source: active.picked.paths[0], identity: active.identity, series, c, z, t, thumbnail,
+        ...(detail && { detail }),
+      });
+      if (active !== this.acquisition || this.closing) throw new Error("The acquisition was closed.");
+      return checkedSamples(result, request, field);
+    });
+    handle("open-acquisition", async (input) => {
+      const active = this.acquisition;
+      const field = checkedChoice(active?.grant, input, false);
+      if (!active || this.closing || active.epoch !== this.viewDocumentEpoch || this.switching || this.running)
+        throw new Error("Finish the current operation and choose the acquisition again.");
+      this.switching = true;
+      try {
+        const listed = checkedCatalogue(await this.control.request("research_acquisition",
+          { source: active.picked.paths[0] }, 0));
+        if (this.closing || active !== this.acquisition || active.identity !== listed.identity)
+          throw new Error("The file changed. Open it again to refresh the series.");
+        const picked = { ...active.picked, acquisition: { series: field.index, identity: active.identity } };
+        const receipt = await this.importNativeSelection(picked, "files", "acquisition");
+        this.acquisition = null;
+        return receipt;
+      } finally { this.switching = false; }
+    });
+    handle("close-lif-preview", async (id) => {
+      if (id === this.lifPreview?.id) this.lifPreview = null;
+    });
+    handle("measure-lif-region", async (request) => {
+      const preview = this.lifPreview;
+      const region = request as LifRegionRequest;
+      if (!preview || preview.project !== this.project || !exactRecordKeys(request, "preview_id,roi")
+        || region.preview_id !== preview.id || !validLifRegion(region.roi, preview.width, preview.height))
+        throw new Error("Choose a valid region in the current Leica scan.");
+      if (this.running || this.switching || this.closing) throw new Error("Finish the active study operation first.");
+      this.switching = true;
+      try {
+        const result = await this.control.request<{ scan: unknown }>("research_lif_spectrum", {
+          source: preview.source, expected_sha256: preview.sha, roi: region.roi,
+        }, 0);
+        const scan = checkedLifScan(result.scan, { sha: preview.sha, roi: region.roi });
+        if (this.closing || preview !== this.lifPreview || scan.width !== preview.width || scan.height !== preview.height)
+          throw new Error("The Leica scan changed. Choose the file again.");
+        return scan;
+      } finally { this.switching = false; }
+    });
+    const lifMaps = async (input: unknown, save: boolean) => {
+      const preview = this.lifPreview;
+      const request = input as ExportLifRequest;
+      if (!preview || preview.project !== this.project || this.closing
+        || !exactRecordKeys(input, save ? "areas,preview_id,result_sha256" : "areas,preview_id")
+        || request.preview_id !== preview.id || !validAreas(request.areas, preview.width, preview.height)
+        || (save && (!preview.lastFit || preview.lastFit !== request.result_sha256)))
+        throw new Error("Choose regions in the current Leica scan and unmix again.");
+      if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+      const current = () => {
+        if (this.closing || preview !== this.lifPreview || preview.project !== this.project)
+          throw new Error("The Leica scan changed. Choose the file again.");
+      };
+      this.switching = true;
+      try {
+        const params = { source: preview.source, expected_sha256: preview.sha, areas: request.areas };
+        if (!save) {
+          const raw = await this.control.request<unknown>("research_lif_unmix", params, 0);
+          current();
+          const fit = checkedFit(raw, request.areas, preview);
+          if (!("unresolved" in fit)) preview.lastFit = fit.result_sha256;
+          return fit;
+        }
+        const picked = await dialog.showSaveDialog({
+          title: "Export spectral maps", defaultPath: "Loci-spectral-maps.zip",
+          filters: [{ name: "TIFF maps and spectra", extensions: ["zip"] }],
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        current();
+        const receipt = await this.control.request<{ result_sha256: string; archive_sha256: string }>(
+          "research_lif_unmix_export", { ...params, destination: picked.filePath, result_sha256: request.result_sha256 }, 0);
+        if (!exactRecordKeys(receipt, "archive_sha256,result_sha256") || receipt.result_sha256 !== preview.lastFit
+          || typeof receipt.archive_sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(receipt.archive_sha256))
+          throw new Error("Couldn’t verify the exported spectral maps.");
+        return { archive_sha256: receipt.archive_sha256 };
+      } finally { this.switching = false; }
+    };
+    handle("unmix-lif", request => lifMaps(request, false));
+    handle("export-lif-maps", request => lifMaps(request, true));
     handle("vendor-inspect", async () => {
       const project = this.requireProject();
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+      const epoch = this.viewDocumentEpoch;
+      const current = () => {
+        if (this.closing || this.project !== project || epoch !== this.viewDocumentEpoch)
+          throw new Error("The study changed. Choose the file again.");
+      };
       this.switching = true;
-      this.vendorGrants.clear();
       try {
+        this.lifPreview = null;
+        this.vendorGrants.clear();
         const source = await dialog.showOpenDialog({
-          title: "Inspect a vendor file for explicit conversion",
+          title: "Choose a vendor image",
           properties: ["openFile"],
           filters: [{ name: "Vendor microscopy", extensions: ["czi", "nd2", "lif"] }],
         });
         if (source.canceled || !source.filePaths[0]) return null;
+        current();
+        const file = source.filePaths[0];
+        if (path.extname(file).toLowerCase() === ".lif") {
+          const preview = await this.openLifPreview(file, epoch);
+          if (preview) return preview;
+        }
+        if (!project) throw new Error("Create or open a study before conversion.");
         const jar = await dialog.showOpenDialog({
           title: "Select the verified Bio-Formats 8.5.0 package JAR",
           properties: ["openFile"],
@@ -3469,6 +4159,7 @@ export class ResearchBridge {
             source: source.filePaths[0], jar: jar.filePaths[0], java: java.filePaths[0],
           }, 0,
         );
+        current();
         if (!/^[a-f0-9]{64}$/.test(inspection.source_sha256) || !/^[a-f0-9]{64}$/.test(inspection.runtime?.java_sha256))
           throw new Error("Vendor inspection returned an invalid fingerprint.");
         const grantId = randomUUID();
@@ -3510,8 +4201,18 @@ export class ResearchBridge {
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
       this.switching = true;
       try {
+        const fields = (await this.savedComparisons())?.items.length ?? 0;
+        if (fields) {
+          const choice = await dialog.showMessageBox({
+            type: "question", title: "Include saved molecular fields?",
+            message: `Include ${fields === 1 ? "one saved field" : fields + " saved fields"} in this portable study?`,
+            detail: "Anyone with the archive can read saved images, masks, detections, counts, coordinates, cell IDs and notes. Whole Xenium and Visium HD sections and assistant permissions stay on this computer.",
+            buttons: ["Cancel", "Include saved fields"], defaultId: 0, cancelId: 0, noLink: true,
+          });
+          if (choice.response !== 1) return null;
+        }
         const picked = await dialog.showSaveDialog({
-          title: includeCytAssist
+          title: fields ? "Export portable study with saved molecular fields" : includeCytAssist
             ? "Export study with all registered CytAssist originals"
             : "Export portable study with derived results",
           defaultPath: "Study.loci-study.zip",
@@ -3522,6 +4223,7 @@ export class ResearchBridge {
           project, destination: picked.filePath,
           ...(includeCytAssist ? { include_cytassist: true } : {}),
           ...(includeIndexed ? { include_indexed: true } : {}),
+          ...(fields ? { include_boundary_fields: true } : {}),
         }, 0);
       } finally { this.switching = false; }
     });
@@ -3567,7 +4269,7 @@ export class ResearchBridge {
         await this.control.request("research_relink", {
           project, source_id, candidate: kind === "dicom" ? picked.filePaths : picked.filePaths[0],
         }, 0);
-        if (this.directVolumeSource?.id === source_id) this.directVolumeSource = null;
+        if (this.viewerSource?.id === source_id) this.viewerSource = null;
         return this.engineSnapshot(project);
       } finally { this.switching = false; }
     });
@@ -3628,7 +4330,7 @@ export class ResearchBridge {
       if (typeof receipt_sha256 !== "string" || !/^[a-f0-9]{64}$/u.test(receipt_sha256))
         throw new Error("Choose an exact saved correction-effect receipt.");
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
-      this.switching = true;
+      this.reserveReport(project);
       try {
         const picked = await dialog.showSaveDialog({
           title: "Export reviewed experiment effect report",
@@ -3695,16 +4397,20 @@ export class ResearchBridge {
         if (this.project !== project || this.viewDocumentEpoch !== epoch || this.closing)
           throw new Error("The active study changed during comparison export.");
       };
-      this.switching = true;
+      this.reserveReport(project);
       try {
-        const picked = await dialog.showSaveDialog({
+        const picked = await dialog.showSaveDialog(binding.format === "svg" ? {
+          title: "Export paired figure",
+          defaultPath: "Loci-paired-comparison.svg",
+          filters: [{ name: "Editable paired figure", extensions: ["svg"] }],
+        } : {
           title: "Export paired comparison",
           defaultPath: "Loci-paired-comparison.json",
           filters: [{ name: "Loci paired comparison", extensions: ["json"] }],
         });
         if (picked.canceled || !picked.filePath) return null;
         ensureCurrent();
-        if (!path.isAbsolute(picked.filePath)) throw new Error("Choose an absolute JSON destination.");
+        if (!path.isAbsolute(picked.filePath)) throw new Error("Choose an absolute export destination.");
         const receipt = await this.control.request("research_observation_contrast_export", {
           project, request: binding, destination: picked.filePath,
         }, 0);
@@ -3718,7 +4424,7 @@ export class ResearchBridge {
       const request = checkedCellPopulationExportBinding(value);
       const project = this.requireProject(), epoch = this.viewDocumentEpoch;
       if (this.running || this.switching) throw new Error("Finish the active study operation first.");
-      this.switching = true;
+      this.reserveReport(project);
       try {
         const picked = await dialog.showSaveDialog({
           title: "Export cell population membership",
@@ -4165,6 +4871,68 @@ export class ResearchBridge {
         } finally { this.switching = false; }
       });
     }
+    const stackModel = (args: unknown[]) => {
+      if (args.length !== 1 || this.closing) throw new Error("Invalid stack model request.");
+      return requireSpotiflow3D(args[0]);
+    };
+    let stackDownload: { id: Spotiflow3DId; cancel: () => boolean } | null = null;
+    handle("spotiflow3d-status", async (...args) => {
+      const id = stackModel(args);
+      return checkedSpotiflow3DStatus(id, await this.control.request("research_spotiflow3d_status", { model_id: id }, 0));
+    });
+    handle("spotiflow3d-cancel-download", async (...args) => {
+      const id = stackModel(args);
+      return stackDownload?.id === id ? stackDownload.cancel() : false;
+    });
+    handle("spotiflow3d-install", async (...args) => {
+      const id = stackModel(args);
+      if (this.switching || this.running || this.checkpointSetup || stackDownload) {
+        throw new Error("Finish the active study operation first.");
+      }
+      const { url, sha256, sizeBytes, label } = SPOTIFLOW_3D[id];
+      const download = new CheckpointDownload(
+        "Spotiflow " + label, { id, url, sha256, sizeBytes, redirectOrigins: ["https://release-assets.githubusercontent.com"] },
+        () => fs.realpath(app.getPath("userData")),
+        async file => checkedSpotiflow3DStatus(id, await this.control.request("research_spotiflow3d_install", {
+          model_id: id, checkpoint_path: file,
+        }, 0)),
+      );
+      stackDownload = { id, cancel: () => download.cancel() };
+      try {
+        return await this.installProfileCheckpoint(download.install(), stackDownload.cancel);
+      } finally { stackDownload = null; }
+    });
+    const specialistArg = (args: unknown[]) => {
+      if (args.length !== 1 || this.closing) throw new Error("Invalid model request.");
+      return requireSpecialist(args[0]);
+    };
+    let specialistDownload: { id: SpecialistId; cancel: () => boolean } | null = null;
+    handle("specialist-status", async (...args) => {
+      const id = specialistArg(args);
+      return specialistStatus(id, await this.control.request("research_specialist_status", { model_id: id }, 0));
+    });
+    handle("specialist-cancel-download", async (...args) => {
+      const id = specialistArg(args);
+      return specialistDownload?.id === id ? specialistDownload.cancel() : false;
+    });
+    handle("specialist-setup", async (...args) => {
+      const id = specialistArg(args);
+      if (this.switching || this.running || this.checkpointSetup || specialistDownload) {
+        throw new Error("Finish the active study operation first.");
+      }
+      const m = specialist(id);
+      const downloads = new CheckpointDownload(
+        m.name, specialistDownloadArtifact(id),
+        () => fs.realpath(app.getPath("userData")),
+        async file => specialistStatus(id, await this.control.request("research_specialist_install", {
+          model_id: id, checkpoint_path: file,
+        }, 0)),
+      );
+      specialistDownload = { id, cancel: () => downloads.cancel() };
+      try {
+        return await this.installProfileCheckpoint(downloads.install(), specialistDownload.cancel);
+      } finally { specialistDownload = null; }
+    });
     const microsamModelArg = (args: unknown[], message: string): MicrosamId => {
       if (args.length === 0) return MICROSAM_ID;
       if (args.length === 1 && isMicrosamId(args[0])) return args[0];
@@ -4201,7 +4969,7 @@ export class ResearchBridge {
       this.switching = true;
       try {
         const choice = await dialog.showOpenDialog({
-          title: modelId === MICROSAM_ID ? "Choose µSAM checkpoint" : `Choose µSAM ${MICROSAM_VARIANTS[modelId].name} checkpoint`,
+          title: modelId === MICROSAM_ID ? "Choose µSAM checkpoint" : `Choose µSAM ${microsamIsEM(modelId) ? "EM " : ""}${MICROSAM_VARIANTS[modelId].name} checkpoint`,
           properties: ["openFile"],
           filters: [{ name: "µSAM checkpoint", extensions: ["pt"] }],
         });
@@ -4427,6 +5195,35 @@ export class ResearchBridge {
         this.switching = false;
       }
     });
+    handle("export-working-layers", async (result_id, revision_hash, ...extra) => {
+      const project = this.requireProject();
+      if (extra.length || typeof result_id !== "string" || !/^[a-f0-9]{32}$/u.test(result_id) ||
+          typeof revision_hash !== "string" || !/^[a-f0-9]{64}$/u.test(revision_hash))
+        throw new Error("Select an exact saved image result.");
+      if (this.running || this.switching) throw new Error("Finish the active study operation first.");
+      this.reserveReport(project);
+      try {
+        const picked = await dialog.showSaveDialog({
+          title: "Export OME-TIFF layers to a new folder",
+          defaultPath: "Loci image layers",
+          buttonLabel: "Export layers",
+        });
+        if (picked.canceled || !picked.filePath) return null;
+        if (this.requireProject() !== project) throw new Error("The active study changed.");
+        const receipt = await this.control.request<{
+          result_id: string; revision_hash: string; manifest_sha256: string; files: { name: string }[];
+        }>("research_export_working_layers", { project, result_id, revision_hash, destination: picked.filePath }, 0);
+        const layers = Array.isArray(receipt.files) && receipt.files.length <= 32
+          ? receipt.files.filter(f => typeof f?.name === "string" && /^[a-z][a-z0-9_]*\.ome\.tif$/u.test(f.name))
+          : [];
+        if (receipt.result_id !== result_id || receipt.revision_hash !== revision_hash ||
+            !/^[a-f0-9]{64}$/u.test(receipt.manifest_sha256) || layers.length < 2 ||
+            new Set(layers.map(f => f.name)).size !== layers.length ||
+            layers.filter(f => f.name === "raw.ome.tif" || f.name === "rgb.ome.tif").length !== 1)
+          throw new Error("The engine returned an invalid layer export receipt.");
+        return { layerCount: layers.length, manifestSha256: receipt.manifest_sha256 };
+      } finally { this.switching = false; }
+    });
     handle("export", async (result_id, revision_hash, workflow_run_id) => {
       const project = this.requireProject();
       if (workflow_run_id !== undefined &&
@@ -4529,6 +5326,8 @@ export class ResearchBridge {
 
   async dispose(): Promise<void> {
     this.closing = true;
+    this.trainingDisplayRequestSeq += 1;
+    this.trainingDisplay = null;
     const spotiflowShutdown = this.spotiflowInstaller.dispose();
     const plantsegShutdown = this.plantsegInstaller.dispose();
     const windowsCudaShutdown = this.windowsCudaInstaller.dispose();
@@ -4558,7 +5357,7 @@ export class ResearchBridge {
     if (this.virtualStainRun) await this.virtualStainRun.catch(() => undefined);
     // The import may have been posted behind a read. Drain it explicitly rather
     // than relying on the worker's protection for its head-of-queue write.
-    await this.directVolumeImport?.catch(() => undefined);
+    await this.viewerImport?.catch(() => undefined);
     if (this.nucleiInstall) {
       this.cancelNucleiModelInstall();
       await this.nucleiInstall.finished.catch(() => undefined);
@@ -4579,11 +5378,15 @@ export class ResearchBridge {
     }
     await Promise.all([spotiflowShutdown, stardistShutdown, plantsegShutdown, windowsCudaShutdown]);
     await this.annotationDrafts.drain();
-    await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose()]);
+    this.releaseSectionWorker();
+    await Promise.all([this.worker.dispose(), this.control.dispose(), this.viewer.dispose(), this.compute.dispose(),
+      ...Array.from(this.drainingSections, worker => worker.dispose())]);
   }
 
   forceDispose(): void {
     this.closing = true;
+    this.trainingDisplayRequestSeq += 1;
+    this.trainingDisplay = null;
     this.mindgrab.cancel();
     this.spotiflowInstaller.forceDispose();
     this.stardistInstaller.forceDispose();
@@ -4604,5 +5407,7 @@ export class ResearchBridge {
     this.control.forceDispose();
     this.viewer.forceDispose();
     this.compute.forceDispose();
+    this.sectionWorker?.forceDispose();
+    for (const worker of this.drainingSections) worker.forceDispose();
   }
 }

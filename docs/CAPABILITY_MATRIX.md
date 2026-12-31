@@ -1,47 +1,115 @@
 # Loci capability matrix
 
+Use this page to choose an image-opening route, find a research workflow and
+check which application was tested. Start with the
+[worked study](USING_LOCI.md#first-study-with-synthetic-shapes) for the complete
+sequence from opening an image to reopening a reviewed result.
+
 <!-- BEGIN generated capability inventory -->
 ## Which application can I get?
 
 | Version | Availability |
 | --- | --- |
 | [**v0.2.0-beta.3 · build 96**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.3) | Apple silicon, macOS 14 or later. Recommended Mac ZIP, ad-hoc signed and unnotarized. |
+| [**Microsoft Store · build 177**](https://apps.microsoft.com/detail/9N9HLLK187WN) | Windows x64. The Store manages signing and updates. |
 | [**Windows x64 beta 5 · build 116**](https://github.com/sidd-bme/loci-app/blob/main/docs/RELEASE_STATUS.md) | Unsigned per-user installer. Tested on Windows 11 x64 and in hosted Windows CI. |
 | [**Mac Preview · build 99**](https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.4) | Optional Apple silicon ZIP for macOS 14 or later. Ad-hoc signed and unnotarized. Use a copy of your study. |
 | **Linux, Intel Mac and Windows ARM** | No installer in this release. Linux supports the engine and [prepared remote workers](REMOTE_WORKFLOW.md). |
-| **Development · build 125** | This source tree. Check the evidence for the exact app, platform and workflow before relying on a development build. |
+| **Development · build 177** | This source tree. Check the evidence for the exact app, platform and workflow before relying on a development build. |
 
 ## Model workflows by version
 
 The recommended Mac beta runs **11 of 15 profiles** after setup.
-Windows build 116 and the Mac Preview each run 15 of 17 profiles after setup. Development source runs **15 of 17**.
+Windows build 116 and the Mac Preview each run 15 of 17 profiles after setup. Development source runs **77 of 79**.
 **External result** means the model runs elsewhere and Loci opens its output.
 Each profile has its own runtime, checkpoint, licence and [platform limits](MODEL_LIBRARY.md).
 
-| Model Zoo profile | Mac build 96 | Source build 125 | Where to start in source |
+| Model Zoo profile | Mac build 96 | Source build 177 | Where to start in source |
 | --- | --- | --- | --- |
+| AxonDeepSeg rat nerve | Absent | In Loci | Analyze → Image models |
 | BioImage.IO 2D Nuclei Boundary ONNX | In Loci | In Loci | Analyze → Use a model |
 | CARE for low-light 3D planaria | External result | In Loci | Analyze → 3D restoration |
 | Cellpose-SAM v2 | In Loci | In Loci | Analyze → Segment & measure → Cellpose-SAM v2 |
+| CochleaNet inner hair cells | Absent | In Loci | Analyze → Image models |
+| CochleaNet inner hair cells — lower resolution | Absent | In Loci | Analyze → Image models |
+| CochleaNet ribbon response | Absent | In Loci | Analyze → Image models |
+| CochleaNet spiral ganglion neurons | Absent | In Loci | Analyze → Image models |
+| CochleaNet spiral ganglion neurons — lower resolution | Absent | In Loci | Analyze → Image models |
+| CoCoMASLD collagen | Absent | In Loci | Analyze → Image models |
+| CoCoMASLD tissue | Absent | In Loci | Analyze → Image models |
+| DeepD3 16F (94 nm) | Absent | In Loci | Analyze → Image models |
+| DeepD3 16F (mixed) | Absent | In Loci | Analyze → Image models |
+| DeepD3 32F (94 nm) | Absent | In Loci | Analyze → Image models |
+| DeepD3 32F (mixed) | Absent | In Loci | Analyze → Image models |
+| DeepD3 8F (94 nm) | Absent | In Loci | Analyze → Image models |
+| DeepD3 8F (mixed) | Absent | In Loci | Analyze → Image models |
+| DeepProfiler Cell Painting | Absent | In Loci | Analyze → Image models |
+| DnCNN for Gaussian noise | Absent | In Loci | Analyze → Image models |
 | DynaCell iPSC nuclear virtual stain | In Loci | In Loci | Analyze → Virtual nuclear stain |
+| EM mitochondria 2D | Absent | In Loci | Analyze → Image models |
+| Fixed mouse embryo | Absent | In Loci | Analyze → Image models |
+| GAT enteric neurons (Hu) | Absent | In Loci | Analyze → Image models |
+| GelGenie Fine-tuned | Absent | In Loci | Analyze → Image models |
+| GelGenie Universal | Absent | In Loci | Analyze → Image models |
+| GoNuclear | Absent | In Loci | Analyze → Image models |
+| InstanSeg brightfield nuclei | Absent | In Loci | Analyze → Image models |
 | InstanSeg for fluorescence | In Loci | In Loci | Analyze → Nuclei and cells |
 | LIVECell for phase contrast | Absent | In Loci | Analyze → Phase-contrast cells |
 | Mesmer for multiplex tissue | External result | External result | Analyze → Segment & measure → Import existing labels |
 | MindGrab | In Loci | In Loci | Analyze → Brain extraction |
+| MitoEM mitochondria 3D | Absent | In Loci | Analyze → Image models |
+| MitoSegNet | Absent | In Loci | Analyze → Image models |
+| MorphoGraphX plant boundaries 2D | Absent | In Loci | Analyze → Image models |
+| MorphoGraphX plant boundaries 3D | Absent | In Loci | Analyze → Image models |
+| MorphoGraphX plant boundaries 3D Fine | Absent | In Loci | Analyze → Image models |
+| MorphoGraphX plant boundaries 3D Light | Absent | In Loci | Analyze → Image models |
 | Mouse Embryo Live 3D boundaries | Absent | In Loci | Analyze → Embryo boundaries |
+| MultiResUNet for bacterial cells | Absent | In Loci | Analyze → Image models |
+| MultiResUNet for mitochondria | Absent | In Loci | Analyze → Image models |
+| MultiResUNet for nuclei | Absent | In Loci | Analyze → Image models |
+| N2V2 for SEM | Absent | In Loci | Analyze → Image models |
+| NAFNet for nuclei | Absent | In Loci | Analyze → Image models |
+| NAFNet for Planaria | Absent | In Loci | Analyze → Image models |
+| NAFNet for Poisson–Gaussian noise | Absent | In Loci | Analyze → Image models |
+| NAFNet for Tribolium | Absent | In Loci | Analyze → Image models |
+| Nimbus V1 | Absent | In Loci | Analyze → Image models |
 | Noise2Void 2 for SEM | External result | External result | File → Open images |
+| Noise2Void for actin | Absent | In Loci | Analyze → Image models |
+| Noise2Void for mouse nuclei | Absent | In Loci | Analyze → Image models |
+| Noise2Void for SEM | Absent | In Loci | Analyze → Image models |
 | OrganoidTracker 2.0 | External result | In Loci | Analyze → Track over time |
+| Pancreatic phase contrast U-Net | Absent | In Loci | Analyze → Image models |
 | PlantSeg for Arabidopsis ovules | In Loci | In Loci | Analyze → 3D plant cells |
+| PlantSeg lateral root | Absent | In Loci | Analyze → Image models |
+| PlantSeg ovule nuclei | Absent | In Loci | Analyze → Image models |
+| PlantSeg ovule walls | Absent | In Loci | Analyze → Image models |
+| PlantSeg ovules 2D | Absent | In Loci | Analyze → Image models |
+| PlantSeg stem 2D | Absent | In Loci | Analyze → Image models |
+| PlantSeg stem 3D | Absent | In Loci | Analyze → Image models |
+| Platynereis cell boundaries | Absent | In Loci | Analyze → Image models |
+| Platynereis nuclei | Absent | In Loci | Analyze → Image models |
 | PUMA tissue nnU-Net (fold 4) | In Loci | In Loci | Analyze → Epidermis model |
+| ResUNet++ for bacterial cells | Absent | In Loci | Analyze → Image models |
+| ResUNet++ for mitochondria | Absent | In Loci | Analyze → Image models |
+| ResUNet++ for nuclei | Absent | In Loci | Analyze → Image models |
+| Root Foundation Model | Absent | In Loci | Analyze → Image models |
+| Scratch U-Net | Absent | In Loci | Analyze → Image models |
+| scSplit Golgi and SOX2 | Absent | In Loci | Analyze → Image models |
+| scSplit microtubules and centromeres | Absent | In Loci | Analyze → Image models |
 | Spotiflow for live-cell fluorescence | In Loci | In Loci | Analyze → Detected points |
 | StarDist Versatile Fluorescence Nuclei | In Loci | In Loci | Analyze → 2D nuclei |
+| StarDist versatile H&E | Absent | In Loci | Analyze → Image models |
+| StructN2V for Convallaria | Absent | In Loci | Analyze → Image models |
+| SubCellSeg 3D | Absent | In Loci | Analyze → Image models |
 | Tapenade StarDist 3D | In Loci | In Loci | Analyze → 3D nuclei |
+| Trackastra | Absent | In Loci | Analyze → Tracking |
+| TRAILMAP | Absent | In Loci | Analyze → Image models |
 | μSAM Light Microscopy Generalist | In Loci | In Loci | Analyze → µSAM box prompt |
 
 ## Which operations can an assistant use?
 
-The [CLI](CLI.md) lists **243 named operations** with `loci discover --json`.
-The shared action registry defines **47 reads** and **30 tasks**
+The [CLI](CLI.md) lists **253 named operations** with `loci discover --json`.
+The shared action registry defines **51 reads** and **45 tasks**
 within that catalog.
 These counts describe source contracts. A connected assistant must check its
 available MCP tools and [current grants](AGENT_ACCESS.md) before acting.
@@ -57,19 +125,30 @@ and running a detector are different operations.
 
 | Desktop tool | Read contracts | Task contracts |
 | --- | --- | --- |
-| Analyze → Detected points | `spotiflow_object_counts` | — |
+| Analyze → 2D nuclei | — | `stardist2d_segment` |
+| Analyze → 3D nuclei | — | `tapenade_segment` |
+| Analyze → 3D plant cells | — | `plantseg_segment` |
+| Analyze → 3D restoration | — | `care_planaria_restore` |
+| Analyze → Brain extraction | — | `mindgrab_preview` |
+| Analyze → Detected points | `spotiflow_object_counts` | `spotiflow_preview`, `spotiflow3d_run`, `puncta_run` |
+| Analyze → Embryo boundaries | — | `embryo_boundary_predict` |
 | Analyze → Epidermis model | `tissue_model_profiles`, `tissue_model_status` | `tissue_model_preview`, `tissue_model_run` |
 | Analyze → Fluorescence & field assay | — | `puncta_run`, `colocalisation_run`, `associate_results`, `perinuclear_run`, `spatial_distance_run` |
+| Analyze → Image models | `nimbus_score`, `cell_painting_profile` | `specialist_predict` |
 | Analyze → Nuclear & cell shape | — | `morphometrics_run` |
+| Analyze → Nuclei and cells | — | `instanseg_segment` |
+| Analyze → Phase-contrast cells | — | `livecell_segment` |
 | Analyze → Preprocess | — | `run_recipe` |
 | Analyze → Segment & measure | `cellpose_model_status`, `large_components_preflight` | `classical_run`, `cellpose_preview`, `cellpose_adopt`, `large_components_run` |
-| Analyze → Track over time | `organoidtracker_links`, `tracking_result` | `track_results`, `correct_tracks` |
+| Analyze → Track over time | `organoidtracker_links`, `trackastra_compare`, `tracking_result` | `organoid_positions_preview`, `track_results`, `correct_tracks` |
 | Analyze → Use a model | `model_list` | `model_preview`, `model_run` |
+| Analyze → Virtual nuclear stain | — | `dynacell_preview` |
 | Analyze → Workflow builder | — | `workflow_preview`, `workflow_run` |
 | Analyze → Wound closure | `wound_closure_preview`, `wound_closure_query` | `wound_closure_save` |
+| Analyze → µSAM box prompt | `microsam_prompts` | `microsam_preview`, `microsam_segment` |
 | Annotate → Draw & measure | — | `roi_add` |
 | Annotate → Edit labels & ROIs | `correction_info` | `correct_result` |
-| Results → Review & export | `describe_result` | — |
+| Results → Details & export | `describe_result` | — |
 | Results → Spatial donor density | `spatial_density_preview`, `spatial_density_query` | `spatial_density_save` |
 | Results → Statistics & objects | `population_locate`, `population_query`, `population_gate_evaluate` | — |
 | Results → Study & batch | `study_summary`, `intensity_catalog`, `intensity_preview` | — |
@@ -78,6 +157,11 @@ and running a detector are different operations.
 <!-- END generated capability inventory -->
 
 ## Recent development checks
+
+- **Build 141, Apple silicon.** The [public SUT509 journey](BUILDING.md#check-object-counts-on-the-same-stack)
+  checks [spot counts by object](USING_LOCI.md#count-spots-by-object) on one
+  XY footprint map and a separate 3D test grid. An independent reader checks
+  all 11 assignments on each grid and repeats both exports from the CLI.
 
 - **Build 97, Apple silicon.** CARE Planaria, LIVECell and Mouse Embryo Live 3D
   each ran on a published microscopy example. The saved result reopened without
@@ -95,330 +179,174 @@ and reuse rights require separate evidence.
 
 ## Earlier package evidence
 
-| Application | Availability and evidence |
+| Application or platform | Availability and evidence |
 | --- | --- |
-| **Previous download: v0.2.0-beta.2** | Published 19 October 2026 for Apple silicon on macOS 13 or later. The ZIP is ad-hoc signed and unnotarized. [Published build and checks](RELEASE_STATUS.md#build-and-checks) · [Installation](INSTALLATION.md) |
-| **Development · build 79** | The Apple silicon app built from public source `77eccbe` passed five packaged journeys. [Packaged evidence](https://github.com/sidd-bme/loci-app/pull/33) · [Workbench tour](media/tour/README.md) |
-| **Development · build 84** | The public-source Apple silicon package at `b8c5110` passed all five core journeys. It adds extended experimental design, plate and population navigation, and side-by-side spatial expression with raw and per-10,000 UMI display. [Packaged scope](RELEASE_STATUS.md#development-history-between-beta-2-and-beta-3) · [Spatial workflow](USING_LOCI.md#inspect-spatial-gene-expression) |
-| **Development · build 85** | The Apple silicon package from public source `374bbdb2` passed the five core journeys. It verified image navigation for 54 cells measured on two channels, exact label crops in three orthogonal planes, and portable gene-expression studies with the acquisition folders offline. [Packaged results](RELEASE_STATUS.md#development-history-between-beta-2-and-beta-3) · [Public source tested](https://github.com/sidd-bme/loci-app/commit/374bbdb2b93fcec60df628a4729f8a6899c6f339) |
-| **Development · builds 86 and 87** | Build 86 adds polygon gates, explicit replicate pairing and a storage inventory. The build 87 Apple silicon app from public source `27343d39` passed all five core journeys. It reopened a saved PCA with 54 scores, verified five gallery crops against source images, and exported a paired comparison and calibrated 3D regions. [Build 86 scope](https://github.com/sidd-bme/loci-app/pull/42) · [Build 87 checks and fixtures](https://github.com/sidd-bme/loci-app/pull/43) |
-| **Builds 89 and 90** | Study Cells can combine fields with indexed measurements and return to any cell in its original image. On Apple silicon, build 90 at `1bb35ca` ran one protocol on two fields with different acquisition channel orders and recovered their original reporter measurements after restart. It also saved and reopened whole-object counts for boxes and calibrated spheres in a 34 MiB label volume. [Per-field channel mapping](WORKFLOWS.md) and [3D region measurements](VIEW08_REGIONS.md) |
-| **Build 91** | The Apple silicon package at `b4f3aed` has 14 illustrated model profiles, five with in-app inference and nine with result imports. It reopened 951 Tapenade 3D nuclei, independent nuclear and whole-cell InstanSeg results, and the original and restored SEM images. All five core packaged journeys passed. [Model workflows](MODEL_LIBRARY.md) and [scientific scope](design/MODEL_ZOO_SELECTION.md) |
+| **Previous download · v0.2.0-beta.2** | Published **19 October 2026** for **Apple silicon, macOS 13 or later**. The ZIP is ad-hoc signed and unnotarized. The tag points to `6077838` and the app was built from `a04d83f`. Nine packaged journeys passed on the exact app. Developer ID signing, notarization and independent clean-Mac qualification remain open. [Download and release notes][release] · [Tagged verification summary][beta-evidence] · [Installation](https://github.com/sidd-bme/loci-app/blob/v0.2.0-beta.2/docs/INSTALLATION.md) |
+| **Development · build 79** | Packaged from public source `77eccbe` and checked on Apple silicon on 28 November 2026. Five core packaged journeys passed. Additional Sidecar checks covered calibrated channel figures and navigation to a saved segmentation disagreement. The workbench tour also includes later development workflows. [Build 79 evidence][build79] · [Workbench tour][tour] |
+| **Development · build 85** | The Apple silicon package from public source `374bbdb2` passed all five core journeys. Packaged checks included 54 cells measured on two channels, inspection of exact 3D label crops and a portable CytAssist study reopened offline. [Build 85 evidence][build85] |
+| **Development · builds 86 and 87** | Build 86 passed the paired-comparison, calibrated 3D sphere, plate and offline indexed-crop journeys. On Apple silicon, build 87 reopened a researcher-saved PCA, verified all five gallery crops against source pixels and exported a paired comparison and saved 3D regions. [Build 86 scope](https://github.com/sidd-bme/loci-app/pull/42) · [Tested public source](https://github.com/sidd-bme/loci-app/commit/27343d39a0dc3981f0317168e11c41a20f6370fa) |
+| **Windows x64 development installer** | A separately built unsigned per-user installer was tested on a Windows Server 2025 runner. Checks covered installation and uninstall, microscopy correction/export/reopen, an installed ONNX nuclei workflow, software-rendered kidney MPR, and a frozen-worker Aperio crop. Hardware graphics qualification remains open. Windows PyTorch runs on CPU. Full-resolution study conversion, advanced export and µSAM handoff preparation have additional directory-publication limits. [Windows installer checks][win-install] · [ONNX and MPR checks][win-imaging] · [Build guide](BUILDING.md#local-windows-x64-qualification-package) |
 
-The study features below describe the current source. The beta and development
-checks above apply to their identified packages and fixtures.
+The workflow and format tables retain the original **October beta 2** checks
+for comparison. The [current downloads](#which-application-can-i-get) have
+separate release records. A missing check leaves that variant unverified.
 
-## Additional source workflows
+## Research workflows
 
-The 30 October 2026 tissue distance-band update binds exact object, compartment and declared-boundary
-masks on calibrated orthogonal YX grids. The GUI, CLI and scoped MCP action share
-the same durable executor; saved distances are available in Statistics & objects.
-This is unsigned distance to supplied boundary pixel centers and sampled-area
-density, not anatomical boundary inference or tissue thickness. See
-[the spatial contract](SPATIAL_DISTANCE_BANDS.md).
+For the worked examples below, BBBC039 supplies two microscope fields with 172 measured objects and unknown biological replicate assignments. A separate authored five-field study tests an explicit replicate pairing. The two CytAssist tissue sections have independent image coordinates, even when a barcode string is shared. [Cell measurements](EXPERIMENT_INTENSITY.md) · [Spatial coordinates and units](CYTASSIST_RESOURCES.md#coordinates-and-expression-units)
 
-Current source also adds compact [donor-density reports](SPATIAL_DONOR_DENSITY.md),
-bounded [native workflow composition](WORKFLOWS.md#composed-workflows), retained
-spatial mask inspection, and explicit verified Cellpose checkpoint downloads.
-The composition supports eight declared native adapters, including prepared
-tissue-model adoption, qualified controlled-method execution and terminal
-annotation-agreement reports. Tissue inputs require a fresh exact preview;
-method runtime and rights requirements remain in force. Arbitrary code execution
-is not included. These workflows postdate beta 2. Their technical checks apply to the named fixtures.
-
-Current source adds [object shape, filled-wound closure and observed
-trajectory measurements](ASSAY_MEASUREMENTS.md), donor-density plots and editable
-SVG figure exports. The assay definitions preserve pixel/physical units, missing
-observations, exact source masks and uncertainty flags. Wound reports cover one
-declared specimen/sequence; across-specimen wound comparisons remain unsupported.
-
-The optional [epidermis tissue model](TISSUE_MODELS.md) adds exact managed PUMA
-import and bounded CPU preview/adoption on declared H&E RGB/RGBA planes. Original
-class predictions and scores remain separate from corrected compartment regions.
-Full native normalization context, output ROI, source calibration and execution
-identity remain explicit. This source route has no independent accuracy claim;
-it does not infer a basal boundary, dermis definition or tissue thickness.
-
-[Reusable controlled methods](CONTROLLED_METHODS.md) bind a versioned package to
-exact saved labels and ordered raw channels. Native controls import packages,
-export input buffers and adopt externally produced outputs with explicit origin.
-Local execution requires separately accepted Linux runtime evidence and native
-rights review; macOS execution and automatic remote transport are unavailable.
-[Annotation agreement](ANNOTATION_EVALUATION.md) freezes selected drawn references
-or compares saved masks on an identical grid, with explicit instance/region
-semantics, original-ID match tables and undefined scores kept undefined. These
-capabilities use existing Analyze/Annotate tools and shared agent actions.
-
-External assistants can publish editable plans and evidence-linked assessments
-in the existing agent drawer. Actual execution, agent interpretation and human
-review remain separate. Successful composed runs can save reusable definitions;
-stopped work requires explicit continuation with current grants and exact retained
-checkpoints. These shared interfaces serve the supported life-science image and
-volume routes; fluorescence and histology are test examples, not platform limits.
-Existing bounded 3D operations remain available, while comprehensive Imaris/FIJI
-feature parity and additional 3D workflows are not claimed.
-
-This matrix describes implemented subsets, not biological validation or public
-release clearance. The [release status](RELEASE_STATUS.md) records the published
-beta artifacts and known limitations. Current source can differ from the beta;
-qualification applies only to the exact source and packaged artifact tested.
-
-`Implemented` identifies a code route and interface. `Bounded` identifies finite
-reads, memory, grids or supported variants. Source tests, actual packaged GUI
-journeys and external qualifications remain separate evidence categories.
-
-## Researcher activation in current source
-
-The source workbench keeps the four task groups (View, Annotate, Analyze and
-Results), with clearer first-study guidance, display controls and source/scope
-summaries. The optional **Practice: inspect, measure and export** guide navigates
-to the existing tools; it does not run analysis or record review for the researcher.
-Researcher-facing channel/plane summaries and technical API indices retain their
-separate coordinate conventions.
-
-Marker-gate thresholds retain empty, partial and invalid text without replacing
-the applied value. Dependent recipe preview, run, save, batch, workflow import,
-assistant recipe validation/access grants and remote staging require valid numeric
-configuration.
-Escape restores the applied value; switching tools retains the draft, while
-switching sources discards the uncommitted marker-threshold draft. Remote job
-cancellation remains available. These are interface and input-state changes, not
-new numerical methods or scientific qualification. Published and staged apps
-retain their own exact-build evidence; see [release status](RELEASE_STATUS.md).
+| Task | Source workflow and limits | Historical beta.2 checks | Development package or other evidence |
+| --- | --- | --- | --- |
+| Inspect plate measurements | [Compare wells](USING_LOCI.md#inspect-a-plate-and-compare-wells) in one Gen5 3.x kinetic absorbance profile, two Kaleido profiles and one SparkControl V2.3 endpoint layout. Missing and overflow stay distinct. No automatic blank correction, replicate grouping or curve fit. | Added after the October beta. | [Private Mac 134 check](BUILDING.md#check-a-public-plate-study) covers 96 and 384 wells, 13 recorded rounds, a conflicting header, exact relink, CLI replay and independent CSV and SVG readback. [Mac 140](BUILDING.md#check-a-multi-signal-plate) adds 11 signal blocks, two exports and scoped access. |
+| Compare instrument readings | [Data Analysis](USING_LOCI.md#compare-instrument-readings) accepts a NanoDrop One nucleic-acid summary, 10 mm spectral blocks or an exact pair. It separates reported values from ratios of exported points. No purity call, implied replicate assignment or inferred link to an image. | Added after the October beta. | Private Mac 133 reopened a saved pair, moved to unchanged copies, rejected an altered ZIP and reproduced a comparison through the desktop and CLI. [Public-file check](BUILDING.md#check-a-public-instrument-study) |
+| Compare study cells across fields | Select reviewed fields and a stored channel measurement. A saved table retains object, field, revision and replicate identities. Rows, plots and saved population members locate the source object. | Added after the October beta. | Build 86 reopened the 172-row BBBC039 table and a 171-row correction. Python and R readers verified the exports. The authored pairing reproduced means of 6 and 4 and a comparison-minus-reference difference of −2. [Cell workflows](EXPERIMENT_INTENSITY.md) |
+| Query gene counts on tissue | Register the hires image, H5 matrix, barcode coordinates and scale factors for a Space Ranger 2 CytAssist FFPE section. Inspect raw UMIs or per-10,000 expression with the per-spot denominator. | Added after the October beta. | Build 85 reopened both sections with their original acquisition folders offline. A shared barcode recovered 101 and 111 raw UMIs at different image positions. [Portable spatial studies](CYTASSIST_RESOURCES.md) |
+| Review a cell boundary | Open an intact supported XOA 3.0 ZIP. Compare one proposed 2D mask with the original. Trace the changed assignments, including exclusions. Partial cells are read-only. [Guide](USING_LOCI.md#review-a-cell-boundary) | Added after the October beta. | Private Mac 129 checked one [public mouse-brain acquisition](CYTASSIST_RESOURCES.md#full-section-and-boundary-comparison). The independent reader matched the original sparse matrix. A saved comparison reopened with both masks and the same 37 moved detections. No biological adjudication. |
+| Open, inspect and save a study | Open local images, folders or stores, then save a named `.loci-study`. Originals stay in place. Reopen from **Recent work** and use **Relink exact source** if bytes moved. Folder browsing, persistent display, bounded tiles and independent A/B views share the same study. Camera linking requires the same source and grid. [Open and recover](USING_LOCI.md#start-save-and-return) · [Display](USING_LOCI.md#view-images-and-set-display) | Folder navigation, persistent channel controls, A/B guardrails, study save and clean reopen checked. | Build 79 core suite checked study save and reopen. Drag-out navigator, Display and Preprocess were checked on earlier Apple silicon development packages. [Workspace checks](https://github.com/sidd-bme/loci-app/pull/23) |
+| Inspect a stack in 3D | **Explore in 3D** opens up to four scalar channels in a full-extent sampled overview with linked MPR and bounded native detail. Requires at least two Z planes and an orthogonal, unsheared grid. Use acquisition XY/XZ/YZ or patient orientation as the source permits. A separate bounded isosurface is for visual inspection. [Volume controls](USING_LOCI.md#inspect-scalar-volumes-and-mpr) | Core journey checked 3D display and analysis on synthetic calibrated TIFF and medical fixtures. | Build 79 core journey repeated the synthetic checks. Earlier Apple silicon packages separately checked direct multiscale OME-Zarr opening, native embryo detail and graphics recovery. [Volume evidence][volume] |
+| Preprocess and segment | **Preprocess** and **Analyze → Segment & measure** support finite scalar YX planes and explicit ZYX volumes. Choose a native region and channel. **Keep processed image** saves a filtered result locally without segmenting it. Classical options include thresholding, connected components and watershed. Regional exploration compares up to three settings on three ROIs of at most 512 × 512 each. Adopt an exact preview or run a separate whole-image recipe. [Analysis guide](USING_LOCI.md#run-practical-analysis-workflows) · [Exploration and groups](EXPLORATION_AND_GROUPS.md) | Classical 2D and native 3D results, exact regional preview adoption, and folder batch selection checked. | Build 79 core suite checked classical workbench and batch fixtures. Ordered preprocessing has separate source and earlier package evidence. [Preprocessing and converter checks][converter] |
+| Run an optional learned model | **Use a model** accepts a managed static float32 BCYX 2D CPU ONNX model via a Loci manifest or a supported BioImage.IO 0.5 package. Cellpose 4.2.1.1 uses one provisioned `cpsam` or `cpsam_v2` checkpoint on a selected 2D scalar or supported RGB plane. Model inputs and raw measurement channels have separate grants. [Learned analysis routes](#learned-analysis-routes) | Checkpoints are separately provisioned. The release lists no standalone real-specimen inference journey for these model profiles. | Build 79 checked navigation to an existing ONNX result in a saved comparison. Build 78 checked a provisioned Cellpose-SAM v2 preview, adoption, correction and raw-channel readback on one BBBC034 crop on Apple silicon. [Build 78 checks][build78] |
+| Bring in external results | **Import existing labels** binds integer YX or supported ZYX IDs to an exact source selection. Supported µSAM handoff, StarDist, Mesmer and PlantSeg profiles describe the native grid needed for return. Open CARE-restored TIFF separately or import a supported OrganoidTracker v1 `.aut` graph on an aligned 3D time series. [External labels](EXTERNAL_LABELS.md) · [Model Zoo](MODEL_LIBRARY.md) · [Lineage import](ORGANOIDTRACKER.md) | A synthetic external-label journey checked native alignment, original IDs, correction, measurement, export and reopen. | Build 79 repeated the core external-label journey. Earlier Apple silicon checks cover CARE display and a published OrganoidTracker graph, including reopen. Those journeys used externally produced results. [Earlier microscopy workflows][build77] |
+| Measure objects and review populations | **Statistics & objects** reports area/volume, raw intensity and ROI/object measurements on the exact result grid. Gates evaluate eligible rows independent of plot sampling, up to 100,000 objects. Fixed groups bind exact revisions. Compartments, puncta, colocalisation, field-assay signal per nucleus and timed-label tracking each have distinct inputs and definitions. [Quantification](QUANTIFICATION.md) · [Populations](OBJECT_POPULATIONS.md) | Field-assay and calibrated external-label measurements checked. Exploration and groups checked saved gates, a 10,000-member group, export and reopen. | Build 79 core suite repeated field assays and calibrated measurements. Specialist assay and spatial routes have their own evidence. [Assays](ASSAY_MEASUREMENTS.md) · [Distance bands](SPATIAL_DISTANCE_BANDS.md) · [Donor density](SPATIAL_DONOR_DENSITY.md) |
+| Correct, compare and review | **Edit labels & ROIs** creates a new revision. Zero is background and retained IDs are `uint32`. Supported controls include painting/erasing, polygon replacement, merge/delete and bounded watershed split. Review is attached to the exact revision. Comparison reports distinguish replicate-level effects from object-level summaries and mask agreement. [Correction effects](CORRECTION_EFFECTS.md) · [Annotation agreement](ANNOTATION_EVALUATION.md) | Core journeys checked corrections, exact review, correction effects with replicate weighting, export and reopen. Agent/researcher review history was checked separately. | Build 79 checked first-click selection and camera navigation to the correct source object in a saved ONNX/classical disagreement on BBBC039. [Build 79 evidence][build79] |
+| Align images or exchange annotations | **Register & resample** records the transform and output grid as derived state. Source annotations carry the original fingerprint and T/Z coordinates. Annotation exchange supports a defined voxel/world GeoJSON profile and a Loci-authored single-plane XY ImageJ ROI, with a new unreviewed revision on result import. [Registration](REGISTRATION.md) · [Annotation interchange](ANNOTATION_INTERCHANGE.md) | No separate registration or annotation-interchange journey is listed for the ZIP. | The public source contracts and tests cover declared transforms, grid preservation and annotation round trips. |
+| Export data, figures or a portable study | **Details & export** publishes exact reviewed findings as NPY, derived OME-TIFF or NIfTI where applicable, CSV, methods and an integrity manifest. **Export rendered image** saves the display as PNG or tiled TIFF16, including a supported channel-and-merge layout in build 79. Provisional RGB packages retain pending review state. Portable studies retain derived records and require exact relinking of original pixels. [Result export](SCIENTIFIC_DATA_EXPORT.md) · [Figures](CHANNEL_FIGURES.md) · [Study interchange](RESEARCH_INTERCHANGE.md) | Reviewed export, reopen and portable correction-report restoration checked. A separate check covered provisional RGB counts and native outlines. The channel-and-merge figure layout came later. | Build 79 core export checks passed. Independent readback matched 576,576 positions in each of three panels on both PNG and TIFF16 for a BBBC034 field. A changed pixel and a changed scale pitch each failed verification. [Figure evidence][build79] |
+| Work with an assistant | **Connect an assistant** prepares a host workspace. A scoped MCP session can inspect granted images, propose plans or run supported actions. Grants constrain the source, region, channels and tools. Model execution, preview adoption, egress and review use their own permissions. Registration and some 3D operations are available through desktop tools. [Assistant guide](AGENT_ACCESS.md) · [Workflows](WORKFLOWS.md#composed-workflows) | The packaged agent-workbench journey checked MCP correction, review and export. The current host handoff UI came later. | Earlier Apple silicon checks used real Codex and Antigravity CLIs for synthetic jobs. In build 86, the generated stdio connection read the 172-row table and refused a different table and a subsequent read after revocation. Build 97 separately checked the Cellpose workflow above. [Host evidence][build78] · [Saved table grants](AGENT_ACCESS.md#read-a-saved-cells-table-with-an-assistant) |
+| Send a job to prepared compute | **Settings → Compute** saves an SSH target. Supported classical CPU and provisioned Cellpose CPU/CUDA tasks have explicit whole-file transfer, even for a crop. Job Center recovers the same run. Attached results still require review. Experimental assistant access is limited to one human-prestaged classical CPU run with action-specific grants. [Remote workflow](REMOTE_WORKFLOW.md) · [Remote results](REMOTE_RESULTS.md) | Release notes list saved targets and recoverable execution. The published verification record provides no live scheduler check for this ZIP. | The build 80 Mac app recovered the same free-queue classical CPU request on a prepared cluster after restart. Independent readback matched 13 components and all 208 numerical fields. |
 
 ## Source and pixel contracts
 
-| Source route | Concrete accepted subset | Axes, samples and dtype | Codec and resource boundary | Explicit refusals or limits |
-| --- | --- | --- | --- | --- |
-| PNG and JPEG | One local regular, non-symlink file; one frame | Scalar `YX` or interleaved `YXS`; Pillow modes `1`, `L`, `I`, `F`, `I;16*`, `RGB`, or `RGBA`, resolving to bool, uint8, int32, float32, uint16, or uint8 RGB(A) | Pillow decode; the ordinary-image route budgets the complete decode plus the selected output. Native read default 64 MiB, maximum 512 MiB; viewer requests use bounded tiles up to 2,048 pixels per edge, not a navigation boundary | Animated or multiframe files and palette/CMYK or other modes without a lossless native layout are refused. RGB samples are display samples, not biological channels |
-| TIFF, BigTIFF and OME-TIFF | One explicitly selected series; stripped or tiled planes; declared pyramid levels | Unique axes drawn from `T,C,Z,Y,X,S`, with X and Y required. `S` is allowed only for 3- or 4-sample RGB(A); scalar operations use canonical `YX` or `ZYX`. Boolean, signed/unsigned integer through 32 bits, and float through 64 bits | Memory-mapped reads where safe, otherwise bounded segment decode. Uncompressed and Deflate/GZIP are covered by native-reader tests; LZW is covered by the accepted frozen-worker baseline. A decoded tile/strip is capped at 64 MiB; a native request is capped at 512 MiB | TIFF orientation other than 1, companion-file pixels, missing or ambiguous planes, non-real values, unsupported photometric modes, inconsistent pyramid T/C/S, and non-finite float selections are refused. Other codecs are not claimed merely because the installed decoder may recognize them |
-| Imaris IMS, HDF5 5.5+ layout | One content-detected file with the documented `DataSet/ResolutionLevel N/TimePoint N/Channel N/Data` hierarchy | Native `TCZYX`; arbitrary explicit T, C, Z and pyramid-level selection in the research workbench; scalar channel dtypes follow the native real-number limits above | HDF5 hyperslab reads with no raw chunk cache; a decoded chunk is capped at 64 MiB and the selected native request at 512 MiB | External/virtual HDF5 storage, links, malformed or discontinuous groups, legacy non-HDF5 IMS, and inconsistent per-level/channel layouts are refused. The unified shell uses native planes and full-extent overviews; the legacy adapter is a compatibility path |
-| OME-Zarr | Local, non-symlink directory; OME-NGFF 0.4 on Zarr v2; explicit image group and multiscale index when ambiguous | Accepted source layouts: `YX`, `ZYX`, `CYX`, `CZYX`, `TYX`, `TZYX`, `TCYX`, `TCZYX`; canonical `TCZYX`. Numeric scalar boolean, integer, or float through 64 bits | Zarr v2 C/F chunk order, `.` or `/` chunk keys, and compressors `null`, Blosc, zlib 0-9, or gzip 0-9. Default plane budget 64 MiB, maximum 512 MiB; decoded chunk 256 MiB; encoded file 512 MiB; JSON 1 MiB; 250,000 entries; 32 levels; 16 TiB encoded store | OME-NGFF 0.5/Zarr v3, filters, sharding, remote/zip/object stores, custom axes, affine/nonlinear transforms, label images, OMERO rendering, interleaved RGB, and an uninitialized chunk with null fill are refused |
-| Aperio SVS and Hamamatsu NDPI | Content-detected, single-file OpenSlide sources with suffix/vendor agreement | Read-only `YXS` uint8 source-device RGB; selected pyramid level and level-0 XY region coordinates | OpenSlide 4.0.1 through `openslide-python` 1.4.6 in the recorded source contract; decoded cache configurable from 1 KiB to 512 MiB; selected request maximum 512 MiB | Other OpenSlide vendors, multi-file slides, DICOM WSI, fluorescence channels, malformed pyramids/calibration/ICC, and regions outside the level-0 extent are refused |
-| CZI, ND2 and LIF conversion | One standalone file, pinned Bio-Formats 8.5.0 JAR and explicitly selected Java. Choose one inspected series, contiguous C/Z/T ranges or a single plane, with an optional XY crop | Scalar int8/uint8/int16/uint16/int32/uint32/float32/float64. Stack OME-TIFF preserves source channel order, safe declared names and reported X/Y/Z spacing, uniform time increment, per-plane DeltaT and available stage XYZ with units | Atomic OME-TIFF and provenance. V3 verifies every plane against reader bytes and checks the selected acquisition metadata after reopen. V1 retains tiled Zlib YX output. Up to 4,096 planes per stack, 512 MiB decoded per plane and 1 GiB output, subject to the selected limits | RGB samples and multi-file series are outside the stack profile. Native codec architecture can limit decoding even when inspection succeeds. [Runtime, metadata and verification limits](VENDOR_CONVERSION.md) |
-| NIfTI | Contained `.nii` or `.nii.gz`; one real scalar 2D or 3D image; declared spatial units and at least one coded qform/sform | `YX` or `ZYX`; explicit LPS/RAS affine with metre, millimetre or micron header units normalized to millimetres; uint/int through 64 bits and float32/64, finite values only | SimpleITK. Default decoded budget 512 MiB, explicit maximum 8 GiB. A compressed source is budgeted as an eager whole-source decode; an uncompressed source can use a bounded region | Unknown/reserved spatial units, uncoded or invalid anatomical transforms, paired Analyze/NIfTI sidecars, vector/RGB/multicomponent data, dimensions outside 2D/3D, singular/non-finite geometry, and non-real values are refused |
-| NRRD | `.nrrd`, or `.nhdr` with one contained relative data file; import requires a 3D volume, explicit LPS/RAS space and millimetre units | Scalar `ZYX`; real integer through 64 bits or float32/64 | SimpleITK; 1 MiB header cap; the same 512 MiB default and 8 GiB maximum decode budget. Compressed encodings are budgeted as eager whole-source decodes | LIST/pattern data, absolute or parent-traversing sidecars, missing spatial units, vector data, and non-3D medical imports are refused |
-| DICOM image series | Explicit selection of 2-4,096 conventional single-frame CT Image Storage or MR Image Storage files from one series | Scalar `ZYX` float64 after one consistent rescale; `MONOCHROME1` or `MONOCHROME2`; LPS millimetre geometry | SimpleITK/GDCM; the complete series is decoded and budgeted before a crop, with the same 512 MiB default and 8 GiB maximum | Enhanced/multiframe, SEG/RT, diffusion, ultrasound, RGB/vector, mixed series/frame/modality/SOP/shape/orientation/spacing/rescale, irregular spacing, tilted/laterally shifted stacks, and recursive discovery are refused. Loci makes no de-identification claim |
+Open a supported source directly to work on its native grid. Use conversion for
+the listed proprietary formats or to create a verified copy of a supported
+scalar study image. **X/Y** are image axes, **Z** is depth, **C** is acquired
+channel, **T** is time and **S** is an interleaved colour sample such as RGB.
+Display colour and pyramid sampling stay separate from native intensity
+measurements. Report physical lengths, areas or volumes only when the relevant
+spacing is declared. Time and stage position remain separate metadata fields.
+[Coordinate conventions](NATIVE_COORDINATES.md)
 
-These limits are safety and working-memory bounds, not performance
-recommendations. The common quantitative layer accepts finite real scalar
-`YX` or `ZYX` arrays, uses float64 processing, limits one recipe to 32 steps,
-and defaults to a 512 MiB operation budget. Native desktop recipes expose an
-explicit allowance up to 8 GiB, with an engine estimate and optional recommendation
-based on installed RAM. The choice is saved with the recipe and used for preview,
-execution and result review. It is not reserved/free memory or a guarantee that a
-source fits its separate decoder bounds. Model-operation and native segment/read
-limits remain separate; choosing a larger recipe allowance does not bypass them.
+| Input and route | Supported subset and calibration in source | Codec, resource or variant boundary | Historical beta.2 checks |
+| --- | --- | --- | --- |
+| **PNG / JPEG · native** | One frame, scalar YX or RGB/RGBA YXS in a supported Pillow layout. Grayscale PNG can retain 16-bit values. Use pixel units for print-density-only metadata. | Complete decode plus selected output counts against the budget (64 MiB default, 512 MiB maximum). Indexed, CMYK and multiframe inputs are refused. | Pixel-unit behavior is documented in the [beta changelog][beta-changelog]. The release receipt does not enumerate every ordinary-image mode. |
+| **TIFF / BigTIFF / OME-TIFF · native** | Select one series and level. Unique axes from TCZYXS with X/Y required. Scalar boolean, integers through 32 bits, floats through 64 bits, or 3/4 interleaved RGB(A) samples. Keep explicit OME X/Y/Z spacing, timing and plane positions when valid. | Orientation 1, consistent photometric layout and pyramid axes, contained pixels. Mapped or bounded tiled/strip decode (64 MiB per decoded segment, 512 MiB per request). Native tests cover uncompressed and Deflate. LZW RGB has a separate frozen-worker fixture. | Anisotropic TCZYX OME-TIFF and H-DAB RGB TIFF in the core workbench check. Separate variant checks for BigTIFF pyramids and LZW are unrecorded in the beta journey summary. |
+| **Indexed TIFF · native colour** | Supported single-sample 8/16-bit indices and a valid 16-bit TIFF colour map. Decode the selected plane/level to RGB; palette indices have no scalar scientific meaning. | Palette precision, page layout and decode budgets are enforced. Display and colour-aware export follow their declared profile. Scalar conversion and raw scalar measurement do not use the indices. | Indexed TIFF package check unrecorded. |
+| **Imaris IMS · native** | Modern content-identified HDF5 5.5+ image layout with one primary TCZYX image, explicit T/C/Z and pyramid level. Valid acquisition extents supply spacing and supported metadata supplies channel display and timing. | Bounded hyperslabs, up to 64 MiB per decoded chunk and 512 MiB per native request. A scoped reader may use a bounded chunk cache. Legacy layout, secondary scenes, and external/virtual HDF5 storage are outside scope. | IMS package check unrecorded in the beta journey summary. |
+| **OME-Zarr · native** | Local directory, OME-NGFF 0.4 / Zarr v2. Scalar YX, ZYX, CYX, CZYX, TYX, TZYX, TCYX or TCZYX, canonicalized to TCZYX. Select an image group and multiscale entry when ambiguous. Declared scales/translations determine level geometry. | C/F chunk order, dot or slash keys, uncompressed, Blosc, zlib or gzip. Up to 32 levels, 250,000 entries and 256 MiB decoded per chunk. Zarr v3/NGFF 0.5, sharding, filters, remote/zip stores, labels, RGB and unsupported transforms are refused. [Store limits](OME_ZARR_SUPPORT.md) | OME-Zarr package check unrecorded in the beta journey summary. |
+| **Aperio SVS / Hamamatsu NDPI · native whole slide** | Content and suffix must identify the same supported single-file OpenSlide vendor. Read-only pyramidal uint8 device RGB, with level-0 XY region coordinates. Use valid MPP if declared. A valid ICC profile transforms the display copy. | OpenSlide 4.0.1 with openslide-python 1.4.6. Up to 512 MiB per request; stain separation and polygon measurement are region-bounded. Other vendors, multifile slides, fluorescence channels, DICOM WSI, slide-wide learned inference and whole-slide rewrite are outside scope. | The [release history][beta-changelog] lists Aperio and Hamamatsu support. The beta.2 receipt does not list a slide-specific packaged journey. |
+| **LIF and CZI, development source** | [Browse and compare fields](USING_LOCI.md#browse-a-microscope-acquisition), then open a selected series. Native scalar uint8/uint16 LIF v2 planar data and raw, Zstd0/1 or bounded LZW CZI scenes with exact tile coverage. | No inferred mosaic assembly. Check layouts and calibration against the acquisition. Use vendor conversion for other supported files. | This native route came later. |
+| **Leica LIF emission scan, development source** | [Read-only preview](VENDOR_CONVERSION.md#leica-emission-scans) of one supported 2D emission series. Compare regions, copy all bands as TSV or [unmix two references](USING_LOCI.md#separate-two-reference-signals) and export TIFF maps with spectra. | One unsigned detector, constant bandwidth and verified layout. No study persistence or dye identification. Fits require three or more bands. Spectral scans cannot be converted as time or depth. | Added after beta.2. |
+| **CZI / ND2 / LIF · conversion** | Standalone file, pinned Bio-Formats 8.5.0 JAR and explicit Java (JDK 11+ for stacks). Choose one series, contiguous C/Z/T ranges or a plane, optionally cropped in XY. Output keeps scalar dtype, channel order and available spacing, timing and positions with units. | Stacks use uncompressed OME-TIFF; the single-plane v1 route uses tiled zlib. Up to 4,096 planes, 512 MiB decoded per plane and 1 GiB output subject to configured limits. Multifile and RGB series are outside this profile. Decode depends on the JVM and codec, including JPEG-XR on some CZI files. | The release history documents vendor codec diagnostics. No vendor-conversion journey is listed for the ZIP. Series/range conversion came later. |
+| **VSI/ETS and other vendor variants** | No supported native or built-in conversion route for linked Olympus VSI/ETS acquisitions. | Export a scalar OME-TIFF from a reader that resolves all original companion files. Check series, axes, channel order and calibration before measuring. | No published route. |
+| **NIfTI · native medical** | Contained single-file `.nii` / `.nii.gz`, real scalar 2D/3D. Requires coded qform or sform and supported spatial units. LPS/RAS geometry is normalized to millimetres. | SimpleITK. Gzip budgets the entire decode; uncompressed can use a bounded region. Paired files, unknown geometry, vector/RGB and higher dimensions are refused. | Oblique scalar `.nii` view and derived `.nii.gz` result export checked in the core journey. |
+| **NRRD · native medical** | Scalar 3D `.nrrd` or `.nhdr` with one contained relative data file. Explicit LPS/RAS space and millimetres. | SimpleITK, with a 1 MiB header cap. Compressed input budgets the whole decode. LIST/pattern and escaping sidecars are refused. | NRRD-specific package check unrecorded. |
+| **Conventional CT / MR DICOM · native medical** | Explicit selection of 2–4,096 single-frame CT or MR slices in one consistent series. Scalar monochrome with consistent rescale and regular LPS geometry in millimetres. | SimpleITK/GDCM, with whole-series decode budgeted before a crop. Enhanced/multiframe, SEG/RT, WSI, mixed or irregular stacks and tilted/laterally shifted slices are refused. Derived NIfTI export is available. No de-identification guarantee. | DICOM-specific package check unrecorded. |
 
-**Convert a study image.** For a linked scalar series, **View → Import & conversion
-→ Convert image format** writes the entire full-resolution T/C/Z grid to a new
-folder as tiled OME-TIFF (BigTIFF when needed) or chunked OME-NGFF 0.4 / Zarr v2.
-Independent read-back checks the native dtype, pixel values, channel labels and
-declared grid spacing. The adjacent `conversion.json` carries source and output
-fingerprints, the full coordinate transform, and recognized timing and stage
-positions. Camera settings, display edits, results, proprietary tags, other series
-and original pyramids are outside this export. RGB, indexed palettes, mixed
-channel dtypes and non-finite samples are refused. [CLI conversion](CLI.md#convert-a-study-image)
+### Reader and conversion evidence
 
+- The public build 79 reader tests cover numerical pixels, coordinate mapping
+  and refusals. They document the test
+  inputs even when a format never received a journey on the downloadable ZIP.
+  [TIFF, PNG and IMS tests][native-tests] · [Indexed TIFF tests][palette-tests] ·
+  [OME-Zarr tests][zarr-tests] · [Medical readers][medical-tests]
+- Earlier Apple silicon packages checked public microscopy including the
+  IDR0044 mouse embryo OME-Zarr and a calibrated native crop of the authors'
+  Arabidopsis IMS. Whole-slide evidence covers bounded public SVS and NDPI
+  source reads, with a separate Aperio crop on the Windows frozen worker.
+  [Volume evidence][volume] · [IMS guide](IMS_OVERVIEW_SUPPORT.md) ·
+  [Whole-slide guide](WHOLE_SLIDE_SUPPORT.md) ·
+  [Slide fixtures](WSI_QUALIFICATION.md) · [Windows evidence][win-install]
+- **Convert image format → Study image** writes a verified copy of the full
+  level-zero scalar T/C/Z series as tiled OME-TIFF (BigTIFF when required) or
+  chunked OME-NGFF 0.4 / Zarr v2. Channel dtype must be uniform, finite and
+  representable in the destination. The new folder contains the image and
+  `conversion.json`; it preserves recognized labels, spacing, transforms,
+  timing and stage positions in the image or receipt. Keep originals for
+  proprietary metadata, other series and original pyramid levels. The public
+  development converter evidence includes pixel-exact OME-TIFF and OME-Zarr
+  outputs on an earlier Apple silicon package. The October beta 2 download predates
+  this route. [Conversion steps](USING_LOCI.md#convert-study-images-to-ome-tiff-or-ome-zarr) ·
+  [Conversion tests][conversion-tests] · [CLI conversion](CLI.md#convert-a-study-image) ·
+  [Public converter evidence][converter]
+- **Convert image format → Vendor file** independently reopens the OME-TIFF,
+  checks pixels against the pinned Bio-Formats reader and records selected
+  metadata and runtime identity in `provenance.json`. Earlier Apple silicon
+  evidence includes an actual six-plane LIF conversion with timing and stage
+  positions. JPEG-XR support is specific to the tested JAR/JVM and input.
+  [Vendor converter guide](VENDOR_CONVERSION.md) · [Vendor stack tests][vendor-tests]
 
-## Unified viewing and document contract
+### Working limits and exports
 
-- Direct opening creates an owned, recoverable local study only after a source
-  selection. Save as snapshots derived state without copying originals. Legacy
-  `.loci-project` import verifies immutable working-result packs. Missing or
-  unsafe locations remain recoverable; discard affects only an owned managed
-  session and supports undo.
-- Fit covers the full source extent. Pan/zoom uses automatic pyramid selection,
-  a full-extent overview (up to 1,024 pixels per edge) and bounded native tiles.
-  A tile is at most 2,048 pixels per edge; 256 MiB bounds aggregate viewer
-  working estimates and the derived overview disk cache. The source remains
-  accessible beyond any one displayed tile. A dedicated worker/queue coalesces
-  reads and rejects stale source/display responses.
-- Image-list order is saved as source identities in study workspace state and
-  survives refresh and Save as/reopen. Batch channel colors support selected or
-  all loaded images, an explicit name/index mapping, non-mutating preview and
-  revision-checked apply/undo. They change display state only.
-- A/B viewing keeps source-bound T/Z, channels and cameras separate. Display
-  matching is temporary; camera linking requires the same source identity and
-  pixel grid. Each pane has an independent bounded request-scheduling lane.
-- Scalar display uses trustworthy acquisition settings or disclosed defaults.
-  Explicit Auto samples a stable full-source basis; navigation never changes
-  its range. Interleaved RGB uses an explicit sRGB display policy, applying a
-  valid embedded ICC profile once to a display copy. IMS RGB-plane mapping is
-  an explicit reversible declaration; three channels alone do not imply RGB.
-- Raw volume/MPR uses vtk.js with one to four selected scalar channels, a
-  whole-volume context and explicit finer focus, physical geometry,
-  orbit/pan/zoom/reset, transfers and clipping. Four-pane mode adds linked
-  physical-coordinate slices and per-pane expand/restore. Patient-coordinate
-  sources use axial/sagittal/coronal labels; acquisition-only sources use
-  XY/XZ/YZ. These resliced display samples are not native measurements. The
-  fourth pane switches between volume and intersecting planes; PNG export
-  captures the 3D pane and records shading/display state. It requires at least two Z
-  planes and orthogonal, unsheared voxel geometry. Interleaved RGB(A) and
-  unsupported graphics fail visibly. Each request is capped at a 256-voxel
-  target edge and 128 MiB aggregate memory estimate including rendering copies.
-  **Open image in 3D…** opens a scalar file directly. The macOS picker also accepts
-  an OME-Zarr store. During direct opening, supported multiscale stores can
-  supply a temporary first-channel volume and XY slices while full content
-  verification proceeds. This preview supports display interaction only.
-  The viewer chooses a source level that supplies the
-  requested detail in X, Y and Z. For OME-Zarr pyramids, crosshairs and label
-  lookups follow the declared level scales and translations. **Detail at
-  crosshair** can request a 256 × 256 × 64 voxel field on the native grid.
-  The status line identifies the sampling actually delivered.
-  Context/focus allocations share that budget. These are algorithmic bounds;
-  measured process/GPU memory is recorded separately in qualification evidence.
-- Surface is a separate display-only isosurface from an explicit source Z range
-  or exact three-dimensional result; label surfaces require an exact segmented
-  result. Its scalar grid needs at least two samples on every axis. The display
-  edge is 8-96, the declared working budget is 1-512 MiB, and the mesh is
-  capped at 20,000 faces after bounded coarsening. Constant data, an out-of-range
-  display level and a still-too-complex mesh are refused. A surface is not an adopted
-  result, quantitative surface measurement or new segmentation.
-- Raw source annotations store pixel-edge coordinates with source hash,
-  geometry and T/Z binding. They can be imported/exported independently of a
-  segmentation. Current-display PNG export embeds rendering provenance: a
-  full-extent sampled overview or a bounded region at its declared pixel grid.
-  TIFF16 additionally streams the full level-zero plane or an explicit region
-  through 256-pixel tiles with fixed display settings, source re-verification and
-  atomic no-overwrite publication. Its 64 GiB output guard and free-space
-  preflight do not imply that such a file is fast to produce. Both rendered
-  formats exclude annotations and differ from original-value scientific export.
-- The existing 2D adaptive watershed remains available with its original eight
-  settings. Its normalized algorithm measurements and raw/physical result
-  measurements retain their different meanings. Genuine 3D analysis uses the
-  separately declared volumetric recipe; it is never a projected cell count.
-- A batch freezes all selected source/settings requests before execution.
-  Stop leaves pending items durable; Resume continues them and Retry requires
-  an explicit action for failed/cancelled items. Selected reviewed results can
-  export per-image bundles, a formula-safe image/count summary, or both, with
-  identity checks, mirrored relative folders and a final aggregate manifest.
-
-## Study cells and saved distributions
-
-**Results → Study & batch → Cells** captures a stored raw-channel mean and
-compartment from one reviewed segmentation per sample-assigned field. A saved
-table preserves exact source and result revisions, feature mappings and sample
-assignments. The source route supports up to 100 fields and 50,000 objects from
-dense results. Table rows and observed points can locate the corresponding
-label in the exact field.
-
-The distribution distinguishes numeric zeros, recorded nulls and missing
-measurements. Quantiles and hierarchical means use the full saved data. The plot
-discloses limits on interactive points and curve steps. Field means contribute
-equally within a declared biological replicate, and replicate means contribute
-equally within a condition. Unassigned fields remain separately accounted for.
-**Export cell table…** publishes the saved rows, hierarchy and provenance with
-independent Python and R readers. Portable studies retain the saved table and
-require exact source relinking for image navigation. The October beta 2 predates
-these source routes.
-[Study guide](USING_LOCI.md#organize-studies-compare-intensity-and-export-batches) ·
-[Distribution](EXPERIMENT_INTENSITY.md#explore-a-saved-cell-distribution) ·
-[Cell table export](EXPERIMENT_INTENSITY.md#export-a-saved-cells-table) ·
-[Study interchange](RESEARCH_INTERCHANGE.md)
-
-## Exploration, review and compute boundaries
-
-- Regional classical previews compare at most three settings across three native scalar ROIs, each at most 512 × 512 pixels on the same plane/level. Crop-local counts and clipped areas do not establish whole-image equivalence. Adoption verifies the exact receipt and creates an unreviewed result; saved comparisons are records only.
-- Population gates evaluate eligible measured rows, up to 100,000 objects, independently of scatter display sampling. Fixed groups bind exact revisions; reusable gates require compatible metric kinds and units. Log axes exclude nonpositive values and account for missing/non-finite rows. See [Exploration and groups](EXPLORATION_AND_GROUPS.md).
-- Folder tree, relative-path search and breadcrumbs organize imported sources. Batch folder selection includes descendants; browsing never changes scientific source identity or the analysis region.
-- Provisional review packages contain counts, provenance and boundary-outline PNGs for whole native uint8 RGB planes up to 16 megapixels. They may contain pending revisions and never grant review. Publication requires atomic no-replace directory support. Reviewed scientific exports retain their separate exact-revision gates.
-- Append-only review history distinguishes researcher and explicitly delegated agent decisions. A correction starts unreviewed; a researcher can supersede an agent event without erasing it. Legacy human receipts retain their semantics. Review is an assessment, not biological or clinical validation.
-- Current source exposes named workflow, exploration, population, study-summary and intensity actions to explicitly authorized agents, with retained previews, exact activity targets and optional Follow. Supported source/method profiles, disclosure grants, job ownership and review authority still apply. Source/result/job targets navigate; other target kinds may expose identity details only. The [agent-access guide](AGENT_ACCESS.md) records these boundaries. Source support or SDK evidence does not qualify a particular external host.
-- Saved compute targets support native classical and registered Cellpose tasks, with explicit whole-file transfer and a prepared runtime/model. Target edits affect future runs; existing runs retain their exact execution snapshot. No runtime/model installation or interactive password/MFA setup is provided. See [Remote workflow](REMOTE_WORKFLOW.md).
-
-## What each source can do in the unified workspace
-
-| Source route | Inspect | View | Process or segment | Learned route | Correct and measure | Reviewed export |
-| --- | --- | --- | --- | --- | --- | --- |
-| PNG/JPEG scalar | Exact file hash, shape, dtype; pixel units (print DPI is not specimen calibration) | Full-extent fit and bounded native tiles; saved display independent of analysis | 2D classical recipe, puncta and descriptive colocalisation | Managed ONNX 2D when the exact channel/scale contract matches; explicitly provisioned Cellpose on a selected 2D plane | On adopted labels: immutable 2D correction and calibrated-or-pixel object/ROI measurement | OME-TIFF/NPY arrays, CSV, methods and manifest; annotations when present |
-| PNG/JPEG RGB | Exact file hash and RGB(A) sample semantics | Full-extent RGB display and native tiles; no biological-channel inference | Explicit RGB-derived intensity conversion for classical analysis on uint8/uint16 opaque RGB(A); separate declared H&E/H-DAB separation on uint8 RGB | ONNX rejects RGB components as biological channels. Provisioned Cellpose accepts supported interleaved RGB on an explicit 2D plane | Raw annotations before analysis; derived label correction and RGB-derived or declared stain measurements after analysis | Same research-result package after exact-revision review |
-| TIFF/BigTIFF/OME-TIFF scalar | Series, axes, T/C/Z, levels, channel names/dtypes, timing and calibration where present | Full extent and automatic levels; explicit T/C/Z; 1-16 display mappings; max/mean projection; raw volume/MPR and separate bounded display surface | 2D or true 3D classical processing/segmentation; puncta, association, colocalisation, crop/resample and registration | Managed ONNX or provisioned Cellpose on one explicit 2D selection under its own contract | 2D/3D label correction, raw-channel object/ROI measurements and temporal tracking from exact result revisions | OME-TIFF/BigTIFF as required, NPY, CSV, methods, annotations and trajectories |
-| IMS scalar | Native research inspection of T/C/Z, levels, names, dtype, timing and physical extents when valid | Same full-extent plane, projection and raw-volume/MPR routes as scalar TIFF; explicit RGB-plane display mapping when declared | Same bounded scalar 2D/3D operations | Same 2D scalar model restrictions | Same result-bound correction and measurement restrictions | Derived outputs only; no write-back to IMS |
-| OME-Zarr scalar | Strict tree-content receipt, axes, levels, transforms, channels and codec metadata | Explicit group/multiscale; automatic display level and T/C/Z navigation; projection and raw volume/MPR | Same bounded scalar 2D/3D operations | Same 2D scalar model restrictions | Same result-bound correction and measurement restrictions | Derived outputs only; no OME-Zarr writer in this release |
-| SVS/NDPI | Full source hash, vendor, pyramid, MPP and ICC state | Full-extent fit, automatic pyramid transitions and native tiles in level-0 coordinates; stale responses rejected; ICC-transformed copy is display-only | Declared H&E/H-DAB separation, tissue mask and polygon-region analysis on decoded source RGB | No research ONNX mapping from RGB samples; no slide-wide learned inference | Region/object measurements retain source level, downsample and level-0 extent; project correction applies only to an adopted bounded label result | Bounded derived result package and pixel- or calibrated-physical GeoJSON; no whole-slide rewrite |
-| Converted CZI/ND2/LIF | Original file and runtime fingerprints, series, C/Z/T scope and XY crop. Verify the derived OME-TIFF on import | Scalar OME-TIFF navigation across the converted C/Z/T extent, including single-plane YX. V3 retains reported plane times and stage positions with an unspecified pixel anchor after cropping | Native scalar 2D operations on selected planes and bounded 3D operations on converted Z stacks | Same scalar OME-TIFF model, channel, scale and domain requirements | Result-bound correction and measurement on the converted grid | Reviewed results and portable studies retain the exact conversion derivation. Portable relink verifies the derived OME-TIFF fingerprint |
-| NIfTI/NRRD scalar | Exact ordered source identity, dtype, finite geometry and runtime | Full-extent XY fit, bounded native pixels, max/mean Z projection, raw volume/MPR and separate display surface | 2D selection or 3D classical operations, registration and physical-grid resampling | Managed ONNX only on an explicit 2D scalar selection with a compatible or explicitly overridden scale contract | 2D/3D label correction and mm-based measurements on adopted results | 3D LPS/RAS image and labels as `.nii.gz`, plus NPY/CSV/methods/manifest; embedded `.nrrd` is available through the engine export API |
-| Conventional CT/MR DICOM series | Path-redacted series facts, ordered manifest identity and LPS geometry | Full-extent plane/projection and raw volume/MPR after the budgeted full-series decode | Same scalar processing, segmentation, registration and resampling; no clinical preset or diagnosis | Same explicit 2D ONNX restriction; no DICOM-specific model claim | Result-bound correction and mm-based measurement | Derived NIfTI package; no DICOM export and no de-identification claim |
-
-The research workbench does not silently promote a raw source into a result.
-Processing, segmentation, registration, model adoption, correction, annotation
-import, tracking, and remote attachment create immutable derived revisions.
-Raw annotation records are independent source-bound derived state. Label
-corrections and result ROI measurements operate on an exact adopted revision.
-Scientific result export requires an exact-revision authorized review receipt and
-rechecks source, reference, result and artifact identities before atomic
-publication.
+- Full-extent 2D overviews sample up to 1,024 pixels per edge and native tiles
+  up to 2,048. Volume context/detail share a 128 MiB working estimate with a
+  target edge of at most 256 voxels. An example focused OME-Zarr selection is
+  256 × 256 × 64 voxels. The surface view is capped at 20,000 faces. These are
+  display limits; native measurements use the declared analysis region.
+- Medical decode uses a 512 MiB default with an explicit maximum of 8 GiB.
+  Quantitative recipes have a separate 512 MiB default with an explicit
+  allowance up to 8 GiB and at most 32 steps. A larger recipe allowance leaves
+  native decode and model limits in force.
+- Saved comparisons retain source, result, metadata, review and exclusion
+  records. Compare compatible quantities in declared units and use biological
+  replicates as the grouping units. Raw intensity has a dedicated comparison
+  workflow. [Study comparisons](CORRECTION_EFFECTS.md) ·
+  [Experiment intensity](EXPERIMENT_INTENSITY.md)
+- **Export rendered image** records the display windows and sampled grid. The
+  tiled TIFF16 route can stream the full native plane or a bounded region with
+  a 64 GiB output guard. Scientific exports retain the numerical data and exact
+  review. Whole-slide exports are bounded region results or pixel/calibrated
+  GeoJSON. Medical exports carry LPS/RAS geometry in derived NIfTI; embedded
+  NRRD is available through the engine contract.
+- Provisional RGB review packages cover native uint8 RGB planes up to 16
+  megapixels. For study saves, conversions and exports that publish a folder,
+  use a supported destination filesystem with atomic no-replace publication.
+  See the relevant workflow for platform-specific limits. A stopped batch
+  preserves pending items. Use **Resume batch** for queued work and **Retry
+  failed or cancelled** for an explicit retry.
 
 ## Learned analysis routes
 
-| Route | Current contract | Restrictions and qualification state |
-| --- | --- | --- |
-| Managed ONNX research package | Native `loci-model.json` or a narrow BioImage.IO 0.5 adapter; one static float32 `BCYX` input and output, batch 1, semantic 2D probability on the same grid, declared channels/scale, halo-cropped tiling, embedded hashed reference tensors; CPU ONNX Runtime only | Local plain-file package, no URLs, external ONNX data, Python/pickle, control flow, dynamic spatial shapes, arbitrary preprocessing, implicit resampling or silent scale substitution. Package maximum 1 GiB, model 512 MiB, reference file 256 MiB, 64 files, 64M tensor elements, 20,000 graph nodes, working budget 1 MiB-8 GiB. Technical compatibility, scientific validation and usage rights remain separate. The public Zenodo package evidence is exact-artifact compatibility, not biological validation |
-| Cellpose-SAM interoperability | Cellpose 4.2.1.1 with one exact, separately provisioned `cpsam` or `cpsam_v2` checkpoint; explicit 2D selection in the unified workspace and an explicit CPU/CUDA task in the remote workflow | No bundled or silent checkpoint download. The remote route accepts one selected 2D plane from a registered plain file and requires the exact managed checkpoint on the remote runtime. MPS is local only; remote is CPU/CUDA. Fallback must be authorized and recorded. Commercial use remains on hold pending written training-lineage clarification. Output is review-required and unvalidated |
+- **Managed ONNX** takes one static float32 BCYX input/output with batch 1,
+  declared channels and scale, a same-grid 2D probability output, bounded
+  halo-cropped tiling and hashed reference tensors. Native and BioImage.IO
+  manifests reach the same CPU runtime. A package is limited to 1 GiB and a
+  model to 512 MiB. Packages with executable custom code, external ONNX data
+  or dynamic spatial shapes are outside scope. The catalog's pinned nuclei
+  profile can be explicitly installed and verified for the study.
+  [Package contract](MODEL_PACKAGE_FORMAT.md) · [Model Zoo](MODEL_LIBRARY.md)
+- **Cellpose-SAM** requires the exact selected checkpoint and compatible
+  local runtime. A human may choose the verified download or supply the exact
+  file. Remote execution requires a provisioned CPU/CUDA host and a supported
+  2D selection from a registered file; MPS is local. Device fallback requires
+  explicit authorization and provenance. Commercial use of the registered
+  weights remains on hold pending training-lineage clarification.
+  [Compatibility and rights](CELLPOSE_COMPATIBILITY.md)
+- **PUMA tissue inference** is a provisioned CPU route for declared H&E
+  RGB/RGBA planes, using the full native normalization context. It retains
+  predicted classes and scores separately from edited compartments. Manual
+  thickness transects use declared endpoints and calibration. Distance bands
+  measure unsigned distance to a supplied boundary on a calibrated orthogonal
+  YX grid. [Tissue model](TISSUE_MODELS.md) · [Spatial distance](SPATIAL_DISTANCE_BANDS.md)
+- **DynaCell virtual stain** creates a separate predicted nuclear signal plus
+  original phase channel for the calibrated WTC-11 Phase3D profile. Local
+  CPU execution supports macOS, Linux and fixed local NTFS on Windows x64.
+  The public build 76 generation checked paired-data readback on Apple
+  silicon and the Windows directory-publication boundary. Use measured
+  fluorescence for intensity quantitation.
+  [Profile and limits](MODEL_LIBRARY.md#inspect-a-3d-virtual-stain) ·
+  [Apple silicon checks](https://github.com/sidd-bme/loci-app/pull/25) ·
+  [Windows qualification](https://github.com/sidd-bme/loci-app/pull/26)
+- **Controlled methods** bind a versioned external output or a qualified
+  Linux runtime to exact saved labels and ordered raw channels. Local
+  execution requires accepted runtime and rights evidence. The workflow
+  includes offline input handoff and return of derived results.
+  [Controlled methods](CONTROLLED_METHODS.md)
 
-The native-manifest and BioImage.IO descriptions share the same ONNX runtime
-route; they are two package-description paths, not two independent inference
-engines. For other inference and import workflows, see the
-[Model Zoo comparison](#model-workflows-by-version). The unseen-package test exercises technical adapter generality. Historical
-package checks of public ONNX and Cellpose artifacts retain their identified
-build scope; current reruns belong in the qualification record. None establishes
-biological accuracy or supplies missing model/training-data rights.
-
-## Correction, measurement and interchange limits
-
-- Label arrays are non-negative integers and persisted as `uint32`; zero is
-  background. Correction supports brush paint/erase, polygon add/replace,
-  merge, delete and 2D/3D watershed split. One call accepts 1-64 operations,
-  polygons up to 4,096 points, strokes up to 1,024 points and up to 32 seeds.
-- Measurements use the exact source or registered-derived scalar values on the
-  result grid. Physical units are reported only from a declared calibration;
-  otherwise results remain in pixels. No stain, fluorophore, phenotype,
-  interaction, viability, diagnosis or accuracy is inferred.
-- Manual epidermal thickness stores two-endpoint transects on one native T/Z
-  plane, physical calibration when available, per-transect boundary/orientation/
-  exclusion rules and reviewer state. CSV preserves that saved protocol. Ridge-base
-  and suprapapillary classes remain distinct. This manual tool does not derive
-  its boundaries from the optional tissue-class prediction or establish that a
-  drawn transect is a validated minimum/maximum.
-- The fluorescence field assay measures unthresholded target-channel signal in
-  a reviewed native-plane ROI, explicit background and reviewed nuclei counts.
-  Preview/QC and an explicit reviewed result route retain source/plane/settings
-  provenance. This is a field-level signal-per-nucleus proxy; it
-  does not delineate individual cell membranes, establish specificity, assign
-  biological replicates or establish a validated treatment effect.
-- GeoJSON uses Loci's explicitly non-geographical voxel/world profile. ImageJ
-  import accepts only a Loci-authored, identity-bound single-plane XY polygon.
-  Annotation import accepts at most 1,000 polygons and creates a new unreviewed
-  result revision.
-- Study interchange copies project records and content-addressed derived NPY
-  arrays, but never raw images, source locators, managed model packages, remote
-  credentials or active execution state. Imported sources are `relink-required`
-  until an exact local file, store or series matches the recorded identity.
-- Saved study comparisons bind exact result/source/review/metadata identities,
-  preserve exclusions and use biological-replicate means. The current UI
-  compares area/volume (`measure`) only, within compatible source selections,
-  geometry, methods, units and study scope; it supplies no p-values. Immutable
-  comparison receipts survive portable import and can be inspected before raw
-  sources are relinked. Object counts and intensities are not silently reported
-  under an area unit.
-- A research export contains exact NPY arrays; derived OME-TIFF or NIfTI when
-  applicable; object, puncta, association, ROI or trajectory records; executed
-  methods; result/review receipts; and an integrity manifest. It never includes
-  the raw source.
-
-## Known unsupported variants
-
-The current contract does not include arbitrary vendor-reader installation,
-OME-NGFF 0.5/Zarr v3, DICOM WSI or enhanced/multiframe/SEG/RT/diffusion series,
-whole-slide learned inference, slide-wide publication rendering, multi-series vendor
-batch conversion, arbitrary external ImageJ ROIs, RGB components as biological channels,
-model-provided executable code, nonlinear/deformable registration, stitching,
-deconvolution, filament tracing, biological lineage inference, or in-product
-model training/adaptation. See the format-specific documents for narrower
-refusals, the [release contract](RELEASE_CONTRACT.md) for the adopted method set,
-and [release status](RELEASE_STATUS.md) for published beta limitations and remaining
-release gates.
+Native composed workflows use a declared set of adapters. Arbitrary model or
+recipe code, deformable registration, stitching, filament tracing and
+in-product model training are outside this inventory.
+Imported lineage graphs preserve upstream links and scores.
+[Composed workflows](WORKFLOWS.md#composed-workflows) ·
+[Lineage import](ORGANOIDTRACKER.md)
 
 ## Keeping the matrix current
 
@@ -436,3 +364,30 @@ the snapshot from a checkout with the public tag.
 git show v0.2.0-beta.3:engine/src/loci_engine/model_guide.json |
   python3 scripts/capability_matrix.py --check --release-guide -
 ```
+
+Update the workflow or format row where the change belongs. Record the accepted
+input axes, calibration, runtime, resource or platform boundary and link the
+relevant guide and test. For a package claim, record the version/source, platform,
+fixture and what was checked. Update the download column only when a published
+release or its verification record supports it. Update the platform summary when
+an artifact ships or its platform evidence changes. Use the same release and
+development labels when linking here from the tour or user guide.
+
+[release]: https://github.com/sidd-bme/loci-app/releases/tag/v0.2.0-beta.2
+[beta-evidence]: https://github.com/sidd-bme/loci-app/blob/v0.2.0-beta.2/docs/RELEASE_STATUS.md#build-and-checks
+[beta-changelog]: https://github.com/sidd-bme/loci-app/blob/v0.2.0-beta.2/CHANGELOG.md
+[build79]: https://github.com/sidd-bme/loci-app/pull/33
+[build85]: https://github.com/sidd-bme/loci-app/pull/40
+[build78]: https://github.com/sidd-bme/loci-app/pull/31
+[build77]: https://github.com/sidd-bme/loci-app/pull/27
+[tour]: https://sidd-bme.github.io/loci-app/
+[win-install]: https://github.com/sidd-bme/loci-app/actions/runs/45840763641
+[win-imaging]: https://github.com/sidd-bme/loci-app/actions/runs/45845060455
+[volume]: https://github.com/sidd-bme/loci-app/pull/22
+[converter]: https://github.com/sidd-bme/loci-app/pull/21
+[native-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_native_image.py
+[palette-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_palette_tiff.py
+[zarr-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_ome_zarr.py
+[medical-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_medical_image.py
+[conversion-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_image_conversion.py
+[vendor-tests]: https://github.com/sidd-bme/loci-app/blob/77eccbe/engine/tests/test_vendor_stack.py

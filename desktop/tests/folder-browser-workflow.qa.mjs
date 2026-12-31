@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { closeSettings, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { savedStudyLabel, fileMenuAction, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
@@ -166,7 +166,7 @@ async function activate(id) {
 async function importSources(kind, paths, expectedCount) {
   importChoice = { kind, paths }; await pickers();
   if (kind === "folder") await fileMenuAction(page, "Open folder");
-  else await page.getByRole("button", { name: "Add images", exact: true }).click();
+  else await page.getByRole("button", { name: "Add images…", exact: true }).click();
   const value = await until(snapshot, value => value?.sources.length === expectedCount, `${kind} UI import`);
   safeSnapshot(value); return value;
 }
@@ -209,7 +209,7 @@ async function appearance(width, height, theme, size) {
   const settings = await openSettings(app, page);
   const { dialog } = settings;
   await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "Application theme" }).selectOption(theme);
+  await selectSettingsTheme(dialog, theme);
   await dialog.getByRole("radio", { name: new RegExp(`^${size === "large" ? "Large" : "Standard"}`) }).click();
   await closeSettings(settings);
   await page.waitForFunction(([theme, size]) => document.documentElement.dataset.theme === theme &&

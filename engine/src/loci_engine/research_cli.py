@@ -47,7 +47,12 @@ def parser() -> argparse.ArgumentParser:
     import_source = sub.add_parser("import", help="Register explicitly selected immutable sources")
     import_source.add_argument("--project", required=True)
     import_source.add_argument("--kind", choices=["files", "dicom"], default="files")
+    import_source.add_argument(
+        "--series", type=int, help="One-based LIF or CZI series from the acquisition list"
+    )
     import_source.add_argument("paths", nargs="+")
+    acquisition = sub.add_parser("acquisition", help="List native LIF or CZI series without import")
+    acquisition.add_argument("path")
     import_model = sub.add_parser(
         "import-model", help="Qualify and import an explicitly selected local model package"
     )
@@ -173,11 +178,15 @@ def parser() -> argparse.ArgumentParser:
     review.add_argument("--result", required=True)
     review.add_argument("--revision", required=True)
     review.add_argument("--disposition", choices=["reviewed", "excluded", "pending"], required=True)
-    export = sub.add_parser("export", help="Atomically export an already reviewed exact revision")
-    export.add_argument("--project", required=True)
-    export.add_argument("--result", required=True)
-    export.add_argument("--revision", required=True)
-    export.add_argument("--destination", required=True)
+    for name, description in (
+        ("export", "Atomically export an already reviewed exact revision"),
+        ("export-working-layers", "Save input and prediction OME-TIFFs without changing review"),
+    ):
+        export = sub.add_parser(name, help=description)
+        export.add_argument("--project", required=True)
+        export.add_argument("--result", required=True)
+        export.add_argument("--revision", required=True)
+        export.add_argument("--destination", required=True)
     data_plan = sub.add_parser(
         "plan-data-export", help="Preview exact scientific CSV package scope and counts"
     )
@@ -195,6 +204,24 @@ def parser() -> argparse.ArgumentParser:
     cell_export.add_argument("--project", required=True)
     cell_export.add_argument("--table-id", required=True)
     cell_export.add_argument("--destination", required=True)
+    intensity_export = sub.add_parser(
+        "export-intensity-report", help="Export an exact saved intensity comparison"
+    )
+    intensity_export.add_argument("--project", required=True)
+    intensity_export.add_argument("--report-id", required=True)
+    intensity_export.add_argument("--destination", required=True)
+    counts_export = sub.add_parser(
+        "export-spot-counts", help="Export peak counts from a reviewed detection and label grid"
+    )
+    counts_export.add_argument("--project", required=True)
+    counts_export.add_argument("--request", required=True, help="Same inputs and counts_sha256")
+    counts_export.add_argument("--destination", required=True)
+    spot_export = sub.add_parser(
+        "export-spot-comparison", help="Export a comparison of two reviewed 3D spot detections"
+    )
+    spot_export.add_argument("--project", required=True)
+    spot_export.add_argument("--request", required=True, help="Same inputs and comparison_sha256")
+    spot_export.add_argument("--destination", required=True)
     effect_export = sub.add_parser(
         "export-correction-effect",
         help="Atomically export an exact reviewed correction-effect receipt",
@@ -304,7 +331,24 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             for category in ("previews", "geometry", "provenance", "agent_metadata"):
                 policy.require_disclosure(category)
         agent = PolicyAgent(policy, session_id=args.session_id)
-        workbench = agent._workbench(args.operation)
+        from .research_project import ResearchProject
+        from .workbench import Workbench
+
+        # Strictly read-only vision renders/listings open an identity-checked
+        # query_only handle so large studies skip unrelated report re-validation;
+        # inspect_action can persist immutable preview tokens (e.g. wound preview)
+        # so it retains the full writable study handle.
+        project = (
+            ResearchProject(policy.project_path)
+            if args.operation == "inspect_action"
+            else ResearchProject.open_readonly_viewer(policy.project_path)
+        )
+        if project.meta["project_id"] != policy.project_id:
+            raise PermissionError("The project identity is outside the pinned policy")
+        agent._session_project = project
+        agent._recheck_session()
+        policy.require_operation(args.operation)
+        workbench = Workbench(project)
         try:
             request = _request(args.request)
             if args.operation == "inspect_action":
@@ -320,6 +364,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             )
         finally:
             workbench.close()
+            agent.close()
     if args.command == "agent-remote":
         from .agent_policy import load_policy
         from .agent_remote import execute_child
@@ -338,6 +383,14 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         ):
             raise PermissionError("Agent child filesystem identities changed")
         return execute_child(policy, args.grant_key, args.operation, args.job)
+    if args.command == "acquisition":
+        from .native_acquisition import browse
+
+        listing = browse(str(Path(args.path).absolute()))
+        listing.pop("identity")
+        for field in listing["series"]:
+            field["series"] = field["index"] + 1
+        return listing
     if args.command == "discover":
         from .research_action_registry import operation_catalog
 
@@ -423,12 +476,23 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         if args.command == "import":
             from .research_rpc import dispatch_research
 
+            selection = {}
+            if args.series is not None:
+                from .native_acquisition import browse
+
+                if args.kind != "files" or len(args.paths) != 1:
+                    raise ValueError("Choose one acquisition for --series.")
+                listing = browse(str(Path(args.paths[0]).absolute()))
+                selection["acquisition"] = {
+                    "series": args.series - 1, "identity": listing["identity"]
+                }
             return dispatch_research(
                 "research_import",
                 {
                     "project": str(project.root),
                     "paths": [str(Path(p).absolute()) for p in args.paths],
                     "kind": args.kind,
+                    **selection,
                 },
             )
         if args.command == "spots":
@@ -494,6 +558,11 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         if args.command == "execute":
             if args.operation in TASK_OPERATIONS - PREVIEW_OPERATIONS:
                 raise ValueError("Use submit --request-key KEY --run for a durable execution")
+            if args.operation == "intensity_save":
+                # An 8 MiB canonical report is carried inside an escaped JSON string.
+                from .research_project import MAX_JSON_BYTES
+
+                return workbench.execute(args.operation, _request(args.request, MAX_JSON_BYTES))
             return workbench.execute(args.operation, _request(args.request))
         if args.command == "bounded-preview":
             return workbench.run_recipe(_request(args.request), preview=True)
@@ -527,7 +596,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 ):
                     raise PermissionError("The execution job is not owned by the pinned policy")
                 policy_agent = PolicyAgent(policy, session_id=owner.get("session_id"))
-                policy_agent._authorize_job(workbench, args.job)
+                from .agent_zoo import TASKS, execution_guard
+
+                if job["operation"] not in TASKS:
+                    policy_agent._authorize_job(workbench, args.job)
                 if (
                     args.cpu_seconds != policy.cpu_seconds
                     or args.memory_bytes != policy.memory_bytes
@@ -538,6 +610,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                     )
                 guard = policy_agent._recheck_session
                 if sys.platform == "darwin" and job["operation"] in {
+                    *TASKS,
                     "cellpose_preview",
                     "cellpose_adopt",
                 }:
@@ -549,9 +622,13 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                         # transient model allocations between supervisor samples.
                         if resource.getrusage(resource.RUSAGE_SELF).ru_maxrss > policy.memory_bytes:
                             raise PermissionError(
-                                "Cellpose worker exceeded its granted process memory"
+                                "Image model worker exceeded its granted process memory"
+                                if job["operation"] in TASKS
+                                else "Cellpose worker exceeded its granted process memory"
                             )
 
+                if job["operation"] in TASKS:
+                    guard = execution_guard(policy_agent, workbench, job, guard)
             return run_job(
                 workbench, args.job, publication_guard=guard, max_concurrency=args.max_concurrency
             )
@@ -572,16 +649,33 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             if set(response) != {"plan", "plan_json"} or not isinstance(response["plan_json"], str):
                 raise ValueError("Use the exact response from plan-data-export")
             return export_data_package(project, response["plan_json"], args.destination)
+        if args.command == "export-intensity-report":
+            from .research_intensity_export import plan, publish
+
+            preview = plan(project, args.report_id)
+            return publish(project, args.report_id, preview, args.destination)
         if args.command == "export-cell-table":
             from .experiment_observations import KIND
             from .research_intensity_export import plan, publish
 
             preview = plan(project, args.table_id, input_kind=KIND)
             return publish(project, args.table_id, preview, args.destination)
+        if args.command == "export-spot-counts":
+            from .research_spot_counts import export_counts
+
+            return export_counts(workbench, _request(args.request), args.destination)
+        if args.command == "export-spot-comparison":
+            from .research_spot_comparison import export_comparison
+
+            return export_comparison(workbench, _request(args.request), args.destination)
         if args.command == "export-correction-effect":
             from .research_correction_effect import export_effect
 
             return export_effect(project, args.receipt_sha256, args.destination)
+        if args.command == "export-working-layers":
+            from .research_export import export_working_layers
+
+            return export_working_layers(project, args.result, args.revision, args.destination)
         if args.command == "export":
             from .research_export import export_research_result
 

@@ -219,9 +219,10 @@ def test_real_group_cancel_reaps_worker_and_drops_private_plane(scene, worker, m
         get_preview(w.project, job["id"])
 
 
-def test_no_agent_inference_authority_and_grid_limits(scene):
+def test_ungranted_agent_has_no_inference_authority_and_grid_limits(scene):
     w, b, _, _ = scene
-    assert "spotiflow_preview" not in ACTION_NAMES and "spotiflow_preview" not in PREVIEW_ACTIONS
+    assert "spotiflow_preview" in ACTION_NAMES and "spotiflow_preview" in PREVIEW_ACTIONS
+    assert "spotiflow_adopt" not in ACTION_NAMES
     with pytest.raises(PermissionError):
         submit_job(
             w,

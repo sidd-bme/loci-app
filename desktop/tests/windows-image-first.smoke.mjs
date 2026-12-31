@@ -294,7 +294,7 @@ try {
     await selectResultSection(page, "Export");
     const exportButton = page.getByRole("button", { name: "Export result", exact: true });
     assert.equal(await exportButton.isEnabled(), false);
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await waitForSnapshot(page, s => s?.results?.[0]?.review?.disposition === "reviewed", "review");
     await selectResultSection(page, "Export");

@@ -189,7 +189,14 @@ describe("managed research sessions", () => {
         canKeep: true,
       },
     });
-    const kept = await reopened.keep(reservation.sessionId, (folder) => fs.readFile(path.join(folder, "study.sqlite3"), "utf8"));
+    const open = vi.fn((folder: string) => fs.readFile(path.join(folder, "study.sqlite3"), "utf8"));
+    await expect(reopened.keep(reservation.sessionId, open)).rejects.toThrow(/earlier local copy/i);
+    expect(open).not.toHaveBeenCalled();
+    await fs.mkdir(saved);
+    await expect(reopened.keep(reservation.sessionId, open, "earlier")).rejects.toThrow(/changed/i);
+    expect(open).not.toHaveBeenCalled();
+    await fs.rmdir(saved);
+    const kept = await reopened.keep(reservation.sessionId, open, "earlier");
     expect(kept.projectPath).toBe(reservation.projectPath);
     expect(kept.result).toBe("engine-owned");
     expect((await reopened.resolveActive()).state).toMatchObject({ status: "ready", storage: "managed" });

@@ -167,4 +167,76 @@ describe("Perinuclear enrichment workflow", () => {
     expect(screen.getByRole("status")).toHaveTextContent("No nuclei have a defined ratio");
     expect(screen.getByText("0 of 0 nuclei")).toBeVisible();
   });
+
+  it("supports calibrated physical um ring widths and optional declared background offset alongside immutable raw values (C-10)", async () => {
+    const calibratedGeometry = {
+      axes: "YX", unit: "um", frame: "image",
+      affine: [[1.0, 0, 0, 0], [0, 0.5, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    };
+    const calParent: ResearchResult = { ...parent, geometry: calibratedGeometry, object_count: 1 };
+    const calRows: ResearchPerinuclearRow[] = [{
+      label: 1, voxel_count: 4, touches_crop_border: false,
+      intensity: { source_channel_0: { sum: 600, mean: 150, min: 150, max: 150, std_population: 0 } },
+      perinuclear_ring: {
+        count: 8, sum: 880, mean: 110, nuclear_to_ring_mean_ratio: 150 / 110, exclusions: [],
+        background_adjusted: {
+          offset: 100, nuclear_mean_adjusted: 50, ring_mean_adjusted: 10,
+          nuclear_minus_ring_difference: 40, nuclear_to_ring_mean_ratio: 5, exclusions: [],
+        },
+      },
+    }];
+    const calRecord: ResearchPerinuclearRecord = {
+      ...PERINUCLEAR_RULES,
+      distance_basis: "Euclidean physical distance in um on calibrated native YX spacing; inclusive radius",
+      schema: "loci.perinuclear-enrichment/v1",
+      radius_um: 2,
+      pixel_spacing_um: [0.5, 1.0],
+      background_adjustment: {
+        offset: 100,
+        near_zero_threshold: 0.0001,
+        policy: "explicit user-declared additive offset subtracted from raw nuclear and ring means without clipping or epsilon; raw values preserved unchanged",
+      },
+      signal_channel: 0,
+      control: "Anisotropic calibrated physical ring with offset 100",
+      nucleus_result: { result_id: calParent.id, revision_hash: calParent.revision_hash },
+      summary: {
+        object_count: 1, eligible_count: 1, excluded_count: 0,
+        excluded_by_reason: { "boundary-touching-nucleus": 0, "empty-ring": 0, "zero-mean-ring": 0 },
+        endpoint_defined: true, median_ratio: 150 / 110, mean_ratio: 150 / 110,
+        background_adjusted: {
+          offset: 100, near_zero_threshold: 0.0001,
+          eligible_count: 1, excluded_count: 0,
+          excluded_by_reason: {
+            "boundary-touching-nucleus": 0, "empty-ring": 0,
+            "nonpositive-adjusted-ring": 0, "near-zero-adjusted-ring": 0, "negative-adjusted-nucleus": 0,
+          },
+          endpoint_defined: true, median_ratio: 5, mean_ratio: 5,
+          difference_eligible_count: 1, difference_defined: true, median_difference: 40, mean_difference: 40,
+        },
+      },
+    };
+    const calAdopted: ResearchResult = { ...adopted, geometry: calibratedGeometry, object_count: 1, perinuclear: calRecord };
+    const calResponse: ResearchPerinuclearResponse = {
+      adopted: true, result: calAdopted, perinuclear: calRecord, summary: calRecord.summary,
+      measurements: calRows, total_measurements: 1,
+    };
+    const view = panel(calResponse, { ...snapshot, results: [calParent] });
+    fireEvent.change(screen.getByLabelText("Perinuclear nucleus result"), { target: { value: perinuclearRevisionKey(calParent) } });
+    expect(screen.getByText(/calibrated 0\.5 × 1 µm\/px/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Perinuclear raw signal channel"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Perinuclear ring units"), { target: { value: "um" } });
+    fireEvent.change(screen.getByLabelText("Perinuclear ring radius (µm)"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Declared background offset (optional)"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("Perinuclear controls and assumptions"), { target: { value: calRecord.control } });
+    fireEvent.click(screen.getByRole("button", { name: "Measure perinuclear enrichment" }));
+    await waitFor(() => expect(view.onPublished).toHaveBeenCalledWith(calAdopted));
+    expect(view.execute).toHaveBeenCalledWith("perinuclear_run", {
+      result_id: calParent.id, revision_hash: calParent.revision_hash,
+      signal_channel: 0, radius_um: 2, background_offset: 100,
+      working_bytes: 512 * 1024 ** 2, control: calRecord.control,
+    });
+    expect(screen.getByText(/ring radius 2 µm/)).toBeVisible();
+    expect(screen.getByText(/Offset-adjusted/)).toBeVisible();
+    expect(screen.getAllByText("40").length).toBeGreaterThanOrEqual(2);
+  });
 });

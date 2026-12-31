@@ -39,6 +39,7 @@ from .training_dataset import (
     bound_pair,
     checked,
     dataset_summary,
+    display_name,
     get_document,
     load_dataset,
     seal,
@@ -85,6 +86,35 @@ def model_record(project, model_id):
     if rec["id"] != model_id or rec["card"]["schema"] != CARD_SCHEMA:
         raise ValueError("Model identity changed")
     return rec
+
+
+def navigation_model_name(project, prediction, models):
+    """Resolve a desktop title from the saved model without opening its weights.
+
+    The sealed prediction and study model must refer to the same card. An
+    unavailable or mismatched card leaves the fixed method label in place.
+    Cache lookups only for this navigation refresh, never across studies.
+    """
+    if not isinstance(prediction, dict):
+        return None
+    try:
+        key = checked_id(prediction["model_id"])
+        proof = "prediction_sha256" if "prediction_sha256" in prediction else "preview_sha256"
+        if prediction[proof] != digest({k: v for k, v in prediction.items() if k != proof}):
+            return None
+        if key not in models:
+            models[key] = model_record(project, key)
+        model = models[key]
+        card = model["card"]
+        if (
+            prediction["model_sha256"] == model["digest"]
+            and prediction["weights_sha256"] == card["weights_sha256"]
+            and prediction["plan_sha256"] == card["plan_sha256"]
+        ):
+            return display_name(card["name"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
 
 
 def model_path(project, model):
@@ -695,8 +725,11 @@ def verify_saved_copy(project):
             continue
         if (root / "remote.json").exists():
             remote = saved_status(project, key)
-            if not remote or remote["state"] not in {"cleaned", "retrieved", "failed"}:
-                raise ValueError("Reconnect or finish remote training before Save as")
+            if not remote or remote["state"] not in {"cleaned", "retrieved", "failed", "archived"}:
+                raise ValueError(
+                    "Reconnect or finish remote training before Save as. "
+                    "Check interrupted launches in Runs."
+                )
         path = root / "worker-plan.json"
         if (
             not path.exists()

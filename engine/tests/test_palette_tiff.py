@@ -515,7 +515,7 @@ def test_large_no_pyramid_auto_preserves_uint16_component_percentiles(
             defaults = viewer.viewer_defaults(session, {"source_id": "a" * 32, "auto": True})
         assert defaults["basis"]["sample"] == "deterministic-nearest-whole-source"
         # Each of four source stripes occupies 25% of the image. Their constant
-        # values survive nearest sampling, so the exact p1/p99 are independent
+        # values survive nearest sampling, so the shared RGB bounds are independent
         # of interpolation details and cannot accidentally pass in 8-bit units.
         assert defaults["channels"][0]["low"] == 1024
         assert defaults["channels"][0]["high"] == 60000

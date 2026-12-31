@@ -33,6 +33,7 @@ export interface ScientificExportPlan {
     source_id: string;
     name: string;
     review_status: string;
+    review_actor?: string | null;
     total_count: number;
     selected_count: number;
     measurement_count: number;

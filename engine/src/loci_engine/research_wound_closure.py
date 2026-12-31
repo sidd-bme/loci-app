@@ -285,6 +285,23 @@ def _frame_projection(frame, time_s, request, result, sample):
     }
 
 
+def _check_before_decode(required, working_bytes):
+    if required <= working_bytes:
+        return
+    needed = math.ceil(required / 1024**2)
+    advice = "Check Memory budget before retrying." if needed <= 8192 else "The limit is 8192 MiB."
+    raise ValueError(
+        "Wound sequence exceeds its aggregate working-memory budget before decode. "
+        f"These frames need at least {needed} MiB. {advice}"
+    )
+
+
+def _check_dependencies(resolved_metadata, working_bytes):
+    if resolved_metadata > MAX_REPORT_BYTES:
+        raise ValueError("Wound producing dependency records exceed the replay metadata bound")
+    _check_before_decode(resolved_metadata * 4, working_bytes)
+
+
 def _kernel_frames(report, results, array_loader):
     frames = []
     retained = 0
@@ -303,8 +320,7 @@ def _kernel_frames(report, results, array_loader):
         )
         if metadata > MAX_REPORT_BYTES:
             raise ValueError("Wound producing records exceed the bounded replay snapshot budget")
-    if retained + workspace + metadata * 4 > report["request"]["working_bytes"]:
-        raise ValueError("Wound sequence exceeds its aggregate working-memory budget before decode")
+    _check_before_decode(retained + workspace + metadata * 4, report["request"]["working_bytes"])
     for frame in report["request"]["frames"]:
         base = {
             "frame_id": frame["frame_id"],
@@ -413,14 +429,7 @@ def preview(project, request, check=None):
                 raise ValueError("Wound dependencies changed during preview")
             if record["id"] not in bindings:
                 resolved_metadata += len(canonical_json(record).encode())
-                if resolved_metadata > MAX_REPORT_BYTES:
-                    raise ValueError(
-                        "Wound producing dependency records exceed the replay metadata bound"
-                    )
-                if resolved_metadata * 4 > request["working_bytes"]:
-                    raise ValueError(
-                        "Wound sequence exceeds its aggregate working-memory budget before decode"
-                    )
+                _check_dependencies(resolved_metadata, request["working_bytes"])
             bindings[record["id"]] = binding
         if len(bindings) > MAX_RESULTS:
             raise ValueError("Wound dependency graph exceeds its bounded result count")
@@ -853,13 +862,7 @@ def preflight_portable_references(report, results_by_id, sources_by_id, document
         if result is None:
             raise ValueError("Wound retained result changed or is unavailable")
         resolved_metadata += len(canonical_json(result).encode())
-        if (
-            resolved_metadata > MAX_REPORT_BYTES
-            or resolved_metadata * 4 > report["request"]["working_bytes"]
-        ):
-            raise ValueError(
-                "Wound sequence exceeds its aggregate working-memory budget before decode"
-            )
+        _check_dependencies(resolved_metadata, report["request"]["working_bytes"])
         if not _same(_result_binding(result), binding):
             raise ValueError("Wound retained result changed or is unavailable")
         for dependency in _bindings(result):
@@ -941,13 +944,7 @@ def references(project, report, *, verify_sources=False, verify_arrays=True, che
             check()
         result = project.result(binding["id"])
         resolved_metadata += len(canonical_json(result).encode())
-        if (
-            resolved_metadata > MAX_REPORT_BYTES
-            or resolved_metadata * 4 > report["request"]["working_bytes"]
-        ):
-            raise ValueError(
-                "Wound sequence exceeds its aggregate working-memory budget before decode"
-            )
+        _check_dependencies(resolved_metadata, report["request"]["working_bytes"])
         if not _same(_result_binding(result), binding):
             raise ValueError("Wound retained result changed or is unavailable")
         results[result["id"]] = result

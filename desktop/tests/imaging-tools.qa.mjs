@@ -28,7 +28,7 @@ import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from 
 import { checkZooDestinations, checkZooLayouts } from "./model-zoo-workflows-qa.mjs";
 import { auditDetachedPreprocessing, auditPreprocessingInspector } from "./preprocessing-inspector-qa.mjs";
 import { desktopRoot as desktop, executableFile, plainFile, projectRoot, run, sha256 } from "./research-model-workbench.qa.mjs";
-import { closeSettings, escapeSettings, measureSettingsPaint, openSettings } from "./settings-qa-helpers.mjs";
+import { closeSettings, escapeSettings, measureSettingsPaint, openSettings, selectedSettingsTheme, selectSettingsTheme } from "./settings-qa-helpers.mjs";
 import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from "./workbench-qa-helpers.mjs";
 
 const kidneySha256 = "83f9df040b58d0d4ee175730e3087216bb313cb4d450c59ac5d612525c6c9564";
@@ -869,8 +869,8 @@ print(json.dumps({"version":sys.version.split()[0], "bits":64 if sys.maxsize > 2
     const settings = await openSettings(app, page);
     await assertStaticGears(page);
     await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-    const theme = settings.dialog.getByRole("combobox", { name: "Application theme", exact: true });
-    const inset = await theme.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd));
+    const font = settings.dialog.getByRole("combobox", { name: "Interface font", exact: true });
+    const inset = await font.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd));
     assert.ok(inset >= 24, "The Settings arrow needs space reserved after the selected label");
     await capture("01-appearance");
     await inspectSettings(settings, false);
@@ -928,18 +928,17 @@ print(json.dumps({"version":sys.version.split()[0], "bits":64 if sys.maxsize > 2
     const priorBounds = await settingsWindow.evaluate(window => window.getBounds());
     const appearance = settings.dialog;
     const choose = label => appearance.getByRole("radio", { name: label, exact: true }).click();
-    const theme = appearance.getByRole("combobox", {name:"Application theme"});
-    const oldTheme = await theme.inputValue();
+    const oldTheme = await selectedSettingsTheme(appearance);
     const oldDensity = await appearance.getByRole("radio", {name:"Compact"}).getAttribute("aria-checked");
     try {
       await reviewSize(settingsWindow, 1120, 740);
-      await theme.selectOption("paper");
+      await selectSettingsTheme(appearance, "paper");
       await choose("Comfortable");
       await choose("Large");
       await inspectSettings(settings, true);
       await choose("Standard");
       await choose(oldDensity === "true" ? "Compact" : "Comfortable");
-      await theme.selectOption(oldTheme);
+      await selectSettingsTheme(appearance, oldTheme);
     } finally {
       await settingsWindow.evaluate((window,bounds) => window.setBounds(bounds),priorBounds);
       await settingsWindow.dispose();
@@ -1007,7 +1006,7 @@ print(json.dumps({"version":sys.version.split()[0], "bits":64 if sys.maxsize > 2
     await auditModelLibrary();
     const settings = await openSettings(app, page);
     await settings.dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
-    await settings.dialog.getByRole("combobox", { name: "Application theme", exact: true }).selectOption("paper");
+    await selectSettingsTheme(settings, "paper");
     await closeSettings(settings);
     await page.locator('html[data-theme="paper"]').waitFor();
     await fileMenuAction(page, "Model Zoo…");

@@ -12,6 +12,15 @@ const props = (overrides: Partial<VolumeWorkspaceControlsProps> = {}): VolumeWor
 });
 
 describe("controlled volume label tools", () => {
+  it("lets a restored selected-only filter be cleared with no active object", () => {
+    const input = props({ selectedObject: null, selectedOnly: true });
+    render(<VolumeWorkspaceControls {...input} />);
+    const filter = screen.getByRole("checkbox", { name: "Selected only" });
+    expect(filter).toBeChecked();
+    expect(filter).toBeEnabled();
+    fireEvent.click(filter);
+    expect(input.onSelectedOnlyChange).toHaveBeenCalledWith(false);
+  });
   it("reports display intent and object actions without owning a second selection", () => {
     const input = props(); render(<VolumeWorkspaceControls {...input} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Labels" }));

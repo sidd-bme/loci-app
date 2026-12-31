@@ -17,6 +17,14 @@ describe("ScientificNumber display precision", () => {
     expect(screen.getByLabelText("Exact value")).toBeVisible();
     expect(screen.getByLabelText("Exact value")).toHaveTextContent(String(value));
   });
+  it("keeps sign and units attached to both spellings of a difference and leaves zero unsigned", () => {
+    const { rerender, container } = render(<ScientificNumber value={2 / 3} signed unit="µm²" />);
+    const summary = screen.getByText("≈ +0.666667 µm²", { selector: "summary" });
+    fireEvent.click(summary);
+    expect(screen.getByLabelText("Exact value")).toHaveTextContent("+0.6666666666666666 µm²");
+    rerender(<ScientificNumber value={0} signed unit="µm²" />);
+    expect(container).toHaveTextContent(/^0 µm²$/);
+  });
   it.each([0, -0, -12, 100006, Number.MAX_SAFE_INTEGER, 1.25, Number.MIN_VALUE, 1e-200, 1e200])("preserves the exact spelling of %s without rounding integers or losing the sign", value => {
     const { exact, display } = scientificNumber(value);
     expect(exact).toBe(Object.is(value, -0) ? "-0" : String(value));

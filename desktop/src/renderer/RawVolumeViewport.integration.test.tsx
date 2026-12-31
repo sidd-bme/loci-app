@@ -761,6 +761,17 @@ describe("RawVolumeViewport lifecycle", () => {
     expect(screen.getByLabelText("X source index").textContent).toBe("1");
     expect(screen.getByLabelText("Z source index").textContent).toBe("2");
     expect((screen.getByRole("button", {name: "Correct"}) as HTMLButtonElement).disabled).toBe(true);
+    const selectedOnly = screen.getByRole("checkbox", { name: "Selected only" }) as HTMLInputElement;
+    fireEvent.click(selectedOnly);
+    expect(selectedOnly.checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Clear object selection" }));
+    expect(select).toHaveBeenLastCalledWith(null);
+    expect(selectedOnly.checked).toBe(false);
+    view.rerender(<RawVolumeViewport {...props} />);
+    expect(screen.getAllByText("Labels: native").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("checkbox", {name: "Labels"}));
+    expect(screen.queryByText("Labels: native")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", {name: "Labels"}));
     view.rerender(<RawVolumeViewport {...props} selectedLabel={99} />);
     expect((screen.getByRole("button", {name: "Locate object"}) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -1125,7 +1136,7 @@ describe("RawVolumeViewport lifecycle", () => {
       expect(request).toHaveBeenCalledOnce();
       openRenderingDetails();
       const sampling = screen.getByText(/Estimated memory .* of 32 MiB budget/);
-      expect(sampling.textContent).toContain(`Whole volume · ${returned} × 1 × ${returned} (XYZ) · level 0`);
+      expect(sampling.textContent).toContain(`Whole volume ${returned} × 1 × ${returned} (XYZ), level 0`);
       fireEvent.click(screen.getByRole("button", { name: "Detail at crosshair" }));
       expect(request).toHaveBeenCalledTimes(2);
       expect(request.mock.lastCall![0]).toMatchObject({ target_long_axis: 256, focus_region_xyzxyz: expect.any(Array) });
@@ -1264,7 +1275,7 @@ describe("RawVolumeViewport lifecycle", () => {
       await ready();
       await settle();
       const corrupt = structuredClone(first);
-      corrupt.context.data_base64 = "B" + corrupt.context.data_base64.slice(1);
+      corrupt.context.data_base64 = "B" + (corrupt.context.data_base64 ?? "").slice(1);
       show(corrupt);
       await vi.waitFor(() => expect(screen.getByText(/SHA-256 integrity/)).toBeTruthy());
       await settle();
@@ -1337,6 +1348,59 @@ describe("RawVolumeViewport lifecycle", () => {
     expect(handle.current?.snapshot()?.busy).toBe(false);
   });
 
+  it("keeps unloaded channels addressable beside live transfers without fabricating their ranges", async () => {
+    Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    const onVisibility = vi.fn();
+    const channel = { channel: 0, color: "#ffffff", low: 0, high: 255, gamma: 1, visible: true };
+    const volume = { schema_version: 1 as const, context: context(), focus: null };
+    const channels = [channel, { ...channel, channel: 1, visible: false }];
+    const sourceChannels = { names: ["First", "Other"], disabled: false, onVisibility };
+    const mount = render(<RawVolumeViewport volume={volume} externalDisplay={{ channels, renderMode: "mip", quality: 50 }}
+      sourceChannels={sourceChannels} />);
+    const checkbox = await screen.findByRole("checkbox", {name: "Other visible"});
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByLabelText("Other low")).toBeNull();
+    fireEvent.click(checkbox);
+    expect(onVisibility).toHaveBeenCalledWith(1, true);
+    fireEvent.click(await screen.findByRole("checkbox", {name: "C1 visible"}));
+    expect(onVisibility).toHaveBeenCalledWith(0, false);
+    const current = screen.getByLabelText("C1 visible");
+    current.focus();
+    mount.rerender(<RawVolumeViewport volume={null} loading externalDisplay={{ channels, renderMode: "mip", quality: 50 }}
+      sourceChannels={sourceChannels} />);
+    expect(document.activeElement).toBe(current);
+    const many = Array.from({length: 5}, (_, i) => ({ ...channel, channel: i, visible: i < 4 }));
+    mount.rerender(<RawVolumeViewport volume={null} externalDisplay={{ channels: many, renderMode: "mip", quality: 50 }}
+      sourceChannels={{ ...sourceChannels, names: ["First", "Other", "C", "D", "E"] }} />);
+    expect((screen.getByLabelText("E visible") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("D visible"));
+    expect(onVisibility).toHaveBeenCalledWith(3, false);
+  });
+
+  it("keeps rendering controls in the inspector, returning to one closed toolbar menu when it hides", async () => {
+    Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const volume = { schema_version: 1 as const, context: context(), focus: null };
+    const view = render(<RawVolumeViewport volume={volume} contactHost={host} />);
+    try {
+      const dock = host.querySelector<HTMLDetailsElement>("details.raw-volume-rendering-detail")!;
+      expect(dock.open).toBe(true);
+      const z = within(host).getByRole("slider", { name: "Z slice" });
+      fireEvent.change(z, { target: { value: 0 } });
+      fireEvent.pointerDown(view.container);
+      expect(dock.open).toBe(true);
+      view.rerender(<RawVolumeViewport volume={volume} />);
+      expect(host.childElementCount).toBe(0);
+      const menu = view.container.querySelector<HTMLDetailsElement>("details.raw-volume-rendering-detail")!;
+      expect(menu.open).toBe(false);
+      fireEvent.click(menu.querySelector("summary")!);
+      expect((await screen.findByRole("slider", { name: "Z slice" }) as HTMLInputElement).value).toBe("0");
+      fireEvent.pointerDown(view.container);
+      expect(menu.open).toBe(false);
+    } finally { view.unmount(); host.remove(); }
+  });
+
   it("anchors the linked crosshair to level zero across noncoincident overview grids", async () => {
     Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
     const coarse = overview([0, 3, 6]);
@@ -1372,6 +1436,7 @@ describe("RawVolumeViewport lifecycle", () => {
 
     openRenderingDetails();
     fireEvent.change(screen.getByRole("slider", { name: "X slice" }), { target: { value: "5" } });
+    mounted.rerender(<RawVolumeViewport volume={null} loading sceneHandleRef={handle} onExportFigure={exportFigure} />);
     mounted.rerender(viewport(coarse));
     await expectCrosshair([5, 0, 3]);
 
@@ -1575,7 +1640,7 @@ describe("RawVolumeViewport lifecycle", () => {
     await waitFor(() => expect(activeActors.map((actor) => actor.getVisibility())).toEqual([false, true]));
 
     fireEvent.click(screen.getByText("Rendering & detail", { exact: true }));
-    expect(screen.getByText(/Focus · 2 × 1 × 2 \(XYZ\)/).textContent).toContain("Estimated memory 18 B of 64 MiB budget");
+    expect(screen.getByText(/Focus 2 × 1 × 2 \(XYZ\)/).textContent).toContain("Estimated memory 18 B of 64 MiB budget");
     fireEvent.click(screen.getByRole("checkbox", { name: "Clip" }));
     await waitFor(() => {
       const planes = activeActors.map((actor) => actor.getMapper().getClippingPlanes());

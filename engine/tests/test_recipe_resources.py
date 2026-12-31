@@ -72,6 +72,27 @@ def test_invalid_watershed_scale_is_rejected_before_recipe_job_submission(workbe
     assert wb.project.list_results() == []
 
 
+def test_empty_segmentation_still_requires_a_matching_gate_channel(workbench_env):
+    wb, source, _ = workbench_env
+    channel = wb.channel_metadata(source["id"])["channels"][0]
+    gate = {"name": "high", "channel": "1: different name", "threshold": 0, "control": "test"}
+    request = {
+        "source_id": source["id"],
+        "selection": {},
+        "recipe": {
+            "segmentation": {"method": "components", "threshold": 200},
+            "measurement_channels": [0],
+            "gates": [gate],
+        },
+    }
+    for operation in ("recipe_preflight", "validate_recipe", "run_recipe"):
+        with pytest.raises(ValueError, match="unavailable channel measurement"):
+            wb.execute(operation, request)
+    assert wb.project.list_results() == []
+    gate["channel"] = f"1: {channel['name']}"
+    assert wb.execute("run_recipe", request)["measurements"] == []
+
+
 def test_recipe_preflight_below_equal_above_estimate(workbench_env):
     wb, source, _ = workbench_env
     # 20x20 crop -> 400 voxels * (96 + 8*1) = 400 * 104 = 41600 bytes

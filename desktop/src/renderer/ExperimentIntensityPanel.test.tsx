@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
 import type { IntensityCatalog, IntensityDescriptor, IntensityReport, IntensityRequest, IntensityStatus } from "../shared/intensity-contracts";
-import { ExperimentIntensityPanel } from "./ExperimentIntensityPanel";
+import { computeReplicateSensitivity, ExperimentIntensityPanel } from "./ExperimentIntensityPanel";
 
 afterEach(cleanup);
 const source = { id: "a".repeat(32), name: "Image A", sha256: "b".repeat(64), metadata: {} };
@@ -30,6 +30,22 @@ function report(payload = request, hash = "e", mean = -0.12345678901234568): Int
       declared_replicate_count: 1, valid_replicate_count: 1, unassigned_image_count: 0 }],
     audit: [{ result_id: result.id, source_id: source.id, review_disposition: "reviewed", reason: "included" }], aggregation: {}, report_hash: hash.repeat(64) };
 }
+it("keeps signed residuals, zeros and the declared replicate even with excluded fields", () => {
+  const data = report(request, "e", 0.5);
+  const image = data.images[0];
+  data.images = [{ ...image, valid_object_count: 3 }, { ...image, result_id: "second" },
+    { ...image, result_id: "exclude", included: false }];
+  data.observations = [1e16, 1, -1e16].map((value, label) => ({
+    result_id: result.id, label: label + 1, value, status: "value" as const,
+  }));
+  data.observations.push({ result_id: "second", label: 1, value: 0, status: "value" },
+    { result_id: "second", label: 2, value: null, status: "missing" },
+    { result_id: "exclude", label: 1, value: 1000, status: "value" });
+  expect(computeReplicateSensitivity(data)).toEqual([expect.objectContaining({
+    equalFieldMean: 0.5, cellWeightedMean: 0.25, shift: 0.25, validFieldCount: 2, imbalanceRatio: 3,
+  })]);
+});
+
 const currentStatus: IntensityStatus = { current: true, changes: [] };
 const wire = (value: IntensityReport) => ({ report_json: JSON.stringify(value).replace(/[^\x00-\x7f]/g,
   character => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")) });
@@ -180,6 +196,40 @@ describe("ExperimentIntensityPanel", () => {
     expect(screen.getByRole("button", { name: "Preview intensity comparison" })).toBeDisabled();
     choose(channelName, descriptor.id);
     expect(screen.getByRole("button", { name: "Preview intensity comparison" })).toBeEnabled();
+  });
+
+  it("keeps zero, null and missing separate and identifies duplicate saved images by their binding order", async () => {
+    const saved = report(request, "e", 0);
+    const first = saved.images[0];
+    Object.assign(first, { object_count: 6, valid_object_count: 1, null_object_count: 2, missing_object_count: 3 });
+    const other = { result_id: "7".repeat(32), revision_hash: "8".repeat(64), source_id: "9".repeat(32) };
+    saved.bindings.push({ ...saved.bindings[0], ...other });
+    saved.images.unshift({ ...first, ...other, mean: null, included: false, reason: "excluded-by-review" });
+    saved.result_ids = [...saved.result_ids, other.result_id];
+    saved.audit.push({ ...other, review_disposition: "excluded", reason: "excluded-by-review" });
+    mount(fixture({ saved }));
+    await openSaved(saved);
+    screen.getByText(/Image means & inclusion reasons/).closest<HTMLDetailsElement>("details")!.open = true;
+    const table = within(screen.getByRole("region", { name: "Intensity image means" }));
+    const headers = table.getAllByRole("columnheader").slice(1).map(header => header.textContent!);
+    const [excluded, included] = table.getAllByRole("row").slice(1);
+    const cells = (row: HTMLElement) => Object.fromEntries(within(row).getAllByRole("cell").map((cell, i) => [headers[i], cell.textContent]));
+    expect(cells(included)).toMatchObject({ Channel: descriptor.channel, Mean: "0", Objects: "6", Valid: "1", Null: "2", Missing: "3",
+      Inclusion: "Included", Sample: "A", Condition: "Control", Replicate: "R1" });
+    expect(cells(excluded)).toMatchObject({ Mean: "Not estimable", Inclusion: "Excluded by review" });
+    expect(within(included).getByRole("button", { name: "Inspect result: Image A, Raw α mean, image 1" })).toBeEnabled();
+    expect(within(excluded).queryByRole("button")).toBeNull();
+    const inside = within(included);
+    const identity = inside.getByLabelText("Technical identity for Image A, Raw α mean, image 1");
+    expect(identity).toHaveAttribute("title", "Measurement details");
+    fireEvent.click(identity);
+    expect(inside.getByText(first.revision_hash)).toBeVisible();
+    expect(inside.getByRole("button", { name: /^Inspect result:/ })).toBeEnabled();
+    expect(within(excluded).getByText(other.revision_hash)).not.toBeVisible();
+    const details = within(excluded).getByLabelText("Technical identity for Image A, Raw α mean, image 2");
+    fireEvent.click(details);
+    expect(within(excluded).getByText(other.revision_hash)).toBeVisible();
+    expect(within(excluded).getByText("excluded-by-review")).toBeVisible();
   });
 
   it("describes stale saved evidence from its binding rather than relabeling a result ID as a revision or reading live labels", async () => {

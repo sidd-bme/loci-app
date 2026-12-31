@@ -35,6 +35,7 @@ from .remote_compute import (
     VerifiedOutputManifest,
     valid_remote_job_id,
 )
+from .research_operations import REMOTE_PROFILE_KEYS, REMOTE_RESOURCE_KEYS, REMOTE_STAGE_KEYS
 from .research_project import ResearchProject, canonical_json, checked_id, parse_json, timestamp
 from .research_remote_results import attach_remote_results
 from .workbench import Workbench
@@ -81,28 +82,6 @@ REMOTE_OPERATION_CATALOG = {
     },
 }
 
-_PROFILE_SAVE_KEYS = {
-    "alias",
-    "known_host",
-    "known_hosts_file",
-    "host_key_sha256",
-    "runtime_python",
-    "remote_project_root",
-    "remote_output_root",
-    "scheduler",
-    "scheduler_bin_dir",
-    "identity_file",
-    "queue",
-    "account",
-    "pbs_gpu_resource",
-    "allow_direct_compute",
-    "remote_input_roots",
-    "connect_timeout_seconds",
-    "resources",
-    "expected_revision",
-}
-_RESOURCE_KEYS = {"cpus", "memory_mb", "wall_minutes", "gpus"}
-_STAGE_KEYS = {"alias", "request_key", "sources", "tasks", "transfer_authority"}
 _STAGE_SOURCE_KEYS = {"source_id"}
 _REMOTE_INPUT_KEYS = {"root_index", "relative_path", "source_sha256", "size_bytes"}
 _STAGE_TASK_KEYS = {"task_id", "source_id", "selection", "recipe"}
@@ -124,8 +103,19 @@ class ResearchRemoteError(RuntimeError):
 
 
 def _exact(value: object, keys: set[str], name: str) -> dict[str, Any]:
-    if not isinstance(value, dict) or set(value) != keys:
-        raise ResearchRemoteError(f"{name} has unexpected or missing fields")
+    if not isinstance(value, dict):
+        raise ResearchRemoteError(f"{name} must be an object")
+    if set(value) != keys:
+        # Only name declared fields. Unexpected keys may contain private data.
+        missing = sorted(keys.difference(value))
+        if not missing:
+            raise ResearchRemoteError(f"{name} has unexpected fields")
+        detail = f"{name} is missing {', '.join(missing)}"
+        if set(value).difference(keys):
+            detail += " and has unexpected fields"
+        if "expected_revision" in missing:
+            detail += ". Use 0 for a new profile or the revision from remote_profile_list"
+        raise ResearchRemoteError(detail)
     return value
 
 
@@ -243,7 +233,7 @@ def _new_document(
 
 
 def _resource(value: object) -> ResourceRequest:
-    values = _exact(value, _RESOURCE_KEYS, "Remote resource policy")
+    values = _exact(value, REMOTE_RESOURCE_KEYS, "Remote resource policy")
     try:
         resource = ResourceRequest(**values)
         resource.validate()
@@ -375,7 +365,7 @@ def _prepare_profile(
     *,
     setup: tuple[dict[str, str], str, str] | None = None,
 ) -> dict[str, Any]:
-    values = _exact(request, _PROFILE_SAVE_KEYS, "Remote profile")
+    values = _exact(request, REMOTE_PROFILE_KEYS, "Remote profile")
     resources = _resource(values["resources"])
     try:
         expected_revision = values["expected_revision"]
@@ -649,7 +639,7 @@ def _build_remote_request(
             raise ResearchRemoteError("Remote task references a source outside the approved scope")
         try:
             if task.get("operation") == "run_cellpose":
-                selection = workbench.selection(task["source_id"], task["selection"])
+                selection = workbench.quantitative_selection(task["source_id"], task["selection"])
                 remote_task: RemoteRecipeTask | RemoteCellposeTask = RemoteCellposeTask(
                     task["task_id"],
                     task["source_id"],
@@ -953,7 +943,7 @@ def _require_field_turn(project: ResearchProject, data: dict[str, Any]) -> None:
 def _stage(
     workbench: Workbench, request: dict[str, Any], *, automation=None, expected_profile_sha256=None
 ) -> dict[str, Any]:
-    values = _exact(request, _STAGE_KEYS, "Remote stage request")
+    values = _exact(request, REMOTE_STAGE_KEYS, "Remote stage request")
     existing = [
         item
         for item in _runs(workbench.project)
@@ -1415,6 +1405,14 @@ def _attach(
         if changed.rowcount != 1:
             raise ResearchRemoteError("Remote workflow changed during attachment")
 
+    # A desktop retry or cleanup has no agent job of its own. Replay the
+    # original publication identity and still reject an explicit mismatch.
+    local_job_id = values.get("local_job_id")
+    if data["state"] in {"attached", "cleaned"} and "local_job_id" not in values:
+        if not isinstance(data["attachment"], dict):
+            raise ResearchRemoteError("The saved attachment receipt is missing")
+        local_job_id = data["attachment"].get("local_job_id")
+
     receipt = attach_remote_results(
         workbench.project,
         encoded,
@@ -1422,7 +1420,7 @@ def _attach(
         expected_archive_sha256=manifest.entries[0].sha256,
         outer_manifest=manifest,
         local_source_mapping=source_mapping,
-        local_job_id=values.get("local_job_id"),
+        local_job_id=local_job_id,
         publication_guard=attachment_guard,
         max_decoded_bytes=max_decoded_bytes,
         record_attachment=record_attachment,

@@ -1,4 +1,4 @@
-"""Pinned BioImage.IO v3 µSAM light-microscopy model variants (stdlib only)."""
+"""Pinned BioImage.IO v3 µSAM SAM1 box-prompt weights (stdlib only)."""
 
 from __future__ import annotations
 
@@ -31,6 +31,10 @@ class Variant:
     store: str
     weights_url: str
     microsam_commit: str
+
+    @property
+    def is_em(self) -> bool:
+        return self.model_id.endswith("-em-organelles")
 
 
 VARIANTS: Mapping[str, Variant] = MappingProxyType(
@@ -72,6 +76,47 @@ VARIANTS: Mapping[str, Variant] = MappingProxyType(
             filename="vit_l.pt",
             store="microsam-vit-l-lm-v3",
             weights_url=_weights_url("idealistic-rat", "vit_l"),
+            microsam_commit=_V202_COMMIT,
+        ),
+        # The same architectures and filenames serve both modalities. Each EM
+        # checkpoint has its own publisher record, byte digest and managed store.
+        "micro-sam-vit-t-em-organelles": Variant(
+            model_id="micro-sam-vit-t-em-organelles",
+            architecture="vit_t",
+            repository="greedy-whale",
+            weights_bytes=40_677_198,
+            weights_sha256="3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258",
+            weights_xxh128="253474720c497cce605e57c9b1d18fd9",
+            rdf_sha256="e807fb7d101c41bf3034fe80448813cd7d0127a7f1e612ba4ab8344f5c0fe3f5",
+            filename="vit_t.pt",
+            store="microsam-vit-t-em-organelles-v3",
+            weights_url=_weights_url("greedy-whale", "vit_t"),
+            microsam_commit=_V202_COMMIT,
+        ),
+        "micro-sam-vit-b-em-organelles": Variant(
+            model_id="micro-sam-vit-b-em-organelles",
+            architecture="vit_b",
+            repository="noisy-ox",
+            weights_bytes=375_023_499,
+            weights_sha256="0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac",
+            weights_xxh128="f3bf2ed83d691456bae2c3f9a05fb438",
+            rdf_sha256="e69d12187c4840f88981ba74657dc58bc47859eda03ee00b3bab1869556e6720",
+            filename="vit_b.pt",
+            store="microsam-vit-b-em-organelles-v3",
+            weights_url=_weights_url("noisy-ox", "vit_b"),
+            microsam_commit=_V202_COMMIT,
+        ),
+        "micro-sam-vit-l-em-organelles": Variant(
+            model_id="micro-sam-vit-l-em-organelles",
+            architecture="vit_l",
+            repository="humorous-crab",
+            weights_bytes=1_249_494_635,
+            weights_sha256="90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8",
+            weights_xxh128="810b084b6e51acdbf760a993d8619f2d",
+            rdf_sha256="a4a6ba3c88955b92bf41351ae3a30f0080f36919c2fcc5a5abf3163238493daf",
+            filename="vit_l.pt",
+            store="microsam-vit-l-em-organelles-v3",
+            weights_url=_weights_url("humorous-crab", "vit_l"),
             microsam_commit=_V202_COMMIT,
         ),
     }

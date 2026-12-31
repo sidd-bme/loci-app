@@ -3,9 +3,13 @@ import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../sh
 import { checkedIntensityReport, type IntensityCatalog, type IntensityCompartment, type IntensityDeclaration,
   type IntensityDescriptor, type IntensityEndpoint, type IntensityReport, type IntensityRequest, type IntensitySaved,
   type IntensityStatus } from "../shared/intensity-contracts";
+import "./StudyTable.css";
 import "./ExperimentIntensityPanel.css";
 import { ResultChoicePage, resultKey, useResultChoices, type ResultChoices } from "./ResultChoicePage";
+import { ArrowUpRight } from "lucide-react";
+import { WorkbenchFilename } from "./WorkbenchFilename";
 import { ScientificNumber } from "./ScientificNumber";
+import { stableMean } from "./stable-mean";
 
 type SavedSummary = { id: string; created_at: string; endpoint: IntensityEndpoint; declaration: IntensityDeclaration };
 type ReportView = { report: IntensityReport; reportJson?: string; savedId: string | null; signature: string; status: IntensityStatus | null };
@@ -17,16 +21,33 @@ const compartments = Object.keys(compartmentNames) as IntensityCompartment[];
 const disposition = (result: ResearchResult) => result.review?.disposition ?? "pending";
 const message = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*/u, "") : "Could not prepare the intensity comparison. Retry the preview.";
 const exactNumber = (value: number | null) => value === null ? "Not estimable" : Object.is(value, -0) ? "-0" : String(value);
-function boundDescription(binding: IntensityReport["bindings"][number] | undefined, fallback: string): string {
-  const source = binding?.source as { name?: string } | undefined;
-  const descriptor = binding?.descriptor as IntensityDescriptor | undefined;
-  return `${source?.name ?? fallback}${descriptor?.label ? `, ${descriptor.label}` : ""}`;
+/** Give identically named measurements a stable ordinal in saved binding order. */
+function indexReport(report?: IntensityReport) {
+  const audit = new Map(report?.audit.map(row => [row.result_id, row.review_disposition]));
+  const counts = new Map<string, number>();
+  const named = (report?.bindings ?? []).map(binding => {
+    const source = (binding.source as { name?: string } | undefined)?.name ?? "Bound result";
+    const descriptor = binding.descriptor as IntensityDescriptor | undefined;
+    const description = descriptor?.label ? `${source}, ${descriptor.label}` : source;
+    const ordinal = (counts.get(description) ?? 0) + 1;
+    counts.set(description, ordinal);
+    return { binding, source, descriptor, description, ordinal };
+  });
+  return new Map(named.map(({ binding, source, descriptor, description, ordinal }) => {
+    const suffix = counts.get(description)! > 1 ? `, image ${ordinal}` : "";
+    return [binding.result_id, { binding, source, suffix, description: description + suffix,
+      descriptor, disposition: String(audit.get(binding.result_id) ?? "unavailable") }] as const;
+  }));
 }
-function reportDescription(report: IntensityReport, resultId: string): string {
-  const binding = report.bindings.find((entry) => entry.result_id === resultId);
-  const description = boundDescription(binding, "Bound result");
-  const matching = report.bindings.filter((entry) => boundDescription(entry, "Bound result") === description);
-  return `${description}${matching.length > 1 ? `, image ${matching.findIndex((entry) => entry.result_id === resultId) + 1}` : ""}`;
+
+function inclusionLabel(reason: string) {
+  switch (reason) {
+    case "included": return "Included";
+    case "excluded-by-review": return "Excluded by review";
+    case "no-valid-object-means": return "No valid object means";
+    case "missing-biological-replicate": return "Missing replicate";
+    default: return reason;
+  }
 }
 function ResultIdentity({ result }: { result: ResearchResult }) {
   return <dl className="intensity-declaration intensity-identity"><div><dt>Result ID</dt><dd>{result.id}</dd></div>
@@ -79,8 +100,42 @@ function checkedRequestedReport(value: unknown, request: IntensityRequest, selec
     })) throw new Error("The comparison does not match the requested exact evidence and endpoint. Preview again.");
   return { report, reportJson };
 }
-function signatureFor(identity: string, keys: string[], compartment: string, metrics: Record<string, string>, declaration: IntensityDeclaration) {
-  return JSON.stringify([identity, keys, compartment, metrics, declaration]);
+function signatureFor(identity: string, keys: string[], compartment: string, metrics: Record<string, string>, declaration: IntensityDeclaration, perFieldFocalRoi = false) {
+  return JSON.stringify([identity, keys, compartment, metrics, declaration, perFieldFocalRoi]);
+}
+
+export function computeReplicateSensitivity(report: IntensityReport) {
+  const byResult = new Map<string, number[]>();
+  for (const obs of report.observations) {
+    if (obs.status === "value" && typeof obs.value === "number" && Number.isFinite(obs.value)) {
+      const list = byResult.get(obs.result_id) ?? [];
+      list.push(obs.value);
+      byResult.set(obs.result_id, list);
+    }
+  }
+  return report.replicates.map((rep) => {
+    const fields = report.images.filter(
+      (img) => img.included && img.condition === rep.condition && img.biological_replicate === rep.biological_replicate,
+    );
+    const validFields = fields.filter((img) => img.mean !== null && img.valid_object_count > 0);
+    const cellWeightedMean = stableMean(validFields.flatMap(img => byResult.get(img.result_id) ?? []));
+    const shift = rep.mean !== null && cellWeightedMean !== null ? rep.mean - cellWeightedMean : null;
+    const counts = validFields.map((img) => img.valid_object_count);
+    const minValid = counts.length ? Math.min(...counts) : 0;
+    const maxValid = counts.length ? Math.max(...counts) : 0;
+    const imbalanceRatio = counts.length >= 2 && minValid > 0 ? maxValid / minValid : null;
+    return {
+      condition: rep.condition,
+      biological_replicate: rep.biological_replicate,
+      equalFieldMean: rep.mean,
+      cellWeightedMean,
+      shift,
+      validFieldCount: validFields.length,
+      minValid,
+      maxValid,
+      imbalanceRatio,
+    };
+  });
 }
 
 function ReplicatePlot({ report }: { report: IntensityReport }) {
@@ -109,10 +164,15 @@ function ReplicatePlot({ report }: { report: IntensityReport }) {
     <p>Circles: declared replicate means. Line: condition mean.</p>
   </div>;
 }
-function ReportTables({ report, choices, onInspect, disabled }: { report: IntensityReport; choices: ResultChoices; onInspect: (result: ResearchResult) => void; disabled: boolean }) {
+function ReportTables({ report, index, choices, onInspect, disabled }: {
+  report: IntensityReport; index: ReturnType<typeof indexReport>; choices: ResultChoices;
+  onInspect: (result: ResearchResult) => void; disabled: boolean;
+}) {
+  const sensitivity = useMemo(() => computeReplicateSensitivity(report), [report]);
+  const perFieldScope = report.aggregation?.scope_policy === "per-field-focal-roi";
   return <>
     <p><strong>{compartmentNames[report.endpoint.compartment]} raw-channel mean</strong>, source-intensity units</p>
-    <p className="intensity-hint">Equal weight at each step: objects → images → declared replicates → conditions.</p>
+    <p className="intensity-hint">Equal weight at each step: objects → images → declared replicates → conditions.{perFieldScope ? " Scope policy: per-field focal plane / ROI crop (calibration, scale, time, channel and method matched)." : ""}</p>
     <details className="intensity-details"><summary>Channel declaration &amp; method</summary>
       <dl className="intensity-declaration"><div><dt>Shared channel declaration</dt><dd>{report.declaration.channel}</dd></div>
         <div><dt>Acquisition context</dt><dd>{report.declaration.acquisition_context}</dd></div><div><dt>Comparability rationale</dt><dd>{report.declaration.rationale}</dd></div></dl>
@@ -130,23 +190,50 @@ function ReportTables({ report, choices, onInspect, disabled }: { report: Intens
         <tbody>{report.replicates.map((row) => <tr key={JSON.stringify([row.condition, row.biological_replicate])}><th scope="row">{row.condition}</th><td>{row.biological_replicate}</td>
           <td><ScientificNumber value={row.mean} /></td><td>{row.image_count} / {row.valid_image_count}</td><td>{row.object_count} / {row.valid_object_count}</td></tr>)}</tbody></table></div>
     </details>
+    {sensitivity.length > 0 && <details className="intensity-details"><summary>Within-replicate sensitivity &amp; field balance</summary>
+      <p className="intensity-hint">Primary estimates weight fields equally within each declared biological replicate (N unchanged). Valid-cell-weighted sensitivity shows imbalance impact without applying hard exclusion cutoffs.</p>
+      <div className="intensity-table" role="region" aria-label="Within-replicate sensitivity diagnostics" tabIndex={0}><table><caption>Equal-field vs valid-cell-weighted replicate sensitivity</caption>
+        <thead><tr>{["Condition", "Replicate", "Equal-field mean", "Cell-weighted mean", "Shift (eq − wt)", "Valid cells / field (min–max)", "Imbalance ratio"].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{sensitivity.map((row) => <tr key={JSON.stringify([row.condition, row.biological_replicate])}><th scope="row">{row.condition}</th><td>{row.biological_replicate}</td>
+          <td><ScientificNumber value={row.equalFieldMean} /></td><td><ScientificNumber value={row.cellWeightedMean} /></td><td>{row.shift === Infinity ? "Exceeds finite bounds (+)" : row.shift === -Infinity ? "Exceeds finite bounds (−)" : <ScientificNumber value={row.shift} />}</td>
+          <td>{row.validFieldCount ? `${row.minValid}–${row.maxValid}` : "0"}</td>
+          <td>{row.imbalanceRatio !== null ? <><ScientificNumber value={row.imbalanceRatio} />×</> : "–"}</td></tr>)}</tbody></table></div>
+    </details>}
     <details className="intensity-details"><summary>Image means &amp; inclusion reasons ({report.images.length})</summary>
-      <div className="intensity-table" role="region" aria-label="Intensity image means" tabIndex={0}><table><caption>Exact selected revisions, equal-weight object means per image</caption>
-        <thead><tr>{["Image / measurement", "Sample / condition / replicate", "Literal channel", "Mean", "Objects / valid / null / missing", "Reason"].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{report.images.map((row) => {
-          const binding = report.bindings.find((entry) => entry.result_id === row.result_id);
-          const descriptor = binding?.descriptor as IntensityDescriptor | undefined;
+      <div className="intensity-table intensity-images" role="region" aria-label="Intensity image means" tabIndex={0}><table>
+        <caption>Object counts and mean intensity per image in source units</caption>
+        <thead><tr>{["Image", "Channel", "Mean", "Objects", "Valid", "Null", "Missing", "Inclusion", "Sample", "Condition", "Replicate"].map(label =>
+          <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{report.images.map(row => {
+          const info = index.get(row.result_id);
+          const description = info?.description ?? "Bound result";
           const candidate = choices.byKey.get(bindingKey(row))?.result;
           const exact = candidate?.source_id === row.source_id ? candidate : undefined;
-          const audit = report.audit.find((entry) => entry.result_id === row.result_id);
-          return <tr key={row.result_id} data-intensity-result-id={row.result_id} data-revision-hash={row.revision_hash}><th scope="row">{reportDescription(report, row.result_id)}
-            {exact ? <button type="button" aria-label={`Inspect result: ${reportDescription(report, row.result_id)}`} disabled={disabled} onClick={() => onInspect(exact)}>Inspect result</button> : <span>Exact revision unavailable in this study.</span>}
-            <details className="intensity-details"><summary aria-label={`Technical identity for ${reportDescription(report, row.result_id)}`}>Technical identity</summary><dl className="intensity-declaration intensity-identity">
-              <div><dt>Result ID</dt><dd>{row.result_id}</dd></div><div><dt>Revision</dt><dd>{row.revision_hash}</dd></div>
-              <div><dt>Source ID</dt><dd>{row.source_id}</dd></div><div><dt>Source fingerprint</dt><dd>{binding?.source_sha256 ?? "Unavailable"}</dd></div>
-            </dl></details></th>
-            <td>{row.sample}<br />{row.condition}<br />{row.biological_replicate ?? "Unassigned"}</td><td>{descriptor?.channel ?? "Unavailable"}</td><td><ScientificNumber value={row.mean} /></td>
-            <td>{row.object_count} / {row.valid_object_count} / {row.null_object_count} / {row.missing_object_count}</td><td>{String(audit?.review_disposition ?? "unavailable")}, {row.reason}</td></tr>;
+          const name = <><WorkbenchFilename name={info?.source ?? "Bound result"} showTitle={false} />{info?.suffix}</>;
+          return <tr key={row.result_id} data-intensity-result-id={row.result_id} data-revision-hash={row.revision_hash}>
+            <th scope="row">
+              <div className="intensity-image-title">
+                <details className="intensity-details">
+                  <summary aria-label={`Technical identity for ${description}`} title="Measurement details" />
+                  <dl className="intensity-declaration intensity-identity">
+                    <div><dt>Measurement</dt><dd>{description}</dd></div>
+                    <div><dt>Review</dt><dd>{info?.disposition ?? "unavailable"}</dd></div>
+                    <div><dt>Reason</dt><dd>{row.reason}</dd></div>
+                    <div><dt>Result ID</dt><dd>{row.result_id}</dd></div><div><dt>Revision</dt><dd>{row.revision_hash}</dd></div>
+                    <div><dt>Source ID</dt><dd>{row.source_id}</dd></div><div><dt>Source fingerprint</dt><dd>{info?.binding.source_sha256 ?? "Unavailable"}</dd></div>
+                  </dl>
+                </details>
+                {exact ? <button type="button" className="study-image-link" aria-label={`Inspect result: ${description}`}
+                  title={`Inspect result: ${description}`} disabled={disabled} onClick={() => onInspect(exact)}>
+                  {name}<ArrowUpRight size={14} aria-hidden />
+                </button> : <span title={description}>{name}</span>}
+              </div>
+              {!exact && <small>Exact revision unavailable in this study.</small>}
+            </th>
+            <td>{info?.descriptor?.channel ?? "Unavailable"}</td><td><ScientificNumber value={row.mean} /></td>
+            <td>{row.object_count}</td><td>{row.valid_object_count}</td><td>{row.null_object_count}</td><td>{row.missing_object_count}</td>
+            <td>{inclusionLabel(row.reason)}</td><td>{row.sample}</td><td>{row.condition}</td><td>{row.biological_replicate ?? "Unassigned"}</td>
+          </tr>;
         })}</tbody></table></div>
     </details>
     <details className="intensity-details"><summary>Exact report identity &amp; settings</summary>
@@ -162,6 +249,7 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
   onInspect: (result: ResearchResult) => void; onSnapshot: (snapshot: ResearchSnapshot | null) => void;
 }) {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [perFieldFocalRoi, setPerFieldFocalRoi] = useState(false);
   const [compartment, setCompartment] = useState<IntensityCompartment | "">("");
   const [metrics, setMetrics] = useState<Record<string, string>>({});
   const [declaration, setDeclaration] = useState<IntensityDeclaration>({ channel: "", acquisition_context: "", rationale: "" });
@@ -169,6 +257,7 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
   const [catalogLoading, setCatalogLoading] = useState(false), [catalogError, setCatalogError] = useState("");
   const [catalogRefresh, setCatalogRefresh] = useState(0);
   const [view, setView] = useState<ReportView | null>(null);
+  const reportIndex = useMemo(() => indexReport(view?.report), [view?.report]);
   const [reports, setReports] = useState<SavedSummary[]>([]), [reportsLoaded, setReportsLoaded] = useState(false);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [pending, setPending] = useState("");
@@ -190,7 +279,7 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
   const checkedKeys = new Set(selectedKeys);
   const selectedSources = new Set(exact.map((row) => row.source_id));
   const identity = evidence(selected);
-  const signature = signatureFor(identity, selectedKeys, compartment, metrics, declaration);
+  const signature = signatureFor(identity, selectedKeys, compartment, metrics, declaration, perFieldFocalRoi);
   const savedEvidence = view?.savedId ? evidence(view.report.bindings.map((binding) => resolve(bindingKey(binding)))) : "";
   const live = useRef(signature); live.current = signature;
   const onSnapshotRef = useRef(onSnapshot); onSnapshotRef.current = onSnapshot;
@@ -202,7 +291,7 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
     selected.length !== exact.length ? "A selected exact revision is unavailable. Restore it or clear the selection." :
     selectedSources.size !== exact.length ? "Choose one exact revision per source." :
     exact.some((row) => row.schema === "loci.research-result/v2") ? "Indexed v2 results are unsupported. Choose bounded object results." :
-    exact.some((row) => disposition(row) === "pending") ? "Review pending revisions in Review & export before comparing intensity." :
+    exact.some((row) => disposition(row) === "pending") ? "Review pending revisions in Details & export before comparing intensity." :
     exact.reduce((sum, row) => sum + row.object_count, 0) > 50_000 ? "Choose revisions with at most 50,000 objects in total." : "";
   const availableCompartments = compartments.filter((part) => currentCatalog?.results.length && currentCatalog.results.every((row) => row.descriptors.some((descriptor) => meanDescriptor(descriptor, part))));
   const reason = scopeReason || (catalogLoading ? "Reading the actual stored intensity measurements…" : catalogError || (!currentCatalog ? "Load the stored measurements for these revisions." :
@@ -312,8 +401,13 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
   const prepare = () => run("Preparing intensity comparison", async (current) => {
     if (reason || !compartment) return;
     setView(null); setStale(false);
-    const request: IntensityRequest = { result_ids: exact.map((row) => row.id), endpoint: endpoint(compartment),
-      metric_ids: Object.fromEntries(exact.map((row) => [row.id, metrics[resultKey(row)]])), declaration: { ...declaration } };
+    const request: IntensityRequest = {
+      result_ids: exact.map((row) => row.id),
+      endpoint: endpoint(compartment),
+      metric_ids: Object.fromEntries(exact.map((row) => [row.id, metrics[resultKey(row)]])),
+      declaration: { ...declaration },
+      ...(perFieldFocalRoi ? { scope_policy: "per-field-focal-roi" as const } : {}),
+    };
     const preview = checkedRequestedReport(await api.execute("intensity_preview", { ...request }), request, selected);
     if (current()) setView({ ...preview, savedId: null, signature, status: null });
   });
@@ -341,12 +435,19 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
       if (!descriptor || !meanDescriptor(descriptor, old.endpoint.compartment)) throw new Error("A saved literal measurement is unavailable. Set up a new comparison.");
       return [binding.result_id, descriptor.id];
     }));
-    const request: IntensityRequest = { result_ids: old.result_ids, endpoint: old.endpoint, metric_ids: literalMetrics, declaration: old.declaration };
+    const oldPerField = old.aggregation?.scope_policy === "per-field-focal-roi";
+    const request: IntensityRequest = {
+      result_ids: old.result_ids,
+      endpoint: old.endpoint,
+      metric_ids: literalMetrics,
+      declaration: old.declaration,
+      ...(oldPerField ? { scope_policy: "per-field-focal-roi" as const } : {}),
+    };
     const preview = checkedRequestedReport(await api.execute("intensity_preview", { ...request }), request, inputs);
     if (!current()) return;
     const choicesByRevision = Object.fromEntries(old.bindings.map((binding) => [bindingKey(binding), literalMetrics[binding.result_id]]));
-    setSelectedKeys(keys); setCompartment(old.endpoint.compartment); setMetrics(choicesByRevision); setDeclaration({ ...old.declaration });
-    setView({ ...preview, savedId: null, status: null, signature: signatureFor(evidence(inputs), keys, old.endpoint.compartment, choicesByRevision, old.declaration) });
+    setSelectedKeys(keys); setCompartment(old.endpoint.compartment); setMetrics(choicesByRevision); setDeclaration({ ...old.declaration }); setPerFieldFocalRoi(oldPerField);
+    setView({ ...preview, savedId: null, status: null, signature: signatureFor(evidence(inputs), keys, old.endpoint.compartment, choicesByRevision, old.declaration, oldPerField) });
     setStale(false); setNotice("New preview computed from current inputs. Save it as a new report; the saved snapshot remains unchanged.");
   });
   const exportReport = () => run("Preparing intensity export", async (current) => {
@@ -415,6 +516,20 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
       <label>Shared channel declaration<input aria-label="Shared channel declaration" maxLength={256} value={declaration.channel} onChange={(event) => setDeclaration((old) => ({ ...old, channel: event.target.value }))} /></label>
       <label>Acquisition context<textarea aria-label="Acquisition context" maxLength={2048} rows={2} value={declaration.acquisition_context} onChange={(event) => setDeclaration((old) => ({ ...old, acquisition_context: event.target.value }))} /></label>
       <label>Comparability rationale<textarea aria-label="Comparability rationale" maxLength={2048} rows={3} value={declaration.rationale} onChange={(event) => setDeclaration((old) => ({ ...old, rationale: event.target.value }))} /></label>
+      <label>Grid scope policy
+        <select
+          aria-label="Grid scope policy"
+          value={perFieldFocalRoi ? "per-field-focal-roi" : "exact-grid"}
+          onChange={(event) => {
+            setPerFieldFocalRoi(event.target.value === "per-field-focal-roi");
+            setError("");
+            setNotice("");
+          }}
+        >
+          <option value="exact-grid">Exact shared grid (default)</option>
+          <option value="per-field-focal-roi">Per-field focal plane (Z) or ROI crop (same calibration, scale, time, channel &amp; method)</option>
+        </select>
+      </label>
       <p>Your declaration records the intended channel and acquisition comparability. It does not verify calibration or biological identity. Incompatible recorded methods, units or scopes remain blocked.</p>
     </fieldset>
     {!view?.savedId && reason && <p className="intensity-hint">{reason}</p>}
@@ -444,12 +559,12 @@ export function ExperimentIntensityPanel({ api, snapshot, active = true, busy = 
       <h3>{view.savedId ? "Saved intensity report" : "Comparison preview"}</h3>
       {view.savedId && <div className="intensity-current-status" role="status"><p>{statusChecking ? "Checking current inputs…" : !view.status ? "Current input status could not be verified. Saved values remain unchanged." : view.status.current ? "Current inputs match this saved report." : "Current inputs differ. Saved values remain unchanged."}</p>
         {!statusChecking && view.status && !view.status.current && <ul>{view.status.changes.map((row, index) => <li key={index}>
-          {reportDescription(view.report, row.result_id)}, {friendlyStatus(row.reason)}</li>)}</ul>}</div>}
+          {reportIndex.get(row.result_id)?.description ?? "Bound result"}, {friendlyStatus(row.reason)}</li>)}</ul>}</div>}
       {view.savedId && view.status && <details className="intensity-details"><summary>Current input status details</summary>
         {view.status.changes.map((row, index) => <dl className="intensity-declaration intensity-identity" key={index}><div><dt>Result ID</dt><dd>{row.result_id}</dd></div>
-          <div><dt>Saved revision</dt><dd>{view.report.bindings.find((binding) => binding.result_id === row.result_id)?.revision_hash ?? "Unavailable"}</dd></div></dl>)}
+          <div><dt>Saved revision</dt><dd>{reportIndex.get(row.result_id)?.binding.revision_hash ?? "Unavailable"}</dd></div></dl>)}
         <pre tabIndex={0} aria-label="Exact current input status">{JSON.stringify(view.status, null, 2)}</pre></details>}
-      <ReportTables report={view.report} choices={choices} onInspect={onInspect} disabled={locked} />
+      <ReportTables report={view.report} index={reportIndex} choices={choices} onInspect={onInspect} disabled={locked} />
     </section>}
   </section>;
 }

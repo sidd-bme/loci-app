@@ -297,24 +297,28 @@ async function run(config, baseline) {
     const viewport3D = raw.getByRole("region", { name: "3D view", exact: true });
     const canvas3D = viewport3D.getByLabel("Interactive three-dimensional volume", { exact: true }).locator("canvas");
     const slices = PANES.slice(0, 3).map(id => raw.locator(`[data-pane="${id}"] canvas`));
-    const advanced = raw.locator(detailsSelector);
+    const advanced = page.locator(".volume-inspector-tools").locator(detailsSelector);
     const initial = await openVolume();
-    assert.equal(await advanced.evaluate(node => node.open), false);
+    assert.equal(await advanced.evaluate(node => node.open), true);
+    assert.equal(await raw.locator(detailsSelector).count(), 0, "The dock must replace the stage menu");
+    assert.ok((await advanced.boundingBox()).x >= (await raw.boundingBox()).x + (await raw.boundingBox()).width - 1,
+      "Docked controls cover the specimen");
     assert.equal(await raw.getByRole("region", { name: "Volume labels and selection", exact: true }).count(), 0);
     for (const name of cameraNames) {
       assert.equal(await button(raw, name).count(), 1, `Expected exactly one ${name} control`);
       await button(viewport3D, name).waitFor();
     }
     report.four = await measureLayout(raw, PANES, true);
+    assert.equal(await page.getByRole("tooltip").count(), 0, "Switching to 3D must leave the volume toolbar uncovered");
     await shot("01-default-four-panes");
 
     const axialBefore = await captureMprRaster(slices[0]);
-    await setVolumeDetailsOpen(raw);
+    await setVolumeDetailsOpen(page);
     const native = await sourcePosition(page, DIMENSIONS);
     assert.deepEqual(native, initial.state.crosshair_source_xyz);
     const zKey = native[2] + 1 < DIMENSIONS[2] ? "ArrowRight" : "ArrowLeft";
     const expected = [native[0], native[1], native[2] + (zKey === "ArrowRight" ? 1 : -1)];
-    await raw.getByRole("slider", { name: "Z slice", exact: true }).press(zKey);
+    await advanced.getByRole("slider", { name: "Z slice", exact: true }).press(zKey);
     const stepped = await nextScene(initial, state => state.crosshair_source_xyz[2] === expected[2], "one native Z step");
     assert.deepEqual(await sourcePosition(page, DIMENSIONS), expected);
     assert.deepEqual(stepped.state.crosshair_source_xyz, expected);
@@ -325,7 +329,7 @@ async function run(config, baseline) {
       assert.ok(samePoint(raster.render_binding[2], world), `${PANES[index]} disagrees with calibrated crosshair XYZ`);
     }
     assert.notEqual(rasters[0].rgba_sha256, axialBefore.rgba_sha256, "The axial canvas did not repaint after the native Z step.");
-    await setVolumeDetailsOpen(raw, false);
+    await setVolumeDetailsOpen(page, false);
     report.crosshair = { before_xyz: native, after_xyz: expected, world_xyz_um: world, axial_before: axialBefore, panes: rasters };
 
     phase = "axis presets and camera reset in four panes";
@@ -410,6 +414,42 @@ async function run(config, baseline) {
     report.camera.inputs = { orbit: orbit.state.camera, orbit_image: orbitImage, wheel: wheel.state.camera,
       ctrl_wheel: pinch.state.camera, wheel_events: events, wheel_zoom_ratios: zoomRatios };
     await shot("03-single-after-input");
+
+    phase = "3D channel visibility on a calibrated RGB display";
+    await button(page, "2D image").click();
+    const sourceState = () => page.evaluate(source_id => window.lociResearch.execute("source_view", {source_id}), source.id);
+    await page.locator(".source-information > summary").click();
+    await button(page, "Apply RGB mapping").click();
+    await button(page, "Close image information").click();
+    await waitFor(sourceState, doc => doc.state?.rgb_mapping?.join() === "0,1,2", "RGB plane assignment");
+    await button(page, "3D volume").click();
+    const isRefined = state => state.refinement.target_long_axis === REFINED_OVERVIEW;
+    const before = await waitFor(scene, doc => doc?.state?.channels.join() === "0,1,2" && isRefined(doc.state), "all three raw channels");
+    const middle = raw.getByRole("checkbox", { name: source.metadata.channel_names[1] + " visible", exact: true });
+    await middle.focus();
+    await middle.press("Space");
+    const pair = await nextScene(before, state => state.channels.join() === "0,2" && isRefined(state), "first and third channels");
+    assert.equal(await middle.isChecked(), false);
+    assert.ok(await middle.evaluate(node => node === document.activeElement), "Hiding the channel lost keyboard focus");
+    const edited = await waitFor(sourceState, doc => doc.state && !doc.state.rgb_mapping &&
+      doc.state.channels.filter(channel => channel.visible).map(channel => channel.channel).join() === "0,2", "independent scalar display");
+    assert.equal(edited.source_sha256, KIDNEY_SHA);
+    await shot("04-hidden-channel");
+    await middle.check();
+    assert.equal(await middle.isChecked(), true);
+    const trio = await nextScene(pair, state => state.channels.join() === "0,1,2" && isRefined(state), "restored channel in 3D");
+    for (const checked of [before, pair, trio]) {
+      assert.equal(checked.source_sha256, KIDNEY_SHA);
+      assert.deepEqual(checked.state.crosshair_source_xyz, expected);
+      assert.ok(samePose(checked.state.camera, before.state.camera));
+    }
+    await button(page, "2D image").click();
+    await page.locator(".source-information > summary").waitFor();
+    const returned = await sourceState();
+    assert.equal(returned.state.rgb_mapping, null);
+    assert.deepEqual(returned.state.channels.filter(c => c.visible).map(c => c.channel), [0, 1, 2]);
+    report.channel_toggle = { source_view_revision: returned.revision, scene_revisions: [before.revision, pair.revision, trio.revision],
+      crosshair_source_xyz: expected, hidden: pair.state.channels, restored: trio.state.channels };
 
     phase = "cold same-profile launch";
     await readDialogs(3);

@@ -1,0 +1,134 @@
+{
+  "modelId": "enteric-hu-v4-1",
+  "modelVersion": "v4.1",
+  "kind": "prediction",
+  "subject": "Hu fluorescence in a mouse gut specimen, shown on the original pixel grid.",
+  "imageLabel": "Hu fluorescence",
+  "comparisonLabel": "Candidate soma outlines",
+  "attribution": "McQuade Lab, University of Melbourne. Pradeep Rajasekhar curated Image datasets associated with Gut Analysis Toolbox, v5 (2024). Loci cropped channel 3 and drew candidates using the model by Luke Sorensen, Pradeep Rajasekhar and colleagues.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.10989097",
+  "sourceAssetUrl": "https://zenodo.org/api/records/10989097/files/ms_28_wk_colon_DAPI_nNOS_Hu_10X.tif/content",
+  "publicationUrl": "https://doi.org/10.1242/jcs.261950",
+  "displayTransform": "Both views use the same 640 × 432 native crop and grayscale window from 114 to 2719 detector units. Mint boundaries and repeating colours distinguish candidate masks. Colours have no biological meaning.",
+  "predictionOrigin": "Loci ran GAT Hu v4.1 on the selected crop and returned 82 soma candidates. Check dim and touching cells. Training overlap is unknown and this field has no independent reference count.",
+  "sourceFiles": {
+    "ms_28_wk_colon_DAPI_nNOS_Hu_10X.tif": "8e44d96178e38f5f9c2dcea3b1ed96c8af40012f611d67a041d1924d20455d86"
+  },
+  "sourceRole": "Original detector values, Hu channel only",
+  "predictionRole": "Instance labels for candidate somata",
+  "sourceAxes": "CYX",
+  "sourceShapeYX": [
+    1040,
+    1388
+  ],
+  "sourceDtype": "uint16",
+  "sourceSeries": 0,
+  "sourceLevel": 0,
+  "sourceChannelZeroBased": 2,
+  "declaredChannel": "Hu",
+  "cropYXHW": [
+    342,
+    602,
+    432,
+    640
+  ],
+  "sourceSpacingYXum": [
+    0.6450002483250956,
+    0.6450002483250956
+  ],
+  "calibrationSource": "ImageJ micron unit and TIFF XResolution and YResolution",
+  "sourcePixelArraySha256": "0b8d7645db82c176b5f8464ec4f02f63fcd87d7c8fd5b81687a06c251cfa0d6b",
+  "predictedLabelArraySha256": "f8b1146506ab6f4ba6a7393537c01f33dab4f462b7dedea67f019bf4657e9f1c",
+  "predictedInstanceCount": 82,
+  "predictedForegroundPixels": 46183,
+  "arrayHashBasis": "Native YX crop, C order, little-endian uint16 source and uint32 labels.",
+  "modelArtifactId": "zenodo-15314214-hu",
+  "modelUrl": "https://doi.org/10.5281/zenodo.15314214",
+  "modelSource": "https://zenodo.org/api/records/15314214/files/2D_enteric_neuron.bioimage.io.model.zip/content",
+  "modelLicense": "BSD-3-Clause (model RDF), CC-BY-4.0 (Zenodo deposit)",
+  "modelArchiveSha256": "fa89975f04605ac2bdfc99c6e287030b28d8aa8615dd0d73ae83624d0e64c9ef",
+  "modelArchiveBytes": 92479474,
+  "modelRdfSha256": "06459110d593a41e933dabc3687cab823235b6e968b823f99934e668f0481c69",
+  "modelWeightsMember": "2D_enteric_neuron.bioimage.io.model/weights_best.h5",
+  "modelWeightsSha256": "24899e4ffa59ac532da3356e8ea7cc21d4759d17e0e444a01b0d82b320cfe610",
+  "predictionSettings": {
+    "resampling": "none",
+    "percentiles": [
+      1,
+      99.8
+    ],
+    "orderStatistics": "floor(N × fraction), zero-based",
+    "normalizationWindow": [
+      114,
+      3125
+    ],
+    "epsilon": 1e-06,
+    "clip": false,
+    "gridStride": 2,
+    "maxCore": 256,
+    "symmetricHalo": 96,
+    "probThreshold": 0.6110141482639674,
+    "nmsThreshold": 0.3,
+    "rays": 96,
+    "excludeBoundaryPixels": 2,
+    "nms": "Global integer polygon pixel-centre intersection divided by smaller area"
+  },
+  "runtime": {
+    "versions": {
+      "torch": "2.13.0",
+      "torchvision": "0.28.0",
+      "numpy": "2.4.6",
+      "pillow": "13.0.0",
+      "scikit-image": "0.26.0",
+      "tifffile": "2026.8.23"
+    },
+    "python_version": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "torch_git_version": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "torch_build_configuration_sha256": "1943041ad11240ec18f123ae0f5aa98ed16a9ebf53b479bb4f0c11ea4c6f12f1",
+    "device": "cpu",
+    "intra_op_threads": 1,
+    "deterministic_algorithms": true,
+    "autocast": false
+  },
+  "displayWindow": [
+    114.0,
+    2719.0
+  ],
+  "displayWindowPercentiles": [
+    1,
+    99
+  ],
+  "cardDisplay": "Lossless overlay scaled to 320 × 216 pixels with Lanczos.",
+  "generator": "scripts/qa/verify_enteric.py",
+  "renderer": "loci_engine.render._preview_rgb and render_overlay_rgb",
+  "files": {
+    "original.webp": {
+      "sha256": "ced8f54ac2b6d1a66405cce92e84ede1ee754cebb917070f4697feda08f0a65f",
+      "dimensionsXY": [
+        640,
+        432
+      ],
+      "role": "source"
+    },
+    "overlay.webp": {
+      "sha256": "2f8cc015da53a5786038a424a347159df9ea11c6175fbbaf6adfc912a2fd96f2",
+      "dimensionsXY": [
+        640,
+        432
+      ],
+      "role": "prediction"
+    },
+    "thumbnail.webp": {
+      "sha256": "9f6084f4b9d0706b005442362d17d83ae1f91018ce8bfe6d984d87f153a0af1b",
+      "dimensionsXY": [
+        320,
+        216
+      ],
+      "role": "thumbnail"
+    }
+  }
+}

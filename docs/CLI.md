@@ -7,18 +7,91 @@ It does not run arbitrary Python or JavaScript inside a study.
 
 ## Find desktop tools from the terminal
 
-These commands and the tool guide below follow the current source. The [beta 3 downloads](RELEASE_STATUS.md) predate the desktop tool index.
-
 ```sh
 loci guide tools "count nuclei"
 loci guide tools MCP --json
 loci guide models cellpose-sam-v2
+loci guide models spotiflow-smfish-3d
 loci operation cellpose_preview --json
 ```
 
 The first two commands search the same local task index as the desktop. Each entry identifies the panel, requirements for opening it, related model profiles and engine operations. The engine checks the actual source, scope and runtime before execution. Listing a method never grants permission to run it.
 
+Use `loci guide models --find "3D spots"` to search. Paste an exact ID from a
+protocol into `loci guide models ID`. A profile ID returns the full profile
+(`loci.model-guide-profile/v1`). An individual checkpoint with a separate ID
+returns the same instructions as `--find ID` (`loci.model-discovery/v1`).
+For example, `spotiflow-smfish-3d` describes a Z stack and links to the parent
+profile for terms. Use `--find ID` for a consistent response format in scripts.
+
 Assistant clients with ordinary study access can read `loci://guides/tools`. Check the session catalog for the operations and disclosures actually available. Table-only connections expose no study or guide resources. For failed tool calls, read `isError` first. The optional `_meta["io.lociworkbench/error"]` object contains a stable code, retry eligibility and suggested next step. Only a busy worker suggests retrying the same request. No scientific result is returned on failure.
+
+## Choose a microscope field
+
+List the [native LIF or CZI fields](USING_LOCI.md#browse-a-microscope-acquisition)
+without creating a study, then import the selected series into an existing study.
+
+```sh
+loci acquisition field.lif --json
+loci import --project "$PWD/survey.loci-study" --series 3 field.lif --json
+```
+
+Pass the one-based `series` number to `--series`. The corresponding stored
+`index` starts at zero. This option accepts a single file. Recheck the list
+if the acquisition changes between commands. Each imported field refers
+to its original file, so keep that file available.
+
+## Inspect molecular data
+
+Use `loci molecular` on [AnnData, Xenium, Visium HD and saved fields](USING_LOCI.md#explore-molecular-data). It reads the selected file independently of the open study. Only explicit export options write new files. Start with the file alone to see its format, fingerprint and available matrices.
+
+```sh
+loci molecular markers.h5ad
+loci molecular markers.h5ad --matrix X --search Gad1
+loci molecular markers.h5ad --matrix X --feature ENSMUSG00000070880 --json
+loci molecular markers.h5ad --matrix layers/counts --feature ENSMUSG00000070570 --barcode GTAGACCTGTCAACCA-1
+loci molecular ileum.zip --search Defa5
+loci molecular ileum.zip --feature ENSMUSG00000074439 --id jedneilm-1 --json
+```
+
+Use the exact feature ID from the search results. If several matrices are available, name one explicitly. Values in `X`, `layers/…` and `raw/X` retain their original units. The AnnData rows include observation, library, section, sample and barcode identifiers when supplied. A barcode can recur across sections.
+
+With `--feature`, use `--id` for an exact observation ID or cell ID. Use `--barcode` for every matching AnnData observation in file order. Check the section and library before choosing a row. In the [two-section example](CYTASSIST_RESOURCES.md#molecular-cross-check), the same barcode gives 101 and 111 UMIs in sections 1 and 2. A missing ID stops the read. A measured zero remains zero. Supply each selector once. The text view quotes IDs with leading or trailing spaces. JSON retains the original strings.
+
+For the small Xenium profile the rows show counts for each original cell, including zeros. Totals separate assigned and unassigned detections at Q ≥ 20 from the lower-quality detections. JSON includes every matching row. For a lookup, `row_filter` records the exact key and `file_totals` keeps the gene totals separate from the selected Xenium cell count. Interactive output previews up to 12 rows. For reproducible reruns, pass `--sha256` with the previous file fingerprint. A mismatch stops the read.
+
+For a [full section](CYTASSIST_RESOURCES.md#full-section-and-boundary-comparison), choose a field by cell ID. A feature lookup returns complete cells only. A named partial cell produces an error. For a saved proposal, `count` and `proposed` refer to the original and edited masks. Inspect every changed assignment with `--changes`, including excluded detections and their native XYZ positions in µm.
+
+```sh
+loci molecular brain.zip --center henhpofd-1 --search Gria2
+loci molecular brain.zip --center henhpofd-1 --feature ENSMUSG00000033981 --id henhpofd-1
+loci molecular comparison.json --feature ENSMUSG00000033981 --id henhpofd-1 --changes --json
+loci molecular comparison.json --verify-source brain.zip
+```
+
+A comparison opens offline. `--sha256` checks the file you supplied. `--verify-source` checks the linked acquisition and field. `content_sha256` identifies the saved proposal used in a study or a counts-only grant. For a portable study containing field images and molecule records, explicitly choose `loci export-study --project /path/to/Study.loci-study --destination /path/to/Study.zip --include-boundary-fields`. Keep the archive private.
+
+### Compare a Visium HD region
+
+For this [mouse small intestine section](CYTASSIST_RESOURCES.md#visium-hd-regions-and-spatialdata),
+find Muc2 and use its exact ID. The four integers are X, Y, width and
+height in native 2 µm squares. The rectangle starts at the upper left of
+the selected square and excludes the lower and right edges.
+
+```sh
+loci molecular feature_slice.h5 --search Muc2
+loci molecular feature_slice.h5 --feature ENSMUSG00000025515 \
+  --region 1482 1606 185 138 --spatialdata Muc2.zarr --json
+loci molecular Muc2.zarr --verify-source feature_slice.h5 --counts-csv Muc2.csv
+```
+
+For scripts, pin `--sha256` to the H5 file digest or the saved region's
+`content_sha256`, depending on which you open. A saved region includes
+measurements and producer identity. Use `--verify-source` to recompute
+the region from the identified acquisition. Check `original_verified` and
+`levels`. Without tissue bins, `umi` and `positive` are null. With eligible
+bins, `umi` is the native tissue count plus `gained` and `off_mask`, minus
+`lost`. Use a new destination for each export.
 
 ## Start
 
@@ -54,17 +127,6 @@ locked environment, then run `uv run --no-sync loci --help` in `engine/`.
 The installed Python entrypoint is cross-platform. A frozen worker also accepts
 `loci-engine --loci ...` (or `loci-engine.exe --loci ...` on Windows).
 Only the recorded host and package are qualified by a local test receipt.
-
-## Browse the Model Zoo
-
-Use the offline model guide to inspect the available profiles and the exact input and output of a chosen workflow. These commands can run before you open a study.
-
-```sh
-loci guide models --json
-loci guide models instanseg-fluorescence --json
-```
-
-For the illustrated examples and workbench actions, see the [Model Zoo guide](MODEL_LIBRARY.md).
 
 ## Inspect measured objects
 
@@ -284,10 +346,14 @@ alone does not determine it: `large_result_export` is a durable task, while
 absolute study path, provide the operation's exact request, and choose a new key
 for an intentional new durable run.
 
-`examples` lists only authored editable recipe requests. `operation` includes
-the recipe guide schema for documented recipe routes and the checked-grant
-request schema for `labels_import`; other operations explicitly report that
-no authored CLI schema/example is available.
+`examples` lists authored editable recipe requests. `operation` shows available
+request schemas, including the checked grant for `labels_import`. For remote
+compute, `loci operation remote_profile_save` lists the required profile and
+resource fields. Use `expected_revision` of 0 to create a profile or the
+current revision from `remote_profile_list` to edit one. For `remote_stage`,
+put `request_key` inside the JSON request and keep the same key when retrying
+the same job. See [Remote compute](REMOTE_WORKFLOW.md) for the transfer and
+retrieval permissions.
 It does not manufacture generic requests for catalog entries. Their documented
 contracts and source-dependent validators remain authoritative.
 
@@ -354,6 +420,207 @@ Import registers explicitly selected immutable sources. It does not move or
 edit them. `sources` displays the full source ID needed by subsequent commands;
 the JSON receipt contains exact fingerprints and complete metadata.
 
+## Replay an instrument comparison
+
+Use an existing study and the exported files. Inspection is read-only.
+Reading numbers start at one. `--at` selects an exact exported wavelength
+in nm. A targeted read returns only the requested point in each trace.
+
+```sh
+loci instrument inspect "$SPECTRA" "$SUMMARY" --reading 1 --compare 2 --at 260
+loci --json instrument add --project "$LOCI_STUDY" "$SPECTRA" "$SUMMARY" --expect "$RUN_SHA"
+loci instrument list --project "$LOCI_STUDY"
+loci instrument read --project "$LOCI_STUDY" --run "$RUN_SHA" --at 260
+loci instrument pin --project "$LOCI_STUDY" --run "$RUN_SHA" --revision 1 --reading 1 --compare 2 --at 260
+```
+
+Use the full run SHA-256 from inspection. The example assumes a new link
+at revision 1. Use the returned revision after every update, including
+`relink`. An unchanged view keeps its revision. For a moved pair, provide
+both unchanged files to `instrument relink` with the same project, run and
+revision flags.
+
+Repeating `add` on the same files returns the saved run. Loci checks any
+selection you supply against that view. For a different selection, use
+`instrument read` to preview it and `instrument pin --revision` to save it.
+The plain run list shows the saved wells or reading numbers.
+
+```sh
+loci --json instrument export --project "$LOCI_STUDY" --run "$RUN_SHA" --revision "$REV" --output "$PWD/readings.zip"
+loci instrument verify --project "$LOCI_STUDY" --run "$RUN_SHA" --revision "$REV" --input "$PWD/readings.zip" --expect-archive "$ZIP_SHA"
+```
+
+Keep the `archive_sha256` receipt separately as `ZIP_SHA`. Verification
+rebuilds the comparison from the current linked files and the view in the
+ZIP. It checks every byte, including figure output. A later pin or exact
+relink can change the current revision. Verification reports whether the
+saved view matches. Without `--expect-archive`, reproduction alone cannot
+establish the origin or historical revision of a ZIP. Study writes remain
+explicit. No command here installs a reader, uploads a file or grants
+assistant access.
+
+For [RDES fluorescence](USING_LOCI.md#inspect-amplification-and-melting-traces),
+open one TSV or supply both from the same run. A pair requires the same
+reaction identities. Verify the run separately. Matching well and sample
+labels alone cannot identify an acquisition. Reaction numbers follow the
+amplification file when both are present. For a multiplex well use
+`--reading` and `--compare` to disambiguate targets.
+
+```sh
+loci instrument inspect "$AMP" "$MELT" --well F5 --compare-well F6 --cycle 12
+loci --json instrument inspect "$AMP" "$MELT" --well F5 --temperature-c 81.6
+loci instrument add --project "$LOCI_STUDY" "$AMP" "$MELT" --well F5 --compare-well F6 --cycle 12
+loci instrument pin --project "$LOCI_STUDY" --run "$RUN_SHA" --revision 1 --trace melting
+```
+
+Use the SHA and current revision returned by `add`. A cycle selects
+amplification and a temperature selects melting. An explicit `--trace`
+must agree. Switching trace clears the old coordinate and zoom. Exact
+queries use the printed axis. Each point gives the coordinate, value and
+source column. `reaction.row` gives the source line. In the comparison
+ZIP, `fluorescence.csv` and `calls.csv` preserve the original digits.
+The active trace alone is exported.
+
+For [RDML](USING_LOCI.md#compare-reported-calls-with-the-original-run),
+use a single zipped 1.3 run. Add one RDES table to compare both sets
+of calls. The order of the files on the command line does not matter.
+
+```sh
+loci --plain instrument inspect "$RDML" --well B6 --cycle 12
+loci --plain instrument inspect "$RDML" "$AMP" --well F5 --compare-well B6 --cycle 12
+loci --json instrument inspect "$RDML" "$MELT" --well F5 --temperature-c 81.6
+```
+
+RDML reactions follow numeric react ID, then data position within the
+well. In the selected reaction, `react_id` identifies the original well,
+`data_index` identifies the target record and the third entry in each
+point gives the one-based trace position. The `excluded` flag applies
+even to a reported number. If present, `reaction.rdes` holds the other
+call, its line and agreement state. A failed or unavailable call differs
+from a missing result. Both calls keep their original precision.
+
+For a [plate](USING_LOCI.md#inspect-a-plate-and-compare-wells), use the
+address printed on the grid. `--seconds` selects a recorded elapsed time
+and returns the exact measurement cells for both wells. Omit it on an
+endpoint. Use `--clear-compare` with `read` or `pin` to remove the overlay.
+
+```sh
+loci instrument inspect "$PLATE" --well B3 --compare-well A3 --seconds 150
+loci --json instrument add --project "$LOCI_STUDY" "$PLATE" --expect "$PLATE_SHA"
+loci instrument pin --project "$LOCI_STUDY" --run "$PLATE_SHA" --revision 1 --well B3 --compare-well A3 --seconds 150
+loci --json instrument read --project "$LOCI_STUDY" --run "$PLATE_SHA" --seconds 150
+```
+
+Use the plate SHA-256 and returned revision in the same export and verify
+commands. The plate ZIP contains all measured wells and rounds, even when
+you select only one well or zoom the trace.
+
+For [SparkControl endpoints](USING_LOCI.md#follow-a-well-across-signals),
+`--signal` counts from 1 in file order. New links default to the first
+signal. A saved link uses its pinned signal. Preview another with `read`
+and save it with `pin`. The JSON lists the settings of the available
+signals and returns values for the requested signal only. Each well's
+`time_ms` belongs to that signal. Omit `--seconds`.
+
+```sh
+loci --json instrument inspect "$SPARK" --signal 5 --well A1 --compare-well A12
+loci instrument add --project "$LOCI_STUDY" "$SPARK" --expect "$SPARK_SHA" --signal 5 --well A1 --compare-well A12
+loci instrument read --project "$LOCI_STUDY" --run "$SPARK_SHA" --signal 6
+loci instrument pin --project "$LOCI_STUDY" --run "$SPARK_SHA" --revision "$REV" --signal 6
+```
+
+Use `SPARK_SHA` and `REV` from this file's inspection and link. Export
+one signal at a time. Its CSV includes all 96 wells.
+
+To [compare well groups](USING_LOCI.md#compare-well-groups) on the same
+plate, specify each group once. This preview leaves C3 out of the second
+summary of Group 1 across all recorded rounds. The reference is Group 2.
+
+```sh
+loci --json instrument inspect "$PLATE" --well B3 --seconds 150 \
+  --group 1=A3,B3,C3 --omit 1=C3 --group 2=A4,B4 --reference-group 2
+```
+
+Use the same options with `add`, `read` or `pin`. `read` previews the change.
+`pin` requires the current `--revision` to save it. Replacing a group clears
+its previous omissions. Adding the same file twice keeps the existing view.
+If an explicit selection conflicts with it, use `list` and then `pin`.
+
+`--reference-group 2` subtracts the Group 2 mean from Group 1.
+`--reference-group 1` reverses the sign. In `plate.difference`, `all`
+uses every selected well and `kept` appears when there are omissions.
+A missing or over-range value leaves a null wherever its mean is required.
+Use `--clear-reference` with `read` or `pin` to return to group means.
+`--clear-groups` also removes both groups. The raw plate remains intact.
+
+To see the [saved group comparison](AGENT_ACCESS.md#share-one-plate-comparison)
+as an assistant would receive it, use the saved revision. This reads the
+original plate again. It creates no access bundle.
+
+```sh
+loci --plain instrument comparison --project "$LOCI_STUDY" --run "$PLATE_SHA" --revision "$REV"
+loci --json instrument comparison --project "$LOCI_STUDY" --run "$PLATE_SHA" --revision "$REV" --expect-view "$VIEW_SHA"
+```
+
+The result includes the saved endpoint or a single recorded round. With
+no cursor it uses the first visible round. Check each well's `omitted`
+flag against the two outcomes. `kept` is present only where omissions
+apply. A group with no omissions uses its original mean for both outcomes.
+
+### Let a local assistant inspect only the saved selection
+
+Run `loci --json instrument list --project "$LOCI_STUDY"`. Check the
+selected wells or readings and copy the exact `sha256`, `revision` and
+`view_sha256` from that run. Prepare a JSON file with those values and an
+ISO expiry with timezone up to one hour ahead. Replace the placeholders.
+
+```json
+{
+  "preset": "instrument-view-only",
+  "client": "other",
+  "instrument_view": {
+    "sha256": "<run SHA-256>",
+    "revision": 1,
+    "view_sha256": "<saved view SHA-256>"
+  },
+  "expires_at": "<expiry with timezone>",
+  "limits": {"cpu_seconds": 60, "memory_bytes": 4294967296, "concurrency": 1}
+}
+```
+
+```sh
+loci --json agent-access --project "$LOCI_STUDY" --request @access.json \
+  --destination "$PRIVATE_NEW_FOLDER"
+```
+
+Choose a new absolute directory. The resulting [read-only connection](AGENT_ACCESS.md#share-selected-instrument-readings)
+can read all points and numeric results for those readings, even outside
+the saved zoom. Keep the directory private. A client can forward results.
+Revoke from the original study in **Agent session status**.
+
+For **only the group comparison**, preview it first with the JSON command
+above. In the request set `preset` to `plate-groups-only` and replace
+`instrument_view` with the returned `instrument_view`, including
+`"scope": "plate-groups"`. Keep the other access fields as shown. This
+separate permission includes omitted readings at the chosen time. The
+original reading permission never includes the group comparison.
+
+For **only the [saved endpoint assay](AGENT_ACCESS.md#share-one-plate-assay)**,
+preview the numeric pages before granting access. This command creates no bundle.
+
+```sh
+loci --json instrument assay-results --project "$LOCI_STUDY" --run "$PLATE_SHA" \
+  --revision "$REV" --expect-view "$VIEW_SHA" --offset 0 --limit 12
+```
+
+Use `measurements.paging.next_offset` until null. Each page covers 1–24
+assigned wells in plate order. A grant covers every page, including omitted
+readings. To issue it, use the same `agent-access` command above with
+`preset` set to `plate-assay-only` and the complete returned `instrument_view`
+including `"scope": "plate-assay"`. Leave paging out of the grant. Only this
+permission offers `plate_assay_get`. Keep full local `instrument read` and
+`list` output private because they can include assigned codes.
+
 ## Convert a study image
 
 Use the source ID and SHA-256 from `loci sources --project "$STUDY" --json` for the selected scalar
@@ -377,6 +644,113 @@ levels. RGB, indexed palettes, mixed channel dtypes and non-finite scientific
 samples are outside this conversion path. Choose a new output folder on fixed
 local NTFS on Windows x64. On macOS or Linux, use a filesystem with directory
 descriptor access and atomic no-replace renaming for the completed folder.
+
+## Compare saved spot detections
+
+Start with two saved [3D detections](USING_LOCI.md#compare-two-spot-detections)
+on the same voxels. In `pair.json`, replace the placeholders with the exact
+result IDs and revision hashes. Use the grid unit recorded by the result
+(such as `um` or `pixel`). This example requests exact voxel matches.
+
+```json
+{
+  "a": {"result_id": "FIRST_ID", "revision_hash": "FIRST_REVISION"},
+  "b": {"result_id": "SECOND_ID", "revision_hash": "SECOND_REVISION"},
+  "radius": 0,
+  "unit": "um"
+}
+```
+
+```sh
+loci execute --project "$LOCI_STUDY" stack_spots_compare --request @pair.json --json > comparison.json
+```
+
+Check `rows` and both reviews. Copy the request to `reviewed.json` and add
+the returned `comparison_sha256` at the top level. Alternatively, use the
+`request` object in a desktop archive's `manifest.json` for an exact replay.
+
+```sh
+loci export-spot-comparison --project "$LOCI_STUDY" --request @reviewed.json --destination "$PWD/spots.zip"
+```
+
+Both revisions must be reviewed. Loci rechecks the source, detections and
+review state before writing a new archive. The CSV and JSON use zero-based
+voxel coordinates. Missing sides have empty CSV fields.
+
+## Count spots by object
+
+Use a saved Z detection and a saved label grid from the [same field](USING_LOCI.md#count-spots-by-object).
+In `objects.json` replace both IDs and both revision hashes. Set `mode` to
+`volume` for matching ZYX labels or `footprint` to use one XY plane for all Z.
+
+```json
+{
+  "spots": {"result_id": "DETECTION_ID", "revision_hash": "DETECTION_REVISION"},
+  "labels": {"result_id": "LABEL_ID", "revision_hash": "LABEL_REVISION"},
+  "mode": "volume"
+}
+```
+
+```sh
+loci execute --project "$LOCI_STUDY" stack_spots_count --request @objects.json --json > counts.json
+```
+
+Check `objects` (including zeros), `outside` and the per-peak `assignments`.
+For `stack_spots_outline`, supply `labels` from the request,
+`label_sha256` from the response's `labels`, a positive `object_id` and
+a zero-based `z_index`. Use JSON null to locate the largest section of an
+object. Coordinates in `edges` follow the source pixel boundaries.
+
+Once both revisions are reviewed, repeat the count and add its
+`counts_sha256` at the top level of the request. Save as `reviewed-counts.json`.
+For a desktop export, extract `request` from `manifest.json` instead.
+
+```sh
+loci export-spot-counts --project "$LOCI_STUDY" --request @reviewed-counts.json --destination "$PWD/counts.zip"
+```
+
+The two CSV tables share the original object IDs. `peaks.csv` uses 0 for
+background. The ZIP also records settings, fingerprints and review history.
+A changed source, grid, result or review requires a fresh check.
+
+## Compare raw intensity across images
+
+Start with the exact result IDs in one study. For sample metadata, request
+`sample_sheet_template` with `{}`, edit its `csv_text` and send that field to
+`sample_sheet_preview`. Check the rows and `can_apply`. Send the whole preview
+under the `preview` key to `sample_sheet_apply`. Leave unknown biological
+replicate IDs blank. Conditions without declared replicates have no mean.
+
+Use `loci operation intensity_preview --json` for the request schema.
+Run `intensity_catalog` with the same `result_ids` first. Choose the descriptor
+for the measured channel and compartment in each result, then map each result
+ID to its descriptor ID in `metric_ids`. Record the channel, acquisition
+context and rationale for comparing the raw values. Check the
+[comparison rules](EXPERIMENT_INTENSITY.md) before pooling any fields.
+
+```sh
+loci execute --project "$LOCI_STUDY" intensity_preview --request @comparison.json --json > preview.json
+```
+
+Inspect the report, including the images, exclusions and replicate assignments.
+Pass the original response back unchanged so `report_json` keeps its precision.
+
+```sh
+loci execute --project "$LOCI_STUDY" intensity_save --request @preview.json --json
+loci execute --project "$LOCI_STUDY" intensity_list --request '{}' --json
+```
+
+Use the saved `report_id` and a new absolute directory name. Run
+`intensity_get` with that ID to check `status.current` if inputs have changed.
+Export preserves the saved values and records the current status separately.
+
+```sh
+loci export-intensity-report --project "$LOCI_STUDY" --report-id "$REPORT_ID" --destination "$NEW_DIRECTORY" --json
+```
+
+The local command uses the same package writer and independent Python and R
+readers as the desktop. The desktop job `intensity_export` still requires its
+own destination grant. Assistant permissions are unchanged.
 
 ## Prepare, validate and run
 
@@ -411,7 +785,7 @@ Use a new key for an intentional new run. Omitting `--run` leaves a queued job;
 
 ### Repeat a desktop Components result
 
-Select the original result and open **Results → Review & export → Review →
+Select the original result and open **Results → Details & export → Details →
 Analysis details**. **Copy CLI recipe JSON** is available for verified local
 CPU Components runs on one native scalar plane at full resolution. Loci
 checks the registered source, measured channels, processing parameters,
@@ -460,6 +834,11 @@ loci import-labels --project "$LOCI_STUDY" --path /absolute/path/labels.tif \
   --selection '{"t":0,"c":0,"z":0,"level":0}' --json > labels-preview.json
 ```
 
+Large native planes can need more memory than the 512 MiB default. If Loci
+reports a minimum and the machine has capacity, choose **Memory allowance** in
+**External labels** or pass `--working-bytes 1073741824` for 1 GiB. Repeat
+the preview so that the grant matches the chosen allowance.
+
 This creates a preview grant, not an adopted result. Use the exact source ID,
 fingerprint and selected zero-based plane from the study. Review the returned
 overlay and input metadata, then put the returned `grant_id` and source bindings
@@ -489,6 +868,42 @@ are user-declared; upstream settings and validation remain unknown. See the
 restrictions. Review/export gates and assistant policy still apply.
 
 ## Review, export and cancellation
+
+### Export measurement tables
+
+Select the result, then **Statistics & objects → Export data**. Check the
+revisions, groups and purpose. After **Preview data**, open **Prepared package
+identity → Copy CLI request** and save the JSON as `request.json`. Run these
+commands with the same saved study and an unused destination.
+
+```sh
+loci plan-data-export --project "$LOCI_STUDY" --request @request.json > plan.json
+loci export-data --project "$LOCI_STUDY" --plan @plan.json --destination "$PWD/exported-data"
+```
+
+Keep the plan unchanged. The [data package](SCIENTIFIC_DATA_EXPORT.md)
+contains the requested measurements and source identities. Provisional tables
+retain the original review states. A changed revision or stale plan requires a
+fresh preview.
+
+### Save image layers at full precision
+
+For a continuous prediction, **Details & export → Export → Export OME-TIFF layers…**
+writes the input field and each predicted layer to a new folder. The same
+operation is available from the local CLI.
+
+```sh
+loci export-working-layers --project "$LOCI_STUDY" --result RESULT_ID --revision REVISION_SHA256 --destination "$PWD/image-layers"
+```
+
+Use the exact revision from the saved result. The folder contains detector or
+RGB data, so choose a private destination outside the study. Signed predictions,
+calibration and layer units are preserved. See `methods.md`, `result.json`
+and the file hashes in `manifest.json`. Saving a copy leaves the review record
+unchanged. Excluded revisions, object tables and labels are outside this
+operation. MCP export permissions still apply only to reviewed results.
+
+### Record a decision and export a result bundle
 
 Use the desktop to inspect the image and result before setting review state.
 The human CLI can record that deliberate review of an exact revision:

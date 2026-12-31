@@ -45,7 +45,7 @@ function harness() {
       loadOrganoidPositions: vi.fn(async () => set),
     },
     source, view, viewScope: "source:time-0:z-0", locked: false, canNavigate: true, drawing: false,
-    onAxis: vi.fn(), onCancel: vi.fn(async () => true),
+    onActivate: vi.fn(), onAxis: vi.fn(), onCancel: vi.fn(async () => true),
     onPreview: vi.fn(async (_request: OrganoidPositionsRequest, _key: string): Promise<OrganoidPositionsPreview | null> => preview),
     onDraw: vi.fn(), onRegionChange: vi.fn(), onLocate: vi.fn(() => "source:time-0:z-2"), onClearFocus: vi.fn(),
   };
@@ -82,6 +82,25 @@ describe("OrganoidTracker positions", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Preview positions" })).toBeEnabled());
   });
 
+  it("leaves the movie clear until editing a region and only marks included sections", async () => {
+    const props = harness();
+    render(<OrganoidPositionsPanel {...props} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview positions" })).toBeEnabled());
+    expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, null);
+    const summary = screen.getByText(/^Region 128 × 128/);
+    fireEvent.click(summary);
+    expect(props.onActivate).toHaveBeenCalledOnce();
+    const box = { x: 56, y: 16, width: 128, height: 128 };
+    await waitFor(() => expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, box));
+    const z = screen.getByRole("spinbutton", { name: "First Z section" });
+    fireEvent.change(z, { target: { value: "2" } });
+    expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, null);
+    fireEvent.change(z, { target: { value: "1" } });
+    expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, box);
+    fireEvent.click(summary);
+    await waitFor(() => expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, null));
+  });
+
   it("locates a later page without revoking the reviewed crop, then saves and opens the set", async () => {
     const props = harness();
     const { rerender } = render(<OrganoidPositionsPanel {...props} />);
@@ -90,6 +109,7 @@ describe("OrganoidTracker positions", () => {
     fireEvent.click(run);
     expect(await screen.findByTestId("organoid-positions-preview")).toHaveTextContent("Raw section at Z 3");
     expect(props.onPreview).toHaveBeenCalledExactlyOnceWith(request, expect.stringMatching(/^organoid-positions-preview:/u));
+    expect(props.onRegionChange).toHaveBeenLastCalledWith(props.viewScope, { x: 56, y: 16, width: 128, height: 128 });
     expect(screen.getAllByTestId("organoid-position-row")).toHaveLength(20);
     fireEvent.click(screen.getByRole("button", { name: "Next positions" }));
     const position = screen.getByRole("button", { name: /Position 22/ });

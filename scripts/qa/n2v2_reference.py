@@ -4,6 +4,7 @@ Use `publisher` in an isolated N2V 0.3.2 / TensorFlow 2.10.0 reference environme
 Use `compare` in the Loci engine environment with that reference directory. Both
 commands require the exact public weights, config, RDF, input/output tensors and
 Zenodo 21028053 validation.tif; they never fetch software, data or model files.
+The separate `context` diagnostic also requires the original train.tif.
 """
 
 from __future__ import annotations
@@ -53,9 +54,15 @@ STD = np.float32(18693.227)
 ABS_TOLERANCE = 0.05
 
 
-def read_inputs(directory):
+TRAINING_TIFF = (
+    16_900_336,
+    "8be263564a12381bcc0fc69c4271728f3a794aeed78ef85be5fac95e78f5ff73",
+)
+
+
+def read_inputs(directory, manifest=FILES):
     files = {}
-    for name, (size, digest) in FILES.items():
+    for name, (size, digest) in manifest.items():
         with os.fdopen(
             os.open(directory / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
         ) as stream:
@@ -288,6 +295,86 @@ def metrics(prediction, reference):
     }
 
 
+def predict_with_context(source, start, pad_before, predict):
+    """Stitch four 128-pixel cores with real context on a fixed stride-four lattice."""
+    output = np.empty((256, 256), np.float32)
+    for y in (0, 128):
+        for x in (0, 128):
+            source_y, source_x = start[0] + y, start[1] + x
+            # Each 256x256 tile starts on the supplied padded-image pooling lattice.
+            # The central core is at least 61 real pixels from any artificial tile edge.
+            top = source_y - 64 - ((source_y - 64 + pad_before[0]) % 4)
+            left = source_x - 64 - ((source_x - 64 + pad_before[1]) % 4)
+            tile = source[top : top + 256, left : left + 256]
+            if top < 0 or left < 0 or tile.shape != (256, 256):
+                raise ValueError(
+                    "Insufficient registered source context for this comparison"
+                )
+            iy, ix = source_y - top, source_x - left
+            output[y : y + 128, x : x + 128] = predict(tile)[
+                iy : iy + 128, ix : ix + 128
+            ]
+    return output
+
+
+def context_errors(prediction, reference):
+    delta = np.abs(prediction.astype(np.float64) - reference.astype(np.float64))
+    if prediction.shape != reference.shape or not np.isfinite(delta).all():
+        raise ValueError("Compared fields must be finite and aligned")
+    return {
+        "pixels": int(delta.size),
+        "within_atol": int(np.count_nonzero(delta <= ABS_TOLERANCE)),
+        "mae": float(delta.mean()),
+        "rmse": float(np.sqrt(np.mean(delta**2))),
+        "max_abs_error": float(delta.max()),
+    }
+
+
+def compare_context(files):
+    source = tifffile.imread(io.BytesIO(files["train.tif"]))
+    if source.shape != (2500, 1690) or source.dtype != np.float32:
+        raise ValueError("Unexpected original SEM training field")
+    sample = field(files, "inputs.npy")
+    target = field(files, "outputs.npy")
+    start = (1400, 300)
+    np.testing.assert_array_equal(sample, source[1400:1656, 300:556])
+
+    def predict(tile):
+        return array_forward(files["weights_best.h5"], (tile - MEAN) / STD) * STD + MEAN
+
+    local = predict(sample)
+    # CSBDeep 0.7.2 PadAndCropResizer.before pads each spatial dimension to a
+    # multiple of four, placing floor(total_padding/2) before the first pixel.
+    pad_before = tuple(((-axis) % 4) // 2 for axis in source.shape)
+    results = {}
+    for name, padding in (
+        ("roi_pooling_origin", (0, 0)),
+        ("full_source_pooling_origin", pad_before),
+    ):
+        context = predict_with_context(source, start, padding, predict)
+
+        center = np.s_[32:-32, 32:-32]
+        results[name] = {
+            "pad_before_yx": list(padding),
+            "vs_deposited_output": context_errors(context, target),
+            "center_vs_deposited_output": context_errors(
+                context[center], target[center]
+            ),
+            "center_vs_roi_only_graph": context_errors(context[center], local[center]),
+        }
+    return {
+        "runtime": {n: version(n) for n in ["numpy", "h5py", "tifffile"]},
+        "training_file_sha256": TRAINING_TIFF[1],
+        "weights_sha256": FILES["weights_best.h5"][1],
+        "output_file_sha256": FILES["outputs.npy"][1],
+        "source_shape_yx": list(source.shape),
+        "crop_bounds_yx": [[1400, 1656], [300, 556]],
+        "rtol": 0,
+        "atol": ABS_TOLERANCE,
+        "context_comparisons": results,
+    }
+
+
 def compare(files, directory):
     sample = field(files, "inputs.npy")
     target = field(files, "outputs.npy")
@@ -343,12 +430,29 @@ def compare(files, directory):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["publisher", "compare"])
+    p.add_argument("mode", choices=["publisher", "compare", "context"])
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--results", type=Path, required=True)
     args = p.parse_args()
-    files = read_inputs(args.inputs)
+    manifest = (
+        FILES if args.mode != "context" else {**FILES, "train.tif": TRAINING_TIFF}
+    )
+    files = read_inputs(args.inputs, manifest)
     args.results.mkdir(parents=True, exist_ok=True)
+    if args.mode == "context":
+        report = compare_context(files)
+        (args.results / "context-comparison.json").write_text(
+            json.dumps(report, indent=2, allow_nan=False) + "\n"
+        )
+        if not any(
+            row["vs_deposited_output"]["max_abs_error"] <= ABS_TOLERANCE
+            for row in report["context_comparisons"].values()
+        ):
+            p.exit(
+                2,
+                "Neither registered source-context replay reproduced the deposited output.\n",
+            )
+        return
     if args.mode == "publisher":
         publisher(files, args.results)
         return

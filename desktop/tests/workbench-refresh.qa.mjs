@@ -371,6 +371,10 @@ async function applyCmyPalette(sourceIds, captureName) {
   }).click();
   await dialog.waitFor({ state: "hidden", timeout: 120_000 });
   const applied = await waitForPalette(sourceIds, ["#00ffff", "#ffff00"]);
+  for (const id of sourceIds) {
+    assert.equal(applied[id].revision, beforePreview[id].revision + 1,
+      "Applying colours must write each changed view exactly once, including the active image.");
+  }
   await capture(`${captureName}-applied`);
   return { beforePreview, afterPreview: beforeApply, applied };
 }
@@ -558,12 +562,16 @@ try {
 
   await selectAllSources(expectedOrder);
   const firstColors = await applyCmyPalette(expectedOrder, "02-batch-colours");
-  await page.getByRole("button", { name: "Undo colors", exact: true }).click();
-  await page.getByRole("status").filter({ hasText: /Restored previous colors for 3 image/ }).waitFor({
+  await page.getByRole("button", { name: "Undo colour copy", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: /Restored previous colours for 3 images\./ }).waitFor({
     state: "visible",
     timeout: 120_000,
   });
   const restored = await waitForPalette(expectedOrder, Object.fromEntries(expectedOrder.map((id) => [id, firstColors.beforePreview[id].colors])));
+  for (const id of expectedOrder) {
+    assert.equal(restored[id].revision, firstColors.applied[id].revision + 1,
+      "Undo must restore each palette exactly once.");
+  }
   await capture("03-batch-colours-restored");
   const secondColors = await applyCmyPalette(expectedOrder, "04-batch-colours-roundtrip");
   journey.batch_colors = {

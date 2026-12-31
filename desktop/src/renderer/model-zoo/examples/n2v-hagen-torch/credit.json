@@ -1,0 +1,102 @@
+{
+  "modelId": "n2v-hagen-torch",
+  "modelVersion": "CAREamics Hagen_N2V 0.3.2 · BioImage.IO dazzling-spider v1",
+  "kind": "prediction",
+  "subject": "Confocal actin in bovine pulmonary artery endothelial cells · denoised estimate",
+  "attribution": "Guy Hagen, Justin Bendesky, Rosa Machado, Tram-Anh Nguyen, Tanmay Kumar and Jonathan Ventura. AI4Life-MDC24 subset of fluorescence dataset 4 (2024). Loci cropped and pseudocoloured the image and rendered the model estimate.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.10925855",
+  "sourceAssetUrl": "https://zenodo.org/api/records/10925855/files/noisy.tiff/content",
+  "publicationUrl": "https://doi.org/10.1093/gigascience/giab032",
+  "displayTransform": "Both views show the same 576 × 360 native pixels from the first image in noisy.tiff. A shared teal scale shows intensities from 0 to 15,000 in source units.",
+  "predictionOrigin": "Loci ran the CAREamics N2V checkpoint on the full plane using one CPU thread. This crop includes the publisher’s example patch. Overlap with training is unknown.",
+  "imageLabel": "Source image",
+  "resultLabel": "Denoised estimate",
+  "modelLicense": "The CAREamics authors at Human Technopole list BSD-3-Clause for this model. The gallery contains no weights.",
+  "modelPackageUrl": "https://hypha.aicell.io/bioimage-io/artifacts/dazzling-spider/files/rdf.yaml?version=v1",
+  "modelDescriptorSha256": "8576ff40a72cee09eec2aa190af5a900c5595ad389eb79184782471d483fba75",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/dazzling-spider/files/weights.pth?version=v1",
+  "modelWeightsSha256": "263fbaa122240d538f288f4d1125c9a4260d00151ad23f465c4deb1b8913458f",
+  "modelPublicationUrl": "https://doi.org/10.1109/CVPR.2019.00223",
+  "sourceFiles": {
+    "noisy.tiff": "ff12ee5566f443d58976757c037ecef8bf53a00794fa822fe7bcd0dd776a9c0f"
+  },
+  "selection": {
+    "sourceTIFFAxes": "QYX",
+    "sourceShape": [
+      79,
+      1024,
+      1024
+    ],
+    "page": 0,
+    "dtype": "uint16"
+  },
+  "cropYXHW": [
+    370,
+    202,
+    360,
+    576
+  ],
+  "planeSha256": "c752f10174b18e7a879c50f73f35b135225d3cc4bf4b860eaf95d78442136fd4",
+  "predictionFloat32YXSha256": "b652a7e45cdb23c49e15fe80ee4adc6add3f11f70cbfebc4caf14c271649b513",
+  "inference": {
+    "method": "loci_engine.zoo_restore.predict_field",
+    "cpuThreads": 1,
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "kernelSha256": {
+      "zoo_restore.py": "a7fd33ef240263ad1fbc7d8ccf6f0c26a47aa70abcc1aed05a6ca1e0c871a694",
+      "zoo_restore_profiles.py": "d46a5067d729809c0b1df11884fe193b5aa23b6ef3d6abebacf3562c85cd2477",
+      "zoo_restore_graph.py": "0eced0bb5c5a8a7f6badbab1ee36b068d50723bfd28f836d4ff3c2e69a75ab84"
+    }
+  },
+  "reproduction": "scripts/qa/gallery_restore.py",
+  "displayEncoding": "Monotone piecewise-linear interpolation between [intensity, R, G, B] stops in 8-bit sRGB, rounded to nearest with ties to even. No values in either crop fall outside the window. Lossless WebP via Pillow 13.0.0, libwebp 1.6.0, tifffile 2026.8.23. The thumbnail repeats the displayed estimate at native crop size.",
+  "displayIntensityRGB": [
+    [0, 0, 0, 0],
+    [720, 0, 3, 4],
+    [1300, 4, 37, 42],
+    [2600, 25, 131, 142],
+    [4500, 103, 205, 201],
+    [7200, 202, 239, 230],
+    [12000, 240, 253, 246],
+    [15000, 255, 255, 255]
+  ],
+  "cropRanges": {
+    "source": [
+      674.0,
+      14891.0
+    ],
+    "estimate": [
+      583.0823974609375,
+      11138.0927734375
+    ]
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "a475a1f47baf6f2865b3c12b292bf30ada19990a191dcd28afaa9b78d2494952",
+      "dimensionsXY": [
+        576,
+        360
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "61ca219151c10d79ea8ed17648308c223e4805ce46099482090ba30466d0d89b",
+      "dimensionsXY": [
+        576,
+        360
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "61ca219151c10d79ea8ed17648308c223e4805ce46099482090ba30466d0d89b",
+      "dimensionsXY": [
+        576,
+        360
+      ]
+    }
+  }
+}

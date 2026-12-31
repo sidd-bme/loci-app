@@ -23,6 +23,37 @@ const codex: ResearchAgentAccessReceipt = {
   operations: ["inspect_source"],
 };
 
+it("shows the current permission and paused state instead of inviting work on a paused connection", () => {
+  const scope = sessionFixture as unknown as ResearchAgentSessionsSnapshot;
+  const receipt = { ...codex, permission_mode: "ask_approval" as const };
+  const { rerender } = render(<AgentConnectionReceipt receipt={receipt} client="codex" />);
+  expect(screen.getByText("Ask for approval")).toBeVisible();
+  const match = { project_id: receipt.project_id, policy_sha256: receipt.policy_sha256, permission_mode: "inspect_only" as const };
+  const sessions = { ...scope, policies: [{ ...scope.policies[0], ...match, paused: true, revoked: false }],
+    sessions: [{ ...scope.sessions[0], ...match, state: "paused" as const }] };
+  rerender(<AgentConnectionReceipt receipt={receipt} client="codex" sessions={sessions} />);
+  expect(screen.getByText("Read-only")).toBeVisible();
+  expect(screen.getByRole("heading")).toHaveTextContent("Access paused");
+  expect(screen.queryByText(/Send a prompt/)).toBeNull();
+});
+
+it("directs a paused grant without sessions to its workspace, including after a connection check", async () => {
+  const scope = sessionFixture as unknown as ResearchAgentSessionsSnapshot;
+  const match = { project_id: codex.project_id, policy_sha256: codex.policy_sha256, revoked: false };
+  const sessions = { ...scope, policies: [{ ...scope.policies[0], ...match, paused: true }], sessions: [] };
+  const props = { receipt: codex, client: "codex" as const, onOpenWorkspace: vi.fn(),
+    onCopyLaunch: vi.fn(), onCopyWorkspacePath: vi.fn(), onCheck: vi.fn().mockResolvedValue(undefined) };
+  const { rerender } = render(<AgentConnectionReceipt {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await screen.findByText(/No active session/);
+  rerender(<AgentConnectionReceipt {...props} sessions={sessions} />);
+  expect(screen.getByRole("heading")).toHaveTextContent("Access paused");
+  expect(screen.queryByText(/first prompt/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Copy|Check connection|Open in Codex/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "View agent workspace" }));
+  expect(props.onOpenWorkspace).toHaveBeenCalledOnce();
+});
+
 it("offers the native Codex handoff after discovery and leaves connection status to the journal", async () => {
   const probe = vi.fn().mockResolvedValue(true);
   let complete!: (opened: boolean) => void;

@@ -22,17 +22,40 @@ if TYPE_CHECKING:
 
 SCHEMA = "loci.perinuclear-enrichment/v1"
 KIND = "perinuclear-enrichment"
-REQUEST_KEYS = {
+BASE_REQUEST_KEYS = {
     "result_id",
     "revision_hash",
     "signal_channel",
-    "radius_px",
     "working_bytes",
     "control",
 }
+OPTIONAL_REQUEST_KEYS = {
+    "radius_px",
+    "radius_um",
+    "background_offset",
+    "min_adjusted_ring_mean",
+}
+REQUEST_KEYS = BASE_REQUEST_KEYS | {"radius_px"}
 REASONS = ("boundary-touching-nucleus", "empty-ring", "zero-mean-ring")
+ADJUSTED_REASONS = (
+    "boundary-touching-nucleus",
+    "empty-ring",
+    "nonpositive-adjusted-ring",
+    "near-zero-adjusted-ring",
+    "negative-adjusted-nucleus",
+)
+_UNIT_TO_UM = {"nm": 1e-3, "um": 1.0, "mm": 1e3, "m": 1e6}
+DISTANCE_BASIS_PX = "Euclidean pixel-center distance on native YX indices; inclusive radius"
+_LEGACY_DISTANCE_BASIS_UM = (
+    "Euclidean physical distance in um on calibrated native YX spacing; inclusive radius"
+)
+DISTANCE_BASIS_UM = _LEGACY_DISTANCE_BASIS_UM + " (one binary64 ULP at the radius)"
+BACKGROUND_ADJUSTMENT_POLICY = (
+    "explicit user-declared additive offset subtracted from raw nuclear and ring means "
+    "without clipping or epsilon; raw values preserved unchanged"
+)
 RULES = {
-    "distance_basis": "Euclidean pixel-center distance on native YX indices; inclusive radius",
+    "distance_basis": DISTANCE_BASIS_PX,
     "overlap_policy": "discard every pixel claimed by more than one nucleus",
     "nucleus_policy": "all positive nucleus labels block and compete, including excluded nuclei",
     "boundary_policy": "exclude nuclei touching the full source image boundary",
@@ -73,6 +96,65 @@ def _radius(value):
     if radius == 0:
         raise ValueError("Ring radius must be greater than zero")
     return radius
+
+
+def _physical_spacing_um(geometry_dict: dict[str, Any]) -> tuple[float, float]:
+    """Return calibrated orthogonal (sy, sx) pixel spacing in micrometres."""
+    from .workbench import geometry_from_dict
+
+    geometry = geometry_from_dict(geometry_dict)
+    if geometry.axes != "YX":
+        raise ValueError("Physical-width rings require a native 2D YX grid")
+    scale = _UNIT_TO_UM.get(geometry.unit)
+    if scale is None:
+        raise ValueError(
+            "Physical-width rings require a reliable calibrated physical grid (nm/um/mm/m), "
+            "not pixel units"
+        )
+    spacing = geometry.orthogonal_spacing()
+    if len(spacing) != 2 or any(not math.isfinite(v) or v <= 0 for v in spacing):
+        raise ValueError("Calibrated physical spacing must be finite and strictly positive")
+    return (float(spacing[0] * scale), float(spacing[1] * scale))
+
+
+def _radius_um(value: Any, spacing_um: tuple[float, float]) -> float:
+    min_spacing = min(spacing_um)
+    radius = finite_number(value, "ring radius in micrometres", 0, 1e9)
+    if radius <= 0:
+        raise ValueError("Physical ring radius must be greater than zero")
+    if radius < min_spacing:
+        raise ValueError(
+            "Physical ring radius is smaller than the finest pixel spacing; "
+            "choose a radius at least as wide as one calibrated pixel"
+        )
+    if radius / min_spacing > 128:
+        raise ValueError("Physical ring radius exceeds the 128-pixel bounded ring window")
+    return radius
+
+
+def _default_near_zero_threshold(offset: float) -> float:
+    return 1e-6 * max(1.0, abs(offset))
+
+
+def _background_settings(request: dict[str, Any]) -> tuple[float | None, float | None]:
+    if "background_offset" not in request or request["background_offset"] is None:
+        if (
+            "min_adjusted_ring_mean" in request
+            and request["min_adjusted_ring_mean"] is not None
+        ):
+            raise ValueError(
+                "min_adjusted_ring_mean requires an explicit declared background_offset"
+            )
+        return None, None
+    offset = finite_number(request["background_offset"], "declared background offset", 0, 1e30)
+    raw_threshold = request.get("min_adjusted_ring_mean")
+    if raw_threshold is None:
+        threshold = _default_near_zero_threshold(offset)
+    else:
+        threshold = finite_number(raw_threshold, "minimum adjusted ring mean", 0, 1e30)
+        if threshold <= 0:
+            raise ValueError("Minimum adjusted ring mean must be greater than zero")
+    return offset, threshold
 
 
 def _nucleus_analysis(parent):
@@ -116,11 +198,18 @@ def nucleus_result_eligible(parent: dict[str, Any]) -> bool:
 
 def validate_request(workbench: Workbench, request: Any) -> dict[str, Any]:
     """No array decoding or analysis: bind a full native plane and exact parent."""
-    if not isinstance(request, dict) or set(request) != REQUEST_KEYS:
+    if not isinstance(request, dict):
         raise ValueError("Perinuclear enrichment requires one exact revision-bound request")
+    keys = set(request)
+    if not keys >= BASE_REQUEST_KEYS or not keys <= (BASE_REQUEST_KEYS | OPTIONAL_REQUEST_KEYS):
+        raise ValueError("Perinuclear enrichment requires one exact revision-bound request")
+    has_px = "radius_px" in request and request["radius_px"] is not None
+    has_um = "radius_um" in request and request["radius_um"] is not None
+    if has_px == has_um:
+        raise ValueError("Specify exactly one of radius_px or radius_um")
     integer(request["working_bytes"], "working_bytes", 1024**2, 8 * 1024**3)
-    radius = _radius(request["radius_px"])
     checked_text(request["control"], "Perinuclear controls and assumptions", 2048)
+    background_offset, near_zero_threshold = _background_settings(request)
     parent = workbench.project.result(checked_id(request["result_id"]))
     if parent["revision_hash"] != request["revision_hash"]:
         raise ValueError("Perinuclear nucleus result revision is stale")
@@ -170,6 +259,14 @@ def validate_request(workbench: Workbench, request: Any) -> dict[str, Any]:
         or np.dtype(parent["arrays"]["labels"]["dtype"]).kind not in "ui"
     ):
         raise ValueError("Nucleus labels must share the exact native scalar YX grid")
+    sampling_um: tuple[float, float] | None = None
+    if has_um:
+        sampling_um = _physical_spacing_um(geometry)
+        radius = _radius_um(request["radius_um"], sampling_um)
+        radius_unit = "um"
+    else:
+        radius = _radius(request["radius_px"])
+        radius_unit = "px"
     # One full-sized EDT workspace, retained input/output arrays, label geometry
     # and source-reader workspaces are bounded together before any array read.
     required = _required_bytes(shape, 0, 16 * len(canonical_json(parent).encode()))
@@ -180,6 +277,10 @@ def validate_request(workbench: Workbench, request: Any) -> dict[str, Any]:
         "source": source,
         "selection": {**selection, "c": channel},
         "radius": radius,
+        "radius_unit": radius_unit,
+        "sampling_um": sampling_um,
+        "background_offset": background_offset,
+        "near_zero_threshold": near_zero_threshold,
         "estimated_bytes": required,
     }
 
@@ -201,13 +302,55 @@ def _stats(values: np.ndarray) -> dict[str, Any]:
     return result
 
 
-def summary_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _adjusted_ring_record(
+    nuclear_mean: float,
+    ring_mean: float | None,
+    ring_count: int,
+    touches_border: bool,
+    offset: float,
+    near_zero_threshold: float,
+) -> dict[str, Any]:
+    nuc_adj = nuclear_mean - offset
+    ring_adj = None if ring_mean is None else ring_mean - offset
+    diff = None if ring_mean is None else nuclear_mean - ring_mean
+    adj_reasons: list[str] = []
+    if touches_border:
+        adj_reasons.append(ADJUSTED_REASONS[0])
+    if ring_count == 0 or ring_adj is None:
+        adj_reasons.append(ADJUSTED_REASONS[1])
+    elif ring_adj <= 0:
+        adj_reasons.append(ADJUSTED_REASONS[2])
+    elif ring_adj < near_zero_threshold:
+        adj_reasons.append(ADJUSTED_REASONS[3])
+    if nuc_adj < 0:
+        adj_reasons.append(ADJUSTED_REASONS[4])
+    adj_ratio = None if adj_reasons or ring_adj is None else nuc_adj / ring_adj
+    if adj_ratio is not None and not math.isfinite(adj_ratio):
+        raise ValueError("Adjusted perinuclear ratio must be finite")
+    if diff is not None and not math.isfinite(diff):
+        raise ValueError("Perinuclear nuclear-minus-ring difference must be finite")
+    return {
+        "offset": offset,
+        "nuclear_mean_adjusted": nuc_adj,
+        "ring_mean_adjusted": ring_adj,
+        "nuclear_minus_ring_difference": diff,
+        "nuclear_to_ring_mean_ratio": adj_ratio,
+        "exclusions": adj_reasons,
+    }
+
+
+def summary_rows(
+    rows: list[dict[str, Any]],
+    *,
+    background_offset: float | None = None,
+    near_zero_threshold: float | None = None,
+) -> dict[str, Any]:
     ratios = [
         row["perinuclear_ring"]["nuclear_to_ring_mean_ratio"]
         for row in rows
         if not row["perinuclear_ring"]["exclusions"]
     ]
-    return {
+    base: dict[str, Any] = {
         "object_count": len(rows),
         "eligible_count": len(ratios),
         "excluded_count": len(rows) - len(ratios),
@@ -219,16 +362,48 @@ def summary_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "median_ratio": statistics.median(ratios) if ratios else None,
         "mean_ratio": math.fsum(ratios) / len(ratios) if ratios else None,
     }
+    if background_offset is not None:
+        assert near_zero_threshold is not None
+        adj_rows = [row["perinuclear_ring"]["background_adjusted"] for row in rows]
+        adj_ratios = [
+            adj["nuclear_to_ring_mean_ratio"] for adj in adj_rows if not adj["exclusions"]
+        ]
+        diffs = [
+            adj["nuclear_minus_ring_difference"]
+            for row, adj in zip(rows, adj_rows, strict=True)
+            if not row["touches_crop_border"] and adj["nuclear_minus_ring_difference"] is not None
+        ]
+        base["background_adjusted"] = {
+            "offset": background_offset,
+            "near_zero_threshold": near_zero_threshold,
+            "eligible_count": len(adj_ratios),
+            "excluded_count": len(rows) - len(adj_ratios),
+            "excluded_by_reason": {
+                reason: sum(reason in adj["exclusions"] for adj in adj_rows)
+                for reason in ADJUSTED_REASONS
+            },
+            "endpoint_defined": bool(adj_ratios),
+            "median_ratio": statistics.median(adj_ratios) if adj_ratios else None,
+            "mean_ratio": math.fsum(adj_ratios) / len(adj_ratios) if adj_ratios else None,
+            "difference_eligible_count": len(diffs),
+            "difference_defined": bool(diffs),
+            "median_difference": statistics.median(diffs) if diffs else None,
+            "mean_difference": math.fsum(diffs) / len(diffs) if diffs else None,
+        }
+    return base
 
 
-def _ring_masks(labels, rows, radius):
+def _ring_masks(labels, rows, radius, *, sampling=None, legacy=False):
     """One mask kernel shared by execution and persisted-mask verification."""
-    pad = math.ceil(radius)
+    if sampling is None:
+        pads = (math.ceil(radius), math.ceil(radius))
+    else:
+        pads = (math.ceil(radius / sampling[0]), math.ceil(radius / sampling[1]))
     regions = [
         tuple(
             slice(max(0, a - pad), min(size, b + pad))
-            for a, b, size in zip(
-                row["bbox_start"], row["bbox_stop_exclusive"], labels.shape, strict=True
+            for a, b, size, pad in zip(
+                row["bbox_start"], row["bbox_stop_exclusive"], labels.shape, pads, strict=True
             )
         )
         for row in rows
@@ -239,11 +414,19 @@ def _ring_masks(labels, rows, radius):
         64 * labels.size, 1024**2
     ):
         raise ValueError("Perinuclear candidate windows exceed the bounded overlap work allowance")
+    # e.g. 3 * 0.1 µm is the next representable float above 0.3 µm.
+    # Preserve the exact original comparison when replaying an earlier record.
+    limit = math.nextafter(radius, math.inf) if sampling is not None and not legacy else radius
     claims = np.zeros(labels.shape, dtype=np.uint32)
     owners = np.zeros(labels.shape, dtype=np.uint32)
     for row, region in zip(rows, regions, strict=True):
         local = labels[region]
-        candidate = (local == 0) & (ndi.distance_transform_edt(local != row["label"]) <= radius)
+        edt = (
+            ndi.distance_transform_edt(local != row["label"])
+            if sampling is None
+            else ndi.distance_transform_edt(local != row["label"], sampling=sampling)
+        )
+        candidate = (local == 0) & (edt <= limit)
         claims[region][candidate] += 1
         owners[region][candidate] = row["label"]
     ambiguous = (claims > 1).astype(np.uint8)
@@ -251,7 +434,18 @@ def _ring_masks(labels, rows, radius):
     return owners, ambiguous, regions
 
 
-def measure_rings(labels, raw, geometry, radius, *, working_bytes, retained_bytes=0):
+def measure_rings(
+    labels,
+    raw,
+    geometry,
+    radius,
+    *,
+    working_bytes,
+    retained_bytes=0,
+    sampling=None,
+    background_offset: float | None = None,
+    near_zero_threshold: float | None = None,
+):
     """Construct each inclusive radius band; nearest-only allocation is insufficient."""
     validate_array(labels, geometry=geometry, labels=True, working_bytes=working_bytes)
     validate_array(raw, geometry=geometry, working_bytes=working_bytes)
@@ -260,13 +454,15 @@ def measure_rings(labels, raw, geometry, radius, *, working_bytes, retained_byte
         raise ValueError(
             "Perinuclear labels and raw signal must share one uint32-compatible YX grid"
         )
+    if background_offset is not None and near_zero_threshold is None:
+        near_zero_threshold = _default_near_zero_threshold(background_offset)
     ids = np.unique(labels)
     count = int(np.count_nonzero(ids))
     required = _required_bytes(labels.shape, count, retained_bytes)
     if count > MAX_OBJECTS or required > working_bytes:
         raise ValueError("Perinuclear objects exceed the aggregate working-memory budget")
     rows = measure_objects(labels, geometry, working_bytes=working_bytes)
-    owners, ambiguous, regions = _ring_masks(labels, rows, radius)
+    owners, ambiguous, regions = _ring_masks(labels, rows, radius, sampling=sampling)
     for row, region in zip(rows, regions, strict=True):
         nuclear = _stats(raw[region][labels[region] == row["label"]])
         ring = _stats(raw[region][owners[region] == row["label"]])
@@ -280,13 +476,24 @@ def measure_rings(labels, raw, geometry, radius, *, working_bytes, retained_byte
         ratio = None if reasons else nuclear["mean"] / ring["mean"]
         if ratio is not None and not math.isfinite(ratio):
             raise ValueError("Perinuclear ratio must be finite; no clipping or epsilon is applied")
-        row["perinuclear_ring"] = {
+        ring_record: dict[str, Any] = {
             "count": ring["count"],
             "sum": ring["sum"],
             "mean": ring["mean"],
             "nuclear_to_ring_mean_ratio": ratio,
             "exclusions": reasons,
         }
+        if background_offset is not None:
+            assert near_zero_threshold is not None
+            ring_record["background_adjusted"] = _adjusted_ring_record(
+                nuclear["mean"],
+                ring["mean"],
+                ring["count"],
+                row["touches_crop_border"],
+                background_offset,
+                near_zero_threshold,
+            )
+        row["perinuclear_ring"] = ring_record
         row["intensity"] = {
             "raw_signal": {key: value for key, value in nuclear.items() if key != "count"}
         }
@@ -299,16 +506,63 @@ def validate_record(result: dict[str, Any]) -> None:
         return
     provenance = result["provenance"]
     record = provenance.get("perinuclear")
-    if (
-        result.get("kind") != KIND
-        or not isinstance(record, dict)
-        or set(record)
-        != {"schema", "radius_px", "control", "signal_channel", "nucleus_result", "summary", *RULES}
-        or record.get("schema") != SCHEMA
-        or any(record.get(key) != value for key, value in RULES.items())
+    if result.get("kind") != KIND or not isinstance(record, dict) or record.get("schema") != SCHEMA:
+        raise ValueError("Invalid persisted perinuclear contract")
+    has_um = "radius_um" in record
+    has_px = "radius_px" in record
+    if has_px == has_um:
+        raise ValueError("Invalid persisted perinuclear contract")
+    expected_keys = {
+        "schema",
+        "control",
+        "signal_channel",
+        "nucleus_result",
+        "summary",
+        *RULES,
+    }
+    if has_um:
+        expected_keys |= {"radius_um", "pixel_spacing_um"}
+    else:
+        expected_keys.add("radius_px")
+    has_bg = "background_adjustment" in record
+    if has_bg:
+        expected_keys.add("background_adjustment")
+    distance_basis = DISTANCE_BASIS_UM if has_um else DISTANCE_BASIS_PX
+    if has_um and record.get("distance_basis") == _LEGACY_DISTANCE_BASIS_UM:
+        distance_basis = _LEGACY_DISTANCE_BASIS_UM
+    expected_rules = {**RULES, "distance_basis": distance_basis}
+    if set(record) != expected_keys or any(
+        record.get(key) != value for key, value in expected_rules.items()
     ):
         raise ValueError("Invalid persisted perinuclear contract")
-    _radius(record["radius_px"])
+    if has_um:
+        spacing_um = _physical_spacing_um(provenance.get("geometry", {}))
+        recorded_spacing = record.get("pixel_spacing_um")
+        if (
+            not isinstance(recorded_spacing, list)
+            or len(recorded_spacing) != 2
+            or not _same(recorded_spacing, list(spacing_um))
+        ):
+            raise ValueError("Persisted perinuclear physical spacing disagrees with grid geometry")
+        _radius_um(record["radius_um"], spacing_um)
+    else:
+        _radius(record["radius_px"])
+    bg_offset: float | None = None
+    bg_threshold: float | None = None
+    if has_bg:
+        bg_meta = record["background_adjustment"]
+        if (
+            not isinstance(bg_meta, dict)
+            or set(bg_meta) != {"offset", "near_zero_threshold", "policy"}
+            or bg_meta.get("policy") != BACKGROUND_ADJUSTMENT_POLICY
+        ):
+            raise ValueError("Invalid persisted perinuclear background adjustment contract")
+        bg_offset = finite_number(bg_meta["offset"], "persisted background offset", 0, 1e30)
+        bg_threshold = finite_number(
+            bg_meta["near_zero_threshold"], "persisted near-zero threshold", 0, 1e30
+        )
+        if bg_threshold <= 0:
+            raise ValueError("Persisted near-zero threshold must be greater than zero")
     channel = integer(record["signal_channel"], "raw signal channel", 0, 255)
     checked_text(record["control"], "Perinuclear controls and assumptions", 2048)
     selection = provenance.get("selection", {})
@@ -363,6 +617,13 @@ def validate_record(result: dict[str, Any]) -> None:
     )
     if not _required_bytes(arrays["labels"]["shape"], len(rows)) <= required <= budget:
         raise ValueError("Persisted perinuclear aggregate working-memory budget is invalid")
+    expected_ring_keys = {
+        "count",
+        "sum",
+        "mean",
+        "nuclear_to_ring_mean_ratio",
+        "exclusions",
+    } | ({"background_adjusted"} if has_bg else set())
     labels = set()
     for row in rows:
         label = integer(row.get("label"), "nucleus label", 1, 2**32 - 1)
@@ -370,13 +631,7 @@ def validate_record(result: dict[str, Any]) -> None:
             raise ValueError("Duplicate perinuclear nucleus measurement")
         labels.add(label)
         ring = row.get("perinuclear_ring")
-        if not isinstance(ring, dict) or set(ring) != {
-            "count",
-            "sum",
-            "mean",
-            "nuclear_to_ring_mean_ratio",
-            "exclusions",
-        }:
+        if not isinstance(ring, dict) or set(ring) != expected_ring_keys:
             raise ValueError("Invalid perinuclear ring statistics")
         count = integer(ring["count"], "ring count", 0, math.prod(arrays["labels"]["shape"]))
         total = finite_number(ring["sum"], "ring sum", 0, 1e40)
@@ -416,7 +671,24 @@ def validate_record(result: dict[str, Any]) -> None:
             and not math.isfinite(ratio)
         ):
             raise ValueError("Perinuclear ratio disagrees with the raw means")
-    if not _same(record["summary"], summary_rows(rows)):
+        if has_bg:
+            assert bg_offset is not None and bg_threshold is not None
+            expected_adj = _adjusted_ring_record(
+                nucleus["mean"],
+                mean,
+                count,
+                row["touches_crop_border"],
+                bg_offset,
+                bg_threshold,
+            )
+            if not _same(ring["background_adjusted"], expected_adj):
+                raise ValueError(
+                    "Perinuclear background-adjusted metrics disagree with raw means and offset"
+                )
+    if not _same(
+        record["summary"],
+        summary_rows(rows, background_offset=bg_offset, near_zero_threshold=bg_threshold),
+    ):
         raise ValueError("Perinuclear summary disagrees with its eligible object rows")
     from .research_population import _objects
 
@@ -539,7 +811,18 @@ def validate_arrays(
                 "Perinuclear object geometry disagrees with the exact native nucleus grid"
             )
     channel = provenance["perinuclear"]["signal_channel"]
-    expected, shared, regions = _ring_masks(labels, rows, provenance["perinuclear"]["radius_px"])
+    if "radius_um" in provenance["perinuclear"]:
+        expected, shared, regions = _ring_masks(
+            labels,
+            rows,
+            provenance["perinuclear"]["radius_um"],
+            sampling=tuple(provenance["perinuclear"]["pixel_spacing_um"]),
+            legacy=provenance["perinuclear"]["distance_basis"] == _LEGACY_DISTANCE_BASIS_UM,
+        )
+    else:
+        expected, shared, regions = _ring_masks(
+            labels, rows, provenance["perinuclear"]["radius_px"]
+        )
     if not np.array_equal(rings, expected) or not np.array_equal(ambiguous, shared):
         raise ValueError(
             "Saved perinuclear masks disagree with the declared radius and competition"
@@ -585,15 +868,43 @@ def execute_perinuclear(
         accepted["radius"],
         working_bytes=request["working_bytes"],
         retained_bytes=16 * len(canonical_json(parent).encode()),
+        sampling=accepted["sampling_um"],
+        background_offset=accepted["background_offset"],
+        near_zero_threshold=accepted["near_zero_threshold"],
     )
     channel = request["signal_channel"]
     for row in rows:
         row["intensity"] = {f"source_channel_{channel}": row["intensity"]["raw_signal"]}
-    summary = summary_rows(rows)
-    contract = {
+    summary = summary_rows(
+        rows,
+        background_offset=accepted["background_offset"],
+        near_zero_threshold=accepted["near_zero_threshold"],
+    )
+    contract: dict[str, Any] = {
         "schema": SCHEMA,
         **RULES,
-        "radius_px": accepted["radius"],
+        "distance_basis": (
+            DISTANCE_BASIS_UM if accepted["radius_unit"] == "um" else DISTANCE_BASIS_PX
+        ),
+        **(
+            {
+                "radius_um": accepted["radius"],
+                "pixel_spacing_um": list(accepted["sampling_um"]),
+            }
+            if accepted["radius_unit"] == "um"
+            else {"radius_px": accepted["radius"]}
+        ),
+        **(
+            {
+                "background_adjustment": {
+                    "offset": accepted["background_offset"],
+                    "near_zero_threshold": accepted["near_zero_threshold"],
+                    "policy": BACKGROUND_ADJUSTMENT_POLICY,
+                }
+            }
+            if accepted["background_offset"] is not None
+            else {}
+        ),
         "control": request["control"],
         "signal_channel": channel,
         "summary": summary,

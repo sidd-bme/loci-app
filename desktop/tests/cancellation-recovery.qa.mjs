@@ -464,7 +464,7 @@ try {
   await reopenedPage.getByRole("button", { name: "Jobs", exact: true }).click();
   const jobCenter = reopenedPage.getByRole("region", { name: "Job center", exact: true });
   for (const [job, label] of [[cancelledJob, "Cancelled"], [succeededJob, "Completed"]]) {
-    const row = jobCenter.locator("li").filter({ has: reopenedPage.getByText(`#${job.id.slice(0, 8)}`, { exact: true }) });
+    const row = jobCenter.locator(`li[data-job-id="${job.id}"]`);
     assert.equal(await row.count(), 1, "Each durable job must have its own visible row");
     await row.getByText(label, { exact: true }).waitFor({ state: "visible" });
   }

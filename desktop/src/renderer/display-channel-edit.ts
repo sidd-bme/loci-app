@@ -5,6 +5,11 @@ export function applyDisplayChannelEdit(channel: DisplayChannel, edit: ChannelEd
   const { field, value } = edit;
   if (field === "visible") return rgbMaximum === null ? { ...channel, visible: value } : null;
   if (field === "color") return rgbMaximum === null && /^#[a-f0-9]{6}$/i.test(value) ? { ...channel, color: value } : null;
+  if (field === "range") {
+    const [low, high] = value;
+    return Number.isFinite(low) && Number.isFinite(high) && low < high && Number.isFinite(high - low) &&
+      (rgbMaximum === null || (low >= 0 && high <= rgbMaximum)) ? { ...channel, low, high } : null;
+  }
   if (!Number.isFinite(value)) return null;
   if (field === "gamma") return value >= 0.1 && value <= 10 ? { ...channel, gamma: value } : null;
   if (field === "opacity") return rgbMaximum === null && value >= 0 && value <= 1 ? { ...channel, opacity: value } : null;

@@ -6,8 +6,9 @@ import math
 import re
 from typing import Any
 
+from . import agent_zoo
 from .agent_cellpose import CELLPOSE_ACTIONS, authorize_cellpose
-from .agent_policy import DISCLOSURES, TABLE_ACTION, AgentPolicy
+from .agent_policy import BOUNDARY_ACTION, DISCLOSURES, TABLE_ACTION, AgentPolicy
 from .quantitative import DEFAULT_WORKING_BYTES, exact_keys, integer
 from .research_action_registry import READ_ACTIONS, REQUESTS, TASK_ACTIONS
 from .research_project import canonical_json, parse_json
@@ -120,7 +121,7 @@ def check_transmitted_light_request(request):
 
 def source_scope(policy, workbench, source_id, selection, channels):
     grant = policy.source_grant(workbench.project, source_id)
-    resolved = workbench.selection(source_id, selection)
+    resolved = workbench.quantitative_selection(source_id, selection)
     if not isinstance(channels, list) or any(type(value) is not int for value in channels):
         raise ValueError("Action measurement channels must be explicit integer indices")
     if not grant.allows(resolved, channels):
@@ -166,6 +167,23 @@ def authorize_action(
 ):
     policy = agent.policy
     policy.recheck()
+    if policy.instrument_only:
+        from .agent_instrument import authorize
+
+        return authorize(agent, operation, request, mode)
+    if policy.boundary_only:
+        if (
+            not agent.session_id
+            or mode not in {None, "read"}
+            or operation != BOUNDARY_ACTION
+            or operation not in policy.actions
+            or not policy.boundary_sha256
+            or request != {"comparison_id": policy.boundary_sha256[:32]}
+        ):
+            raise PermissionError("Choose the one saved comparison granted to this session")
+        policy.require_disclosure("measurements")
+        agent._recheck_session()
+        return dict(request)
     if (
         not isinstance(operation, str)
         or operation not in policy.actions
@@ -248,7 +266,10 @@ def authorize_action(
 
     if "result_id" in request:
         bound = result_binding(request)
-    if operation in {"tissue_model_status", "tissue_model_preview", "tissue_model_run"}:
+    if operation in agent_zoo.ACTIONS:
+        _schema_check(request, contract)
+        agent_zoo.authorize(agent, workbench, operation, request)
+    elif operation in {"tissue_model_status", "tissue_model_preview", "tissue_model_run"}:
         from .research_tissue_integration import preflight
 
         _schema_check(request, contract)
@@ -420,7 +441,7 @@ def authorize_action(
     }:
         source_id = request["source_id"]
         policy.source_grant(workbench.project, source_id)
-        selection = workbench.selection(source_id, request.get("selection"))
+        selection = workbench.quantitative_selection(source_id, request.get("selection"))
         channels = [selection["c"]]
         if operation == "colocalisation_run":
             channels = [request["first_channel"], request["second_channel"]]
@@ -429,9 +450,14 @@ def authorize_action(
             selection["c"] = request["first_channel"]
         request["selection"] = source_scope(policy, workbench, source_id, selection, channels)
         if operation == "puncta_run":
-            from .research_quantification import _puncta_settings
+            if request.get("output") == "centers":
+                from .research_stack_spots import settings
 
-            _puncta_settings(request)
+                settings(request, preview=False)
+            else:
+                from .research_quantification import _puncta_settings
+
+                _puncta_settings(request)
         elif operation.startswith("large_components"):
             from .research_large import preflight
 
@@ -507,10 +533,30 @@ def authorize_action(
 def inspect_action(agent, workbench, operation, request):
     """Run only in the disposable read worker, after independent authorization."""
     request = authorize_action(agent, workbench, operation, request, mode="read")
-    if operation == TABLE_ACTION:
+    if agent.policy.instrument_only:
+        from .agent_instrument import read_page as instrument_page
+
+        output = instrument_page(agent.policy, workbench.project, request)
+    elif operation == BOUNDARY_ACTION:
+        from .boundary_study import load, q20_summary
+
+        output = q20_summary(load(workbench.project, agent.policy.boundary_sha256))
+    elif operation == TABLE_ACTION:
         from .agent_cells import read_page
 
         output = read_page(agent.policy, workbench, request)
+    elif operation == agent_zoo.PROMPTS:
+        from .agent_zoo_native import manual_prompts
+
+        output = {
+            "prompts": manual_prompts(agent, workbench, request["model_id"], request["source_id"])
+        }
+    elif operation == agent_zoo.PAINT:
+        output = agent_zoo.neighbors(agent, workbench, request)
+    elif operation == agent_zoo.SCORE:
+        output = agent_zoo.scores(agent, workbench, request)
+    elif operation == agent_zoo.COMPARE:
+        output = agent_zoo.compare(agent, workbench, request)
     elif operation == "cellpose_model_status":
         from .agent_cellpose import granted_checkpoint
         from .research_cellpose import inspect_cellpose_model_status
@@ -542,6 +588,10 @@ def inspect_action(agent, workbench, operation, request):
         from .agent_shared_workflows import inspect_shared_action
 
         output = inspect_shared_action(agent, workbench, operation, request)
+    if operation == "task_preview_get" and output["preview"]["operation"] in agent_zoo.PREVIEWS:
+        from .agent_zoo_native import verify_task_preview
+
+        verify_task_preview(agent, workbench, request["job_id"], output["preview"])
     if operation == "task_preview_get" and output["preview"]["operation"] == "cellpose_preview":
         from .agent_cellpose import verify_task_preview
 

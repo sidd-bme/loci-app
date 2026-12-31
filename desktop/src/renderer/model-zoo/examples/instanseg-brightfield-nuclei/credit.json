@@ -1,0 +1,200 @@
+{
+  "modelId": "instanseg-brightfield-nuclei",
+  "modelVersion": "0.1.1",
+  "kind": "prediction",
+  "subject": "H&E tissue from PUMA training region 042, primary melanoma.",
+  "attribution": "Mark Schuiveling and colleagues, University Medical Center Utrecht. Melanoma Histopathology Dataset with Tissue and Nuclei Annotations, version 5 (2025). Loci generated the candidate outlines.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15050523",
+  "sourceAssetUrl": "https://zenodo.org/api/records/15050523/files/01_training_dataset_tif_ROIs.zip/content",
+  "publicationUrl": "https://doi.org/10.1093/gigascience/giaf011",
+  "displayTransform": "The central 512 × 512 pixels retain the stored RGB samples. Opaque alpha was checked and omitted. Mint outlines mark candidate nuclei.",
+  "predictionOrigin": "Loci ran InstanSeg brightfield nuclei on the crop alone and returned 113 candidate nuclei. This public development field provides no independent accuracy estimate.",
+  "imageLabel": "Original H&E",
+  "comparisonLabel": "Nuclear candidates",
+  "sourceArchive": "01_training_dataset_tif_ROIs.zip",
+  "sourceMember": "01_training_dataset_tif_ROIs/training_set_primary_roi_042.tif",
+  "sourceFiles": {
+    "01_training_dataset_tif_ROIs/training_set_primary_roi_042.tif": "fd279f2d6a307f5553edb70e17f3dde1192eab3e764742c5b62e43ac495cc029"
+  },
+  "sourceShapeYX": [
+    1024,
+    1024
+  ],
+  "sourceAxes": "YXS",
+  "sourceSamples": "RGBA",
+  "sourceLevel": 0,
+  "sourceSeries": 0,
+  "cropYXHW": [
+    256,
+    256,
+    512,
+    512
+  ],
+  "sourcePixelArraySha256": "a227f186061f0d7f36a72c2ef28d0ce0feafefeca408892e97709851d96c092a",
+  "calibration": "10000 / 44185 µm per pixel on each axis for this pinned PUMA field. The QA OME-TIFF declares the scale and keeps all four stored samples.",
+  "declaredStain": "hematoxylin-eosin",
+  "modelArchiveSha256": "427aa9cfe961b6d0012e2abf6befc6a9f76398db5d28dc2302ad911327d1c448",
+  "modelWeightsSha256": "0c724da169d507d8dd2e206ad3675a0b1566824eee6e20ad9a0ba916311d9dd0",
+  "modelLicense": "Apache-2.0",
+  "predictedLabelArraySha256": "677054eca6b47e989f28f41fe6dc54fb08d1c97ac37ba331ca696301f82557d2",
+  "predictedInstanceCount": 113,
+  "arrayHashBasis": "Contiguous 512 × 512 × 3 uint8 RGB and 512 × 512 little-endian uint32 labels.",
+  "predictionReceipt": {
+    "archive_sha256": "427aa9cfe961b6d0012e2abf6befc6a9f76398db5d28dc2302ad911327d1c448",
+    "artifact_id": "brightfield_nuclei",
+    "count": 113,
+    "foreground_area_um2": 4961.496400508991,
+    "foreground_pixels": 96864,
+    "grid": {
+      "input_resampling": "bilinear-align-corners-false",
+      "label_resampling": "nearest-pixel-centre",
+      "native_shape_yx": [
+        512,
+        512
+      ],
+      "padded_shape_yx": [
+        240,
+        240
+      ],
+      "reflect_bottom_right_yx": [
+        8,
+        8
+      ],
+      "spacing_yx_um": [
+        0.22632114971144054,
+        0.22632114971144054
+      ],
+      "target_um_per_pixel": 0.5,
+      "tile_core": 256,
+      "tile_count_yx": [
+        1,
+        1
+      ],
+      "tile_halo": 112,
+      "working_shape_yx": [
+        232,
+        232
+      ],
+      "working_spacing_yx_um": [
+        0.4994673648804205,
+        0.4994673648804205
+      ],
+      "working_to_native_offset_yx": [
+        0.603448275862069,
+        0.603448275862069
+      ],
+      "working_to_native_step_yx": [
+        2.206896551724138,
+        2.206896551724138
+      ]
+    },
+    "input_axes": "YXS",
+    "input_dtype": "uint8",
+    "input_sha256": "a227f186061f0d7f36a72c2ef28d0ce0feafefeca408892e97709851d96c092a",
+    "labels_sha256": "677054eca6b47e989f28f41fe6dc54fb08d1c97ac37ba331ca696301f82557d2",
+    "model_url": "https://github.com/instanseg/instanseg/releases/download/instanseg_models_v0.1.1/brightfield_nuclei.zip",
+    "normalization": {
+      "axes": "YX per RGB sample",
+      "clip": [
+        -2,
+        3
+      ],
+      "epsilon": 1e-06,
+      "high": [
+        234.9743194580078,
+        214.30543518066406,
+        232.52117919921875
+      ],
+      "low": [
+        35.4249267578125,
+        18.225374221801758,
+        35.64657211303711
+      ],
+      "percentiles": [
+        0.1,
+        99.9
+      ]
+    },
+    "output": "candidate nuclei",
+    "output_axes": "YX",
+    "output_dtype": "uint32",
+    "parameters": {
+      "cleanup": "8-neighbour seed flood and 3-pixel hole seeding",
+      "conflict": "highest probability, then earliest seed in YX order",
+      "graph": "brightfield_nuclei-1821767/numeric-v1",
+      "mask_threshold": 0.53,
+      "merge": "connected components of intersection/min-area > threshold",
+      "overlap_threshold": 0.3,
+      "peak_distance": 5,
+      "seed_threshold": 0.7,
+      "seeds": 118,
+      "window_radius": 32
+    },
+    "profile_id": "instanseg-brightfield-nuclei",
+    "registry": "https://github.com/instanseg/instanseg/blob/414fbc9e8039c1d049cc27871d66409084ded21c/instanseg/bioimageio_models/model-index.json",
+    "runtime": {
+      "autocast": false,
+      "deterministic_algorithms": true,
+      "device": "cpu",
+      "intra_op_threads": 1,
+      "machine": "arm64",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "python_version": "3.12.13",
+      "torch_build_configuration_sha256": "1943041ad11240ec18f123ae0f5aa98ed16a9ebf53b479bb4f0c11ea4c6f12f1",
+      "torch_git_version": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+      "versions": {
+        "numpy": "2.4.6",
+        "scipy": "1.18.1",
+        "torch": "2.13.0",
+        "torchvision": "0.28.0"
+      }
+    },
+    "samples": [
+      "R",
+      "G",
+      "B"
+    ],
+    "schema": "loci.histology-nuclei/v1",
+    "stain_inference": "none",
+    "terms": "Apache-2.0",
+    "version": "0.1.1",
+    "weights_member": "instanseg.pt",
+    "weights_sha256": "0c724da169d507d8dd2e206ad3675a0b1566824eee6e20ad9a0ba916311d9dd0"
+  },
+  "displayOverlay": {
+    "colorRgb": [
+      0,
+      255,
+      204
+    ],
+    "opacityByte": 32,
+    "outlineOpacityByte": 240,
+    "outline": "One pixel inside each 4-connected boundary, including crop edges."
+  },
+  "cardDisplay": "Overlay resized to 320 × 320 by Lanczos. All WebP files are lossless.",
+  "files": {
+    "original.webp": {
+      "sha256": "198402447f3e633123b4f634de6f0c0c098e129bad48aa499a7ee6718af3cab7",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "556594dfd53a831b2336f526f7d2ecee5f4036cb33d9b784d1e25bd65656dec1",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "cae823c011fd9b4fc547c50831bb7ad215359387c7a831d2634f25767c24c232",
+      "dimensionsXY": [
+        320,
+        320
+      ]
+    }
+  }
+}

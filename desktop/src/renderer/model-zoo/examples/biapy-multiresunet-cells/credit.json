@@ -1,0 +1,163 @@
+{
+  "modelId": "biapy-multiresunet-cells",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "Bacillus subtilis in widefield fluorescence",
+  "attribution": "Séamus Holden and Mia Conduit, DeepBacs (2021). Loci cropped the processed fluorescence image and rendered the predictions. Model by Daniel Franco-Barranco.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.5639253",
+  "sourceAssetUrl": "https://zenodo.org/records/5639253/files/Multilabel_U-Net_dataset_B.subtilis.zip",
+  "publicationUrl": "https://doi.org/10.1038/s41592-025-02699-y",
+  "displayTransform": "Both views show the same 372 × 248 crop at a linear grayscale window of 0–125. Inner outlines and tints distinguish touching candidates. Colors are local to each prediction.",
+  "predictionOrigin": "Loci ran BiaPy MultiResUNet on the full field. The crop shows 8 of 30 candidate cell regions. The archive lists this image as a test field. Overlap with model training is unknown. This example provides no accuracy estimate.",
+  "imageLabel": "Bacterial fluorescence",
+  "comparisonLabel": "Candidate cell regions",
+  "dataset": "ZeroCostDL4Mic / DeepBacs - Multi-label U-Net training dataset (Bacillus subtilis) and pretrained model",
+  "datasetPublicationUrl": "https://doi.org/10.1038/s42003-022-03634-z",
+  "sourceSpacingYXNanometers": [
+    65,
+    65
+  ],
+  "trainingOverlap": "The BioImage.IO reference input matches the top-left crop of training/source/train_1.tif. Independence of the displayed test field from checkpoint training is unverified.",
+  "modelArtifactId": "unassuming-shark",
+  "modelSource": "https://hypha.aicell.io/bioimage-io/artifacts/unassuming-shark/files/rdf.yaml?version=v0",
+  "modelLicense": "CC-BY-4.0",
+  "modelWeightsSha256": "30ab8d038e2513aee92a56fc3c108a543eaaafb78965b28f17f02ecf7d115bf5",
+  "weightsSha256": "30ab8d038e2513aee92a56fc3c108a543eaaafb78965b28f17f02ecf7d115bf5",
+  "modelWeightsBytes": 29277153,
+  "coordinateConvention": "Zero-based YX on the model input. Crop order is top, left, height, width in native pixels.",
+  "descriptorSha256": "063c3ff6f12236ba74cf4f58242399b33179361d43d88ff888b08fdb5808debb",
+  "modelAuthor": "Daniel Franco-Barranco",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceArchive": "Multilabel_U-Net_dataset_B.subtilis.zip",
+  "sourceMember": "test/source/test_1.tif",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "system": "Darwin",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "scipy": "1.18.1",
+    "scikit-image": "0.26.0",
+    "torch_cpu_threads": 1
+  },
+  "predictionRunReceiptSha256": "ff3499994c436f30d4dfafac617f2d2ad939ec30933638535561064d8b120cfe",
+  "predictionSettings": {
+    "patchSizeYX": [
+      256,
+      256
+    ],
+    "normalization": "Per-patch z-score using population SD + 1e-6",
+    "activation": "sigmoid",
+    "patchCount": 49,
+    "patchStrideYX": [
+      128,
+      128
+    ],
+    "combination": "Mean of overlapping scores before full-field decoding",
+    "channelOrder": "Foreground and boundary inferred from the BiaPy BC convention",
+    "otsuForeground": 0.458984375,
+    "otsuBoundary": 0.40134668350219727,
+    "connectivity": 4,
+    "decoder": "Watershed on negative foreground above half its Otsu threshold. Seeds require foreground above and boundary below their respective Otsu thresholds.",
+    "sizeFilter": null
+  },
+  "sourceFiles": {
+    "Multilabel_U-Net_dataset_B.subtilis.zip": "f87060c00458230a1d3520a462aafe342521e95f29db989b35064f88f9ffdfa0",
+    "test/source/test_1.tif": "e6c0cf43a74062e5f6002d457d3fc8a11d3546a9b09c1aa80e72312b1e2b9cff",
+    "raw.tif": "66f3caf7dd1446e1c52c1d76e80561403525af0b43d4f80f9f217ac7f7c81f64",
+    "foreground.tif": "6ea8740db3009973180eca6ae87393c31d970c5400a9f70eee6bde59153d101b",
+    "boundary.tif": "d812b05bb0cf47ec29825c45e2a8e300013344c47b5d57ff90c442e646163952",
+    "labels.tif": "4c8baf379edff00500d29b4ca79387162646aad6437ecb9634485f45e469ed91"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    1024,
+    1024
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "cac986972b085405ce573215eb9bd1b470079f1a080bab666f176261d2af8f18",
+  "cropYXHW": [
+    505,
+    0,
+    248,
+    372
+  ],
+  "arrayHashBasis": "Complete unwindowed YX arrays in C order, little-endian. Labels are uint32 and scores are float32.",
+  "scoreArraySha256": {
+    "foreground": "98ff46114db3afd33a3008a5d4659abb176cc880db6c2ae108dbacf62a39a313",
+    "boundary": "4141a826292bf37d0f03e6232cefff3e9f6715bdde160b624e97dc62ae9dbef9"
+  },
+  "predictedLabelArraySha256": "27c2ef6c1a47c66d3cf192c846fca523182cc9299e9b69db3bf8a8d5e8d78c19",
+  "predictedInstanceCount": 30,
+  "predictedForegroundPixels": 22700,
+  "displayedInstanceCount": 8,
+  "displayedForegroundPixels": 6441,
+  "displayWindow": {
+    "inputLimits": [
+      0,
+      125
+    ],
+    "mapping": "linear",
+    "outputLimits": [
+      0,
+      255
+    ],
+    "rounding": "nearest integer, ties to even"
+  },
+  "displayOverlay": {
+    "backgroundId": 0,
+    "paletteRgb": [
+      [
+        80,
+        226,
+        206
+      ],
+      [
+        255,
+        186,
+        94
+      ]
+    ],
+    "paletteIndex": "Visit nonzero full-field IDs in ascending order. Use the first color unused by a four-connected neighbor.",
+    "fillOpacity": 0.32,
+    "outline": {
+      "position": "inside",
+      "widthPx": 1,
+      "connectivity": 4,
+      "opacity": 0.96
+    },
+    "composite": "Blend 8-bit RGB channel values on the native grid, round to nearest integer (ties to even), then crop."
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "field": "Same crop as the original and overlay.",
+    "resampling": "None",
+    "encoding": "lossless WebP"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "cecd1f487c71c75a331a01f55eb3c2b4880096db245a80dbb95d71cb877b0e7c",
+      "dimensionsXY": [
+        372,
+        248
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "b618ef65bc03cc509f67536694c9859038cb141ac4dbae7290b39af849e2f3c5",
+      "dimensionsXY": [
+        372,
+        248
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "b618ef65bc03cc509f67536694c9859038cb141ac4dbae7290b39af849e2f3c5",
+      "dimensionsXY": [
+        372,
+        248
+      ]
+    }
+  }
+}

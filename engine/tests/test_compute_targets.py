@@ -113,8 +113,12 @@ def test_remember_checks_the_listed_study_revision_and_the_global_revision_separ
     )
     with pytest.raises(ValueError, match="Compute target changed"):
         targets.dispatch(store, "remember", first, study)
-    with pytest.raises(remote.ResearchRemoteError, match="missing fields"):
+    with pytest.raises(remote.ResearchRemoteError) as invalid:
         targets.dispatch(store, "remember", {"alias": "vanda", "expected_revision": 0}, study)
+    assert (
+        str(invalid.value)
+        == "Remember study target is missing id, revision and has unexpected fields"
+    )
     assert targets.dispatch(store, "list", {})["targets"] == []
     current = remember_request(store, study)
     assert current["revision"] == 2 and current["expected_revision"] == 0

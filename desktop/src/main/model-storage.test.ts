@@ -35,6 +35,19 @@ it("counts distinct managed files by checkpoint and shared runtime without discl
   expect((await fs.stat(model)).nlink).toBe(2);
 });
 
+it("distinguishes µSAM microscopy types with identical checkpoint filenames and sizes", async () => {
+  const expected: Record<string, number> = {};
+  for (const letter of ["t", "b", "l"]) {
+    for (const type of ["lm", "em-organelles"]) {
+      await write(`models/microsam-vit-${letter}-${type}-v3/vit_${letter}.pt`, 23);
+      expected[`micro-sam-vit-${letter}-${type}`] = 23;
+    }
+  }
+  const result = await auditModelStorage(home);
+  expect(result.incomplete).toBe(false);
+  expect(Object.fromEntries(result.items.map(item => [item.id, item.bytes]))).toEqual(expected);
+});
+
 it("groups runtime registration with its runtime even when the other model is absent", async () => {
   await write("models/tapenade-zenodo-14748083/runtime.json", 7);
   const file = await write("models/stardist-provision-v1/python/bin/python3.12", 201);

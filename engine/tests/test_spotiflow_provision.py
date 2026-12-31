@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import io
 import json
@@ -29,6 +30,45 @@ def local(tmp_path, monkeypatch):
         monkeypatch.setattr(installer.backend, "supported", lambda: True)
     monkeypatch.setattr(common.shutil, "disk_usage", lambda _: SimpleNamespace(free=5 * 1024**3))
     return tmp_path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX runtime staging")
+def test_stage_cleanup_retries_a_late_metadata_file_once(tmp_path, monkeypatch):
+    original = os.rmdir
+    attempts = []
+
+    def raced(path, *args, **kwargs):
+        if Path(path) == stage:
+            attempts.append(path)
+            if len(attempts) == 1:
+                (stage / ".DS_Store").touch()
+                raise OSError(errno.ENOTEMPTY, "Directory not empty")
+        return original(path, *args, **kwargs)
+
+    with common._install_stage(tmp_path) as stage:
+        monkeypatch.setattr(os, "rmdir", raced)
+    assert not stage.exists()
+    assert len(attempts) == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX runtime staging")
+def test_stage_cleanup_does_not_retry_on_replacement(tmp_path, monkeypatch):
+    original = os.rmdir
+
+    def replaced(path, *args, **kwargs):
+        if Path(path) != stage:
+            return original(path, *args, **kwargs)
+        stage.rename(tmp_path / "original")
+        stage.mkdir()
+        (stage / "keep").touch()
+        raise OSError(errno.ENOTEMPTY, "Directory not empty")
+
+    with (
+        pytest.raises(OSError, match="Directory not empty"),
+        common._install_stage(tmp_path) as stage,
+    ):
+        monkeypatch.setattr(os, "rmdir", replaced)
+    assert (stage / "keep").exists()
 
 
 def test_exact_release_wheels_and_manual_requirements_alias():

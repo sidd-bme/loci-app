@@ -491,7 +491,7 @@ async function journey() {
     const result = published.results[0]; assert.equal(result.label_import.file_sha256, pinned.labels);
     assert.equal(result.object_count, 3); assert.equal(result.review, null);
     if (crossChannel) report.marker_sums = await verifyMarkerMeasurements(page, result, source.id);
-    await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Review");
+    await selectWorkbenchTool(page, "Info"); await selectResultSection(page, "Details");
     await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await waitForSnapshot(page, s => s.results[0]?.review?.disposition === "reviewed", "review of exact native revision");
     await selectWorkbenchTool(page, "Detected points");

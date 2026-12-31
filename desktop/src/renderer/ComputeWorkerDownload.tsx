@@ -138,14 +138,14 @@ export default function ComputeWorkerDownload({ worker, onVerified, ...actions }
       {profile === "cu126" && " Includes NVIDIA libraries subject to their licence terms."} This step sends no images or files to the server.</p>}
     <details>
       <summary>Worker contents and checksum</summary>
-      <p>Loci {offer.engine_version} · Linux x86-64 · Python {python} · glibc {glibc} or newer</p>
+      <p>Loci {offer.engine_version} for Linux x86-64 with Python {python} and glibc {glibc} or newer</p>
       <p>{offer.files - 2} pinned packages ({memorySize(offer.total_bytes)}), the built-in engine and a SHA-256 manifest.</p>
       <code>{offer.manifest_sha256}</code>
     </details>
     {(working || offer.cached_bytes > 0) && !ready && <>
       <progress aria-label={rechecking ? "Worker file verification" : "Worker download"}
         max={rechecking ? offer.files : offer.total_bytes} value={rechecking ? offer.index : offer.cached_bytes} />
-      <p>{memorySize(offer.cached_bytes)} of {memorySize(offer.total_bytes)} saved · {offer.index} of {offer.files} files checked</p>
+      <p>{memorySize(offer.cached_bytes)} of {memorySize(offer.total_bytes)} saved, {offer.index} of {offer.files} files checked</p>
     </>}
     {!enough && !ready && !working && <p className="settings-field-error" role="alert">
       Free {memorySize(offer.required_bytes - offer.available_bytes)} more on this computer, then check again.</p>}

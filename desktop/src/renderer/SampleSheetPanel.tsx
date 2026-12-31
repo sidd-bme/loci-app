@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StudySampleNavigator, type StudySampleNavigation } from "./StudySampleNavigator";
 import type { ResearchDesktopApi, ResearchSampleData, ResearchSnapshot } from "../shared/research-contracts";
 import { isStudyDesign, StudyDesignValues } from "./StudyDesignValues";
@@ -7,6 +7,9 @@ import type { SampleSheetPreview } from "../shared/intensity-contracts";
 import "./ExperimentIntensityPanel.css";
 
 const MAX_BYTES = 1024 * 1024;
+const utf8Encoder = new TextEncoder();
+const snapshotMetadataSignature = (snapshot: ResearchSnapshot) =>
+  JSON.stringify([snapshot.project.project_id, snapshot.project.title, snapshot.sources, snapshot.samples]);
 const fields = ["study", "sample", "condition", "biological_replicate", "plate", "well"] as const;
 const labels = ["Study", "Sample", "Condition", "Biological replicate", "Plate", "Well"];
 const message = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+':\s*/u, "") : "Could not read the sample sheet. Retry its preview.";
@@ -45,35 +48,66 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
   const [csv, setCsv] = useState("");
   const [importedName, setImportedName] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<{ signature: string; value: SampleSheetPreview } | null>(null);
+  const [preview, setPreview] = useState<{ snapshotSignature: string; csv: string; value: SampleSheetPreview } | null>(null);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [stale, setStale] = useState(false);
   const generation = useRef(0), mounted = useRef(true);
-  const signature = JSON.stringify([snapshot.project.project_id, snapshot.project.title, snapshot.sources, snapshot.samples, csv]);
-  const live = useRef(signature); live.current = signature;
-  const currentPreview = preview?.signature === signature ? preview.value : null;
+  // Compare the complete metadata on demand. Keep CSV separate so typing never
+  // serializes the entire source catalog, and in-flight previews still detect drift.
+  const signature = useMemo(() => {
+    let value: string | undefined;
+    return () => value ??= snapshotMetadataSignature(snapshot);
+  }, [snapshot.project.project_id, snapshot.project.title, snapshot.sources, snapshot.samples]);
+  const live = useRef({ signature, csv });
+  live.current = { signature, csv };
+  const currentPreview = preview?.csv === csv && preview.snapshotSignature === signature() ? preview.value : null;
   const blocked = busy || Boolean(pending);
-  const byteCount = new TextEncoder().encode(csv).length;
+  const byteCount = useMemo(() => utf8Encoder.encode(csv).length, [csv]);
   const reason = !csv.trim() ? "Import a CSV file or paste its text." : byteCount > MAX_BYTES ? "Sample sheets must be at most 1 MiB." : "";
+  const sourceNameById = useMemo(
+    () => new Map(snapshot.sources.map((source) => [source.id, source.name])),
+    [snapshot.sources],
+  );
+  const { matchedRowCount, matchedSourceCount } = useMemo(() => {
+    if (!currentPreview) return { matchedRowCount: 0, matchedSourceCount: 0 };
+    let rows = 0;
+    const sources = new Set<string>();
+    for (const row of currentPreview.rows) {
+      if (row.match === "matched") {
+        rows++;
+        sources.add(row.source_id);
+      }
+    }
+    return { matchedRowCount: rows, matchedSourceCount: sources.size };
+  }, [currentPreview]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
   useEffect(() => {
-    setPreview((old) => { if (old && old.signature !== signature) { setStale(true); return null; } return old; });
-  }, [signature]);
-  const run = async (name: string, work: (isCurrent: () => boolean) => Promise<void>, preservePreview = false) => {
+    if (preview && !currentPreview) {
+      setStale(true);
+      setPreview(null);
+    }
+  }, [preview, currentPreview]);
+  const run = async (
+    name: string,
+    work: (isCurrent: () => boolean, boundSignature: string) => Promise<void>,
+    preservePreview = false,
+  ) => {
     if (blocked) return;
-    const token = ++generation.current, bound = signature;
-    const isCurrent = () => mounted.current && generation.current === token && live.current === bound;
+    const token = ++generation.current;
+    const boundSignature = signature();
+    const isCurrent = () => mounted.current && generation.current === token &&
+      live.current.csv === csv && live.current.signature() === boundSignature;
     setPending(name); setError(""); setNotice("");
-    try { await work(isCurrent); }
+    try { await work(isCurrent, boundSignature); }
     catch (caught) { if (mounted.current && token === generation.current) { setError(message(caught)); if (!preservePreview) setPreview(null); } }
     finally { if (mounted.current && token === generation.current) setPending(""); }
   };
   const template = async () => {
     const response = await api.execute("sample_sheet_template", extended ? { version: 2 } : {}) as { schema: string; study_id: string; csv_text: string };
     if (response?.schema !== (extended ? "loci.sample-sheet-template/v2" : "loci.sample-sheet-template/v1") || response.study_id !== snapshot.project.project_id ||
-      typeof response.csv_text !== "string" || new TextEncoder().encode(response.csv_text).length > MAX_BYTES)
+      typeof response.csv_text !== "string" || utf8Encoder.encode(response.csv_text).length > MAX_BYTES)
       throw new Error("The template does not match the open study. Reload it.");
     return response.csv_text;
   };
@@ -90,24 +124,25 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = extended ? "Loci-study-design-v2.csv" : "Loci-sample-sheet.csv"; anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }, true);
-  const prepare = () => run("Previewing sample sheet", async (current) => {
+  const prepare = () => run("Previewing sample sheet", async (current, boundSignature) => {
     if (reason) return;
     const response = await api.execute("sample_sheet_preview", { csv_text: csv });
-    if (current()) { setPreview({ signature, value: checkedPreview(response, csv, snapshot.project.project_id) }); setStale(false); }
+    if (current()) { setPreview({ snapshotSignature: boundSignature, csv, value: checkedPreview(response, csv, snapshot.project.project_id) }); setStale(false); }
   });
+  const imageCount = `${matchedSourceCount} ${matchedSourceCount === 1 ? "image" : "images"}`;
   const apply = () => run("Applying sample sheet", async (current) => {
     if (!currentPreview?.can_apply) return;
     await api.execute("sample_sheet_apply", { preview: currentPreview });
     const next = await api.getSnapshot();
     if (current()) {
       if (currentPreview.schema === "loci.sample-sheet-preview/v2") setDesignVersion(value => value + 1);
-      onSnapshot(next); setPreview(null); setStale(false); setNotice(`Applied sample metadata for ${currentPreview.rows.length} images.`);
+      onSnapshot(next); setPreview(null); setStale(false); setNotice(`Applied sample metadata for ${imageCount}.`);
     }
   });
   if (!snapshot.sources.length) return <section className="research-panel research-prerequisite"><h2>Sample sheet</h2><p>Add images before preparing a sample sheet.</p>{onAddImages && <button onClick={onAddImages} disabled={blocked}>Add images…</button>}</section>;
   return <section className="research-panel sample-sheet" aria-label="Sample sheet" aria-busy={Boolean(pending)}>
     <h2>Sample sheet</h2>
-    <p>Match images by template source ID. Edit metadata for one image in Review &amp; export.</p>
+    <p>Match images by template source ID. Edit metadata for one image in Details &amp; export.</p>
     <label>Template columns <select value={extended ? "design" : "sample"} disabled={blocked}
       onChange={event => setExtended(event.target.value === "design")}>
       <option value="sample">Standard sample sheet</option><option value="design">Extended study design</option>
@@ -137,19 +172,19 @@ export function SampleSheetPanel({ api, snapshot, busy = false, onSnapshot, onIn
     {reason && <p className="intensity-hint">{reason}</p>}
     {stale && <p className="intensity-caution">CSV or study metadata changed. Preview again before applying.</p>}
     <div className="research-actions"><button type="button" disabled={blocked || Boolean(reason)} onClick={() => void prepare()}>Preview sample sheet</button>
-      <button type="button" disabled={blocked || !currentPreview?.can_apply} onClick={() => void apply()}>{currentPreview?.can_apply ? `Apply to ${new Set(currentPreview.rows.filter((row) => row.match === "matched").map((row) => row.source_id)).size} images` : "Apply sample sheet"}</button></div>
+      <button type="button" disabled={blocked || !currentPreview?.can_apply} onClick={() => void apply()}>{currentPreview?.can_apply ? `Apply to ${imageCount}` : "Apply sample sheet"}</button></div>
     {!currentPreview && !reason && !stale && <p className="intensity-hint">Preview changes before applying.</p>}
     {pending && <p role="status">{pending}…</p>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {currentPreview && <>
-      <p>{currentPreview.rows.filter((row) => row.match === "matched").length} matched, {currentPreview.rows.filter((row) => row.match !== "matched").length} unmatched</p>
+      <p>{matchedRowCount} matched, {currentPreview.rows.length - matchedRowCount} unmatched</p>
       {currentPreview.errors.length > 0 && <ul role="alert">{currentPreview.errors.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
       {!currentPreview.can_apply && <p className="intensity-caution">Fix issues and preview again. No changes applied.</p>}
       <div className="intensity-table" role="region" aria-label="Sample sheet before and after" tabIndex={0}><table>
         <caption>Proposed metadata changes</caption>
         <thead><tr><th scope="col">CSV row / source</th><th scope="col">Match</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Issues</th></tr></thead>
-        <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number}, {snapshot.sources.find((source) => source.id === row.source_id)?.name ?? "Unknown source"}<code>{row.source_id}</code></th>
+        <tbody>{currentPreview.rows.map((row) => <tr key={row.row_number}><th scope="row">{row.row_number}, {sourceNameById.get(row.source_id) ?? "Unknown source"}<code>{row.source_id}</code></th>
           <td>{row.match}</td><td><SampleValues value={row.before} /><StudyDesignValues value={row.design_before} /></td><td><SampleValues value={row.after} /><StudyDesignValues value={row.design_after} /></td>
           <td>{row.issues.length ? row.issues.map((issue, index) => <p key={index}>{issue}</p>) : "No issues"}</td></tr>)}</tbody>
       </table></div>

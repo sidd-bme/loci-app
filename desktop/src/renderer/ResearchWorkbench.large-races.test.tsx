@@ -134,7 +134,7 @@ async function chooseAnalyze() {
 async function chooseInfo() {
   fireEvent.click(await screen.findByRole("button", { name: "Results" }));
   fireEvent.click(await screen.findByRole("combobox", { name: "Results tool" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Review & export" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Details & export" }));
 }
 async function sourceButton(name: string) {
   const button = await screen.findByRole("button", { name: new RegExp(`^${name}`) });
@@ -142,7 +142,7 @@ async function sourceButton(name: string) {
   await waitFor(() => expect(screen.getByLabelText("Active image")).toHaveTextContent(name));
 }
 
-it("exports the selected v2 revision and group union from Review & export independently of its object page", async () => {
+it("exports the selected v2 revision and group union from Details & export independently of its object page", async () => {
   const state = harness(true);
   const selected: ResearchResult = { ...result, object_count: 10000, review: { disposition: "reviewed" } };
   state.current().results[0] = selected;
@@ -167,7 +167,7 @@ it("exports the selected v2 revision and group union from Review & export indepe
         result_id: selected.id, revision_hash: selected.revision_hash, source_id: ID_A,
         name: "Source A", review_status: "reviewed", total_count: 10000,
         selected_count: 2, measurement_count: 8, group_count: 1,
-        preview: [{ label: "4294967295", measure: "0.12345678901234568", measure_unit: "um^2" }],
+        preview: [{ label: "4294967295", measure: "0.12345678901234568", measure_unit: "um^2", status: "value" }],
       }],
     },
   }));
@@ -292,7 +292,7 @@ it("keeps B visible when deletion of A resolves after navigation", async () => {
   expect(state.execute).not.toHaveBeenCalledWith("select_result", expect.anything());
   expect(state.current().results).toHaveLength(2);
   await sourceButton("Source A");
-  expect(await screen.findByRole("button", { name: /Corrected segmentation.*0 objects/i })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /Corrected segmentation.*0 objects/i, pressed: false })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Large quantitative result" })).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
@@ -368,8 +368,11 @@ it("discovers a newly submitted adoption job while the import promise is still p
     result_ids: [], error: null });
   await waitFor(() => expect(state.getSnapshot.mock.calls.length).toBeGreaterThan(baselineCalls), { timeout: 2500 });
   fireEvent.click(screen.getByRole("button", { name: /Jobs/ }));
-  expect(await screen.findByRole("button", { name: /^Cancel$/ })).toBeEnabled();
-  finish(null);
+  const cancel = await screen.findByRole("button", { name: /^Cancel$/ });
+  expect(cancel).toBeEnabled();
+  fireEvent.click(cancel);
+  expect(state.api.cancelJob).toHaveBeenCalledWith("e".repeat(32));
+  await act(async () => finish(null));
 });
 
 it("pages the saved history on initial entry and inspects an older exact revision", async () => {

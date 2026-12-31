@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ResultPager } from "./ResultPager";
 import { useZooSetupChange } from "./model-zoo/setup-change";
 import { useRuntimeInstallPlan } from "./use-runtime-install-plan";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -14,25 +14,6 @@ const TABLE_PAGE = 25;
 const OVERLAY_PAGE = 1000;
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
 const shortError = (e: unknown) => e instanceof Error ? e.message : "Could not load the detected points.";
-
-function Pager({ page, total, size, label, onChange }: { page: number; total: number; size: number; label: string; onChange: (n: number) => void }) {
-  const pages = Math.max(1, Math.ceil(total / size));
-  if (pages === 1) return null;
-  return <nav className="spotiflow-pages" aria-label={label}>
-    <button type="button" title="Previous page" aria-label="Previous" disabled={page === 0} onClick={() => onChange(page - 1)}>
-      <ChevronLeft aria-hidden size={15} />
-    </button>
-    <form onSubmit={event => {
-      event.preventDefault();
-      const next = Number(new FormData(event.currentTarget).get("page"));
-      if (Number.isSafeInteger(next) && next >= 1 && next <= pages) onChange(next - 1);
-    }}><label>Page <input key={page} type="number" name="page" min={1} max={pages} required defaultValue={page + 1}
-      aria-label={label + " page"} /> of {pages}</label> <button type="submit">Go</button></form>
-    <button type="button" title="Next page" aria-label="Next" disabled={page + 1 >= pages} onClick={() => onChange(page + 1)}>
-      <ChevronRight aria-hidden size={15} />
-    </button>
-  </nav>;
-}
 
 type SetupPart = "runtime" | "weights";
 type NativeAction = SetupPart | "preview" | "save";
@@ -361,7 +342,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
           {Object.entries(SPOTIFLOW_MODELS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
         </select>
       </label>
-      <p>{spec.version}{!status?.ready && ` · ${megabytes(spec.sizeBytes)}`}{activeDraft && ". Switching checkpoints discards this preview."}</p>
+      <p>{spec.version}{!status?.ready && ` (${megabytes(spec.sizeBytes)})`}{activeDraft && ". Switching checkpoints discards this preview."}</p>
       {unavailable && <p role="status">{unavailable}</p>}
       {!unavailable && !status && (
         nativeError ? <button disabled={locked} onClick={() => { setNativeError(""); setStatusRetry(n => n + 1); }}>Check setup again</button> :
@@ -414,7 +395,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
             </tr></thead><tbody>{activeDraft.rows.slice(previewPage * TABLE_PAGE, (previewPage + 1) * TABLE_PAGE).map(p => <tr key={p.point_id}>
               <td>{p.point_id}</td><td>{p.y}</td><td>{p.x}</td><td>{p.intensity}</td><td>{p.probability}</td>
             </tr>)}</tbody></table></div>
-            <Pager label="Spotiflow preview" total={activeDraft.rows.length} size={TABLE_PAGE} page={previewPage} onChange={setPreviewPage} />
+            <ResultPager label="Spotiflow preview" total={activeDraft.rows.length} size={TABLE_PAGE} page={previewPage} onChange={setPreviewPage} />
           </>}
           <div className="research-actions">
             <button className="research-primary" disabled={locked} onClick={() => void runNative("save")}>
@@ -448,7 +429,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
           <tbody>{activeBatch.rows.slice(page * TABLE_PAGE - block, (page + 1) * TABLE_PAGE - block).map(p => <tr key={p.point_id}>
             <td><button aria-label={`Select point ${p.point_id}`} aria-pressed={p.point_id === selected} disabled={busy} onClick={() => setSelected(p.point_id)}>{p.point_id}</button></td>
             <td>{p.y_text}</td><td>{p.x_text}</td></tr>)}</tbody></table></div>
-        <Pager label="Detected points" size={TABLE_PAGE} total={table.point_count} page={page} onChange={n => { setPage(n); setSelected(null); }} />
+        <ResultPager label="Detected points" size={TABLE_PAGE} total={table.point_count} page={page} onChange={n => { setPage(n); setSelected(null); }} />
       </>}
       <h3>Counts per object</h3>
       {masks.length ? <label>Reviewed mask <select aria-label="Reviewed mask" value={mask?.id ?? ""} disabled={busy} onChange={e => { setError(""); setMaskId(e.target.value); setObjectPage(0); }}>
@@ -457,7 +438,7 @@ function SpotiflowPlanePanel({ api, binding, name, results, busy, onOverlay, onL
       {currentCounts && <><p>Detection C {currentCounts.point_channel + 1}, Mask C {currentCounts.label_channel + 1}</p><p>Background: {currentCounts.background_count}, Assigned: {currentCounts.point_count - currentCounts.background_count}</p>
         <table aria-label="Points per reviewed object"><thead><tr><th>Object</th><th>Points</th></tr></thead>
         <tbody>{currentCounts.rows.map(r => <tr key={r.object_id}><td>{r.object_id}</td><td>{r.spot_count}</td></tr>)}</tbody></table>
-        <Pager label="Reviewed objects" total={currentCounts.total} size={TABLE_PAGE} page={objectPage} onChange={setObjectPage} /></>}
+        <ResultPager label="Reviewed objects" total={currentCounts.total} size={TABLE_PAGE} page={objectPage} onChange={setObjectPage} /></>}
     </>}
   </section>;
 }

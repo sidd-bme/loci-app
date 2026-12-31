@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import WorkspaceSettings, { type WorkspaceSettingsHandle } from "./WorkspaceSettings";
 import { DEFAULT_PREFERENCES } from "./preferences";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function renderSettings() {
   const ref = createRef<WorkspaceSettingsHandle>();
@@ -16,6 +16,47 @@ function renderSettings() {
   const context = { openTool, openModels, study: { project: { project_id: "a".repeat(32), title: "Live study" } } };
   return { ref, context };
 }
+
+function delayedSetup() {
+  let finish!: (value: { entry: string; saved: null }) => void;
+  const preferences = vi.fn(() => new Promise<{ entry: string; saved: null }>(resolve => { finish = resolve; }));
+  const read = vi.fn(() => new Promise<never>(() => {}));
+  vi.stubGlobal("lociSetup", { preferences, read, onProgress: () => () => {} });
+  return { read, preferences, finish: (entry: string) => act(async () => finish({ entry, saved: null })) };
+}
+
+it.each(["first", "installer"])("shows %s setup before the optional inventory has loaded", async entry => {
+  const setup = delayedSetup();
+  const { ref } = renderSettings();
+  await setup.finish(entry);
+  expect(ref.current?.isOpen()).toBe(true);
+  expect(screen.getByRole("heading", { name: "Set up Loci" })).toHaveFocus();
+  expect(screen.getByRole("status")).toHaveTextContent("Reading installed features");
+  expect(setup.read).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+  expect(ref.current?.isOpen()).toBe(false);
+});
+
+it.each(["configured", "existing"])("leaves the %s workbench available without probing installed tools", async entry => {
+  const setup = delayedSetup();
+  const { ref } = renderSettings();
+  await setup.finish(entry);
+  expect(ref.current?.isOpen()).toBe(false);
+  expect(setup.read).not.toHaveBeenCalled();
+});
+
+it.each(["pointer", "keyboard", "drop", "settings"])("never interrupts a %s action with a late setup decision", async action => {
+  const setup = delayedSetup();
+  const { ref } = renderSettings();
+  if (action === "settings") act(() => ref.current?.open("appearance"));
+  else if (action === "pointer") fireEvent.pointerDown(document.body);
+  else if (action === "drop") fireEvent.drop(document.body);
+  else fireEvent.keyDown(document.body, { key: "Enter" });
+  await setup.finish("first");
+  expect(screen.queryByRole("heading", { name: "Set up Loci" })).toBeNull();
+  expect(setup.read).not.toHaveBeenCalled();
+  expect(ref.current?.isOpen()).toBe(action === "settings");
+});
 
 it("disables study actions on switch and dismisses Settings only for an accepted destination", () => {
   const { ref, context } = renderSettings();

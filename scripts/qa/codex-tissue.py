@@ -1673,7 +1673,11 @@ def finalize_artifacts_phase(
         "Export artifacts already exist; preserve this attempt",
     )
     export_receipt = export_research_result(
-        project, result_id, adopted["revision_hash"], exports_dir
+        project,
+        result_id,
+        adopted["revision_hash"],
+        exports_dir,
+        allow_delegated_agent_review=True,
     )
     views_dir = output_dir / "views"
     views_dir.mkdir(exist_ok=True)

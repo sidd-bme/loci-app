@@ -1,0 +1,263 @@
+{
+  "modelId": "micro-sam-vit-t-em-organelles",
+  "modelVersion": "micro-sam v2.0.2 (d201e917384daeb70790886eea0a121a6a9c5b25) · BioImage.IO greedy-whale v3 (manifest 1)",
+  "kind": "prediction",
+  "subject": "A box around one annotated mitochondrion in a U2-OS cell, imaged by FIB-SEM.",
+  "modality": "Focused ion beam scanning electron microscopy (FIB-SEM), 2.5 nm per pixel in XY",
+  "attribution": "Ilya Belevich and Eija Jokitalo (2023), with Natalia Szyrynska and Tim Zaversek. Deep learning segmentation projects of FIB-SEM dataset of U2-OS cell. Zenodo, 10.5281/zenodo.10043461 (CC BY 4.0). Loci cropped the central section, derived a box from the labels and overlaid its prediction.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.10043461",
+  "publicationUrl": "https://doi.org/10.1038/s41592-024-02580-4",
+  "displayTransform": "The full comparison preserves the original 8-bit grayscale values in the 1440 × 1080 crop. The overlay colours the prediction with an inward outline. The card shows a closer crop.",
+  "predictionOrigin": "Loci ran the µSAM EM organelles ViT-T checkpoint from Anwai Archit and Constantin Pape (CC BY 4.0) on CPU. The box came from the published annotation. This single example illustrates the workflow and cannot establish accuracy.",
+  "creators": [
+    "Ilya Belevich",
+    "Eija Jokitalo"
+  ],
+  "contributors": [
+    "Natalia Szyrynska",
+    "Tim Zaversek"
+  ],
+  "upstream": {
+    "primaryDatasetRecordUrl": "https://doi.org/10.5281/zenodo.10043461",
+    "primaryDatasetLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "sourceVolume": "EMPIAR-11746",
+    "archiveUrl": "https://zenodo.org/records/10043461/files/0_Segmentation.zip?download=1",
+    "archiveBytes": 1489995412,
+    "archivePublisherChecksum": "md5:f8c69dcde972f550fb5e55cb323ff9fc",
+    "members": [
+      {
+        "member": "0_Segmentation/Labels/Labels_U2OS_cells_z0572.tif",
+        "sha256": "656bdf24eb79e993817493a01a020daff006568f889ec56c301e7bf99122a364",
+        "bytes": 329354,
+        "crc32": "340b7518",
+        "archiveByteRangeInclusive": [
+          1488422781,
+          1488496930
+        ]
+      },
+      {
+        "member": "0_Segmentation/Images/U2OS_cells_z0572.am",
+        "sha256": "51effcf411ca61e945f28661292ab5966bbf6720bf72abb9d34ed0cd32ad1e65",
+        "bytes": 42308290,
+        "crc32": "8e6106a3",
+        "archiveByteRangeInclusive": [
+          734276001,
+          767689685
+        ]
+      }
+    ],
+    "retrieval": "Two original ZIP members retrieved by byte range, checked against sizes and CRC-32. The whole-archive MD5 is publisher metadata.",
+    "modelPublicationUrl": "https://doi.org/10.1038/s41592-024-02580-4",
+    "modelCardUrl": "https://bioimage.io/#/artifacts/greedy-whale/v3",
+    "modelDescriptorUrl": "https://hypha.aicell.io/bioimage-io/artifacts/greedy-whale/files/rdf.yaml?version=v3",
+    "modelCheckpointUrl": "https://hypha.aicell.io/bioimage-io/artifacts/greedy-whale/files/vit_t.pt?version=v3",
+    "modelRegistryUrl": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
+    "registryDescriptorUrl": "https://hypha.aicell.io/bioimage-io/artifacts/greedy-whale/files/rdf.yaml?version=v2"
+  },
+  "modelIdentity": {
+    "artifactId": "vit_t_em_organelles",
+    "upstreamPackage": "micro-sam==2.0.2",
+    "upstreamCommit": "d201e917384daeb70790886eea0a121a6a9c5b25",
+    "bioimageioArtifact": "greedy-whale",
+    "bioimageioVersion": "v3 (manifest 1)",
+    "authors": [
+      "Anwai Archit",
+      "Constantin Pape"
+    ],
+    "encoderFile": "vit_t.pt",
+    "encoderPublisherXxh128": "253474720c497cce605e57c9b1d18fd9",
+    "checkpointExecuted": true,
+    "encoderSha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258",
+    "encoderBytes": 40677198,
+    "weightsLicense": "CC-BY-4.0",
+    "weightsLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "descriptorSha256": "e807fb7d101c41bf3034fe80448813cd7d0127a7f1e612ba4ab8344f5c0fe3f5",
+    "executionBoundary": "One interactive box on one scalar native electron microscopy plane.",
+    "mobileSamCommit": "f706ad9c4eb7f219c00d9050e46328518ffb65d2",
+    "tinyVitSourceSha256": "e6432ce8eee4727e921ab5b0530631fd71453f760247734f8fe63604cff4d303",
+    "registryDescriptorVersion": "v2",
+    "registryDescriptorSha256": "712c568ec150a71b7cd6dba50b49cc939803670dc7d93d9fe2bc4e5c4547a9f0",
+    "registryCheckpointSha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258"
+  },
+  "rawData": {
+    "nativeShape": [
+      9,
+      1385,
+      3394
+    ],
+    "nativeAxes": "ZYX",
+    "nativeDtype": "uint8",
+    "pixelSizeNm": {
+      "x": 2.5,
+      "y": 2.5,
+      "source": "Unbinned AmiraMesh BoundingBox spans divided by sample counts minus one."
+    },
+    "nativePlaneArraySha256": "c4e3a393a5547313220c917a095168f996865e9f55e5ce71da859b6a69c1ef99",
+    "sharedSourcePngSha256": "c35c3b6ea6bd3f420477b3ea3f177851c983131676a653cdb964c5d65bf6f587",
+    "sharedSourceProfile": "micro-sam-vit-b-em-organelles",
+    "upstreamPromptMaskNpySha256": "0d67cfe42597b4e8e3b47d5156f8945c9be832b5bfeb1e02df7cff7c0343f3dd",
+    "upstreamPromptScoreNpySha256": "4eb6cc03346c64125bd3281556c95b00d920fedd4894047f10cb53552627e16d"
+  },
+  "cropAndIntensity": {
+    "zIndex0Based": 4,
+    "cropBoxY0Y1X0X1": [
+      144,
+      1224,
+      1340,
+      2780
+    ],
+    "cropConvention": "half-open native pixels",
+    "nativeCropWidth": 1440,
+    "nativeCropHeight": 1080,
+    "channelMapping": "Grayscale, no flipping or resampling",
+    "intensityWindow": {
+      "mode": "linear",
+      "minValue": 0,
+      "maxValue": 255,
+      "gamma": 1
+    }
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "18c85475f086e7d5b48e591e53edaa255d018aba1d16e101369bea0e9842a5ef",
+      "dimensionsXY": [
+        1440,
+        1080
+      ],
+      "bytes": 1050496
+    },
+    "prediction.png": {
+      "sha256": "4e5379d2d14a68bc8ac191c4ed304a91824732e9bee5a3fbcb26a7509c5781f2",
+      "dimensionsXY": [
+        1440,
+        1080
+      ],
+      "bytes": 3100
+    },
+    "overlay.webp": {
+      "sha256": "6c493edcef96eed1c859d49099e02db64cf3c1b8870f69fb6c19e62feb71e081",
+      "dimensionsXY": [
+        1440,
+        1080
+      ],
+      "bytes": 1065404
+    },
+    "thumbnail.webp": {
+      "sha256": "680479b4d14ac2f7b6b46bb357b28d08a7777505b7ae8260194d523a8a6b3e40",
+      "dimensionsXY": [
+        480,
+        300
+      ],
+      "bytes": 94900
+    }
+  },
+  "cardDisplay": {
+    "source": "overlay.webp",
+    "cropBoxXYXY": [
+      175,
+      430,
+      1175,
+      1055
+    ],
+    "cropConvention": "native pixels, half-open XYXY",
+    "resampling": "Lanczos from 1000 × 625 native pixels to 480 × 300 image pixels",
+    "encoding": "lossless WebP"
+  },
+  "prompt": {
+    "kind": "box",
+    "frame": "YX source crop, zero-based native pixel centres",
+    "boxXYXYInclusive": [
+      532,
+      493,
+      823,
+      995
+    ],
+    "origin": "Tight box of the largest 4-connected class 1 component (mitochondria) on the full central annotation plane, chosen before inference. All three checkpoints share this prompt.",
+    "annotationPixels": 52776,
+    "annotationComponentUint8Sha256": "b77092d6d74d051cafd503f6efa8820434c0c9684c35715b65d4cf58bf524c94"
+  },
+  "inference": {
+    "normalization": "float32 min-max over YX, epsilon 1e-7, truncate uint8, repeat RGB",
+    "inputMinMax": [
+      28.0,
+      255.0
+    ],
+    "normalizedUint8Sha256": "4fe9ed3dd2cd6ead553fd646fe8db7e78ac7e995150cf8196bd3c7ddf7020252",
+    "resizedYX": [
+      768,
+      1024
+    ],
+    "encoderCanvasYX": [
+      1024,
+      1024
+    ],
+    "resampling": "bilinear, antialias, align_corners=False; pad bottom/right",
+    "thresholdLogits": 0.0,
+    "multimaskOutput": false,
+    "runtime": {
+      "torch": "2.13.0",
+      "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+      "torchvision": "0.28.0",
+      "numpy": "2.4.6",
+      "sam_source_sha256": "dd5cd74cf67e207661012b61b3989fb8c585cca494b1da29f08e1629087fdb40",
+      "device": "cpu",
+      "threads": 1
+    }
+  },
+  "predictedInstanceCount": 1,
+  "predictedForegroundPixels": 49259,
+  "predictedLabelArraySha256": "4f1f67a4a62997b0e9cd4981eceb59b2db81e09601371f90d8c36097ab8c246e",
+  "savedUint32LabelsSha256": "694bf795fe6610dad9b080a9c70d310e589038439ceb70f9918d4a5bd8aadd22",
+  "publisherReplay": {
+    "reference": "Separate test tensors from the v3 BioImage.IO descriptor. Loci used the deposited input and both boxes with the pinned checkpoint.",
+    "comparedNativePixels": 4143404,
+    "differentMaskPixels": [
+      0,
+      0
+    ],
+    "scoreMaxAbsDiff": 5.793571472167969e-05,
+    "depositedMaskArraySha256": "18ca0c2ec6fe711adecca3b58f9ef991b30d17eadb9d75544f5662c033bb65e7",
+    "testTensorSha256": {
+      "input.npy": "29ce602a6b2347ab9d4bd6c37b424d27c2a7994187a5b581ef83484f08be6b83",
+      "box_prompts.npy": "575790514a2970ce720247437cf109064a86a0ff1e159c405da40cec98c45b19",
+      "mask.npy": "e0aaaab2333271ceea0e1d1cb459a881938b07237562087fdd4a1dd108a0a89d",
+      "scores.npy": "83b991df73b63ab80d2406836401a79b9e78095bb5760ad64a8b2a0307465169"
+    }
+  },
+  "displayOverlay": {
+    "maskDtype": "uint8",
+    "backgroundId": 0,
+    "paletteRgb": [
+      [
+        45,
+        170,
+        156
+      ]
+    ],
+    "fillOpacity": 0.18,
+    "outline": {
+      "widthPx": 4,
+      "connectivity": 4,
+      "rgb": [
+        102,
+        226,
+        210
+      ],
+      "opacity": 0.96
+    }
+  },
+  "reproduction": "Read the shared source.png as one scalar uint8 YX plane. Run µSAM with modelId and the specified native box. prediction.png contains the binary 0/1 result. Use scripts/fixtures/model_zoo_media.py --microsam-profile micro-sam-vit-t-em-organelles --microsam-reference-mask with the pinned independent replay NPY to reproduce the mask, overlay and card.",
+  "comparison": {
+    "reference": "BioImage.IO PredictorAdaptor v3, Meta SAM dca509fe793f601edb92606367a655c15ac00fdf and MobileSAM f706ad9c4eb7f219c00d9050e46328518ffb65d2 for Tiny. Grayscale min-max normalization. Apple silicon CPU, one thread.",
+    "comparedNativePixels": 1555200,
+    "differentPixels": 0,
+    "score": 0.9145052433013916,
+    "scoreDelta": 0.0,
+    "adaptorSha256": "7dad546ee39511a71d4c3c3365687aa9e4f788b29e6a3535c7b66e7b77bc3f51",
+    "samSourceSha256": "83ddac05880369e35dd1030b5a469b09ecf898298a3b1a92dc5cc4c516d234fc",
+    "encoder": "MobileSAM TinyViT f706ad9c4eb7f219c00d9050e46328518ffb65d2",
+    "estimate": "Single-prompt numerical replay. The score is a model output."
+  }
+}

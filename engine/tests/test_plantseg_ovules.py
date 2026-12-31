@@ -48,7 +48,8 @@ def test_inference_requires_explicit_pinned_checkpoint_and_supports_precancel():
 
 
 def test_slab_convolution_matches_full_cpu_operation_including_ends(monkeypatch):
-    torch = pytest.importorskip("torch", exc_type=ModuleNotFoundError)
+    import torch
+    from torch import nn
 
     from loci_engine import plantseg_network
 
@@ -56,7 +57,7 @@ def test_slab_convolution_matches_full_cpu_operation_including_ends(monkeypatch)
         torch.manual_seed(8)
         x = torch.randn(1, 3, 7, 16, 17)
         block = plantseg_network.BoundedConv3d(3, 4, 3, padding=1, bias=False)
-        plain = torch.nn.Conv3d(3, 4, 3, padding=1, bias=False)
+        plain = nn.Conv3d(3, 4, 3, padding=1, bias=False)
         plain.load_state_dict(block.state_dict())
         expected = plain(x)
         for depth in (1, 2, 3, 7):

@@ -10,6 +10,7 @@
 }
 
 .research-panel .research-property-grid > label:not(.research-check),
+.research-panel .research-property-grid > .analysis-threshold,
 .research-panel .research-property-grid > .research-segmentation-input > label {
   display: grid;
   grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
@@ -25,6 +26,17 @@
 .research-property-grid > .research-segmentation-input {
   margin: 0;
 }
+
+.analysis-threshold > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+.analysis-threshold > div > span { color: var(--ink-secondary); }
+.analysis-threshold input { min-width: 0; width: 100%; text-align: end; font-variant-numeric: tabular-nums; }
+.analysis-threshold button[aria-pressed="true"] { color: var(--ink); background: var(--accent-wash); border-color: var(--mineral); }
+.analysis-threshold small { grid-column: 1 / -1; grid-row: 2; color: var(--state-error); }
 
 .research-panel .research-property-grid > .research-check {
   min-height: var(--control-height);
@@ -71,13 +83,9 @@
   color: var(--state-error);
 }
 
-.source-channel-settings > .research-property-grid,
-.source-tone-settings > .research-property-grid {
-  grid-column: 1 / -1;
-}
-
 @container inspector-properties (max-width: 18em) {
   .research-panel .research-property-grid > label:not(.research-check),
+  .research-panel .research-property-grid > .analysis-threshold,
   .research-panel .research-property-grid > .research-segmentation-input > label {
     grid-template-columns: minmax(0, 1fr);
   }

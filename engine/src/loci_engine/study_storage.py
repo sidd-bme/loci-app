@@ -351,6 +351,8 @@ class _MetadataBudget:
 
 
 def _records(table):
+    if table == "documents":
+        table = "documents WHERE kind='instrument_run'"
     return (
         "SELECT CASE WHEN length(CAST(id AS BLOB))=32 THEN id END, "
         "length(CAST(record AS BLOB)), "
@@ -422,6 +424,18 @@ def _linked_and_managed(db, root, project_id, budget):
                     size = sizes.get(role)
                     known = size if _valid_bytes(size) and size <= role_limit(role) else None
                     linked(identity, caption, known, role)
+
+    for identity, doc in budget.records(db, "documents"):
+        from .instrument_runs import validate_record
+
+        data = doc.get("data")
+        try:
+            validate_record(data, identity)
+        except (ValueError, TypeError, OverflowError):
+            budget.problem = "invalid_metadata"
+            continue
+        for role, member in data["identity"]["members"].items():
+            linked(identity, "Instrument export", member["bytes"], role)
 
     labels = {}
     for identity, source in budget.records(db, "sources"):

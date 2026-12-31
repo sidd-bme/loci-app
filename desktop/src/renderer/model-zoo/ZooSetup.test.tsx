@@ -96,7 +96,7 @@ it("shows the current transfer fraction and keeps the slot until cancellation se
   const renders = renderWorkbench.mock.calls.length;
   await act(async () => vi.advanceTimersByTimeAsync(400));
   expect(renderWorkbench).toHaveBeenCalledTimes(renders);
-  expect(screen.getByText("2.6 MB of 5.2 MB · 50%")).toBeVisible();
+  expect(screen.getByText("2.6 MB of 5.2 MB (50%)")).toBeVisible();
   fireEvent.click(button("Close Model Zoo"));
   const activity = screen.getByRole("button", { name: /Show .*DSB 2018 in Model Zoo/ });
   expect(activity).toHaveTextContent("50%");
@@ -144,7 +144,8 @@ it("refreshes storage after a background install even when the first scan is sti
   const pending = deferred<void>();
   const first = deferred<{ freeBytes: number; items: never[]; incomplete: boolean }>();
   const storage = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({
-    freeBytes: 500_000_000, incomplete: false, items: [{ id, bytes: STARDIST2D_MODELS[id].sizeBytes }],
+    freeBytes: 500_000_000, incomplete: false, items: [{ id, bytes: STARDIST2D_MODELS[id].sizeBytes },
+      { id: STARDIST2D_DEFAULT_ID, bytes: STARDIST2D_MODELS[STARDIST2D_DEFAULT_ID].sizeBytes }],
   });
   vi.stubGlobal("lociSetup", { storage, models: async () => [] });
   let ready = false;
@@ -165,4 +166,5 @@ it("refreshes storage after a background install even when the first scan is sti
   await screen.findByText(/500.0 MB free on this drive/);
   expect(storage).toHaveBeenCalledTimes(2);
   expect(screen.getByRole("button", { name: /StarDist 2D · DSB 2018.*5.2 MB/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /StarDist 2D · Versatile fluorescence.*5.3 MB/ })).toBeEnabled();
 });

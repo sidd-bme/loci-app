@@ -1,3 +1,4 @@
+import { Slider } from "./Slider";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import vtkDataArray from "@kitware/vtk.js/Common/Core/DataArray";
 import vtkImageData from "@kitware/vtk.js/Common/DataModel/ImageData";
@@ -82,11 +83,15 @@ export async function decodeVolumeOpeningPreview(payload: VolumeOpeningPreviewPa
   const [itemSize, scalarArray] = VOLUME_SCALAR_ENCODINGS[context.scalar_type];
   const expectedBytes = itemSize * context.dimensions_xyz.reduce((total, n) => total * n, 1);
   if (expectedBytes > VOLUME_OPENING_PREVIEW_MAX_BYTES || context.byte_length !== expectedBytes ||
-      typeof context.data_base64 !== "string" || context.data_base64.length !== 4 * Math.ceil(expectedBytes / 3) ||
-      !/^[A-Za-z0-9+/]*={0,2}$/.test(context.data_base64) || !/^[0-9a-f]{64}$/.test(context.data_sha256)) {
+      typeof context.data_base64 !== "string" || !/^[0-9a-f]{64}$/.test(context.data_sha256)) {
     throw invalid();
   }
-  const bytes = decodeVolumeBytes(context.data_base64, expectedBytes);
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = decodeVolumeBytes(context.data_base64, expectedBytes);
+  } catch {
+    throw invalid();
+  }
   if (await volumeByteDigest(bytes) !== context.data_sha256) throw invalid();
   const values = scalarArray(bytes.buffer);
   if (values instanceof Float32Array && !values.every(Number.isFinite)) throw invalid();
@@ -334,8 +339,7 @@ export function VolumeOpeningPreview({
           </div>
           {mode === "xy" && <div className="volume-opening-z">
             <span id={sliceLabelId}>Preview Z</span>
-            <input aria-labelledby={sliceLabelId} aria-valuetext={`${slice + 1} of ${depth}`}
-              type="range" min={0} max={depth - 1} value={slice}
+            <Slider aria-labelledby={sliceLabelId} aria-valuetext={`${slice + 1} of ${depth}`} min={0} max={depth - 1} value={slice}
               onChange={(event) => setSlice(Number(event.target.value))} />
             <output aria-hidden="true">{slice + 1} / {depth}</output>
           </div>}

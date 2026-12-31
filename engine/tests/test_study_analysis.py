@@ -38,6 +38,45 @@ def test_metadata_requires_core_fields_but_missing_replicate_is_unassigned():
         validate_sample_metadata({"study": "S", "sample": "A"})
 
 
+def test_provisional_image_means_do_not_invent_assignments_or_pool_a_partial_study():
+    ready = record("R", [1, 2], result="a", source="1", sample_revision=2)
+    blank = {**record(None, [], result="b", source="2"), "metadata": None}
+    missing = {**record(None, [4, 16], result="c", source="3"), "metadata": None}
+    result = summarize_measurements([ready, blank, missing], purpose="provisional")
+    assert result["images_only"]
+    assert result["summaries"] == [] and result["replicates"] == []
+    assert [row["mean"] for row in result["images"]] == [1.5, None, 10.0]
+    assert [row["n_objects"] for row in result["images"]] == [2, 0, 2]
+    assert [row["sample_revision"] for row in result["images"]] == [2, None, None]
+    assert [row["result_id"] for row in result["images"]] == ["a", "b", "c"]
+    with pytest.raises(ValueError):
+        summarize_measurements([ready, missing], purpose="reviewed")
+    with pytest.raises(ValueError):
+        summarize_measurements([ready, missing])
+    with pytest.raises(ValueError, match="finite"):
+        summarize_measurements(
+            [{**record(None, [float("nan")]), "metadata": None}], purpose="provisional"
+        )
+
+
+def test_provisional_means_reject_mixed_measurement_kinds_and_missing_units():
+    a, b = record("a", [1]), record("b", [2])
+    a["objects"][0]["measure_kind"] = "area"
+    b["objects"][0]["measure_kind"] = "volume"
+    with pytest.raises(ValueError, match="measurement kinds"):
+        summarize_measurements([a, b], purpose="provisional")
+    del b["objects"][0]["measure_unit"]
+    with pytest.raises(ValueError, match="measurement units"):
+        summarize_measurements([a, b], purpose="provisional")
+
+
+def test_literal_replicate_identifier_does_not_collide_with_unassigned_images():
+    result = summarize_measurements([record("__unassigned__", [1]), record(None, [5])])
+    assert result["summaries"][0]["n_biological_replicates"] == 1
+    assert result["summaries"][0]["unassigned_images"] == 1
+    assert result["summaries"][0]["mean"] == 1
+
+
 def test_unequal_object_counts_use_image_then_replicate_means():
     rows = summarize_measurements(
         [

@@ -105,7 +105,7 @@ export default function SetupDialog({ api, desktop, initial, manage, inStudy, on
         const runtime = await api.runtime(action);
         if (!runtime) { setError("No pack selected. Choose the matching .locipack file to continue."); return; }
         setSnapshot({ ...snapshot, runtime });
-        setFinished(items => [...items, "Local Torch · " + runtimeLabels[action]]);
+        setFinished(items => [...items, `Local Torch (${runtimeLabels[action]})`]);
         setAction(null);
       }
       if (!skip && desktop) for (const profile of weights) {
@@ -150,7 +150,8 @@ export default function SetupDialog({ api, desktop, initial, manage, inStudy, on
       group?.focus({ preventScroll: true });
     });
   };
-  const skipText = manage ? "Cancel" : finished.length ? "Close" : r?.bundled ? "Skip setup" : "Skip and install core";
+  const skipText = manage ? "Cancel" : finished.length || (error && !snapshot) ? "Close" :
+    !snapshot ? "Skip for now" : r?.bundled ? "Skip setup" : "Skip and install core";
   return <dialog className="setup-dialog" ref={dialog} aria-labelledby={titleId} data-testid="setup-dialog"
     onCancel={e => { e.preventDefault(); close(); }} onKeyDown={e => e.stopPropagation()}>
     <header>
@@ -217,7 +218,7 @@ export default function SetupDialog({ api, desktop, initial, manage, inStudy, on
           {!!r.retained && <p>Loci application data contains {r.retained} other worker {r.retained === 1 ? "folder" : "folders"}. Repair preserves unrecognized files for manual review.</p>}
           {r.pinned && <p>Pinned to this build. Unpin before removal.</p>}
           {restart && <p>Reopen Loci to {r.enabled ? "activate this worker" : "switch to core"}.</p>}
-          {r.cached && <p>Matching cached pack · {bytes(r.downloadBytes)}</p>}
+          {r.cached && <p>Matching cached pack ({bytes(r.downloadBytes)})</p>}
           {availableActions.length > 0 && <div className="setup-actions">{availableActions.map(a =>
             <button className="button" key={a} data-testid={"setup-" + a} aria-pressed={action === a} onClick={() => {
               const next = action === a ? null : a;
@@ -278,7 +279,7 @@ export default function SetupDialog({ api, desktop, initial, manage, inStudy, on
     <footer>
       {busy && task && <section role="status" className="setup-progress">
           <strong>{task === "runtime" ? "Local Torch" : checkpoints.find(([id]) => id === task)?.[1]}</strong>
-          <p>{progress ? phases[progress.phase] + " · " + bytes(progress.received) + " of " + bytes(progress.total) : "Preparing and verifying…"}</p>
+          <p>{progress ? `${phases[progress.phase]} (${bytes(progress.received)} of ${bytes(progress.total)})` : "Preparing and verifying…"}</p>
           <progress max={progress?.total ?? 1} value={progress?.received} />
         </section>}
       {error && <p role="alert">{error}</p>}

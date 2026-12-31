@@ -754,6 +754,10 @@ def test_end_to_end_watershed_comparison_and_forced_researcher_approval(
 
     sample(wb.project, agent_rec)
     wb.project.review(model_result_id, agent_rec["revision_hash"], "reviewed")
+    # The earlier automated watershed check cannot sign off a sample for pooling.
+    with pytest.raises(ValueError, match="Human researcher signoff"):
+        agent.inspect_action("study_summary", {"result_ids": [ws_result_id]})
+    wb.project.review(ws_result_id, ws_record["revision_hash"], "reviewed")
     for result_id in (ws_result_id, model_result_id):
         summary = agent.inspect_action("study_summary", {"result_ids": [result_id]})
         assert [row["result_id"] for row in summary["record_audit"]] == [result_id]

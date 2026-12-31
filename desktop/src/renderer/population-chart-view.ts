@@ -4,12 +4,13 @@ export type ChartView = { x: NumericDomain; y: NumericDomain };
 export const fullChartView = (): ChartView => ({ x: [0, 1], y: [0, 1] });
 const MIN_VIEW_SPAN = 1e-7;
 
+// A 500-point scatter formats two coordinates on every view update.
+const normal = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
+const scientific = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6, notation: "scientific" });
+
 export function populationNumber(value: number): string {
   const magnitude = Math.abs(value);
-  return value.toLocaleString(undefined, {
-    maximumSignificantDigits: 6,
-    ...((magnitude >= 1e7 || (magnitude > 0 && magnitude < 0.001)) ? { notation: "scientific" as const } : {}),
-  });
+  return (magnitude >= 1e7 || (magnitude > 0 && magnitude < 0.001) ? scientific : normal).format(value);
 }
 
 export function domainValue([low, high]: NumericDomain, position: number): number {
@@ -33,6 +34,19 @@ export function viewedDomain(domain: NumericDomain, view: NumericDomain): Numeri
 
 export function displayedFraction(value: number, domain: NumericDomain, view: NumericDomain): number {
   return (domainFraction(value, domain) - view[0]) / (view[1] - view[0]);
+}
+
+// Used only when drawing a gate. Inverting a zoom can round the displayed
+// minimum inward, so include any rendered endpoint on that side. Never widen
+// an interior pointer coordinate or a number entered by the researcher.
+export function pointerGateValue(
+  domain: NumericDomain, view: NumericDomain, position: number,
+  visible: ReadonlyArray<{ x: number; y: number }>, axis: "x" | "y",
+): number {
+  let value = domainValue(viewedDomain(domain, view), position);
+  if (position <= 0) for (const point of visible) value = Math.min(value, point[axis]);
+  if (position >= 1) for (const point of visible) value = Math.max(value, point[axis]);
+  return value;
 }
 
 export function boundedView(low: number, span: number): NumericDomain {
@@ -76,6 +90,13 @@ export function chartTicks(domain: NumericDomain, view: NumericDomain, count = 4
     if (position >= -1e-9 && position <= 1 + 1e-9) result.push({ value, position });
   }
   return result;
+}
+
+export function labeledTicks(ticks: ReturnType<typeof chartTicks>) {
+  const labels = ticks.map(tick => populationNumber(tick.value));
+  // Preserve meaningful differences near the limits of a zoomed domain.
+  const exact = new Set(labels).size !== labels.length;
+  return ticks.map((tick, index) => ({ ...tick, label: exact ? String(tick.value) : labels[index] }));
 }
 
 export const isFullChartView = (view: ChartView): boolean =>

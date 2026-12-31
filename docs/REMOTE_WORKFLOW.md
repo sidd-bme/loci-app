@@ -24,33 +24,6 @@ The operation catalog is available as `REMOTE_OPERATION_CATALOG`:
 | `attach` | Alias/key; optional `local_job_id` | `{run, attachment}` |
 | `remove_owned` | Alias/key/hash plus `"cleanup_authorized": true` | Cleanup receipt and `{run}` |
 
-## Run on a saved compute target
-
-The new CPU worker setup below describes the current source. Check the [download status](RELEASE_STATUS.md) for packaged features.
-
-Supported classical and Cellpose analyses and Study batches offer **Run on: This Mac / saved target**. For an existing installation use **Settings → Compute → Add target**. Import a trusted OpenSSH alias and host key, then save the prepared Linux runtime, separate existing input and result workspaces, scheduler and CPU or Single GPU resources. Import reads local configuration. **Check runtime** contacts the target and may create Loci namespaces under approved roots. To install a new CPU runtime instead, follow [Set up a new CPU worker](#set-up-a-new-cpu-worker). Sign in through your site's SSH tools. Models need separate installation.
-
-Targets can be saved for all studies. Connection paths and credential references remain private; secret key bytes are never copied. Selecting a target binds its exact revision and settings to the study. Edits affect future runs; existing runs retain their immutable target snapshot. Forgetting an application target preserves studies and jobs. Application targets and private connection snapshots are excluded from portable archives; imported historical runs cannot reconnect.
-
-Run authorizes the displayed whole-file transfer, execution, retrieval and attachment. The region limits computation, while transport sends the entire registered file. Classical recipes require CPU targets; GPU targets request CUDA for Cellpose with CPU fallback disabled. The exact runtime/model must already be provisioned and model rights remain an explicit declaration. Workflow-graph remote execution remains outside this route.
-
-Job Center records preparation, queue wait, execution, attachment and connection errors. Reopening recovers the same run; bounded polling and backoff resume its authorized lifecycle. Cancellation intent immediately prevents attachment and persists until scheduler confirmation. Closing Loci does not terminate scheduler work. These mechanisms do not establish live-cluster readiness: check the exact deployed runtime and site resources.
-
-For a supported batch with one task per distinct source, the desktop sets
-`fieldwise` to true. The plan covers the complete source list, requested
-resources **per field** and one scheduler job per field. All reservations
-are saved in one transaction before the first transfer. Job Center advances
-one field at a time. Repeated-source tasks retain the single-job contract.
-A whole workflow graph cannot run on the remote worker.
-
-Each invocation of `remote_analysis_advance` replays one authorized lifecycle
-step. For staged work, **Cancel** prevents submission if dispatch has not
-started. After an ambiguous submission Loci saves the cancellation first and
-reads the existing remote reservation. It will never submit a new job to
-cancel an old one. A missing or uncertain scheduler ID can keep the field
-unresolved. Check the target and the scheduler before starting another run.
-If a result was already committed, cancelling cannot undo it.
-
 ## Set up a new CPU worker
 
 Use **Settings → Compute** on Windows x64, macOS or Linux with a working OpenSSH alias. For a centrally maintained installation choose **Add target**. To prepare an environment on an accessible Linux host, choose **Set up a new worker**. Neither path creates accounts, purchases a VM or holds cloud credentials.
@@ -108,38 +81,6 @@ With no training option the explicit download selects the core wheels from the f
 ### Ask an assistant to perform setup
 
 Choose **Allow assistant setup…** only after reviewing the plan. Confirm and copy the command to a trusted local MCP client configured for stdio. Keep it private. The [setup-only permission](AGENT_ACCESS.md#one-worker-setup) lasts at most 15 minutes. Study grants do not include this permission.
-
-## Set up remote compute and choose resources
-
-For advanced or preinstalled systems, open **Remote compute** and save a pinned SSH profile for an approved compute
-host. A working SSH connection alone does not install Loci's worker or configure
-its runtime, roots or scheduler. Obtain the scheduler type, allowed queue/account,
-resource rules and trusted host-key fingerprint from the site administrator.
-Keep private keys outside the app and never disable host-key verification.
-
-Choose the approved runtime containing a compatible Loci worker. A learned-model
-run also requires its exact separately provisioned package/checkpoint. Set existing
-owned project/output roots and explicitly approved read-only input roots. Choose
-**Save cluster profile**, **Test pinned connection**, then **Check worker readiness**.
-Readiness may create Loci-owned namespaces under those approved roots.
-
-Before **Stage & transfer**, check the displayed image count, destination, source
-scope, settings and rights declaration. Submission, retrieval and cleanup refer
-to that exact run. Editing settings does not approve a new request. Keep CPU
-fallback disabled when the protocol requires a GPU run.
-
-Application working allowance, scheduler host RAM and accelerator VRAM are
-separate limits. A 64 GiB host reservation does not supply 64 GiB VRAM, and two
-GPUs do not automatically combine their VRAM for one inference. GPU batch size
-is a separate setting. Preserve changes in provenance.
-
-Remote Cellpose has a 2 GiB working limit. Some source reads and each attached
-output array have a 512 MiB limit. Raising the local memory allowance only
-affects runs on this computer.
-A larger scheduler reservation does not bypass these decoder, computation or
-attachment bounds. A successful remote calculation must still produce locally
-reviewable, source-bound results. Site readiness and scheduler qualification
-need checks against the exact deployed worker, not an older runtime receipt.
 
 ## Normal analysis on a saved target
 
@@ -200,8 +141,9 @@ cancel an old one. A missing or uncertain scheduler ID can keep the field
 unresolved. Check the target and the scheduler before starting another run.
 If a result was already committed, cancelling cannot undo it.
 
-Job Center shows preparation while a new remote request is being staged, then
-saved remote state, queue wait, execution, result attachment and connection errors. While the study is open, automatic runs advance with bounded
+Analyze and Job Center show when Loci is checking the settings and when it is transferring input and requesting a job. Once the scheduler assigns a job ID, select it in Job Center to copy it for comparison with the cluster queue. Each field has its own ID. If a start is unconfirmed, check the existing request before trying again.
+
+Job Center shows queue wait, execution, result attachment and connection errors. While the study is open, automatic runs advance with bounded
 polling and connection backoff. Reopening the study recovers the same request key.
 Cancellation intent is saved before contacting the scheduler and immediately
 prevents result attachment. Job Center continues polling until the scheduler
@@ -234,49 +176,31 @@ together. A portable copy keeps history without the ability to resume.
 
 ### One-job packaged CPU recovery check
 
-Use a locally signed macOS package, a prepared PBS Pro CPU target, and a
-case-owned evidence directory on a filesystem that supports atomic no-replace
-directory publication, such as APFS. Immediately before the run, confirm on the
-trusted scheduler that the operator-approved free CPU queue is enabled,
-started and has zero charge for this request. Use the site-approved queue
-inspection command (for PBS Pro, `qstat -Qf QUEUE`). Record the approval and
-queue facts separately from the private target configuration. The case uses
-exactly one CPU, 4096 MiB of host RAM, five minutes, zero GPUs and no account
-override.
+Use a locally signed package, the prepared private compute profile for this
+check, and a private APFS evidence directory. Immediately before starting,
+confirm the approved queue is enabled and free for your account. Use
+one CPU, 4096 MiB of RAM, five minutes and zero GPUs.
 
-From `desktop/`, set `LOCI_REMOTE_QA_CASE=classical-recovery`. Provide the queue
-name from the independent approval in `LOCI_REMOTE_QA_APPROVED_QUEUE` and the
-case-owned JSON in `LOCI_REMOTE_QA_CONFIG`. The JSON supplies `profile`,
-`runtime.wheel_sha256`, and `source` with `path`, `sha256`, `dataset_url`,
-`license` and `official_split`. Use the [BBBC039 training data](https://bbbc.broadinstitute.org/BBBC039)
-(CC0) and the exact image SHA-256 pinned in the driver,
-`c118bfba48188ad76d17c36135384f7658bf98c4399d97a037b3cd0623ce78ff`.
-The driver checks the profile against the approved queue name and resource
-caps. Queue availability and charging remain a separate operator check.
-
-Set `LOCI_PACKAGED_APP` to the signed package, `LOCI_QA_SOURCE_COMMIT` to its
-source commit, `LOCI_QA_PYTHON` to the oracle Python with NumPy, SciPy and
-tifffile, and `LOCI_QA_OUTPUT_ROOT` to the case-owned evidence directory.
+From `desktop/`, run the existing packaged QA driver with
+`LOCI_REMOTE_QA_CASE=classical-recovery`, `LOCI_REMOTE_QA_CONFIG` pointing to
+the prepared private JSON, `LOCI_REMOTE_QA_APPROVED_QUEUE` set to the
+independently approved free queue name, `LOCI_PACKAGED_APP` pointing to the signed app,
+`LOCI_QA_SOURCE_COMMIT` set to the app's source commit, `LOCI_QA_PYTHON`
+pointing to the oracle Python with NumPy, SciPy and tifffile, and
+`LOCI_QA_OUTPUT_ROOT` pointing to the private evidence directory.
 
 ```sh
 node tests/compute-workbench.qa.mjs
 ```
 
-The case uses **Settings → Compute**, **Analyze → Run on** and Job Center. It
-checks a cold reopen before retrieval, recovery of the same request key,
-request hash and scheduler job ID, and review and export of the same attached
-result. The operator authorizes the whole-file transfer of the public fixture,
-remote execution, retrieval and attachment through the app. The automated
-review exercises the exact-revision review gate. The independent oracle
-requires 13 components, 3,476 foreground pixels, a foreground sum of
-4,413,713 raw counts and equality of every label and all 208 numerical fields.
-Scheduler acceptance applies to the exact prepared site and runtime used in
-the run. Numerical agreement and simulated review establish engineering
-behavior on this fixture.
-
-Resume a stopped attempt with the same approved profile and output root so
-the driver retains the saved request and scheduler identity. Keep the profile,
-roots, host information and raw receipts private.
+The case checks one pinned CC0 BBBC039 training image through **Settings →
+Compute**, **Analyze → Run on**, Job Center, a cold reopen before retrieval,
+and review and export of the same attached result. The automated review
+exercises the application's review gate. The independent oracle requires 13
+components, 3,476 foreground pixels, a foreground sum of 4,413,713 raw counts
+and equality of every label and all 208 numerical measurement fields.
+Retry a stopped attempt using the same output root so the driver can recover
+the saved request and scheduler identity. Keep the profile and receipts private.
 
 ### Check field recovery and keyboard navigation
 
@@ -309,6 +233,62 @@ revision, review status, and absence of a result action for the cancelled
 field. It records both source commits so a new desktop can check the previous
 return with the identical worker. No new submission is needed.
 
+## Counts and outlines for review
+
+In **Results → Study & batch → Summary**, select one result per image.
+Open **Images with outlines**, enter a **Folder name** and choose
+**Export counts & outlines…**. Select a parent folder on a
+filesystem supporting atomic no-replace directory publication, such as APFS.
+The package contains `counts.csv`, a provenance manifest, and native-resolution
+RGB PNGs under `outlines/`, retaining each image's nested relative path and
+original filename. CSV image names begin with the chosen logical package label;
+they never include the local filesystem prefix.
+
+This route supports whole native uint8 RGB planes up to 16 megapixels. Counts are
+the number of nonzero saved label IDs, checked against the saved measurement rows.
+Only boundary pixels are recoloured; all other source RGB samples are unchanged.
+The manifest and PNG metadata retain exact source/result/label identities,
+geometry, executed model/settings/runtime and current review state. Export does
+not mark a result reviewed. These are provisional inspection materials; the
+existing reviewed-result and reviewed-batch export gates remain unchanged.
+
+Study Save as and review-package publication reject filesystems that do not
+support the required atomic operation. exFAT on macOS is one such filesystem;
+choose an internal APFS folder for the study and package. Source images can remain
+on the external drive.
+
+## Set up remote compute and choose resources
+
+For advanced or preinstalled systems, open **Remote compute** and save a pinned SSH profile for an approved compute
+host. A working SSH connection alone does not install Loci's worker or configure
+its runtime, roots or scheduler. Obtain the scheduler type, allowed queue/account,
+resource rules and trusted host-key fingerprint from the site administrator.
+Keep private keys outside the app and never disable host-key verification.
+
+Choose the approved runtime containing a compatible Loci worker. A learned-model
+run also requires its exact separately provisioned package/checkpoint. Set existing
+owned project/output roots and explicitly approved read-only input roots. Choose
+**Save cluster profile**, **Test pinned connection**, then **Check worker readiness**.
+Readiness may create Loci-owned namespaces under those approved roots.
+
+Before **Stage & transfer**, check the displayed image count, destination, source
+scope, settings and rights declaration. Submission, retrieval and cleanup refer
+to that exact run. Editing settings does not approve a new request. Keep CPU
+fallback disabled when the protocol requires a GPU run.
+
+Application working allowance, scheduler host RAM and accelerator VRAM are
+separate limits. A 64 GiB host reservation does not supply 64 GiB VRAM, and two
+GPUs do not automatically combine their VRAM for one inference. GPU batch size
+is a separate setting. Preserve changes in provenance.
+
+Remote Cellpose has a 2 GiB working limit. Some source reads and each attached
+output array have a 512 MiB limit. Raising the local memory allowance only
+affects runs on this computer.
+A larger scheduler reservation does not bypass these decoder, computation or
+attachment bounds. A successful remote calculation must still produce locally
+reviewable, source-bound results. Site readiness and scheduler qualification
+need checks against the exact deployed worker, not an older runtime receipt.
+
 ## Save and test a fixed profile
 
 `profile_save` accepts exactly these fields. Nullable fields must be present with
@@ -317,7 +297,7 @@ revision when replacing it.
 
 ```json
 {
-  "alias": "compute-cluster",
+  "alias": "compute",
   "known_host": "compute.example.org",
   "known_hosts_file": "/absolute/private/known_hosts",
   "host_key_sha256": "SHA256:...",
@@ -358,7 +338,9 @@ scheduler, fixed resources, revision, readiness timestamps, and the pinned
 connection receipt. They omit host lookup names and every local or remote path.
 `profile_test` verifies the SSH alias destination, pinned known-host fingerprint,
 Linux runtime, scheduler, and approved existing roots, including every permitted
-input root. `readiness` repeats those
+input root. The Linux/runtime/scheduler/root checks use one fixed, bounded
+read-only Python probe after the local host-pin verification; no connection
+cache or persistent SSH session is introduced. `readiness` repeats those
 checks, creates only Loci's private namespaces under the two roots, and verifies
 the fixed `remote-worker` CLI contract.
 
@@ -376,7 +358,7 @@ runs.
 
 ```json
 {
-  "alias": "compute-cluster",
+  "alias": "compute",
   "request_key": "0123456789abcdef0123456789abcdef",
   "sources": [{"source_id": "local-source-id-hex32"}],
   "tasks": [{
@@ -397,7 +379,7 @@ runs.
   "transfer_authority": {
     "approved": true,
     "scope": "remote-run-recipe",
-    "destination_alias": "compute-cluster",
+    "destination_alias": "compute",
     "source_ids": ["local-source-id-hex32"]
   }
 }
@@ -536,7 +518,9 @@ registered local source ID, and invokes `attach_remote_results`. The strict
 attachment checks, measurement reconstruction, atomic SQLite publication,
 unreviewed state, and retry semantics are documented in
 [`REMOTE_RESULTS.md`](REMOTE_RESULTS.md). An optional local running job ID may be
-bound to the same atomic result publication.
+bound to the same atomic result publication. If an assistant attached the
+result, a desktop retry or cleanup reuses the job ID in the verified receipt.
+Supplying a different ID still fails. Cleanup requires separate authorization.
 
 The public run state progresses through `prepared`, `staged`, `submitted`, remote
 status states, `finished`, `retrieved`, `attached`, and `cleaned`; cancellation records

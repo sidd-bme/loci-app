@@ -4,7 +4,8 @@
  * is an actual Electron display ID or exact label; a missing requested display fails.
  * Main placement prefers Sidecar/iPad with a receipted primary fallback if needed
  * for the live window minimum. Popup sizes and layout checks remain independent.
- * Uses an authored synthetic TIFF, supported frozen-worker CLI, real renderer UI,
+ * Uses a synthetic TIFF and optional SHA-pinned LOCI_QA_AGENT_FIELD (BBBC039 A18_s1),
+ * the supported frozen-worker CLI, real renderer UI,
  * native BrowserWindows and the existing MCP SDK controller. This is not an LLM-host
  * journey. Only study-open and access-bundle save picker answers are substituted.
  */
@@ -17,7 +18,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { placeQaWindow } from './display-placement.mjs';
-import { closeSettings, openSettings } from '../../desktop/tests/settings-qa-helpers.mjs';
+import { closeSettings, openSettings, selectSettingsTheme } from '../../desktop/tests/settings-qa-helpers.mjs';
 import { selectWorkbenchTool, setSelectionField } from '../../desktop/tests/workbench-qa-helpers.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../..'), env = process.env;
@@ -33,6 +34,9 @@ const output = await fs.mkdtemp(path.join(outputRoot, 'packaged-agent-workspace-
 const executable = path.join(bundle, 'Contents/MacOS/Loci'), worker = path.join(bundle, 'Contents/Resources/loci-engine/loci-engine');
 const asar = path.join(bundle, 'Contents/Resources/app.asar'), identityFile = path.join(bundle, 'Contents/Resources/loci-build-identity.json');
 const helper = path.join(repo, 'scripts/qa/agent-session-client.py'), fixtureHelper = path.join(repo, 'scripts/qa/agent-workbench-client.py');
+const publicField = env.LOCI_QA_AGENT_FIELD ? required('LOCI_QA_AGENT_FIELD') : null;
+const description = publicField ? 'BBBC039 training field A18_s1' : 'Generated synthetic image';
+const threshold = publicField ? 1000 : 50;
 const study = path.join(output, 'Agent workspace.loci-study'), access = path.join(output, 'agent-access'), profile = path.join(output, 'profile');
 const hash = async file => { assert.ok((await fs.lstat(file)).isFile(), `Expected a plain evidence file: ${file}`); const digest = createHash('sha256'); for await (const chunk of createReadStream(file)) digest.update(chunk); return digest.digest('hex'); };
 const json = async file => JSON.parse(await fs.readFile(file, 'utf8'));
@@ -41,11 +45,11 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { schema: 'loci.packaged-agent-workspace-qa/v1', status: 'running', started_at: new Date().toISOString(), output,
   source_commit: env.LOCI_QA_SOURCE_COMMIT, stage: 'identity', build: {}, checks: [], captures: [], dialogs: [], calls: [], clients: [], processes: [],
   page_errors: [], console_errors: [], network_requests: [], cleanup_errors: [],
-  limits: ['Generated synthetic image; engineering acceptance only, no biological accuracy or human scientific review.',
+  limits: [description + '. Engineering acceptance only. No biological accuracy or human scientific review.',
     'Live sessions use the actual local MCP SDK stdio controller and frozen worker. No Codex/LLM host or observed model identity is claimed.',
     'Study-open and access-bundle save dialog answers are explicitly simulated. Native close means BrowserWindow.close(), not a manual red-button click.',
     'Display inventory and placement are real. Physical Sidecar unplug/reconnect is not performed by this harness.',
-    'Navigation is exercised on exact source/result revisions within one generated source; cross-source and interrupted-command races retain their separate regression coverage.'],
+    'Interrupted-command races have separate regression coverage. Cross-source review is exercised with LOCI_QA_AGENT_FIELD.'],
   model_observed: null, physical_display_disconnect_exercised: false };
 let app, page, popup, failure, fixture, source, result, client, policyHash, savedBounds;
 const controllers = [];
@@ -160,7 +164,7 @@ async function placePopup(width, height) {
 async function setTheme(theme) {
   const settings = await openSettings(app, page);
   await settings.dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  await settings.dialog.getByRole('combobox', { name: 'Application theme' }).selectOption(theme);
+  await selectSettingsTheme(settings, theme);
   for (const surface of [page, popup])
     await surface.waitForFunction(expected => document.documentElement.dataset.theme === expected, theme);
   await closeSettings(settings);
@@ -258,22 +262,38 @@ try {
   await saveReport();
   report.stage = 'generated-fixture-and-native-study';
   fixture = JSON.parse((await exec(python, [helper, 'fixture', output], { timeout: 30000 })).stdout);
-  assert.equal(path.dirname(fixture.source), output); assert.equal(await hash(fixture.source), fixture.sha256); report.fixture = fixture;
-  await cli('create', '--project', study, '--title', 'Agent workspace · generated fixture');
+  assert.equal(path.dirname(fixture.source), output); assert.equal(await hash(fixture.source), fixture.sha256);
+  const synthetic = fixture;
+  if (publicField) {
+    // Match the public CC0 field and first 256 x 256 reference in remote_plate.py.
+    const sha256 = await hash(publicField);
+    assert.equal(sha256, 'c118bfba48188ad76d17c36135384f7658bf98c4399d97a037b3cd0623ce78ff');
+    fixture = { source: publicField, sha256, dataset: 'https://bbbc.broadinstitute.org/BBBC039', expected_objects: 13,
+      selection: { x: 0, y: 0, width: 256, height: 256, c: 0, z: 0, t: 0, level: 0 } };
+  }
+  report.fixture = { ...fixture, source: path.basename(fixture.source) };
+  await cli('create', '--project', study, '--title', 'Agent review of ' + description);
   source = (await cli('import', '--project', study, fixture.source)).sources[0]; assert.equal(source.sha256, fixture.sha256);
-  const request = { source_id: source.id, selection: fixture.selection, recipe: { segmentation: { method: 'components', threshold: 50, min_size: 1 }, measurement_channels: [0] } };
+  const request = { source_id: source.id, selection: fixture.selection, recipe: { segmentation: { method: 'components', threshold, min_size: 1 }, measurement_channels: [0] } };
   const requestFile = path.join(output, 'baseline-request.json'); await writeJson(requestFile, request);
   const baseline = await cli('submit', '--project', study, '--request', '@' + requestFile, '--request-key', 'agent-window-baseline', '--run');
   assert.equal(baseline.job.state, 'succeeded'); result = baseline.result; assert.equal(result.object_count, fixture.expected_objects); assert.equal(result.review ?? null, null);
   report.baseline = { source_id: source.id, source_sha256: source.sha256, result_id: result.id, revision_hash: result.revision_hash, arrays: await preservedArrays(result) };
+  const other = publicField ? (await cli('import', '--project', study, synthetic.source)).sources.find(s => s.sha256 === synthetic.sha256) : null;
+  if (publicField) assert.ok(other && other.id !== source.id);
   await launch();
   report.stage = 'bounded-task-grant';
   await selectWorkbenchTool(page, 'Display');
-  for (const [label, key] of [['Width', 'width'], ['Height', 'height'], ['X', 'x'], ['Y', 'y'], ['C', 'c']]) await setSelectionField(page, label, fixture.selection[key]);
+  for (const [label, key] of [['Width', 'width'], ['Height', 'height'], ['X', 'x'], ['Y', 'y'], ['C', 'c']]) {
+    if (publicField && label === 'C' && !await page.getByLabel('C', { exact: true }).count()) {
+      assert.equal(source.metadata.dimensions.c, 1); continue;
+    }
+    await setSelectionField(page, label, fixture.selection[key]);
+  }
   await selectWorkbenchTool(page, 'Analyze');
   await page.getByLabel('Segmentation model', { exact: true }).selectOption('classical');
   await page.getByLabel('Segmentation method', { exact: true }).selectOption('components');
-  await page.getByLabel('Threshold', { exact: true }).fill('50');
+  await page.getByLabel('Threshold', { exact: true }).fill(String(threshold));
   await page.getByLabel('Minimum object measure', { exact: true }).fill('1'); await page.getByLabel('Minimum object measure', { exact: true }).press('Tab');
   await selectWorkbenchTool(page, 'Agent'); const panel = page.locator('.research-agent');
   await panel.getByLabel('Session permission mode', { exact: true }).selectOption('full_access');
@@ -299,7 +319,7 @@ try {
   const taskId = randomUUID().replaceAll('-', ''); report.task_id = taskId;
   const sourceTarget = { kind: 'source', id: source.id, sha256: source.sha256, selection: fixture.selection };
   const resultTarget = { kind: 'result', id: result.id, revision_hash: result.revision_hash, source_id: source.id, source_sha256: source.sha256 };
-  const initialGoal = 'Inspect the generated source and its exact retained labels';
+  const initialGoal = 'Inspect the source and its exact retained labels';
   await client.call('agent_task_write', { operation: 'publish_plan', request: { task_id: taskId, expected_revision: 0, goal: initialGoal, state: 'active',
     steps: [{ id: 'inspect', title: 'Inspect source and labels', state: 'planned', note: 'Generated fixture; no biological validity claim.', targets: [sourceTarget, resultTarget] }], targets: [sourceTarget, resultTarget] } });
   await wait(snapshot, value => tasks(value).some(t => t.id === taskId && t.revision === 1), 'durable MCP task publication');
@@ -363,6 +383,27 @@ try {
     assert.equal(rendered.acknowledged_target_ready, true, 'Native acknowledgment must follow actual target selection/render');
     report.checks.push({ name: 'exact-navigation-ack', intent, target, receipt, rendered });
   }
+  const navigate = (intent, target) => popup.evaluate(async ({ intent, target }) => {
+    const state = await window.lociAgentWorkspace.state();
+    return window.lociAgentWorkspace.navigate(state.binding, { requestId: crypto.randomUUID(), intent, target });
+  }, { intent, target });
+  if (other) {
+    assert.equal(JSON.stringify(policy).includes(other.id), false, 'The second image must stay outside the MCP grant');
+    assert.equal((await navigate('open-source', { kind: 'source', id: other.id, sha256: other.sha256 })).accepted, true);
+    await page.locator(`[data-viewer-source="${other.id}"][data-prepared="true"]`).waitFor();
+    assert.equal((await navigate('review-result', resultTarget)).accepted, true);
+    await page.getByRole('region', { name: 'Review result', exact: true }).waitFor();
+    await page.locator(`button[data-result-id="${result.id}"][aria-pressed="true"]`).waitFor();
+    assert.equal((await page.getByLabel('Active image', { exact: true }).textContent()).trim(), source.name);
+    await checkpoint('cross-source-review-ready');
+  }
+  const jobTarget = { kind: 'job', id: baseline.job.id, sha256: baseline.job.request_hash };
+  assert.equal((await navigate('open-job', jobTarget)).accepted, true);
+  const focusedJob = page.locator(`li[data-job-id="${baseline.job.id}"]:focus`);
+  await focusedJob.waitFor();
+  assert.ok((await focusedJob.textContent()).includes(source.name));
+  await page.getByRole('button', { name: 'Close Job Center', exact: true }).click();
+  await checkpoint('job-revision-focused');
   const staleNavigation = await popup.evaluate(async target => { const state = await window.lociAgentWorkspace.state(); try {
     await window.lociAgentWorkspace.navigate(state.binding, { requestId: crypto.randomUUID(), intent: 'open-result', target: { ...target, revision_hash: '0'.repeat(64) } }); return { rejected: false };
   } catch (error) { return { rejected: true, message: String(error) }; } }, resultTarget);
@@ -386,8 +427,8 @@ try {
   await header.getByRole('button', { name: 'Connection and permissions, Ask for approval', exact: true }).waitFor();
   const currentTask = tasks(await snapshot()).find(t => t.id === taskId);
   await client.call('agent_task_write', { operation: 'publish_assessment', request: { task_id: taskId, expected_revision: currentTask.revision,
-    summary: 'The generated source and retained labels are linked to the same study.', observations: ['Three authored regions are retained in the baseline result.'],
-    limitations: ['Generated technical fixture; no biological accuracy or human scientific review.'], targets: [sourceTarget, resultTarget] } });
+    summary: 'The source and retained labels are linked to the same study.', observations: [`${result.object_count} regions are retained in the baseline result.`],
+    limitations: [description + '. Engineering check only.'], targets: [sourceTarget, resultTarget] } });
   assert.equal((await snapshot()).agent_sessions.approvals.filter(a => a.state === 'pending').length, 0, 'Granted prose metadata does not execute analysis or require an execution approval');
   const activitySection = popup.getByRole('button', { name: 'Activity', exact: true });
   await activitySection.click();

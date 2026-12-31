@@ -125,11 +125,11 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
         if publication_guard:
             publication_guard()
         job = w.project.job(job_id)
-        if (
-            job["operation"] != operation
-            or job.get("owner") is not None
-            or canonical_json(job["request"]) != target
-        ):
+        if job.get("owner") is not None:
+            from .agent_zoo_native import require_owned_native_job
+
+            require_owned_native_job(job, publication_guard, operation, request)
+        if job["operation"] != operation or canonical_json(job["request"]) != target:
             raise PermissionError("Embryo inference requires the matching manual native task")
         if job["state"] != "running" or job["cancel_requested"]:
             raise InterruptedError("Embryo boundary inference cancelled")

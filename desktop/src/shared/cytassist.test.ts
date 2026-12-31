@@ -348,3 +348,27 @@ describe("CytAssist contracts and validators", () => {
     ).toThrow(/array_row/i);
   });
 });
+
+it("binds saved count replay to a verified view and rejects forged or mismatched requests", async () => {
+  const { checkedCytAssistView } = await import("./cytassist");
+  const { checkedCytAssistRegionRequest, checkedCytAssistRegionExportRequest, checkedCytAssistRegionsResponse } =
+    await import("./cytassist-region");
+  const region = { annotation_id: "f".repeat(32), annotation_revision: 1, region_sha256: "2".repeat(64),
+    count_sha256: "e".repeat(64) };
+  const active = { id: "7".repeat(32), source_id: sourceId, source_sha256: sourceSha };
+  const view = { active, comparison: null, feature_id: "gene", barcode: null, color_transform: "linear",
+    scale_scope: "section", show_overlay: true, show_excluded: false, opacity: 0.3 };
+  expect(checkedCytAssistView(view)).toEqual(view);
+  expect(checkedCytAssistView({ ...view, region }).region).toEqual(region);
+  for (const bad of [null, { ...region, count_sha256: "invalid" }, { ...region, label: "secret" }]) {
+    expect(() => checkedCytAssistView({ ...view, region: bad })).toThrow();
+  }
+  const query = { id: active.id, feature_id: "gene", ...region };
+  expect(checkedCytAssistRegionRequest(query)).toEqual(query);
+  expect(checkedCytAssistRegionExportRequest({ ...active, ...query })).toEqual({ ...active, ...query });
+  expect(() => checkedCytAssistRegionExportRequest({ ...active, ...query, destination: "/tmp/output" })).toThrow();
+  const count = { ...region, feature_id: "gene", symbol: "G", label: "A" };
+  const list = { ...active, coordinate_space: "level0-pixel-edges", annotation_revision: 2, regions: [], saved_counts: [count] };
+  expect(checkedCytAssistRegionsResponse(list, active.id)).toEqual(list);
+  expect(() => checkedCytAssistRegionsResponse({ ...list, saved_counts: [count, count] }, active.id)).toThrow();
+});

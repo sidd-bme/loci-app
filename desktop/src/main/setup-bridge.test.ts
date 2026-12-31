@@ -42,7 +42,7 @@ const model: LocalModel = {
   source_format: "loci", status: "compatible", license: "MIT", thumbnail_data_url: null,
   description: notes.description, creator: notes.creator, rights: notes.rights,
 };
-const channels = ["storage", "downloads", "read", "save", "runtime", "cancel", "models", "import", "check", "use"];
+const channels = ["storage", "downloads", "preferences", "read", "save", "runtime", "cancel", "models", "import", "check", "use"];
 const event = { sender: { send: vi.fn(), isDestroyed: () => false } };
 const owner = { webContents: event.sender, isDestroyed: () => false } as unknown as BrowserWindow;
 let currentWindow: BrowserWindow | null;
@@ -141,6 +141,16 @@ describe("setup IPC", () => {
     expect(requests("research_import_model")).toHaveLength(0);
   });
 
+  it("decides whether to show setup and reads shortcuts without starting an inventory worker", async () => {
+    expect(await call("preferences")).toEqual({ entry: "first", saved: null });
+    expect(await call("save", choice)).toEqual(choice);
+    expect(await call("preferences")).toEqual({ entry: "configured", saved: choice });
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+    await call("read");
+    expect(requests("capability_inventory")).toHaveLength(1);
+  });
+
   it("saves the choice without acquiring a runtime, downloading weights or granting study access", async () => {
     expect(await call("read")).toMatchObject({ entry: "first", saved: null });
     expect(await call("save", choice)).toEqual(choice);
@@ -168,6 +178,8 @@ describe("setup IPC", () => {
     await fs.writeFile(file, stale);
     await fs.mkdir(path.join(profile, "batch-runs-v1"));
     await registerSetupBridge(() => currentWindow, mocks.sender, 107, research);
+    expect(await call("preferences")).toEqual({ entry: "existing", saved: null });
+    expect(mocks.request).not.toHaveBeenCalled();
     expect(await call("read")).toMatchObject({ entry: "existing", saved: null });
     expect(await fs.readFile(file, "utf8")).toBe(stale);
     await call("save", choice);
@@ -180,7 +192,7 @@ describe("setup IPC", () => {
     await createStudy();
     mocks.request.mockClear();
     for (const [channel, ...args] of [
-      ["read", profile], ["save", choice, profile], ["runtime", "download", root],
+      ["preferences", profile], ["read", profile], ["save", choice, profile], ["runtime", "download", root],
       ["runtime", "arbitrary"], ["cancel", "other"], ["models", root], ["storage", root], ["downloads", root],
       ["import", { ...notes, path: source }], ["import", { ...notes, library_root: root }],
       ["import", { ...notes, thumbnail_path: thumbnail }], ["import", { ...notes, chooseThumbnail: 1 }],

@@ -1,0 +1,96 @@
+{
+  "modelId": "cochlea-ribbon",
+  "modelVersion": "BioImage.IO loyal-ant v0 · CochleaNet 1",
+  "kind": "prediction",
+  "subject": "CtBP2 in a cleared cochlea, light-sheet fluorescence.",
+  "attribution": "Lennart Roos, Aleyna Miraç Diniz et al. (2026), CochleaNet loyal-ant. Loci selected a native XY view, adjusted display contrast and rendered the scores.",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "licenseNotice": "MIT License\n\nCochleaNet package authors: Lennart Roos, Aleyna Miraç Diniz, Elisabeth Koert,\nMartin Schilling, Mara Uhl, Anupriya Thirumalai, Mostafa Aakhte, Kathrin Kusch,\nJan Huisken, Tobias Moser and Constantin Pape.\n\nPermission is hereby granted, free of charge, to any person obtaining\na copy of this software and associated documentation files (the\n\"Software\"), to deal in the Software without restriction, including\nwithout limitation the rights to use, copy, modify, merge, publish,\ndistribute, sublicense, and/or sell copies of the Software, and to\npermit persons to whom the Software is furnished to do so, subject to\nthe following conditions:\n\nThe above copyright notice and this permission notice shall be\nincluded in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\nIN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,\nTORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "sourceUrl": "https://bioimage.io/#/artifacts/loyal-ant/v0",
+  "sourceAssetUrl": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-ant/files/test_input.npy?version=v0",
+  "sourceFiles": {
+    "rdf.yaml": "9306967b8da1e73409f2b37954506dd208fcf3e73a901fe9df688b6879839613",
+    "README.md": "73fc00198a548280714a7ced57b5d4cf6f48e98451bd351702bd0859de884bab",
+    "test_input.npy": "a6726796b72d249034045bed9f5c943e06e9e95588fcf103f8015fcb51dfa344",
+    "test_output.npy": "2bb6ee723dc1ebce63f9589503cd5c259e9640295560c51b806b259821cc7a5a",
+    "sample_input.tif": "180fa71a7de7158fe6294b69dfaca154f4ab81cf34409cc4f77ff9ff7b5b6676"
+  },
+  "sourceScope": "The test tensor and matching TIFF are part of the MIT BioImage.IO package. The sample identity and independence from training are unverified.",
+  "publicationUrl": "https://doi.org/10.1016/j.ymthe.2026.10.025",
+  "modelPublicationUrl": "https://doi.org/10.1016/j.ymthe.2026.10.025",
+  "imageLabel": "CtBP2 fluorescence",
+  "comparisonLabel": "Signed ribbon heatmap",
+  "displayTransform": "Native 128 × 128 XY view at X 64, Y 64, Z 24 (zero-based). Grayscale uses an asinh window from 118 to 748 with scale 110. Amber shows positive heatmap values and blue shows negative values. No projection or resampling.",
+  "predictionOrigin": "Loci ran the pinned 3D U-Net on the complete test block. Review edges against the raw signal. Adjacent peaks can merge. The signed heatmap gives neither locations nor counts.",
+  "modelLicense": "MIT",
+  "modelArtifactId": "loyal-ant",
+  "modelUrl": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-ant/files/rdf.yaml?version=v0",
+  "modelSource": "https://hypha.aicell.io/bioimage-io/artifacts/loyal-ant/files/weights.pt?version=v0",
+  "modelRdfSha256": "9306967b8da1e73409f2b37954506dd208fcf3e73a901fe9df688b6879839613",
+  "modelCheckpointSha256": "37c435e34665df08b67673835f5fa0e69388d99fe3a46717f5d052a19a749856",
+  "modelWeightsBytes": 85445401,
+  "sourceAxes": "BCZYX",
+  "sourceShape": [
+    1,
+    1,
+    64,
+    256,
+    256
+  ],
+  "sourceDtype": "float32",
+  "sourceSpacingZYXum": [
+    0.38,
+    0.38,
+    0.38
+  ],
+  "calibrationSource": "Test input axes declared in the BioImage.IO v0 descriptor.",
+  "inputPixelSha256": "5ee19850f58d0ca24f50c3109ebd46e226e987a5b486fd6331bc360c1d7d2b2e",
+  "scoreSha256": {
+    "synapse_heatmap": "44488dce5ebb4466938c6105f614d1128ddeec5ac550a2e02bbb993386c21485"
+  },
+  "zeroBasedZ": 24,
+  "cropYXHW": [
+    64,
+    64,
+    128,
+    128
+  ],
+  "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 64 × 64 ZYX voxel halo. Signed ribbon heatmap. Peaks can merge. No detections, coordinates or counts.",
+  "reproduction": "scripts/qa/verify_cochlea.py renders C-order ZYX float32 volumes. Display RGB is rounded to nearest even and encoded losslessly. The thumbnail duplicates the overlay.",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0",
+    "tifffile": "2026.8.23"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "files": {
+    "original.webp": {
+      "sha256": "ec0b91bce67055825b1b107e78ac5de0d69cbf38c715b6867a5d551e4791a836",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "cd27656db6b68a0847a07af2f460d0c77ae80bf0adae7c5b8bb8bd80c47772a8",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "cd27656db6b68a0847a07af2f460d0c77ae80bf0adae7c5b8bb8bd80c47772a8",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  }
+}

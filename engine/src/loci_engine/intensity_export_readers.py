@@ -36,6 +36,7 @@ AGGREGATION = {
     "review": "reviewed contributes; excluded is audit only; pending blocks",
     "interpretation": "raw source-intensity; no calibration or biological independence established",
 }
+AGGREGATION_PER_FIELD_FOCAL_ROI = {**AGGREGATION, "scope_policy": "per-field-focal-roi"}
 
 
 def require(ok, message):
@@ -174,6 +175,19 @@ def hierarchy(report):
         same_rows(report[name], rows, name)
 
 
+def by_channel_index(records, count):
+    # Scoped snapshots retain acquisition indices, which need not be contiguous.
+    require(isinstance(records, list) and 1 <= len(records) <= count <= 256,
+            "Cell table raw channel mismatch")
+    by_index = {}
+    for record in records:
+        index = record.get("index") if isinstance(record, dict) else None
+        require(type(index) is int and 0 <= index < count and index not in by_index,
+                "Cell table raw channel mismatch")
+        by_index[index] = record
+    return by_index
+
+
 def verify_table(table, report):
     features, bindings = [], []
     indexed = report["schema"] == INDEXED_REPORT
@@ -185,12 +199,18 @@ def verify_table(table, report):
         channel = b["channel"]
         idx = channel["index"]
         compartment = report["endpoint"]["compartment"]
-        records = b.get("measurement_channel_metadata", b["producing_channels"])["channels"]
+        count = len(b["channels"]["original_names"])
+        metadata = b.get("measurement_channel_metadata", b["producing_channels"])
+        records = by_channel_index(metadata["channels"], count)
         candidates = [b["object_channel"]] if compartment == "object" else b["compartment_channels"]
-        chosen = [c for c in candidates if c["name"] == channel["key"]]
-        require(type(idx) is int and 0 <= idx < len(records) and records[idx]["index"] == idx
+        chosen = by_channel_index(candidates, count)
+        require(type(idx) is int and idx in records and idx in chosen
                 and canonical(records[idx]) == canonical(channel["metadata"])
-                and len(chosen) == 1 and chosen[0]["index"] == idx, "Cell table raw channel mismatch")
+                and chosen[idx]["name"] == channel["key"] == b["descriptor"]["channel"]
+                and sum(c["name"] == channel["key"] for c in candidates) == 1
+                and (channel["key"] == f"{idx + 1}: {records[idx]['name']}"
+                     or (compartment == "object" and channel["key"] == f"source_channel_{idx}")),
+                "Cell table raw channel mismatch")
         feature = dict(source_id=b["source_id"], channel_index=b["channel"]["index"],
                        channel_name=b["channel"]["metadata"]["name"],
                        **{k: report["endpoint"][k] for k in ("compartment", "statistic", "unit")})
@@ -314,7 +334,10 @@ def verify(directory, companion=None, digest=None):
             "Unsupported report schema for this package")
     content_hash = hashlib.sha256(canonical({k:v for k,v in report.items() if k != "report_hash"}).encode()).hexdigest()
     require(content_hash == report["report_hash"] == manifest["report_hash"], "Report content hash mismatch")
-    require(report["aggregation"] == AGGREGATION, "Unsupported aggregation definition")
+    require(
+        report["aggregation"] in (AGGREGATION, AGGREGATION_PER_FIELD_FOCAL_ROI),
+        "Unsupported aggregation definition",
+    )
     endpoint = report["endpoint"]
     require(endpoint == dict(schema="loci.intensity-endpoint/v1", kind="raw-channel-intensity", statistic="mean",
                              unit="source-intensity", compartment=endpoint.get("compartment"))
@@ -546,6 +569,18 @@ feature_value <- function(value) {
   }
   paste0('"',paste0(vapply(utf8ToInt(value),escape,character(1)),collapse=""),'"')
 }
+channel_indices <- function(records,count) {
+  require_ok(is.list(records) && is.null(names(records)) && length(records)>=1L &&
+             length(records)<=count && count<=256L,"Cell table raw channel mismatch")
+  indices <- vapply(records,function(record) {
+    index <- record[["index"]]
+    require_ok(is.integer(index) && length(index)==1L && index>=0L && index<count,
+               "Cell table raw channel mismatch")
+    index
+  },integer(1))
+  require_ok(!anyDuplicated(indices),"Cell table raw channel mismatch")
+  indices
+}
 verify_table <- function(table,report) {
   features <- list(); bindings <- list()
   indexed <- identical(report$schema,INDEXED_REPORT)
@@ -554,13 +589,19 @@ verify_table <- function(table,report) {
   for (b in report$bindings) {
     require_ok(b$review$disposition=="reviewed","Unreviewed cell table revision")
     channel <- b$channel
-    idx <- channel$index
-    metadata <- if (is.null(b$measurement_channel_metadata)) b$producing_channels else b$measurement_channel_metadata
+    idx <- channel[["index"]]
+    count <- length(b$channels$original_names)
+    metadata <- if ("measurement_channel_metadata" %in% names(b)) b$measurement_channel_metadata else b$producing_channels
     records <- metadata$channels
     candidates <- if (report$endpoint$compartment=="object") list(b$object_channel) else b$compartment_channels
-    chosen <- Filter(function(c)identical(c$name,channel$key),candidates)
-    require_ok(is.integer(idx) && idx>=0L && idx<length(records) && identical(records[[idx+1L]]$index,idx) &&
-               equal_json(records[[idx+1L]],channel$metadata) && length(chosen)==1L && identical(chosen[[1L]]$index,idx),
+    position <- match(idx,channel_indices(records,count))
+    chosen <- match(idx,channel_indices(candidates,count))
+    require_ok(is.integer(idx) && length(idx)==1L && !is.na(position) && !is.na(chosen) &&
+               equal_json(records[[position]],channel$metadata) &&
+               identical(candidates[[chosen]][["name"]],channel$key) && identical(b$descriptor[["channel"]],channel$key) &&
+               sum(vapply(candidates,function(c)identical(c$name,channel$key),logical(1)))==1L &&
+               (identical(channel$key,paste0(idx+1L,": ",records[[position]]$name)) ||
+                (report$endpoint$compartment=="object" && identical(channel$key,paste0("source_channel_",idx)))),
                "Cell table raw channel mismatch")
     # Alphabetical key order, matching the canonical feature definition.
     feature <- list(channel_index=b$channel$index,channel_name=b$channel$metadata$name,
@@ -695,7 +736,8 @@ verify <- function(directory, companion=NULL, digest=NULL) {
     missing_replicate="unassigned; excluded from condition estimates",
     review="reviewed contributes; excluded is audit only; pending blocks",
     interpretation="raw source-intensity; no calibration or biological independence established")
-  require_ok(equal_json(report$aggregation,aggregation),"Unsupported aggregation definition")
+  aggregation_focal <- c(aggregation, list(scope_policy="per-field-focal-roi"))
+  require_ok(equal_json(report$aggregation,aggregation)||equal_json(report$aggregation,aggregation_focal),"Unsupported aggregation definition")
   endpoint <- report$endpoint
   require_ok(setequal(names(endpoint),c("schema","kind","statistic","unit","compartment"))&&endpoint$schema=="loci.intensity-endpoint/v1"&&endpoint$kind=="raw-channel-intensity"&&endpoint$statistic=="mean"&&endpoint$unit=="source-intensity"&&endpoint$compartment %in% c("object","cell","nuclear","cytoplasm"),"Unsupported endpoint")
   schema <- decode(text_file(file.path(root,"schema.json")))

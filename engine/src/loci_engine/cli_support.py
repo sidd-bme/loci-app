@@ -10,9 +10,55 @@ from typing import Any
 
 from .models import ENGINE_VERSION
 from .research_action_registry import REQUESTS, operation_catalog
-from .research_operations import OPERATION_CATALOG, PREVIEW_OPERATIONS, TASK_OPERATIONS
+from .research_operations import (
+    OPERATION_CATALOG,
+    PREVIEW_OPERATIONS,
+    REMOTE_PROFILE_KEYS,
+    REMOTE_RESOURCE_KEYS,
+    REMOTE_STAGE_KEYS,
+    TASK_OPERATIONS,
+)
 
 RECIPE_OPERATIONS = {"validate_recipe", "recipe_preflight", "preview_recipe", "run_recipe"}
+
+STUDY_GUIDANCE = {
+    "sample_sheet_source_design": (
+        "Use study_id, source_id and source_sha256 for the exact source in this study."
+    ),
+    "sample_sheet_template": (
+        'Send {} for the standard sheet or {"version":2} for design fields. Edit csv_text '
+        "with the original source IDs. Leave unknown biological replicates blank."
+    ),
+    "sample_sheet_preview": (
+        "Send the edited CSV as the csv_text string. Check errors, row issues and can_apply."
+    ),
+    "sample_sheet_apply": (
+        "Set preview to the entire sample_sheet_preview response after reviewing the rows. "
+        "If the study changed, preview again."
+    ),
+    "intensity_catalog": (
+        "Send result_ids for the exact revisions. Inspect each result's descriptors before "
+        "mapping a channel across images."
+    ),
+    "intensity_preview": (
+        "See request_schema with --json. Map each result ID to its descriptor ID from "
+        "intensity_catalog in metric_ids. Declare why the raw measurements are comparable. "
+        "Keep the complete JSON response for intensity_save."
+    ),
+    "intensity_save": (
+        "Use the reviewed intensity_preview JSON response directly as --request @preview.json. "
+        "Keep the report_json string unchanged. Retain report_id for reading or exporting."
+    ),
+    "intensity_list": "Send {} to list saved comparisons and their report IDs.",
+    "intensity_get": (
+        "Send report_id from intensity_list. Check status.current before using the saved values."
+    ),
+    "intensity_export": (
+        "This job requires grant_id and plan_hash from the desktop destination picker. "
+        "For local CLI export use loci export-intensity-report --project STUDY "
+        "--report-id ID --destination NEW_ABSOLUTE_DIRECTORY with an ID from intensity_list."
+    ),
+}
 
 
 def discover(query: str | None) -> dict[str, Any]:
@@ -67,12 +113,53 @@ def operation(name: str) -> dict[str, Any]:
             "Replace STUDY with an absolute study path; supply an operation-specific JSON request.",
             "KEY is a new explicit retry identity for an intentional new durable run."
             if durable
-            else "This execute route does not require a durable request key.",
+            else "Supply the operation fields in the request body. No --request-key flag is used.",
         ],
         "request_schema": REQUESTS.get(name),
         "examples": [],
     }
-    if name == "labels_import":
+    if name in STUDY_GUIDANCE:
+        receipt["guidance"].append(STUDY_GUIDANCE[name])
+    elif name == "remote_profile_save":
+        receipt["guidance"].extend(
+            [
+                "Required profile fields include explicit nulls for unused optional settings.",
+                ", ".join(sorted(REMOTE_PROFILE_KEYS)),
+                "resources contains " + ", ".join(sorted(REMOTE_RESOURCE_KEYS)) + ".",
+                "Set expected_revision to 0 for a new profile. For an edit, use the current "
+                "revision from remote_profile_list. Verify the host key independently.",
+            ]
+        )
+    elif name == "remote_stage":
+        receipt["guidance"].extend(
+            [
+                "Required fields are " + ", ".join(sorted(REMOTE_STAGE_KEYS)) + ".",
+                "Choose one new 32-character lowercase hex request_key per intended run. "
+                "Reuse that key for retries. Staging transfers approved sources to the target.",
+            ]
+        )
+    elif name in {
+        "remote_submit",
+        "remote_status",
+        "remote_cancel",
+        "remote_attach",
+        "remote_retrieve",
+        "remote_logs",
+        "remote_remove_owned",
+    }:
+        receipt["guidance"].append(
+            "Use the alias and existing request_key from remote_run_list. "
+            "A retry must refer to the original staged run."
+        )
+        if name == "remote_retrieve":
+            receipt["guidance"].append("Output transfer requires explicit transfer_authorized.")
+        elif name == "remote_remove_owned":
+            receipt["guidance"].append(
+                "Provide the exact request_sha256 and explicit cleanup_authorized after attachment."
+            )
+        elif name == "remote_logs":
+            receipt["guidance"].append("Include stderr and limit to select a bounded log excerpt.")
+    elif name == "labels_import":
         receipt["request_schema"] = {
             "type": "object",
             "additionalProperties": False,

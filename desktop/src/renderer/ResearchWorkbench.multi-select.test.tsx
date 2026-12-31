@@ -106,6 +106,10 @@ function mockApi(snapshotToUse: ResearchSnapshot): ResearchDesktopApi {
         ],
       };
     }
+    if (op === "save_source_view") {
+      return { source_id: requested?.id, source_sha256: requested?.sha256,
+        revision: Number(request.expected_revision) + 1, state: request.state };
+    }
     if (op === "source_view") {
       return { source_id: requested?.id, source_sha256: requested?.sha256, revision: 0, state: null };
     }
@@ -138,7 +142,7 @@ function mockApi(snapshotToUse: ResearchSnapshot): ResearchDesktopApi {
         (change.sources || []).filter((s: { visible?: boolean }) => !s.visible).map((s: { id: string }) => s.id),
       );
       const remainingSources = snapshotToUse.sources.filter((s) => !closedIds.has(s.id));
-      return {
+      currentSnapshot = {
         ...snapshotToUse,
         sources: remainingSources,
         workspace: {
@@ -147,6 +151,7 @@ function mockApi(snapshotToUse: ResearchSnapshot): ResearchDesktopApi {
           hidden_results: [],
         },
       };
+      return currentSnapshot;
     }),
     sessionState: vi.fn(async () => ({
       status: "ready" as const,
@@ -300,6 +305,26 @@ describe("ResearchWorkbench Left-Pane Multi-Select & Resizer", () => {
       expect(screen.getByText(/Closed 2 images\./)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     });
+  });
+
+  it("shares one Undo between rail Close, Manage and reopening the active image", async () => {
+    const study = createSnapshot(3);
+    const api = mockApi(study);
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    const close = await screen.findByRole("button", { name: "Remove selected images" });
+    await waitFor(() => expect(close).toBeEnabled());
+    fireEvent.click(close);
+    await waitFor(() => expect(api.updateWorkspace).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "Undo" });
+    fireEvent.click(screen.getByText("Manage images & results"));
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen Image_1.tif" }));
+    await screen.findByText("Image reopened.");
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.updateWorkspace).toHaveBeenLastCalledWith({
+      expected_revision: 2, results: [], sources: [{ id: "src-1", sha256: study.sources[0].sha256, visible: false }],
+    }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
   });
 
   it("displays the quiet empty workspace when all images are closed", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import {
   checkedObservationPair, observationRowKey, observationFeatureLabel as featureLabel, type ObservationFindTarget,
@@ -26,8 +26,10 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
   const plot = useRef<SVGSVGElement>(null);
   const clipId = useId();
   const instructions = useId();
-  let vertices: Vertex[] = [];
-  try { vertices = verticesFromText(polygonText); } catch { /* Keep partially typed coordinates editable. */ }
+  const vertices = useMemo<Vertex[]>(() => {
+    try { return verticesFromText(polygonText); }
+    catch { return []; /* Keep partially typed coordinates editable. */ }
+  }, [polygonText]);
   const [y, setY] = useState("");
   const [response, setResponse] = useState<{ id: string; raw: unknown } | null>(null);
   const [error, setError] = useState("");
@@ -40,29 +42,57 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
     }
     return () => { current = false; };
   }, [api, page.table_id, y]);
-  let pair: ReturnType<typeof checkedObservationPair> | undefined;
-  let issue = error;
-  try {
-    if (response?.id === y) pair = checkedObservationPair(response.raw, page, y);
-  } catch (e) { issue = e instanceof Error ? e.message : "Invalid paired table."; }
-  const points = (pair?.rows ?? []).flatMap(r => r.x === null || r.y === null ? [] : [{ ...r, x: r.x, y: r.y }]);
-  const pointKeys = points.map(({ target }) => observationRowKey(target));
-  const rovingKey = [focusedKey, selectedRowKey].find((key) => key && pointKeys.includes(key)) ?? pointKeys[0];
+  const checked = useMemo<{ pair: ReturnType<typeof checkedObservationPair> | undefined; issue: string | null }>(() => {
+    if (response?.id !== y) return { pair: undefined, issue: null };
+    try {
+      return { pair: checkedObservationPair(response.raw, page, y), issue: null };
+    } catch (e) {
+      return { pair: undefined, issue: e instanceof Error ? e.message : "Invalid paired table." };
+    }
+  }, [response, page, y]);
+  const pair = checked.pair;
+  const issue = checked.issue ?? error;
+  const { points, pointKeys, pointKeySet, rowKeys } = useMemo(() => {
+    const rows = pair?.rows ?? [];
+    const nextRowKeys = rows.map(({ target }) => observationRowKey(target));
+    const nextPoints: Array<(typeof rows)[number] & { x: number; y: number }> = [];
+    const nextPointKeys: string[] = [];
+    const nextPointKeySet = new Set<string>();
+    rows.forEach((row, index) => {
+      if (row.x === null || row.y === null) return;
+      nextPoints.push({ ...row, x: row.x, y: row.y });
+      const key = nextRowKeys[index];
+      nextPointKeys.push(key);
+      nextPointKeySet.add(key);
+    });
+    return { points: nextPoints, pointKeys: nextPointKeys, pointKeySet: nextPointKeySet, rowKeys: nextRowKeys };
+  }, [pair]);
+  const rovingKey = [focusedKey, selectedRowKey].find((key) => key && pointKeySet.has(key)) ?? pointKeys[0];
   const pointsDisabled = disabled || drawing;
-  const fieldNames = new Map(page.bindings.map(b => [b.source_id, b.source_name]));
-  function chartDomain(axis: 0 | 1): [number,number] | null {
-    const bounds = pair?.axes[axis].domain;
-    if (!bounds) return null;
-    const values = vertices.map(v => v[axis]);
-    return [Math.min(bounds[0], ...values), Math.max(bounds[1], ...values)];
-  }
-  const xDomain = chartDomain(0), yDomain = chartDomain(1);
+  const fieldNames = useMemo(() => new Map(page.bindings.map(b => [b.source_id, b.source_name])), [page.bindings]);
+  const otherTables = useMemo(() => tables.filter(t => t.table_id !== page.table_id), [tables, page.table_id]);
+  const [xDomain, yDomain] = useMemo<[[number, number] | null, [number, number] | null]>(() => {
+    function chartDomain(axis: 0 | 1): [number, number] | null {
+      const bounds = pair?.axes[axis].domain;
+      if (!bounds) return null;
+      let min = bounds[0], max = bounds[1];
+      for (const vertex of vertices) {
+        const value = vertex[axis];
+        if (value < min) min = value;
+        if (value > max) max = value;
+      }
+      return [min, max];
+    }
+    return [chartDomain(0), chartDomain(1)];
+  }, [pair, vertices]);
+  const xTicks = useMemo(() => (xDomain ? chartTicks(xDomain, [0, 1], 3) : []), [xDomain]);
+  const yTicks = useMemo(() => (yDomain ? chartTicks(yDomain, [0, 1], 3) : []), [yDomain]);
   return <section aria-label="Paired cell features" className="cells-plot-section cells-scatter">
     <h3>Paired cell features</h3>
     <label>Y feature table <select aria-label="Y feature table" value={y} disabled={disabled}
       onChange={event => { setResponse(null); setError(""); setDrawing(false); setFocusedKey(null); setPolygonText(""); setY(event.target.value); }}>
       <option value="">Choose a saved table</option>
-      {tables.filter(t => t.table_id !== page.table_id).map(t =>
+      {otherTables.map(t =>
         <option key={t.table_id} value={t.table_id}>{t.table_id}, {t.total} objects</option>)}
     </select></label>
     <p>X uses the open cell table. Each point pairs two raw measurements of one object.</p>
@@ -96,9 +126,9 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
         <defs><clipPath id={clipId}><rect x="94" y="20" width="442" height="194"/></clipPath></defs>
         <path d="M 94 20 V 214 H 536" fill="none" stroke="currentColor"/>
         <g fill="currentColor" fontSize="12">
-          {chartTicks(xDomain, [0, 1], 3).map(t => <text key={t.value} x={94 + t.position * 442} y="235"
+          {xTicks.map(t => <text key={t.value} x={94 + t.position * 442} y="235"
             textAnchor={t.position === 1 ? "end" : "middle"}>{populationNumber(t.value)}</text>)}
-          {chartTicks(yDomain, [0, 1], 3).map(t => <text key={t.value} x="88" y={218 - t.position * 194}
+          {yTicks.map(t => <text key={t.value} x="88" y={218 - t.position * 194}
             textAnchor="end">{populationNumber(t.value)}</text>)}
           <text x="310" y="249">X</text><text x="12" y="118">Y</text>
         </g>
@@ -140,10 +170,13 @@ export function StudyCellScatter({ api, page, tables, disabled, selectedRowKey, 
       <p>Showing {points.length} complete and {pair.rows.length - points.length} incomplete objects. Display samples use evenly spaced positions in sorted object-key order within each group. Counts include every object.</p>
       <details><summary>Inspect numeric rows</summary><div className="cells-table-scroll"><table>
         <thead><tr><th>Field</th><th>Object</th><th>X</th><th>Y</th></tr></thead>
-        <tbody>{pair.rows.map(r => <tr key={observationRowKey(r.target)} data-source-id={r.target.source_id}
-          data-selected={observationRowKey(r.target) === selectedRowKey}><td>{fieldNames.get(r.target.source_id)}<br/><small>{r.target.source_id}</small></td>
-          <td><button disabled={disabled} onClick={() => onLocate(r.target)}>Locate #{r.target.label}</button></td>
-          <td>{r.x ?? r.x_status}</td><td>{r.y ?? r.y_status}</td></tr>)}</tbody></table></div></details>
+        <tbody>{pair.rows.map((r, index) => {
+          const rowKey = rowKeys[index];
+          return <tr key={rowKey} data-source-id={r.target.source_id}
+            data-selected={rowKey === selectedRowKey}><td>{fieldNames.get(r.target.source_id)}<br/><small>{r.target.source_id}</small></td>
+            <td><button disabled={disabled} onClick={() => onLocate(r.target)}>Locate #{r.target.label}</button></td>
+            <td>{r.x ?? r.x_status}</td><td>{r.y ?? r.y_status}</td></tr>;
+        })}</tbody></table></div></details>
     </>}
   </section>;
 }

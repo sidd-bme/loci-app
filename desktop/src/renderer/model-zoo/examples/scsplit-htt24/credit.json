@@ -1,0 +1,181 @@
+{
+  "kind": "prediction",
+  "modelId": "scsplit-htt24",
+  "modelArtifactId": "faithful-swan",
+  "modelVersion": "BioImage.IO faithful-swan v0",
+  "modelAuthors": [
+    "Mehdi Seifi",
+    "Ashesh"
+  ],
+  "modelPublicationUrl": "https://doi.org/10.52202/085713-2160",
+  "modelLicense": "BSD-3-Clause",
+  "modelLicenseUrl": "https://opensource.org/license/bsd-3-clause",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-swan/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "5d4861ea4f98126bb2360d8ff83b634c1b55ab08f1e5f5246c3330c3eb7692d7",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-swan/files/joint_indi_plus_HTT24.pth?version=v0",
+  "modelWeightsBytes": 29469061,
+  "modelWeightsSha256": "712c41d4a0cebb2646a6853320bd3a1ad5eb82807c1a549a3a1bcb39db8f07ea",
+  "modelCheckpointSha256": "712c41d4a0cebb2646a6853320bd3a1ad5eb82807c1a549a3a1bcb39db8f07ea",
+  "attribution": "Ashesh et al., MicroSplit, Human Technopole. Ashesh, Casagrande, Restelli, Di Sante, Barozzi, Pasqualini, Maghelli and Jug prepared the scSplit datasets (2025). Loci cropped the acquired mixture, ran scSplit and coloured the estimates.",
+  "sourceCreators": [
+    "Ashesh",
+    "Francesca Casagrande",
+    "Elena Restelli",
+    "Moises Di Sante",
+    "Sara Barozzi",
+    "Francesco Pasqualini",
+    "Nicola Maghelli",
+    "Florian Jug"
+  ],
+  "sourceUrl": "https://doi.org/10.5281/zenodo.17752782",
+  "publicationUrl": "https://doi.org/10.1038/s41592-026-03082-1",
+  "sourceAssetUrl": "https://zenodo.org/records/17752782/files/scSplit_data.zip?download=1",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseNotice": "The Zenodo record and HT_T24/README.md identify CC BY 4.0 for the split and original data. Source attribution and changes are above. https://creativecommons.org/licenses/by/4.0/ No weights are bundled.",
+  "sourceFiles": {
+    "HT_T24/test/test.tif": "9e43f316ce481cb37cf4d71b3dabccf6904fae7ea86e7209c6a9b41665c37dbf",
+    "HT_T24/README.md": "8fa1d779f4f8ec2ec68ce02367447744d0f7f426d5209bc87cb88f67862260b8"
+  },
+  "sourceShape": [
+    36,
+    1608,
+    1608,
+    3
+  ],
+  "sourceSpacingZYXum": null,
+  "sourceIndex": 8,
+  "inputChannel": 2,
+  "referenceChannels": {
+    "golgi": 0,
+    "sox2": 1
+  },
+  "cropYXHW": [
+    548,
+    548,
+    512,
+    512
+  ],
+  "indexConvention": "Zero-based. Central 512 × 512 native pixels.",
+  "inputAxes": "YX",
+  "inputDtype": "uint16",
+  "inputSha256": "87cedcd0c536a53d666290b82b9f16b5d9ae93e72243b6828c4d31e5318c8335",
+  "scoreSha256": {
+    "golgi": "b40a53df7feca0b2d4a2dc5e1f1d5e83b2717237759bd1de3fb80ca07b304418",
+    "sox2": "2321312281117af04c58efd503cda74fa29398be6f8d8ab3777e8da6b96239ad"
+  },
+  "referenceSha256": {
+    "golgi": "816f96afaac70f14c2bbd40df018ba85d4037cd4ddbadb8ee7a55038a5862b6d",
+    "sox2": "722fd04f9423b6228a15920fef83457a4f816da6a2a22df1a0c63b75cbb44026"
+  },
+  "arrayHashBasis": "C-order native YX bytes, little-endian. Outputs are float32.",
+  "pairedChecks": {
+    "golgi": {
+      "rOwn": 0.8107971761131313,
+      "rOther": 0.43135314475245456,
+      "rRawOwn": 0.373493465056467,
+      "rReferences": 0.19392076708646316,
+      "referenceSd": 65.90357146480576,
+      "errorMean": 4.685808358946815,
+      "rmse": 38.906619311766335,
+      "otherSlope": 0.2392849886990334,
+      "negativePixels": 0,
+      "predictionSha256": "b40a53df7feca0b2d4a2dc5e1f1d5e83b2717237759bd1de3fb80ca07b304418"
+    },
+    "sox2": {
+      "rOwn": 0.9808127787240367,
+      "rOther": 0.22919740713846934,
+      "rRawOwn": 0.9647721670816842,
+      "rReferences": 0.19392076708646314,
+      "referenceSd": 294.2116362708851,
+      "errorMean": 87.47861496609403,
+      "rmse": 185.04729058766782,
+      "otherSlope": 0.060767134460248236,
+      "negativePixels": 0,
+      "predictionSha256": "2321312281117af04c58efd503cda74fa29398be6f8d8ab3777e8da6b96239ad"
+    }
+  },
+  "imageLabel": "Acquired mixture",
+  "comparisonLabel": "Predicted components",
+  "resultLabel": "Predicted components",
+  "predictionOrigin": "Loci split one optically mixed field with the published dropout and noise sequence. Signals can leak or disappear. The colours cannot establish stain identity, intensity or colocalization.",
+  "processing": "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 706.9647216796875) / 254.0391387939453. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates.",
+  "displayEncoding": "Each screen entry gives low, high, power and RGB. Scale to the window, clip to [0, 1], raise to the stated power and multiply by RGB. Add the two estimates without input, clip to 255 and round to nearest, ties to even. Thumbnail uses Lanczos on the composite. All three views are lossless WebP.",
+  "runtimeVersions": {
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "python": "3.12.13",
+    "numpy": "2.4.6",
+    "tifffile": "2026.8.23",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "Pillow": "13.0.0",
+    "webp": "1.6.0"
+  },
+  "kernelSha256": {
+    "zoo_scsplit.py": "ed8cd73e3f5bf4e68a38f9a801357e3d55dd6e1d88ae65a6b735b2dac05cf6cd",
+    "zoo_scsplit_network.py": "8c8e7401ef9283255da83caad0f68b3e6a28381fef8a43a9fc166466ef1dc891",
+    "zoo_gel_network.py": "e5389e22c49f7bc4cd089a2458b685986b3f4efb73c87cf9e771241eacdf81be"
+  },
+  "reproduction": "scripts/qa/zoo_scsplit_verify.py",
+  "subject": "Golgi and SOX2 signals imaged together in a fixed E37 ferret brain section",
+  "originalData": "https://download.fht.org/jug/msplit/ht_t24/data/ht_t24.zip",
+  "origin": "Taverna group, Human Technopole",
+  "sourceMember": "HT_T24/test/test.tif",
+  "sourceAxes": "z,Y,X,channel",
+  "screen": {
+    "input": [
+      410,
+      2080,
+      0.85,
+      [
+        255,
+        255,
+        255
+      ]
+    ],
+    "golgi": [
+      225,
+      520,
+      0.85,
+      [
+        255,
+        155,
+        43
+      ]
+    ],
+    "sox2": [
+      225,
+      1570,
+      0.85,
+      [
+        65,
+        194,
+        255
+      ]
+    ]
+  },
+  "displayTransform": "The acquired mixture is grayscale. Amber shows estimated Golgi (GRASP65) and blue shows estimated SOX2. Each plane has its own window.",
+  "files": {
+    "original.webp": {
+      "dimensionsXY": [
+        512,
+        512
+      ],
+      "sha256": "c2e6db2fe76c4f47db5724de9a0cda1cdb8c8ba988352a6362dfbebf1dd44237"
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        512,
+        512
+      ],
+      "sha256": "4a4824bd9ad6bcab94e83d30e610e8abf6a9dc8bb21f0d449a72a2ff67fdfef5"
+    },
+    "thumbnail.webp": {
+      "dimensionsXY": [
+        256,
+        256
+      ],
+      "sha256": "73fabb466737de9ee455c92706bb55abc10ab02f145b188ad79ad00ea50e7a6c"
+    }
+  }
+}

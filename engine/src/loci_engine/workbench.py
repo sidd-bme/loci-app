@@ -58,8 +58,67 @@ MAX_VIEW_EDGE = 2048
 MAX_VIEW_CHANNELS = 16
 
 
+def _study_object_producer(project: ResearchProject, result: dict) -> dict:
+    """Resolve the labels whose area or volume is retained by a derived table.
+
+    These operations add columns. In particular, the perinuclear channel
+    describes the reporter, not the image used to segment the nuclei.
+    """
+    from .research_morphometrics import MAX_ANCESTORS
+
+    seen = set()
+    while result["kind"] in {
+        "perinuclear-enrichment",
+        "controlled-method",
+        "morphometrics",
+        "spatial-distance-bands",
+    }:
+        link = result["provenance"].get("parent_result")
+        if (
+            result["id"] in seen
+            or len(seen) >= MAX_ANCESTORS
+            or not isinstance(link, dict)
+            or result.get("parent_id") != link.get("result_id")
+        ):
+            raise ValueError("Study measurements require their exact underlying label result")
+        seen.add(result["id"])
+        parent = project.result(checked_id(link.get("result_id")))
+        if (
+            parent["revision_hash"] != link.get("revision_hash")
+            or any(parent[key] != result[key] for key in ("source_id", "source_sha256"))
+            or parent["arrays"]["labels"]["sha256"] != result["arrays"]["labels"]["sha256"]
+        ):
+            raise ValueError("Study measurement source, labels or parent revision changed")
+        result = parent
+    # Remeasurement replaces measurement_channels, including in later edits.
+    # For InstanSeg that list was also the ordered model input at prediction.
+    p = result["provenance"]
+    if "instanseg" in p and "remeasurement" in p:
+        pair = p.get("instanseg_pair") or {}
+        original = project.result(checked_id(pair.get(p.get("instanseg_layer"))))
+        if (
+            original["kind"] not in {"instanseg-cells-2d", "instanseg-nuclei-2d"}
+            or any(original[key] != result[key] for key in ("source_id", "source_sha256"))
+            or original["arrays"]["input_planes"] != result["arrays"].get("input_planes")
+            or any(
+                original["provenance"][key] != p.get(key)
+                for key in (
+                    "instanseg",
+                    "instanseg_layer",
+                    "instanseg_pair",
+                    "selection",
+                    "geometry",
+                    "channel_metadata",
+                )
+            )
+        ):
+            raise ValueError("Study measurements require the original InstanSeg input planes")
+        return original
+    return result
+
+
 def _study_measurement_records(
-    project: ResearchProject, result_ids: Any, label: str
+    project: ResearchProject, result_ids: Any, label: str, *, provisional: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if (
         not isinstance(result_ids, list)
@@ -68,6 +127,8 @@ def _study_measurement_records(
         or len(set(result_ids)) != len(result_ids)
     ):
         raise ValueError(f"Choose a unique bounded set of {label} result revisions")
+    from .experiment_intensity import study_measurement_identity
+
     sample_documents = {item["id"]: item for item in project.documents("sample")}
     records: list[dict[str, Any]] = []
     bindings: list[dict[str, Any]] = []
@@ -79,15 +140,30 @@ def _study_measurement_records(
                 "pooled study comparisons are not yet supported"
             )
         review = project.review_state(result_id)
-        if not review or review["disposition"] == "pending":
+        if not provisional and (not review or review["disposition"] == "pending"):
             raise ValueError(
                 "Study comparisons require reviewed or explicitly excluded result revisions"
             )
         sample = sample_documents.get(result["source_id"])
-        if sample is None:
+        if sample is None and not provisional:
             raise ValueError("Assign study/sample metadata to every selected source")
-        metadata = validate_sample_metadata(sample["data"]).to_dict()
+        metadata = validate_sample_metadata(sample["data"]).to_dict() if sample else None
         provenance = result["provenance"]
+        measurements = provenance.get("measurements")
+        if (
+            not isinstance(measurements, list)
+            or (not measurements and "labels" not in result["arrays"])
+            or result["kind"] in {"annotation-reference", "annotation-agreement"}
+        ):
+            raise ValueError("Choose results with object measurements for a study summary")
+        excluded = review is not None and review["disposition"] == "excluded"
+        identity = (
+            None
+            if excluded
+            else study_measurement_identity(
+                _study_object_producer(project, result), project.source(result["source_id"])
+            )
+        )
         comparison_scope = {
             "selection": provenance.get("selection"),
             "geometry": provenance["geometry"],
@@ -99,7 +175,9 @@ def _study_measurement_records(
                 "revision_hash": result["revision_hash"],
                 "review": review,
                 "metadata": metadata,
-                "objects": provenance.get("measurements", []),
+                "sample_revision": sample["revision"] if sample else None,
+                "objects": measurements,
+                "producer_identity": identity,
                 "method": provenance.get("recipe_sha256")
                 or hashlib.sha256(canonical_json(provenance.get("recipe")).encode()).hexdigest(),
                 "run_scope": canonical_json(
@@ -108,7 +186,7 @@ def _study_measurement_records(
                         "measurement_basis": provenance.get("measurement_basis"),
                     }
                 ),
-                "excluded": review["disposition"] == "excluded",
+                "excluded": excluded,
             }
         )
         bindings.append(
@@ -118,10 +196,9 @@ def _study_measurement_records(
                 "source_id": result["source_id"],
                 "source_sha256": result["source_sha256"],
                 "review": review,
-                "sample_document": {
-                    "revision": sample["revision"],
-                    "data": metadata,
-                },
+                "sample_document": {"revision": sample["revision"], "data": metadata}
+                if sample
+                else None,
                 "scope": comparison_scope,
             }
         )
@@ -162,6 +239,25 @@ def _png(array: np.ndarray) -> str:
     output = io.BytesIO()
     Image.fromarray(array).save(output, format="PNG")
     return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def _result_image(pixels: np.ndarray, preview_edge: int | None):
+    """Only the composited agent view may shrink. Geometry describes the stored array."""
+    if preview_edge is None:
+        return {"image": _png(pixels)}
+    edge = integer(preview_edge, "max_size", 64, MAX_VIEW_EDGE)
+    image = Image.fromarray(pixels)
+    native = image.size
+    image.thumbnail((edge, edge), Image.Resampling.BOX, reducing_gap=None)
+    return {
+        "image": _png(np.asarray(image)),
+        "rendered": {
+            "width": image.width,
+            "height": image.height,
+            "display_only": True,
+            "resampling": "box" if image.size != native else "none",
+        },
+    }
 
 
 def display_scalar(
@@ -329,6 +425,18 @@ def result_working_bytes(result: dict[str, Any]) -> int:
 def _derived_result_summary(result, *, defer_agreement):
     from .research_result_extensions import validator
 
+    if result["kind"] in {"temporal-tracking", "tracking"}:
+        # This graph has no per-object measurement rows. Expose just its dimensions
+        # in the result list, leaving identities, coordinates and edits in the study.
+        graph = result["provenance"]["tracking"]
+        return {
+            "tracking_summary": {
+                "frame_count": len(graph["frames"]),
+                "track_count": len(graph["trajectories"]),
+                "association_count": len(graph["edges"]),
+                "edited": "track_correction" in result["provenance"],
+            }
+        }
     if defer_agreement:
         inputs = result["provenance"]["annotation_evaluation"]["inputs"]
         return {"annotation_agreement_inputs": inputs}
@@ -413,6 +521,7 @@ class Workbench:
         self.activity_cursor: ActivityCursor | None = None
         self.sessions: OrderedDict[str, Any] = OrderedDict()
         self._spotiflow_index: _VerifiedTable | None = None
+        self.instrument = None
         self.training_display = None
         self.microsam_session = None
 
@@ -423,6 +532,7 @@ class Workbench:
 
     def close(self) -> None:
         self.activity_cursor = None
+        self.instrument = None
         self.training_display = None
         self.microsam_session = None
         self._spotiflow_index = None
@@ -489,6 +599,7 @@ class Workbench:
 
     def _navigation_results(self, disclosed: Callable[[str, str], bool]):
         results = []
+        models = {}
         project = self.project
         with project.connection() as connection:
             # Capture job state and the immutable publication horizon together.
@@ -537,6 +648,21 @@ class Workbench:
                     tiled_catalog=tiled,
                 )
                 summary = result_summary(record, review, defer_agreement=agreement)
+                # Only this local projection may include a private model name.
+                # Search, MCP and method provenance use the fixed vocabulary.
+                provenance = record["provenance"]
+                if (
+                    record["kind"] == "segmentation"
+                    and "cell_model" in provenance
+                    and isinstance(provenance.get("segmentation"), dict)
+                    and provenance["segmentation"].get("method") == "trained_cells"
+                ):
+                    from .training_runs import navigation_model_name
+
+                    name = navigation_model_name(project, provenance["cell_model"], models)
+                    if name:
+                        summary["trained_model_name"] = name
+                        summary["trained_model_sha256"] = provenance["cell_model"]["model_sha256"]
                 if tiled:
                     # The renderer uses grid geometry for navigation. Tile manifests
                     # remain on disk until the selected revision is read.
@@ -554,9 +680,13 @@ class Workbench:
         name: str | None = None,
         series: int = 0,
         relative_path: str | None = None,
+        legacy_tiff_pixels: bool = False,
+        acquisition_identity: str | None = None,
     ) -> dict[str, Any]:
+        if acquisition_identity is not None and Path(path).suffix.lower() not in {".lif", ".czi"}:
+            raise ValueError("Choose the inspected acquisition.")
         if Path(path).is_dir():
-            if series != 0:
+            if series != 0 or acquisition_identity is not None:
                 raise ValueError("Use an explicit image group for OME-Zarr selection")
             source, session = self.project._register_zarr_source(path, name=name)
             self._remember(source["id"], session)
@@ -570,10 +700,20 @@ class Workbench:
             kind = "whole_slide"
             metadata = session.public_metadata()
         else:
-            session = NativeImageSession(path, series=series)
+            session = NativeImageSession(
+                path,
+                series=series,
+                imagej_calibration=lambda: (
+                    not legacy_tiff_pixels and self.project._use_imagej_calibration(path)
+                ),
+            )
             kind = "native"
             metadata = asdict(session.metadata)
         try:
+            if acquisition_identity is not None:
+                session.verify_acquisition(acquisition_identity)
+            if not name and metadata.get("format") in {"LIF", "CZI"}:
+                name = f"{Path(path).name[:224]} (series {series + 1})"
             source = self.project.register_source(
                 path,
                 session.metadata.sha256,
@@ -581,6 +721,9 @@ class Workbench:
                 name=name,
                 source_kind=kind,
                 relative_path=relative_path,
+                publication_guard=session.validate_source
+                if acquisition_identity is not None
+                else None,
             )
             self._remember(source["id"], session)
             return source
@@ -644,6 +787,7 @@ class Workbench:
                     source["private_path"],
                     series=source["metadata"]["selected_series"],
                     expected_sha256=source["sha256"],
+                    imagej_calibration=source["metadata"].get("format") not in {"TIFF", "BigTIFF"},
                     **({"check": check} if check is not None else {}),
                 )
         try:
@@ -674,8 +818,17 @@ class Workbench:
                 raise ValueError("The medical source changed after import")
         return {"source": self.project.public_source(source), "metadata": metadata}
 
-    def selection(self, source_id: str, value: dict[str, Any] | None) -> dict[str, Any]:
-        """Resolve every omitted field once, then persist the complete selection."""
+    def _resolve_selection(
+        self, source_id: str, value: dict[str, Any] | None, *, quantitative: bool
+    ) -> dict[str, Any]:
+        """Resolve every omitted field once, then persist the complete selection.
+
+        When ``quantitative=True``, preview shortcuts (coarsest pyramid level,
+        mid-Z plane on multi-Z stacks, and 1024^2 origin cropping) are disabled:
+        ambiguous multi-level, multi-Z, or partial-crop requests fail closed,
+        and an omitted crop resolves to the full selected plane (bounded later
+        by working_bytes).
+        """
         value = value or {}
         exact_keys(
             value, {"x", "y", "width", "height", "t", "c", "z", "z_stop", "level"}, "selection"
@@ -683,9 +836,18 @@ class Workbench:
         source = self.project.source(source_id)
         if source.get("source_kind") in {"native", "whole_slide", "ome_zarr"}:
             metadata = self._session(source_id).metadata
-            level = integer(
-                value.get("level", len(metadata.levels) - 1), "level", 0, len(metadata.levels) - 1
-            )
+            level_count = len(metadata.levels)
+            if "level" in value:
+                level = integer(value["level"], "level", 0, level_count - 1)
+            elif quantitative:
+                if level_count > 1:
+                    raise ValueError(
+                        "Multi-resolution images require an explicit pyramid level for "
+                        "quantitative analysis (use level=0 for full resolution)"
+                    )
+                level = 0
+            else:
+                level = integer(level_count - 1, "level", 0, level_count - 1)
             dimensions = asdict(metadata.levels[level].dimensions)
         else:
             shape = source["metadata"]["shape"]
@@ -697,20 +859,38 @@ class Workbench:
                 "c": 1,
             }
             level = integer(value.get("level", 0), "level", 0, 0)
+
+        crop_keys = {"x", "y", "width", "height"}
+        supplied_crop = crop_keys & set(value)
+        if quantitative and supplied_crop and supplied_crop != crop_keys:
+            raise ValueError(
+                "Quantitative crop selection requires all of x, y, width, and height, "
+                "or omit all four for the full plane"
+            )
         x = integer(value.get("x", 0), "x", 0, dimensions["x"] - 1)
         y = integer(value.get("y", 0), "y", 0, dimensions["y"] - 1)
-        z = integer(value.get("z", dimensions["z"] // 2), "z", 0, dimensions["z"] - 1)
+        if "z" in value:
+            z = integer(value["z"], "z", 0, dimensions["z"] - 1)
+        elif quantitative and "z_stop" not in value and dimensions["z"] > 1:
+            raise ValueError(
+                "Multi-Z stacks require an explicit z plane or z/z_stop range "
+                "for quantitative analysis"
+            )
+        else:
+            z = integer(
+                0 if quantitative else dimensions["z"] // 2,
+                "z",
+                0,
+                dimensions["z"] - 1,
+            )
+        default_width = dimensions["x"] - x if quantitative else min(1024, dimensions["x"] - x)
+        default_height = dimensions["y"] - y if quantitative else min(1024, dimensions["y"] - y)
         resolved = {
             "x": x,
             "y": y,
-            "width": integer(
-                value.get("width", min(1024, dimensions["x"] - x)), "width", 1, dimensions["x"] - x
-            ),
+            "width": integer(value.get("width", default_width), "width", 1, dimensions["x"] - x),
             "height": integer(
-                value.get("height", min(1024, dimensions["y"] - y)),
-                "height",
-                1,
-                dimensions["y"] - y,
+                value.get("height", default_height), "height", 1, dimensions["y"] - y
             ),
             "z": z,
             "t": integer(value.get("t", 0), "t", 0, dimensions["t"] - 1),
@@ -720,6 +900,24 @@ class Workbench:
         if "z_stop" in value:
             resolved["z_stop"] = integer(value["z_stop"], "z_stop", z + 1, dimensions["z"])
         return resolved
+
+    def selection(
+        self,
+        source_id: str,
+        value: dict[str, Any] | None = None,
+        *,
+        quantitative: bool = False,
+    ) -> dict[str, Any]:
+        """Resolve a display/preview or explicit quantitative selection."""
+        return Workbench._resolve_selection(self, source_id, value, quantitative=quantitative)
+
+    def quantitative_selection(
+        self, source_id: str, value: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Resolve a quantitative selection without silent preview downsampling or cropping."""
+        if type(self).selection is Workbench.selection and "selection" not in self.__dict__:
+            return Workbench._resolve_selection(self, source_id, value, quantitative=True)
+        return self.selection(source_id, value)
 
     def _native_geometry(
         self, session: NativeImageSession, selection: dict[str, Any], volume: bool
@@ -747,7 +945,7 @@ class Workbench:
     ) -> tuple[np.ndarray, Geometry, dict[str, Any]]:
         if check:
             check()
-        selection = self.selection(source_id, selection)
+        selection = self.selection(source_id, selection, quantitative=strict)
         source = self.project.source(source_id)
         volume = "z_stop" in selection
         depth = selection.get("z_stop", selection["z"] + 1) - selection["z"]
@@ -1008,13 +1206,13 @@ class Workbench:
             "declared histology",
         )
         source_id = checked_id(request.get("source_id"))
-        selection = self.selection(source_id, request.get("selection"))
         source = self.project.source(source_id)
         if (
             source.get("source_kind") not in {"native", "whole_slide"}
             or self._session(source_id).metadata.dimensions.s < 3
         ):
             raise ValueError("Declared stain analysis requires an RGB brightfield source")
+        selection = self.quantitative_selection(source_id, request.get("selection"))
         if "z_stop" in selection:
             raise ValueError("Stain analysis requires one explicitly selected RGB plane")
         basis = request.get("basis")
@@ -1117,11 +1315,23 @@ class Workbench:
         )
         return {"result": result_summary(result), "measurements": rows[:1000]}
 
-    def _normalize_recipe_request(self, request: dict[str, Any]) -> dict[str, Any]:
+    def _normalize_recipe_request(
+        self,
+        request: dict[str, Any],
+        *,
+        template: bool = False,
+        verify_source: bool = False,
+        submitted_channels: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         exact_keys(request, {"source_id", "selection", "recipe"}, "recipe request")
         source_id = checked_id(request.get("source_id"))
         source = self.project.source(source_id)
-        selected = self.selection(source_id, request.get("selection"))
+        if verify_source:
+            if source.get("source_kind") == "native":
+                self._session(source_id).validate_source()
+            else:
+                source = self.project.source(source_id, verify=True)
+        selected = self.selection(source_id, request.get("selection"), quantitative=not template)
         recipe = request.get("recipe", {})
         exact_keys(
             recipe,
@@ -1189,7 +1399,7 @@ class Workbench:
             ref_id = checked_id(reference.get("source_id"))
             normalized_references[name] = {
                 "source_id": ref_id,
-                "selection": self.selection(ref_id, reference.get("selection")),
+                "selection": self.quantitative_selection(ref_id, reference.get("selection")),
             }
         validate_processing_steps(steps, geometry=processing_geometry)
         transmitted = (
@@ -1230,13 +1440,29 @@ class Workbench:
         if rgb_intensity and channel_list:
             raise ValueError("RGB intensity measurements are derived, not biological channels")
         for channel in channel_list:
-            self.selection(source_id, {**selected, "c": channel})
+            self.quantitative_selection(source_id, {**selected, "c": channel})
         gates = recipe.get("gates", [])
         apply_marker_gates([], gates)
         if rgb_intensity and gates:
             raise ValueError("RGB intensity conversion does not accept biological marker gates")
         if gates and segmentation is None:
             raise ValueError("Marker gates require object segmentation")
+        if gates:
+            # An empty segmentation must not make a stale gate look applicable.
+            # A returned remote job retains the verified declarations frozen at submission.
+            channels = submitted_channels
+            if channels is None:
+                channels = self.channel_metadata(source_id)["channels"]
+            measured = {
+                f"{item['index'] + 1}: {item['name']}"
+                for item in channels
+                if item["index"] in channel_list
+            }
+            if any(gate["channel"] not in measured for gate in gates):
+                raise ValueError(
+                    "Gate references an unavailable channel measurement. "
+                    "Check the selected channels and marker gates."
+                )
         working_bytes = integer(
             recipe.get("working_bytes", DEFAULT_WORKING_BYTES),
             "working_bytes",
@@ -1277,8 +1503,20 @@ class Workbench:
             "scientific_validation": "unvalidated-research-method",
         }
 
-    def validate_recipe(self, request: dict[str, Any]) -> dict[str, Any]:
-        normalized = self._normalize_recipe_request(request)
+    def validate_recipe(
+        self,
+        request: dict[str, Any],
+        *,
+        template: bool = False,
+        verify_source: bool = False,
+        submitted_channels: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        normalized = self._normalize_recipe_request(
+            request,
+            template=template,
+            verify_source=verify_source,
+            submitted_channels=submitted_channels,
+        )
         if normalized["estimated_working_bytes"] > normalized["working_bytes"]:
             raise ValueError(
                 "Recipe working-memory estimate exceeds its budget; "
@@ -1345,7 +1583,11 @@ class Workbench:
         exploration_context: dict[str, Any] | None = None,
         exploration_details: bool = False,
     ) -> dict[str, Any]:
-        validated = self.validate_preview(request) if preview else self.validate_recipe(request)
+        validated = (
+            self.validate_preview(request)
+            if preview
+            else self.validate_recipe(request, verify_source=True)
+        )
         source_id, recipe, selection = (
             validated["source_id"],
             validated["recipe"],
@@ -1473,6 +1715,15 @@ class Workbench:
                     "measurement_basis": "derived weighted encoded RGB intensity on source grid",
                 }
             )
+        source_record = self.project.source(source_id)
+        if source_record.get("source_kind") == "medical":
+            series_meta = source_record.get("metadata", {}).get("series")
+            if isinstance(series_meta, dict):
+                provenance["dicom_series"] = dict(series_meta)
+                if series_meta.get("photometric_interpretation") == "MONOCHROME1":
+                    provenance["measurement_basis"] = (
+                        "dicom-monochrome1-gdcm-inverted-values-on-result-grid"
+                    )
         if reference_records:
             provenance["references"] = reference_records
         if job_id is not None:
@@ -1616,7 +1867,9 @@ class Workbench:
         )
         return {"result": result_summary(result), "measurements": rows[:1000]}
 
-    def result_view(self, request: dict[str, Any]) -> dict[str, Any]:
+    def result_view(
+        self, request: dict[str, Any], *, preview_edge: int | None = None
+    ) -> dict[str, Any]:
         exact_keys(
             request,
             {
@@ -1635,13 +1888,23 @@ class Workbench:
         if result["kind"] == "care-planaria-restoration-3d":
             from .care_planaria_workbench import LAYERS
 
-            return self._intensity_layer_view(request, result, LAYERS, "CARE")
+            return self._intensity_layer_view(request, result, LAYERS, "CARE", preview_edge)
         if result["kind"] == "embryo-boundary-probability-3d":
             from .embryo_workbench import LAYERS
 
-            return self._intensity_layer_view(request, result, LAYERS, "Embryo")
+            return self._intensity_layer_view(request, result, LAYERS, "Embryo", preview_edge)
+        if result["kind"] == "specialist-histology-2d":
+            from .histology_specialist import result_view
+
+            return result_view(self.project, result, request, preview_edge=preview_edge)
+        if result["kind"].startswith("specialist-") and (
+            "labels" not in result["arrays"] or "field" in request
+        ):
+            return self._intensity_layer_view(
+                request, result, result["provenance"]["intensity_layers"], "Model", preview_edge
+            )
         if "field" in request or "revision_hash" in request:
-            raise ValueError("Intensity layer selection and revision binding require a CARE result")
+            raise ValueError("Select a saved intensity result to switch layers")
         perinuclear = result.get("kind") == "perinuclear-enrichment"
         spatial = result.get("kind") == "spatial-distance-bands"
         tissue = "tissue_model" in result["provenance"]
@@ -1733,14 +1996,15 @@ class Workbench:
                 [(palette_labels * multiplier % 223 + 32) / 255 for multiplier in (67, 97, 137)],
                 axis=-1,
             )
-            rgba = np.concatenate(
-                [
-                    np.round(tint * 255).astype(np.uint8),
-                    np.where(label_plane > 0, 150, 0).astype(np.uint8)[..., None],
-                ],
-                axis=-1,
-            )
-            label_image = _png(rgba)
+            if preview_edge is None:
+                rgba = np.concatenate(
+                    [
+                        np.round(tint * 255).astype(np.uint8),
+                        np.where(label_plane > 0, 150, 0).astype(np.uint8)[..., None],
+                    ],
+                    axis=-1,
+                )
+                label_image = _png(rgba)
             rgb = np.where((label_plane > 0)[..., None], 0.6 * rgb + 0.4 * tint, rgb)
         return {
             **(
@@ -1762,7 +2026,7 @@ class Workbench:
                 if tissue
                 else {}
             ),
-            "image": _png(np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
+            **_result_image(np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8), preview_edge),
             "label_image": label_image,
             "result_id": result["id"],
             "revision_hash": result["revision_hash"],
@@ -1773,7 +2037,7 @@ class Workbench:
             "geometry": geometry.to_dict(),
         }
 
-    def _intensity_layer_view(self, request, result, layers, model_name):
+    def _intensity_layer_view(self, request, result, layers, model_name, preview_edge):
         field = request.get("field", "image")
         if not isinstance(field, str) or field not in layers:
             raise ValueError(f"Choose a registered {model_name} intensity layer")
@@ -1786,20 +2050,49 @@ class Workbench:
         if "label_field" in request or type(request.get("labels", False)) is not bool:
             raise ValueError(f"{model_name} intensity inspection has no label fields")
         array = self.project.load_array(result["arrays"][field])
-        index = integer(
-            request.get("index", array.shape[0] // 2), "plane index", 0, array.shape[0] - 1
-        )
+        original_rgb = field == "rgb" and result["kind"] == "specialist-maps-2d"
+        plane_count = array.shape[0] if array.ndim == 3 and not original_rgb else 1
+        index = integer(request.get("index", plane_count // 2), "plane index", 0, plane_count - 1)
         display_settings = request.get("display")
-        if model_name == "Embryo" and field == "image" and display_settings is None:
+        estimate_auto = False
+        # scSplit stores two signed estimates. A few outliers can hide almost all
+        # detail under min/max. Keep both full arrays and explicit windows intact.
+        if layers[field]["unit"] == "estimated component intensity" and display_settings is None:
+            if array.shape != (512, 512):
+                raise ValueError("Expected a native scSplit estimate plane")
+            low, high = np.percentile(array.astype(np.float64), (0.5, 99.5))
+            if high > low:
+                display_settings = {"low": float(low), "high": float(high)}
+                estimate_auto = True
+        if (
+            layers[field]["unit"] in {"probability", "unitless score", "normalized distance"}
+            and display_settings is None
+        ):
             display_settings = {"low": 0, "high": 1}
-        rgb, display = display_scalar(
-            array[index], display_settings, working_bytes=result_working_bytes(result)
-        )
+        if original_rgb:
+            if display_settings is not None or array.dtype != np.uint8 or array.shape[-1] != 3:
+                raise ValueError("The original RGB field uses its recorded uint8 samples.")
+            pixels, display = array, None
+        else:
+            rgb, display = display_scalar(
+                array[index] if array.ndim == 3 else array,
+                display_settings,
+                working_bytes=result_working_bytes(result),
+            )
+            if estimate_auto:
+                display["auto_algorithm"] = "estimate-p0.5-p99.5"
+            pixels = np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8)
         provenance = result["provenance"]
         selection = provenance["selection"]
         layer = layers[field]
+        area = None
+        if field == "image" and result["kind"] == "specialist-maps-2d":
+            from .specialist_workbench import score_area
+
+            area = score_area(self.project, result, image=array)
         return {
-            "image": _png(np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8)),
+            **_result_image(pixels, preview_edge),
+            **({"score_area": area} if area else {}),
             "label_image": None,
             "result_id": result["id"],
             "revision_hash": result["revision_hash"],
@@ -1812,8 +2105,8 @@ class Workbench:
             "index": index,
             "native_z_index": selection["z"] + index,
             "origin_zyx": [selection["z"], selection["y"], selection["x"]],
-            "shape": list(array.shape),
-            "display": display,
+            "shape": list(array.shape[:2] if original_rgb else array.shape),
+            **({} if original_rgb else {"display": display}),
             "field": field,
             "basis": layer["role"],
             "unit": layer["unit"],
@@ -2017,6 +2310,10 @@ class Workbench:
             from .organoid_positions_workbench import preview
 
             return preview(self, request, job_id, publication_guard)
+        if operation == "spotiflow3d_run":
+            from .spotiflow3d_workbench import execute
+
+            return execute(self, request, job_id, publication_guard)
         if operation == "spotiflow_preview":
             from .spotiflow_inference_workbench import preview
 
@@ -2065,6 +2362,22 @@ class Workbench:
             from . import plantseg_workbench
 
             return plantseg_workbench.run(self, request, job_id, publication_guard)
+        if operation == "specialist_predict":
+            from .specialist_workbench import execute
+
+            return execute(self, request, job_id, publication_guard)
+        if operation == "cell_painting_profile":
+            from .cell_painting import profile_cells
+
+            return profile_cells(self, request, check=publication_guard)
+        if operation == "nimbus_score":
+            from .nimbus_score import score_marker
+
+            return score_marker(self, request, check=publication_guard)
+        if operation == "trackastra_compare":
+            from .specialist_workbench import compare_links
+
+            return compare_links(self, request, check=publication_guard)
         if operation in {"livecell_preview", "livecell_segment"}:
             from .livecell_workbench import execute
 
@@ -2109,6 +2422,22 @@ class Workbench:
             exact_keys(request, {"source_id"}, operation)
             source = self.project.source(checked_id(request.get("source_id")), verify=True)
             return {"source_id": source["id"], "source_sha256": source["sha256"]}
+        if operation == "stack_spots_outline":
+            from .research_spot_counts import outline
+
+            return outline(self, request)
+        if operation == "stack_spots_count":
+            from .research_spot_counts import count
+
+            return count(self, request, check=publication_guard)
+        if operation == "stack_spots_compare":
+            from .research_spot_comparison import compare
+
+            return compare(self, request, check=publication_guard)
+        if operation == "viewer_stack_profile":
+            from .research_stack_spots import axial_profile
+
+            return axial_profile(self, request)
         if operation in {"viewer_defaults", "viewer_tile", "viewer_volume", "viewer_histogram"}:
             source_id = checked_id(request.get("source_id"))
             if operation == "viewer_volume":
@@ -2123,15 +2452,20 @@ class Workbench:
                         "target_long_axis",
                         "focus_region_xyzxyz",
                         "max_decoded_bytes",
+                        "_binary_transport",
                     },
                     operation,
                 )
+                binary_transport = request.get("_binary_transport", False)
+                if not isinstance(binary_transport, bool):
+                    raise ValueError("_binary_transport must be boolean")
                 source = self.project.source(source_id)
                 shared = {
                     "source_id": source_id,
                     "target_long_axis": request.get("target_long_axis", 128),
                     "max_decoded_bytes": request.get("max_decoded_bytes", 128 * 1024**2),
                     "focus_region_xyzxyz": request.get("focus_region_xyzxyz"),
+                    "binary_output": binary_transport,
                 }
                 if source.get("source_kind") == "medical":
                     if request.get("t", 0) != 0 or request.get("channel_indices", [0]) != [0]:
@@ -2323,7 +2657,13 @@ class Workbench:
             return execute_temporal(
                 self, operation, request, job_id=job_id, publication_guard=publication_guard
             )
-        if operation in {"correction_info", "correct_result", "roi_add", "select_result"}:
+        if operation in {
+            "correction_info",
+            "correct_result",
+            "remeasure_labels",
+            "roi_add",
+            "select_result",
+        }:
             from .research_editing import execute_edit
 
             return execute_edit(
@@ -2396,14 +2736,25 @@ class Workbench:
         if operation == "study_summary":
             from .study_analysis import summarize_measurements
 
-            exact_keys(request, {"result_ids", "value"}, "study summary")
+            exact_keys(request, {"result_ids", "value", "purpose"}, "study summary")
+            purpose = request.get("purpose", "reviewed")
+            if purpose not in ("reviewed", "provisional"):
+                raise ValueError("Choose reviewed or provisional as the study summary purpose")
             value = request.get("value", "measure")
             if value != "measure":
                 raise ValueError("Study summary supports only the calibrated measure metric")
             records, _ = _study_measurement_records(
-                self.project, request.get("result_ids"), "study summary"
+                self.project,
+                request.get("result_ids"),
+                "study summary",
+                provisional=purpose == "provisional",
             )
-            return summarize_measurements(records, value=value)
+            # Only explicit purposes add per-image rows to the response. Leave
+            # the shape of existing reviewed callers and saved comparisons intact.
+            if "purpose" in request:
+                for row in records:
+                    row["method"] = row["producer_identity"]
+            return summarize_measurements(records, value=value, purpose=request.get("purpose"))
         if operation == "study_correction_effect":
             from .research_correction_effect import execute_effect
 
@@ -2439,6 +2790,19 @@ class Workbench:
                 raise ValueError(
                     "Run comparison requires the same exact per-source selection and geometry"
                 )
+            # Keep the v1 serialized recipe hashes for reproducible comparisons.
+            # The additional check also binds the segmentation input and non-recipe models.
+            if (
+                len(
+                    {
+                        r["producer_identity"]
+                        for r in left_records + right_records
+                        if not r["excluded"]
+                    }
+                )
+                > 1
+            ):
+                raise ValueError("Incompatible methods or input channels cannot be pooled")
             comparison = compare_runs(left_records, right_records, value=value)
             left_summary = summarize_measurements(left_records, value=value)
             right_summary = summarize_measurements(right_records, value=value)
@@ -2546,10 +2910,14 @@ class Workbench:
                 "next_offset": offset + limit if offset + limit < len(events) else None,
             }
         if operation == "result":
-            exact_keys(request, {"result_id", "offset", "limit"}, "result")
+            exact_keys(request, {"result_id", "offset", "limit", "locate_label"}, "result")
             result = self.project.result(request["result_id"])
             offset = integer(request.get("offset", 0), "table offset", 0, 1_000_000)
             limit = integer(request.get("limit", 200), "table limit", 1, 1000)
+            locate_label = request.get("locate_label")
+            if locate_label is not None:
+                locate_label = integer(locate_label, "locate_label", 1, 0xFFFFFFFF)
+            located_index = None
             if result.get("schema") == "loci.research-result/v2":
                 from .research_tiled_store import object_rows
 
@@ -2557,8 +2925,17 @@ class Workbench:
                 total = result["object_count"]
             else:
                 all_rows = result["provenance"].get("measurements", [])
-                rows, total = all_rows[offset : offset + limit], len(all_rows)
-            return {
+                total = len(all_rows)
+                if locate_label is not None:
+                    pos = next(
+                        (i for i, row in enumerate(all_rows) if row.get("label") == locate_label),
+                        None,
+                    )
+                    if pos is not None:
+                        offset = (pos // limit) * limit
+                        located_index = pos - offset
+                rows = all_rows[offset : offset + limit]
+            reply = {
                 "result": result_summary(result, self.project.review_state(result["id"])),
                 "measurements": rows,
                 "total_rows": total,
@@ -2566,6 +2943,15 @@ class Workbench:
                     k: v for k, v in result["provenance"].items() if k != "measurements"
                 },
             }
+            if result["kind"] == "specialist-maps-2d":
+                from .specialist_workbench import score_area
+
+                if area := score_area(self.project, result):
+                    reply["result"]["score_area"] = area
+            if locate_label is not None:
+                reply["offset"] = offset
+                reply["located_index"] = located_index
+            return reply
         if operation in {"sample", "display", "recipe"}:
             exact_keys(request, {"id", "data", "expected_revision", "source_id"}, operation)
             data = request.get("data")
@@ -2583,7 +2969,8 @@ class Workbench:
                         "source_id": request["source_id"],
                         "selection": data.get("selection"),
                         "recipe": data["recipe"],
-                    }
+                    },
+                    template=data.get("selection") is None,
                 )
                 require_reusable_recipe(validation["recipe"])
                 data = {

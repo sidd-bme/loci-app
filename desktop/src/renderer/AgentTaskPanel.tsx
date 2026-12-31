@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Circle, CircleAlert, CircleDot, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ResearchAgentControlRequest, ResearchAgentTaskRecord, ResearchSnapshot } from "../shared/research-contracts";
-import { agentTargetState, AgentTargetLinks, RecordedTime, type AgentActivityNavigation } from "./AgentActivityTimeline";
+import { agentTargetState, AgentTargetLinks, type AgentActivityNavigation } from "./AgentActivityTimeline";
+import { RecordedTime } from "./RecordedTime";
 import "./AgentTaskPanel.css";
 
 import type { AgentWorkspacePresentation } from "../shared/agent-workspace-api";

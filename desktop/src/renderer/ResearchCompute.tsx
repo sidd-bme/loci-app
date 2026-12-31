@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ResearchBatchTask, ResearchDesktopApi, ResearchSource } from "../shared/research-contracts";
 import { sanitizeRendererError } from "./ContextHelp";
 import { subscribeComputeTargetsChanged } from "./compute-target-events";
+import { formatBytes } from "./format-bytes";
 import "./ResearchCompute.css";
 
 export type ComputeProfile = {
@@ -13,7 +14,7 @@ type ReturnedTask = { remote_task_id?: string; local_result_id: string; local_re
 export type ComputeRun = {
   request_key: string; alias: string; state: string; remote_state: string | null;
   project_id?: string; revision?: number; request_sha256?: string; profile_sha256?: string;
-  remote_job_id?: string | null;
+  remote_job_id?: string | null; scheduler?: "direct" | "pbs" | "pbspro" | "slurm";
   batch?: { id: string; index: number; count: number; source_name: string };
   automatic: boolean; cancel_requested: boolean; updated_at: string;
   task_ids: string[]; source_ids: string[]; status_detail: string | null;
@@ -46,8 +47,9 @@ export function computeState(run: ComputeRun): string {
   if (historical(run)) return "Imported history";
   if (run.state === "cancelled") return "Cancelled";
   if (run.cancel_requested) return "Cancellation requested";
-  if (run.state === "staged" && run.remote_state === "unknown") return "Checking submission";
-  return ({ prepared: "Preparing transfer", staged: "Ready to submit", submitted: "Submitted",
+  // A staged reservation can outlive the reply from an accepted submission.
+  if (run.state === "staged" && (run.automatic || run.remote_state === "unknown")) return "Checking submission";
+  return ({ prepared: "Preparing transfer", staged: "Staged", submitted: "Submitted",
     queued: "Waiting in queue", running: "Running", finished: "Retrieving results", retrieved: "Attaching results",
     attached: "Completed", cleaned: "Completed", failed: "Failed", unknown: "Status unavailable" } as Record<string, string>)[run.state] ?? run.state;
 }
@@ -151,7 +153,7 @@ function checkRun(run: ComputeRun, projectId?: string, previous?: ComputeRun) {
       run.automatic !== previous.automatic || run.batch?.id !== previous.batch?.id ||
       run.batch?.index !== previous.batch?.index || run.batch?.count !== previous.batch?.count ||
       run.batch?.source_name !== previous.batch?.source_name ||
-      (["project_id", "profile_sha256", "request_sha256", "remote_job_id"] as const)
+      (["project_id", "profile_sha256", "request_sha256", "remote_job_id", "scheduler"] as const)
         .some(key => previous[key] != null && run[key] !== previous[key]) ||
       JSON.stringify(run.source_ids) !== JSON.stringify(previous.source_ids) ||
       JSON.stringify(run.task_ids) !== JSON.stringify(previous.task_ids) ||
@@ -212,7 +214,7 @@ export function useResearchCompute({ api, projectId, scope, enabled, suspended, 
   const [profileError, setProfileError] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
-  const [preparation, setPreparation] = useState<{ alias: string; taskCount: number } | null>(null);
+  const [preparation, setPreparation] = useState<{ alias: string; taskCount: number; message: string } | null>(null);
   const { alias } = choice;
   const setAlias = (value: string) => setChoice({ alias: value,
     targetId: profiles.find(item => item.alias === value)?.app_target?.id });
@@ -421,7 +423,8 @@ export function useResearchCompute({ api, projectId, scope, enabled, suspended, 
       if (!valid()) throw new Error("The study changed before remote analysis started.");
       if (selection !== latestSelection.current) throw new Error("The compute target changed. Review the target and run again.");
     };
-    setPreparation({ alias, taskCount: tasks.length });
+    const progress = (message: string) => setPreparation({ alias, taskCount: tasks.length, message });
+    progress(`Checking analysis settings and resources on ${alias}…`);
     const promise = serial(async () => {
       const previous = study.uncertain;
       const pending = study.pending.get(identity);
@@ -457,6 +460,7 @@ export function useResearchCompute({ api, projectId, scope, enabled, suspended, 
       const attempt: Attempt = { identity, key: analysis.request_key, plan: plan.plan_sha256, alias,
         fieldSources: inputs.fieldwise ? inputs.tasks.map(task => task.source.id) : undefined, profileSha: plan.profile_sha256 };
       study.uncertain = attempt;
+      progress(previous ? `Checking the original request on ${alias}…` : `Transferring input and requesting a job on ${alias}…`);
       try {
         const response = await api.execute("remote_analysis_start", { analysis, plan_sha256: plan.plan_sha256,
           transfer_authorized: true, retrieval_authorized: true, attachment_authorized: true }) as { run?: ComputeRun };
@@ -525,27 +529,32 @@ export function ResearchComputeControl({ compute, sources, learned, supported = 
   compute: ResearchComputeController; sources: ResearchSource[]; learned: boolean; supported?: boolean; busy: boolean; onSetup: () => void;
 }) {
   const total = sources.reduce((sum, source) => sum + (source.size_bytes ?? 0), 0);
-  const allSizes = sources.every(source => Number.isSafeInteger(source.size_bytes));
+  const allSizes = Number.isSafeInteger(total) && sources.every(source => Number.isSafeInteger(source.size_bytes) && (source.size_bytes ?? -1) >= 0);
   const fieldwise = distinctFields(sources);
   const resources = compute.selected?.resources;
   const locked = busy || compute.starting;
-  return <div className="research-compute" aria-label="Analysis compute target">
-    <div className="research-compute__choice"><label>Run on<select aria-label="Run on" disabled={locked || !supported}
+  const showChoice = supported && (compute.profiles.length > 0 || !!compute.alias);
+  if (!supported && !compute.preparation && !compute.connectionError && !compute.unconfirmed) return null;
+  return <div className="research-compute" data-local-only={!showChoice || undefined} aria-label="Analysis compute target">
+    {showChoice ? <div className="research-compute__choice"><label>Run on<select aria-label="Run on" disabled={locked || !supported}
       value={supported ? compute.alias : ""} onFocus={() => void compute.refresh()} onChange={event => compute.setAlias(event.target.value)}>
       <option value="">This computer</option>
       {compute.alias && !compute.selected && <option value={compute.alias} disabled>{compute.alias}, unavailable</option>}
       {compute.profiles.filter(profile => profile.alias !== compute.alias || compute.selected).map(profile => <option key={profile.alias} value={profile.alias}
         disabled={!learned && profile.resources.gpus > 0}>{profile.alias}, {profile.resources.gpus ? `${profile.resources.gpus} GPU` : `${profile.resources.cpus} CPU`}</option>)}
     </select></label><button onClick={onSetup} disabled={locked}>Compute setup</button></div>
+      : supported && <button type="button" className="compute-local" onClick={onSetup} disabled={locked}
+        aria-label="Compute setup" title="This computer. Set up a remote target.">This computer…</button>}
     {supported && resources && <div className="research-compute__scope">
-      <p>Run sends {sources.length === 1 ? sources[0].name : `${sources.length} source files`} in full{allSizes ? ` (${(total / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 })} MiB)` : ""} to {compute.alias}, then retrieves and attaches the results. The analysis uses the selected region.</p>
+      <p>Run sends {sources.length === 1 ? sources[0].name : `${sources.length} source files`} in full{allSizes ? ` (${formatBytes(total)})` : ""} to {compute.alias}. Loci analyzes the selected region, then retrieves and attaches results.</p>
       {fieldwise && <p><strong>One scheduler job per field.</strong> The {sources.length} jobs run sequentially. You can cancel individual fields in Job Center.</p>}
       <p>{fieldwise && <>Each job requests {resources.cpus} CPU{resources.cpus === 1 ? "" : "s"}{resources.gpus > 0 && `, ${resources.gpus} GPU`}, </>}
-        {resources.memory_mb.toLocaleString()} MiB host RAM, {resources.wall_minutes} min limit{learned ? `, ${compute.target?.device === "cuda" ? "CUDA required" : "CPU"}` : ""}</p>
+        {resources.memory_mb % 1024 === 0 ? `${resources.memory_mb / 1024} GiB` : `${resources.memory_mb.toLocaleString()} MiB`} host RAM, {resources.wall_minutes} min limit{learned ? `, ${compute.target?.device === "cuda" ? "CUDA required" : "CPU"}` : ""}</p>
       {learned && <label>Model use<select aria-label="Remote model rights basis" value={compute.rights} disabled={locked} onChange={event => compute.setRights(event.target.value)}>
         <option value="noncommercial-research">Noncommercial research</option><option value="written-commercial-clearance">Written commercial clearance</option>
       </select></label>}
     </div>}
+    {compute.preparation && <p role="status">{compute.preparation.message} Track progress in Jobs.</p>}
     {compute.connectionError && <p role="status">{compute.connectionError} Retrying automatically.</p>}
     {compute.unconfirmed && <p role="status">Check the unconfirmed start on {compute.unconfirmed} in Job Center before running again.</p>}
   </div>;
@@ -565,7 +574,7 @@ function RemoteJob({ compute, onResult, onError, run, waiting }: JobsProps & { r
   const reconciling = run.cancel_requested && activeComputeRun(run);
   const unknown = activeComputeRun(run) && (run.state === "unknown" || run.remote_state === "unknown" ||
     (reconciling && run.remote_job_id === null));
-  const label = batch ? `Field ${batch.index + 1} of ${batch.count} · ${batch.source_name}`
+  const label = batch ? `Field ${batch.index + 1} of ${batch.count}, ${batch.source_name}`
     : `${run.alias}, ${run.task_ids.length} analysis ${run.task_ids.length === 1 ? "task" : "tasks"}`;
   const state = unconfirmed ? "Cancellation unconfirmed" : reconciling ? "Cancellation requested"
     : error ? "Reconnect" : waiting && run.state === "prepared" ? "Waiting for earlier fields" : computeState(run);
@@ -578,6 +587,8 @@ function RemoteJob({ compute, onResult, onError, run, waiting }: JobsProps & { r
   return <div className="workbench-jobs__body">
     <div className="workbench-jobs__heading"><strong>{label}</strong>
       <span className="workbench-jobs__state">{state}</span></div>
+    {run.remote_job_id && <p className="research-compute__job-id">{batch && `${run.alias} · `}
+      {run.scheduler === "direct" ? "Remote PID" : "Scheduler job"} <code>{run.remote_job_id}</code></p>}
     {unconfirmed ? <p role="status">The remote job may still be running. Retry cancellation to confirm the request.</p>
       : reconciling && run.remote_job_id === null ? <p role="status">Waiting for the scheduler to identify the original job. Loci will not submit it again.</p>
       : unknown && !error && run.automatic && <p role="status">Loci will check the original job again. The scheduler has not confirmed an outcome.</p>}
@@ -606,10 +617,10 @@ export function ResearchComputeJobs(props: JobsProps) {
   if (!compute.runs.length && !compute.preparation && !compute.runError && !compute.unconfirmed) return null;
   return <ul className="workbench-jobs__list" aria-label="Remote analysis jobs">
     {compute.preparation && <li className="workbench-jobs__row workbench-jobs__row--remote">
-      <div className="workbench-jobs__body"><div className="workbench-jobs__heading">
+      <div className="workbench-jobs__body" role="status"><div className="workbench-jobs__heading">
         <strong>{compute.preparation.alias}, {compute.preparation.taskCount} analysis {compute.preparation.taskCount === 1 ? "task" : "tasks"}</strong>
-        <span className="workbench-jobs__state" role="status">Preparing remote run</span>
-      </div></div>
+        <span className="workbench-jobs__state">Preparing remote run</span>
+      </div><p>{compute.preparation.message}</p></div>
     </li>}
     {(compute.runError || compute.unconfirmed) && <li className="workbench-jobs__row workbench-jobs__row--remote">
       <div className="workbench-jobs__body">
@@ -631,10 +642,10 @@ export function ResearchComputeJobs(props: JobsProps) {
       const cancelled = fields.filter(run => run.state === "cancelled").length;
       return <li key={id} className="workbench-jobs__row workbench-jobs__row--remote">
         <div className="workbench-jobs__body">
-          <div className="workbench-jobs__heading"><strong>{first.alias} · {first.batch.count} fields</strong>
+          <div className="workbench-jobs__heading"><strong>{first.alias} ({first.batch.count} fields)</strong>
             <span className="workbench-jobs__state" role="status">{completed + failed + cancelled} of {first.batch.count} finished</span>
           </div>
-          <p className="workbench-jobs__meta">{completed} completed · {failed} failed · {cancelled} cancelled</p>
+          <p className="workbench-jobs__meta">{completed} completed, {failed} failed, {cancelled} cancelled</p>
           <ol className="research-compute__fields" aria-label={`Fields on ${first.alias}`}>
             {fields.map(run => <li key={run.request_key}>
               <RemoteJob {...props} run={run} waiting={run !== next && activeComputeRun(run)} />

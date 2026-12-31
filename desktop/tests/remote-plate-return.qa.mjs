@@ -75,13 +75,13 @@ try {
   await page.getByRole("button", { name: /^Jobs\s*\d*$/ }).click();
   const list = page.getByRole("list", { name: "Remote analysis jobs" });
   await list.getByText("3 of 3 finished", { exact: true }).waitFor();
-  await list.getByText("2 completed · 0 failed · 1 cancelled", { exact: true }).waitFor();
+  await list.getByText("2 completed, 0 failed, 1 cancelled", { exact: true }).waitFor();
   const fields = list.locator("ol > li");
   assert.equal(await fields.count(), 3);
   await page.screenshot({ path: path.join(root, "returned-fields.png") });
   for (const index of [0, 1, 2]) {
     const field = fields.nth(index), name = "A18_s1_" + (index + 1) + ".tif";
-    await field.getByText("Field " + (index + 1) + " of 3 · " + name, { exact: true }).waitFor();
+    await field.getByText("Field " + (index + 1) + " of 3, " + name, { exact: true }).waitFor();
     const view = field.getByRole("button", { name: /View result for field/ });
     if (index === 2) { assert.equal(await view.count(), 0); continue; }
     const expected = proof.fields[index];

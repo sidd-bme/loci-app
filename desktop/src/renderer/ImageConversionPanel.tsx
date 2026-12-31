@@ -37,8 +37,10 @@ function sourceIssue(source: ResearchSource | null) {
   return null;
 }
 
-export function ImageConversionPanel({ source, ...props }: Props) {
-  const [mode, setMode] = useState<"study" | "vendor">(source ? "study" : "vendor");
+export function ImageConversionPanel({ source, mode, setMode, ...props }: Props & {
+  mode: "study" | "vendor";
+  setMode: (mode: "study" | "vendor") => void;
+}) {
   const issue = sourceIssue(source);
   const dims = source?.metadata.dimensions;
   const identity = JSON.stringify([props.snapshot.project.project_id, source?.id, source?.sha256,
@@ -54,7 +56,7 @@ export function ImageConversionPanel({ source, ...props }: Props) {
       <h2>Convert image format</h2>
       {issue || !source || !dims ? <p>{issue}</p> :
         <StudyConversion key={identity} source={source} dims={dims} {...props} />}
-    </section> : <ResearchVendorPanel {...props} />}
+    </section> : <ResearchVendorPanel key={props.snapshot.project.project_id} {...props} />}
   </div>;
 }
 

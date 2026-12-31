@@ -8,28 +8,35 @@ commands are constructed only from validated typed values.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
 import math
 import os
+import queue
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Protocol, TypeAlias
 
+from .file_fingerprint import identity as _file_identity
+
 MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024
 MAX_LOG_BYTES = 1024 * 1024
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_OUTPUT_MANIFEST_BYTES = MAX_COMMAND_OUTPUT_BYTES
 MAX_STAGE_FILE_BYTES = 512 * 1024 * 1024 * 1024
+_STAGE_BLOCK_BYTES = 1024 * 1024
 
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _HOST_LOOKUP = re.compile(r"^(?:[A-Za-z0-9._-]+|\[[A-Za-z0-9:._-]+\]:[1-9][0-9]{0,4})$")
@@ -111,6 +118,163 @@ class CommandRunner(Protocol):
         output_limit: int = MAX_COMMAND_OUTPUT_BYTES,
         file_size_limit: int | None = None,
     ) -> CommandResult: ...
+
+
+def _stream_remaining(deadline: float, check) -> float:
+    if check is not None:
+        check()
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise RemoteComputeError("Remote stream transfer timed out")
+    return remaining
+
+
+class _StreamTransfer:
+    """Supervise one binary pipe without blocking the caller's cancellation checks.
+
+    Windows anonymous pipes cannot be selected. On both platforms a single
+    worker owns the blocking I/O, including buffered flush and close. Only one
+    operation can be outstanding. All file access and checks stay on the caller.
+    """
+
+    def __init__(self, timeout_seconds: float, check):
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("Stream timeout must be positive and finite")
+        self.deadline = time.monotonic() + timeout_seconds
+        self.check = check
+        self.overflow = threading.Event()
+        self.failed = threading.Event()
+        self.stdout = bytearray()
+        self.stderr = bytearray()
+        self.requests: queue.Queue = queue.Queue(maxsize=2)  # One operation and a stop signal.
+        self.replies: queue.Queue = queue.Queue(maxsize=1)
+        self.threads: list[threading.Thread] = []
+
+    def poll(self) -> float:
+        remaining = _stream_remaining(self.deadline, self.check)
+        if self.overflow.is_set():
+            raise RemoteComputeError("A command returned more output than its bounded limit.")
+        if self.failed.is_set():
+            raise RemoteComputeError("Remote stream failed while reading command output")
+        return min(0.1, remaining)
+
+    def start(self, process, upload: bool, limit: int) -> None:
+        self.process = process
+        self.pipe = process.stdin if upload else process.stdout
+        assert self.pipe is not None and process.stdout is not None and process.stderr is not None
+        self._start(self._serve)
+        self._start(self._drain, process.stderr, limit, self.stderr)
+        if upload:
+            self._start(self._drain, process.stdout, limit, self.stdout)
+
+    def _start(self, target, *args) -> None:
+        thread = threading.Thread(target=target, args=args, daemon=True)
+        thread.start()
+        self.threads.append(thread)
+
+    def _drain(self, pipe, limit: int, sink: bytearray) -> None:
+        try:
+            reader = getattr(pipe, "read1", pipe.read)
+            while chunk := reader(min(8192, limit + 1 - len(sink))):
+                if len(sink) + len(chunk) > limit:
+                    self.overflow.set()
+                    break
+                sink.extend(chunk)
+        except (OSError, ValueError):
+            self.failed.set()
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                pipe.close()
+
+    def _serve(self) -> None:
+        try:
+            while (request := self.requests.get()) is not None:
+                operation, args = request
+                self.replies.put_nowait(operation(*args))
+        except BaseException as exc:
+            self.replies.put_nowait(exc)
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                self.pipe.close()
+
+    def _io(self, operation, *args):
+        timeout = self.poll()
+        self.requests.put_nowait((operation, args))
+        while True:
+            try:
+                reply = self.replies.get(timeout=timeout)
+            except queue.Empty:
+                timeout = self.poll()
+                continue
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            written = self._io(self.pipe.write, view[:65536])
+            if not written or not 0 < written <= min(65536, len(view)):
+                raise RemoteComputeError("Short write to remote staging stream")
+            view = view[written:]
+
+    def read_line(self) -> bytes:
+        line = self._io(self.pipe.readline, 8193)
+        if len(line) > 8192:
+            raise RemoteComputeError("Remote output stream framing line exceeded its bound")
+        if not line.endswith(b"\n"):
+            raise RemoteComputeError("Remote output stream ended before framing header")
+        return line
+
+    def read_header(self, entry: OutputEntry) -> None:
+        expected = f"{entry.relative_path}\t{entry.size_bytes}\t{entry.sha256}\n".encode("ascii")
+        if self.read_line() != expected:
+            raise RemoteComputeError("Remote output stream entry disagreed with verified manifest")
+
+    def read_exact(self, size: int):
+        reader = getattr(self.pipe, "read1", self.pipe.read)
+        while size > 0:
+            chunk = self._io(reader, min(65536, size))
+            if not chunk:
+                raise RemoteComputeError("Remote output stream was truncated before completion")
+            size -= len(chunk)
+            yield chunk
+
+    def finish_upload(self) -> CommandResult:
+        self._io(self.pipe.flush)
+        self._io(self.pipe.close)
+        return CommandResult(
+            self._wait(),
+            self.stdout.decode("utf-8", errors="replace"),
+            self.stderr.decode("utf-8", errors="replace"),
+        )
+
+    def finish_download(self, count: int) -> None:
+        if self.read_line() != f"LOCIDONE\t{count}\n".encode("ascii"):
+            raise RemoteComputeError(
+                "Remote output stream ended without a valid completion trailer"
+            )
+        if self._io(self.pipe.read, 1):
+            raise RemoteComputeError("Remote output stream contained unexpected trailing bytes")
+        if self._wait() != 0:
+            raise RemoteComputeError("Remote output stream failed post-transfer verification")
+
+    def _wait(self) -> int:
+        for reader in self.threads[1:]:
+            while reader.is_alive():
+                reader.join(timeout=self.poll())
+        while True:
+            try:
+                code = self.process.wait(timeout=self.poll())
+                self.poll()
+                return code
+            except subprocess.TimeoutExpired:
+                continue
+
+    def close(self) -> None:
+        self.requests.put_nowait(None)
+        for thread in self.threads:
+            thread.join(timeout=1)
 
 
 class SubprocessRunner:
@@ -265,6 +429,279 @@ class SubprocessRunner:
             out.decode("utf-8", errors="replace"),
             err.decode("utf-8", errors="replace"),
         )
+
+    @staticmethod
+    def _terminate_stream_process(process: Any, windows_job: Any = None) -> None:
+        if windows_job is not None:
+            with contextlib.suppress(OSError):
+                windows_job.terminate(1)
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if os.name == "posix" and process.returncode is None:
+                # Keep the leader unreaped until all pipes have closed. A child
+                # can still hold a pipe after the leader has exited.
+                os.killpg(process.pid, signal.SIGKILL)
+            elif process.poll() is None:
+                process.kill()
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            process.wait(timeout=5)
+        if windows_job is not None:
+            with contextlib.suppress(OSError):
+                windows_job.close()
+
+    @contextlib.contextmanager
+    def _stream_exchange(
+        self,
+        arguments: Sequence[str],
+        transfer: _StreamTransfer,
+        *,
+        upload: bool,
+        output_limit: int = MAX_COMMAND_OUTPUT_BYTES,
+    ):
+        transfer.poll()
+        try:
+            with self._open_stream_process(arguments, stdin_pipe=upload) as (process, _job):
+                transfer.start(process, upload, output_limit)
+                if not upload and transfer.read_line() != b"LOCISTREAM1\n":
+                    raise RemoteComputeError("Remote output stream has an invalid framing header")
+                yield
+        finally:
+            # Terminate the owned process tree first. Closing a buffered pipe
+            # from the caller can itself block waiting for a read/write lock.
+            transfer.close()
+
+    @contextlib.contextmanager
+    def _open_stream_process(
+        self,
+        arguments: Sequence[str],
+        *,
+        stdin_pipe: bool,
+    ):
+        """Spawn one binary-safe SSH stream process with OS tree cleanup."""
+        if not arguments or arguments[0] != "ssh":
+            raise RemoteComputeError("Streaming transfer requires a pinned SSH command")
+        # Force -T so user RequestTTY=force cannot corrupt binary streams.
+        command = ["ssh", "-T", *arguments[1:]]
+        windows_job = None
+        process = None
+        if os.name == "nt":
+            from .remote_compute_windows import (
+                WINDOWS_CREATION_FLAGS,
+                WindowsProcessJob,
+                configured_command,
+                resolve_windows_executable,
+                sanitize_windows_env,
+                validate_windows_argv,
+            )
+
+            with configured_command(command) as configured:
+                validated = validate_windows_argv(configured)
+                executable = resolve_windows_executable(validated[0])
+                resolved = [executable, *validated[1:]]
+                validate_windows_argv(resolved)
+                windows_job = WindowsProcessJob()
+                try:
+                    process = subprocess.Popen(
+                        resolved,
+                        executable=executable,
+                        stdin=subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        env=sanitize_windows_env(),
+                        shell=False,
+                        close_fds=True,
+                        creationflags=WINDOWS_CREATION_FLAGS,
+                    )
+                    windows_job.assign(process)
+                    yield process, windows_job
+                finally:
+                    if process is not None:
+                        self._terminate_stream_process(process, windows_job)
+                    elif windows_job is not None:
+                        with contextlib.suppress(OSError):
+                            windows_job.close()
+            return
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                close_fds=True,
+            )
+            yield process, None
+        finally:
+            if process is not None:
+                self._terminate_stream_process(process, None)
+
+    def stream_stage(
+        self,
+        arguments: Sequence[str],
+        entries: Sequence[StageEntry],
+        manifest_bytes: bytes,
+        manifest_sha: str,
+        *,
+        timeout_seconds: float = 3600,
+        output_limit: int = MAX_COMMAND_OUTPUT_BYTES,
+        check=None,
+    ) -> CommandResult:
+        """Stream verified local inputs over one pinned SSH connection."""
+        transfer = _StreamTransfer(timeout_seconds, check)
+        transfer.poll()
+        if type(output_limit) is not int or not 1 <= output_limit <= MAX_COMMAND_OUTPUT_BYTES:
+            raise RemoteComputeError("Command output limit is outside the supported range.")
+        batch = _StageBatch.prepare(entries, manifest_bytes, manifest_sha, transfer.poll)
+        try:
+            with self._stream_exchange(arguments, transfer, upload=True, output_limit=output_limit):
+                transfer.write(b"LOCISTREAM1\n")
+                for source in batch.verified:
+                    source.send(transfer)
+                transfer.write(
+                    f"staging-manifest.json\t{len(manifest_bytes)}\t{manifest_sha}\n".encode(
+                        "ascii"
+                    )
+                )
+                transfer.write(manifest_bytes)
+                transfer.write(f"LOCIDONE\t{len(batch)}\n".encode("ascii"))
+                return transfer.finish_upload()
+        except InterruptedError:
+            raise
+        except OSError as exc:
+            raise RemoteComputeError("Remote staging stream failed before verification") from exc
+
+    def stream_retrieve(
+        self,
+        arguments: Sequence[str],
+        entries: Sequence[OutputEntry],
+        destination: Path,
+        *,
+        max_output_bytes: int | None = None,
+        timeout_seconds: float = 3600,
+        check=None,
+    ) -> tuple[Path, ...]:
+        """Retrieve verified outputs over one pinned SSH stream."""
+        transfer = _StreamTransfer(timeout_seconds, check)
+        transfer.poll()
+        if not 1 <= len(entries) <= 10_000:
+            raise RemoteComputeError("Invalid output stream file count")
+        entries = tuple(entries)
+        if any(type(e.size_bytes) is not int or e.size_bytes < 0 for e in entries):
+            raise RemoteComputeError("Invalid output stream file size")
+        total_bytes = sum(e.size_bytes for e in entries)
+        if total_bytes > MAX_STAGE_FILE_BYTES or (
+            max_output_bytes is not None and total_bytes > max_output_bytes
+        ):
+            raise RemoteComputeError("Remote output stream exceeded bounded transfer authority")
+        if os.name == "nt":
+            from .remote_compute_windows import _output_tree
+            from .windows_files import create_directory, staged_file, staged_tree
+
+            _output_tree(entries)
+            with self._stream_exchange(arguments, transfer, upload=False):
+                try:
+                    with staged_tree(destination, ".loci-retrieve-", max_depth=64) as (
+                        stage_path,
+                        stage_parent_fd,
+                    ):
+                        dir_fds: dict[tuple[str, ...], int] = {(): stage_parent_fd}
+                        try:
+                            for entry in entries:
+                                transfer.read_header(entry)
+                                parts = tuple(PurePosixPath(entry.relative_path).parts)
+                                prefix: tuple[str, ...] = ()
+                                for comp in parts[:-1]:
+                                    parent_fd = dir_fds[prefix]
+                                    prefix = (*prefix, comp)
+                                    if prefix not in dir_fds:
+                                        dir_fds[prefix] = create_directory(parent_fd, comp)
+                                with staged_file(
+                                    dir_fds[parts[:-1]],
+                                    parts[-1],
+                                    expected=(entry.size_bytes, entry.sha256),
+                                    check=transfer.poll,
+                                ) as fd:
+                                    for chunk in transfer.read_exact(entry.size_bytes):
+                                        view = memoryview(chunk)
+                                        while view:
+                                            written = os.write(fd, view)
+                                            if written <= 0:
+                                                raise OSError("Short write to staged output")
+                                            view = view[written:]
+                            transfer.finish_download(len(entries))
+                        finally:
+                            for key, fd in list(dir_fds.items()):
+                                if key:
+                                    with contextlib.suppress(OSError):
+                                        os.close(fd)
+                except InterruptedError:
+                    raise
+                except RemoteComputeError:
+                    raise
+                except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                    raise RemoteComputeError(
+                        "Could not verify the complete remote output on local NTFS"
+                    ) from exc
+            return tuple(
+                destination.joinpath(*PurePosixPath(e.relative_path).parts) for e in entries
+            )
+
+        from .export import _rename_noreplace
+        from .research_data_export import _package_stage
+
+        destination = destination.parent.resolve(strict=True) / destination.name
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("Output destination must be an absent absolute path")
+        # Keep partial files under one pinned, private sibling until the
+        # trailer, EOF, child status and every payload have all been verified.
+        with _package_stage(destination, ".loci-retrieve-") as stage:
+            records = {}
+            with self._stream_exchange(arguments, transfer, upload=False):
+                for entry in entries:
+                    transfer.read_header(entry)
+                    digest = hashlib.sha256()
+                    written_bytes = 0
+                    fd = _create_stream_output(stage.files, entry.relative_path)
+                    with os.fdopen(fd, "wb") as sink:
+                        for chunk in transfer.read_exact(entry.size_bytes):
+                            sink.write(chunk)
+                            digest.update(chunk)
+                            written_bytes += len(chunk)
+                        sink.flush()
+                        os.fsync(sink.fileno())
+                    if written_bytes != entry.size_bytes or not hmac.compare_digest(
+                        digest.hexdigest(), entry.sha256
+                    ):
+                        raise RemoteComputeError(
+                            "A retrieved output failed hash or size verification"
+                        )
+                    records[entry.relative_path] = {
+                        "sha256": entry.sha256,
+                        "size_bytes": written_bytes,
+                    }
+                transfer.finish_download(len(entries))
+            stage.flush()
+            stage.publish(records, _rename_noreplace, transfer.poll)
+        return tuple(destination / name for name in records)
+
+
+def _create_stream_output(root_fd: int, relative_path: str) -> int:
+    """Walk from the private POSIX staging handle without following links."""
+    parts = PurePosixPath(_relative_path(relative_path, "output path")).parts
+    if not parts:
+        raise RemoteComputeError("A local output target is invalid")
+    parent = os.dup(root_fd)
+    try:
+        for part in parts[:-1]:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(part, 0o700, dir_fd=parent)
+            child = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        return os.open(
+            parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent
+        )
+    finally:
+        os.close(parent)
 
 
 def _plain_absolute_path(value: str | Path, name: str) -> str:
@@ -513,8 +950,94 @@ class StageEntry:
             or (not self.local_path.is_file())
         ):
             raise ValueError("Staged input must be an absolute plain local file")
-        if not 0 <= self.size_bytes <= MAX_STAGE_FILE_BYTES:
+        if type(self.size_bytes) is not int or not 0 <= self.size_bytes <= MAX_STAGE_FILE_BYTES:
             raise ValueError("Staged file size is outside the supported range")
+
+
+@contextlib.contextmanager
+def _stage_input(entry: StageEntry):
+    """Open one plain input and bind both path and handle throughout this pass."""
+    path = entry.local_path
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size != entry.size_bytes:
+        raise RemoteComputeError("A staged input does not match its manifest identity")
+    if os.name == "nt":
+        from .windows_files import open_path
+
+        fd = open_path(path)
+    else:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        held = os.fstat(fd)
+        signature = _file_identity(before)
+        # The CRT and Windows pathname can report different ctime semantics.
+        fields = 4 if os.name == "nt" else 5
+        if not stat.S_ISREG(held.st_mode) or _file_identity(held)[:fields] != signature[:fields]:
+            raise RemoteComputeError("A staged source changed during opening")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream, signature
+        if _file_identity(os.fstat(fd)) != _file_identity(held) or (
+            _file_identity(path.lstat()) != signature
+        ):
+            raise RemoteComputeError("A staged source changed during transfer")
+    finally:
+        os.close(fd)
+
+
+def _stage_blocks(stream, size: int, check):
+    while size:
+        check()
+        length = min(size, _STAGE_BLOCK_BYTES)
+        block = stream.read(length)
+        if len(block) != length:
+            raise RemoteComputeError("A staged input does not match its manifest identity")
+        yield block
+        size -= length
+    if stream.read(1):
+        raise RemoteComputeError("A staged source grew during transfer")
+
+
+@dataclass(frozen=True, slots=True)
+class _VerifiedStageInput:
+    entry: StageEntry
+    signature: tuple[int, ...]
+    block_hashes: bytes
+
+    @classmethod
+    def verify(cls, entry: StageEntry, check) -> _VerifiedStageInput:
+        check()
+        digest = hashlib.sha256()
+        # 32 bytes per MiB, at most 16 MiB plus one partial block per file
+        # across the 512 GiB / 10,000-file stream. Hold just one file open.
+        hashes = bytearray()
+        with _stage_input(entry) as (stream, signature):
+            for block in _stage_blocks(stream, entry.size_bytes, check):
+                digest.update(block)
+                hashes.extend(hashlib.sha256(block).digest())
+        if not hmac.compare_digest(digest.hexdigest(), entry.sha256):
+            raise RemoteComputeError("A staged input does not match its manifest identity")
+        return cls(entry, signature, bytes(hashes))
+
+    def send(self, transfer: _StreamTransfer) -> None:
+        entry = self.entry
+        with _stage_input(entry) as (stream, signature):
+            if signature != self.signature:
+                raise RemoteComputeError("A staged source changed after verification")
+            transfer.write(
+                f"{entry.remote_relative_path}\t{entry.size_bytes}\t{entry.sha256}\n".encode(
+                    "ascii"
+                )
+            )
+            offset = 0
+            for block in _stage_blocks(stream, entry.size_bytes, transfer.poll):
+                # Send exactly the immutable bytes just checked. An open file
+                # descriptor alone cannot prevent concurrent in-place edits.
+                digest = hashlib.sha256(block).digest()
+                end = offset + len(digest)
+                if not hmac.compare_digest(digest, self.block_hashes[offset:end]):
+                    raise RemoteComputeError("A staged input does not match its manifest identity")
+                transfer.write(block)
+                offset = end
 
 
 @dataclass(frozen=True, slots=True)
@@ -555,6 +1078,56 @@ class StagingManifest:
         if len(encoded) > MAX_MANIFEST_BYTES:
             raise ValueError("Staging manifest exceeds the supported size")
         return encoded
+
+
+class _StageBatch(Sequence[StageEntry]):
+    """Carry preflight results across the runner boundary in manifest order."""
+
+    def __init__(self, manifest: StagingManifest, check, *, expected=None):
+        if not 1 <= len(manifest.entries) <= 10_000:
+            raise RemoteComputeError("Invalid staging stream file count")
+        self.entries = tuple(manifest.entries)
+        frozen = StagingManifest(manifest.request_key, manifest.request_sha256, self.entries)
+        self.encoded = frozen.encoded()
+        self.sha256 = hashlib.sha256(self.encoded).hexdigest()
+        if expected is not None and expected != (self.encoded, self.sha256):
+            raise RemoteComputeError("Staging stream disagrees with the authorized manifest")
+        self.total_bytes = sum(entry.size_bytes for entry in self.entries)
+        if self.total_bytes > MAX_STAGE_FILE_BYTES:
+            raise RemoteComputeError("Staged inputs exceed the supported aggregate byte limit")
+        try:
+            self.verified = tuple(_VerifiedStageInput.verify(e, check) for e in self.entries)
+        except InterruptedError:
+            raise
+        except OSError as exc:
+            raise RemoteComputeError("A staged source changed before transfer") from exc
+
+    def __len__(self):
+        return len(self.entries)
+
+    def __getitem__(self, index):
+        return self.entries[index]
+
+    @classmethod
+    def prepare(cls, entries, encoded: bytes, sha256: str, check) -> _StageBatch:
+        # The low-level runner also accepts plain entries. Reconstruct the
+        # canonical manifest so a valid file cannot be sent under another plan.
+        if not isinstance(encoded, bytes) or len(encoded) > MAX_MANIFEST_BYTES:
+            raise RemoteComputeError("Invalid staging manifest")
+        if isinstance(entries, cls):
+            if entries.encoded != encoded or entries.sha256 != sha256:
+                raise RemoteComputeError("Staging stream disagrees with the authorized manifest")
+            return entries
+        if not 1 <= len(entries) <= 10_000:
+            raise RemoteComputeError("Invalid staging stream file count")
+        try:
+            record = _parse_json(encoded.decode(), name="Staging manifest")
+            manifest = StagingManifest(
+                record["request_key"], record["request_sha256"], tuple(entries)
+            )
+        except (KeyError, TypeError, UnicodeError) as exc:
+            raise RemoteComputeError("Invalid staging manifest") from exc
+        return cls(manifest, check, expected=(encoded, sha256))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1423,6 +1996,150 @@ with os.fdopen(os.open(current,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as
 if not mode: print('VERIFIED')
 """.strip()
 
+_STAGE_STREAM_SCRIPT = r"""
+import hashlib,json,os,re,stat,sys
+root,key,request_sha,count_text,total_text,manifest_sha=sys.argv[1:]
+expected_count=int(count_text); expected_total=int(total_text)
+if not 1<=expected_count<=10000 or not 0<=expected_total<=549755813888: raise SystemExit(40)
+if not stat.S_ISDIR(os.lstat(root).st_mode): raise SystemExit(42)
+mark=os.path.join(root,'.loci-owned.json'); ms=os.lstat(mark)
+if not stat.S_ISREG(ms.st_mode) or ms.st_size>4096: raise SystemExit(43)
+fd=os.open(mark,os.O_RDONLY|os.O_NOFOLLOW); fs=os.fstat(fd)
+if not stat.S_ISREG(fs.st_mode) or (fs.st_dev,fs.st_ino)!=(ms.st_dev,ms.st_ino):
+ os.close(fd); raise SystemExit(43)
+with os.fdopen(fd) as f: marker=json.load(f)
+owned={'schema':'loci.remote-run/v1','request_key':key,'request_sha256':request_sha}
+if marker!=owned: raise SystemExit(43)
+base=os.path.realpath(root); rel_re=re.compile(r'^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$')
+sha_re=re.compile(r'^[a-f0-9]{64}$'); inp=sys.stdin.buffer
+def read_line():
+ line=inp.readline(8193)
+ if not line or not line.endswith(b'\n') or len(line)>8192: raise SystemExit(44)
+ return line[:-1].decode('ascii')
+if read_line()!='LOCISTREAM1': raise SystemExit(44)
+seen=set(); received_bytes=0; staged=[]; manifest_temp=None; manifest_size=0
+def cleanup(paths):
+ for p in paths:
+  try: os.unlink(p)
+  except FileNotFoundError: pass
+temps=[]
+try:
+ for idx in range(expected_count+1):
+  fields=read_line().split('\t')
+  if len(fields)!=3: raise SystemExit(44)
+  rel,size_s,expected=fields
+  if not size_s.isdecimal() or not sha_re.fullmatch(expected): raise SystemExit(44)
+  size=int(size_s)
+  is_manifest=(idx==expected_count)
+  if is_manifest:
+   if rel!='staging-manifest.json' or size>4194304 or expected!=manifest_sha: raise SystemExit(49)
+  else:
+   if rel=='staging-manifest.json' or not rel_re.fullmatch(rel): raise SystemExit(46)
+   parts=rel.split('/')
+   if any(p in ('','.','..') for p in parts) or rel in seen: raise SystemExit(46)
+   seen.add(rel); received_bytes+=size
+   if received_bytes>expected_total: raise SystemExit(44)
+  temp=os.path.join(root,f'.incoming-stream-{idx}-{expected[:16]}')
+  tfd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+  temps.append(temp)
+  h=hashlib.sha256(); rem=size
+  with os.fdopen(tfd,'wb') as out:
+   while rem:
+    block=inp.read(min(1048576,rem))
+    if not block: raise SystemExit(44)
+    out.write(block); h.update(block); rem-=len(block)
+   out.flush(); os.fsync(out.fileno())
+  if h.hexdigest()!=expected: raise SystemExit(45)
+  if is_manifest:
+   manifest_temp=temp; manifest_size=size
+  else:
+   staged.append((rel,size,expected,temp))
+ if read_line()!=f'LOCIDONE\t{expected_count}': raise SystemExit(44)
+ if inp.read(1): raise SystemExit(49)
+ for rel,size,expected,temp in staged:
+  parts=rel.split('/'); parent=root
+  for part in parts[:-1]:
+   parent=os.path.join(parent,part)
+   try: os.mkdir(parent,0o700)
+   except FileExistsError:
+    if not stat.S_ISDIR(os.lstat(parent).st_mode): raise SystemExit(46)
+  dest=os.path.join(root,*parts)
+  if os.path.commonpath((base,os.path.realpath(os.path.dirname(dest))))!=base: raise SystemExit(47)
+  try: ds=os.lstat(dest)
+  except FileNotFoundError:
+   os.rename(temp,dest)
+  else:
+   if not stat.S_ISREG(ds.st_mode) or ds.st_size!=size: raise SystemExit(48)
+   with os.fdopen(os.open(dest,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:
+    if hashlib.file_digest(f,'sha256').hexdigest()!=expected: raise SystemExit(48)
+   os.unlink(temp)
+  temps.remove(temp)
+ mdest=os.path.join(root,'staging-manifest.json')
+ try: ms2=os.lstat(mdest)
+ except FileNotFoundError:
+  os.rename(manifest_temp,mdest)
+ else:
+  if not stat.S_ISREG(ms2.st_mode) or ms2.st_size!=manifest_size: raise SystemExit(48)
+  with os.fdopen(os.open(mdest,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:
+   if hashlib.file_digest(f,'sha256').hexdigest()!=manifest_sha: raise SystemExit(48)
+  os.unlink(manifest_temp)
+ temps.remove(manifest_temp)
+finally:
+ cleanup(temps)
+print(f'STAGED {expected_count}')
+""".strip()
+
+_RETRIEVE_STREAM_SCRIPT = r"""
+import hashlib,json,os,stat,sys
+root,key,request_sha,manifest_sha,count_text,total_text=sys.argv[1:]
+expected_count=int(count_text); expected_total=int(total_text)
+if not 1<=expected_count<=10000 or not 0<=expected_total<=549755813888: raise SystemExit(49)
+if not stat.S_ISDIR(os.lstat(root).st_mode): raise SystemExit(50)
+mark=os.path.join(root,'.loci-owned.json'); ms=os.lstat(mark)
+if not stat.S_ISREG(ms.st_mode) or ms.st_size>4096: raise SystemExit(51)
+fd=os.open(mark,os.O_RDONLY|os.O_NOFOLLOW); fs=os.fstat(fd)
+if not stat.S_ISREG(fs.st_mode) or (fs.st_dev,fs.st_ino)!=(ms.st_dev,ms.st_ino):
+ os.close(fd); raise SystemExit(51)
+with os.fdopen(fd) as f: marker=json.load(f)
+owned={'schema':'loci.remote-run/v1','request_key':key,'request_sha256':request_sha}
+if marker!=owned: raise SystemExit(51)
+mpath=os.path.join(root,'output-manifest.json'); mstat=os.lstat(mpath)
+if not stat.S_ISREG(mstat.st_mode) or mstat.st_size>1048576: raise SystemExit(55)
+mfd=os.open(mpath,os.O_RDONLY|os.O_NOFOLLOW); mfs=os.fstat(mfd)
+if not stat.S_ISREG(mfs.st_mode) or (mfs.st_dev,mfs.st_ino)!=(mstat.st_dev,mstat.st_ino):
+ os.close(mfd); raise SystemExit(55)
+with os.fdopen(mfd,'rb') as f: raw_manifest=f.read(1048577)
+if len(raw_manifest)>1048576 or hashlib.sha256(raw_manifest).hexdigest()!=manifest_sha:
+ raise SystemExit(55)
+doc=json.loads(raw_manifest.decode('utf-8'))
+outputs=doc.get('outputs')
+if not isinstance(outputs,list) or len(outputs)!=expected_count: raise SystemExit(55)
+if sum(int(item['size_bytes']) for item in outputs)!=expected_total: raise SystemExit(55)
+def signature(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+out=sys.stdout.buffer; out.write(b'LOCISTREAM1\n')
+for item in outputs:
+ rel=item['path']; size=int(item['size_bytes']); expected=item['sha256']
+ current=root; parts=rel.split('/')
+ if any(p in ('','.','..') for p in parts): raise SystemExit(52)
+ for index,part in enumerate(parts):
+  current=os.path.join(current,part); s=os.lstat(current)
+  if index<len(parts)-1 and not stat.S_ISDIR(s.st_mode): raise SystemExit(52)
+ if not stat.S_ISREG(s.st_mode) or s.st_size!=size: raise SystemExit(53)
+ with os.fdopen(os.open(current,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+  fs2=os.fstat(f.fileno())
+  if not stat.S_ISREG(fs2.st_mode) or signature(s)!=signature(fs2): raise SystemExit(53)
+  if hashlib.file_digest(f,'sha256').hexdigest()!=expected: raise SystemExit(54)
+  out.write(f'{rel}\t{size}\t{expected}\n'.encode('ascii'))
+  f.seek(0); remaining=size
+  while remaining:
+   block=f.read(min(1048576,remaining))
+   if not block: raise SystemExit(54)
+   out.write(block); remaining-=len(block)
+  if signature(s)!=signature(os.fstat(f.fileno())) or signature(s)!=signature(os.lstat(current)):
+   raise SystemExit(54)
+out.write(f'LOCIDONE\t{expected_count}\n'.encode('ascii')); out.flush()
+""".strip()
+
 _READ_OWNED_FILE_SCRIPT = r"""
 import json,os,stat,sys
 root,name,key,request_sha,limit_text=sys.argv[1:]; limit=int(limit_text)
@@ -1503,6 +2220,7 @@ class RemoteComputeClient:
         self.profile = profile
         self.runner = runner or SubprocessRunner()
         self._connection_receipt: ConnectionReceipt | None = None
+        self._last_output_manifest_sha256: tuple[VerifiedOutputManifest, str] | None = None
 
     def _require_tested_connection(self) -> None:
         if self._connection_receipt is None:
@@ -1924,8 +2642,38 @@ class RemoteComputeClient:
 
     def stage(self, manifest: StagingManifest, *, check=None) -> str:
         self._require_tested_connection()
-        manifest.validate()
         run_root = self.profile.run_root(manifest.request_key)
+        # A single image and its manifest also share the same verified channel.
+        if manifest.entries and callable(getattr(self.runner, "stream_stage", None)):
+            deadline = time.monotonic() + 3600
+            batch = _StageBatch(manifest, lambda: _stream_remaining(deadline, check))
+            remote = shlex.join(
+                [
+                    *self._control(_STAGE_STREAM_SCRIPT),
+                    run_root,
+                    manifest.request_key,
+                    manifest.request_sha256,
+                    str(len(batch)),
+                    str(batch.total_bytes),
+                    batch.sha256,
+                ]
+            )
+            result = self.runner.stream_stage(  # type: ignore[attr-defined]
+                [*self._ssh_prefix(), remote],
+                batch,
+                batch.encoded,
+                batch.sha256,
+                timeout_seconds=_stream_remaining(deadline, check),
+                check=check,
+            )
+            if result.returncode != 0 or result.stdout.strip() != f"STAGED {len(batch)}":
+                detail = result.stderr.strip() or result.stdout.strip() or "no diagnostic"
+                raise RemoteComputeError(
+                    f"Remote streamed staging failed ({result.returncode}): {detail[:1000]}"
+                )
+            return batch.sha256
+        encoded = manifest.encoded()
+        manifest_sha = hashlib.sha256(encoded).hexdigest()
         for entry in manifest.entries:
             actual, size = _hash_file(entry.local_path, check=check)
             if not hmac.compare_digest(actual, entry.sha256) or size != entry.size_bytes:
@@ -1961,8 +2709,6 @@ class RemoteComputeClient:
                 ),
                 timeout=600,
             )
-        encoded = manifest.encoded()
-        manifest_sha = hashlib.sha256(encoded).hexdigest()
         self._ssh(
             (
                 *self._control(_STDIN_FILE_SCRIPT),
@@ -2396,7 +3142,10 @@ class RemoteComputeClient:
             ),
             output_limit=MAX_OUTPUT_MANIFEST_BYTES,
         )
-        return verify_output_manifest(result.stdout, identity)
+        verified = verify_output_manifest(result.stdout, identity)
+        manifest_sha = hashlib.sha256(result.stdout.encode("utf-8")).hexdigest()
+        self._last_output_manifest_sha256 = (verified, manifest_sha)
+        return verified
 
     def retrieve_outputs(
         self,
@@ -2405,6 +3154,7 @@ class RemoteComputeClient:
         *,
         expected_manifest: VerifiedOutputManifest | None = None,
         max_output_bytes: int | None = None,
+        check=None,
     ) -> tuple[Path, ...]:
         """Retrieve verified plain outputs into one absent local directory."""
 
@@ -2423,6 +3173,38 @@ class RemoteComputeClient:
             )
         if not destination.is_absolute() or destination.exists() or destination.is_symlink():
             raise ValueError("Output destination must be an absent absolute path")
+        manifest_sha = (
+            self._last_output_manifest_sha256[1]
+            if self._last_output_manifest_sha256 is not None
+            and self._last_output_manifest_sha256[0] == manifest
+            else None
+        )
+        if (
+            manifest.entries
+            and manifest_sha is not None
+            and callable(getattr(self.runner, "stream_retrieve", None))
+        ):
+            total_bytes = sum(entry.size_bytes for entry in manifest.entries)
+            remote_root = self.profile.output_root(identity.request_key)
+            remote = shlex.join(
+                [
+                    *self._control(_RETRIEVE_STREAM_SCRIPT),
+                    remote_root,
+                    identity.request_key,
+                    identity.request_sha256,
+                    manifest_sha,
+                    str(len(manifest.entries)),
+                    str(total_bytes),
+                ]
+            )
+            return self.runner.stream_retrieve(  # type: ignore[attr-defined]
+                [*self._ssh_prefix(), remote],
+                manifest.entries,
+                destination,
+                max_output_bytes=max_output_bytes if bounded else None,
+                timeout_seconds=3600,
+                check=check,
+            )
         if os.name == "nt" and isinstance(self.runner, SubprocessRunner):
             from .remote_compute_windows import retrieve_manifest
 

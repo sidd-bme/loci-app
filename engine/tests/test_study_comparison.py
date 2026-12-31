@@ -51,12 +51,219 @@ def _prepare_runs(tmp_path):
     return workbench, sources, left, right, recipe
 
 
+@pytest.mark.parametrize("operation", ["perinuclear_run", "morphometrics_run"])
+def test_summary_checks_underlying_mask_consistency_for_derived_area(tmp_path, operation):
+    wb, sources, left, _, recipe = _prepare_runs(tmp_path)
+    try:
+
+        def measure(parent):
+            request = {
+                "result_id": parent["id"],
+                "revision_hash": parent["revision_hash"],
+                "working_bytes": 16 * 1024**2,
+            }
+            if operation == "morphometrics_run":
+                return wb.execute(operation, request)["result"]["id"]
+            return wb.execute(
+                operation,
+                {**request, "signal_channel": 0, "radius_px": 1, "control": "Synthetic grid"},
+            )["result"]["id"]
+
+        first, second = map(measure, left)
+        request = {"purpose": "provisional", "result_ids": [first, second]}
+        assert wb.execute("study_summary", request)["summaries"][0]["mean"] == 6.0
+        # Same retained area and reporter. A different segmentation procedure
+        # must remain distinguishable after calculating a child endpoint.
+        alternative = copy.deepcopy(recipe)
+        alternative["segmentation"]["threshold"] = 80
+        changed = wb.execute("run_recipe", {"source_id": sources[1]["id"], "recipe": alternative})[
+            "result"
+        ]
+        for ids in ([left[0]["id"], changed["id"]], [first, measure(changed)]):
+            with pytest.raises(ValueError, match="methods"):
+                wb.execute("study_summary", {**request, "result_ids": ids})
+    finally:
+        wb.close()
+
+
 def _request(left, right):
     return {
         "left_result_ids": [result["id"] for result in left],
         "right_result_ids": [result["id"] for result in right],
         "value": "measure",
     }
+
+
+def test_summary_distinguishes_input_channel_and_empty_masks_from_images(tmp_path):
+    workbench = Workbench(ResearchProject.create(tmp_path / "test.loci-study", "Input"))
+    recipe = {
+        "segmentation": {"method": "components", "threshold": 50},
+        "measurement_channels": [0],
+    }
+    sources = []
+    for index in range(2):
+        path = tmp_path / f"field{index}.ome.tif"
+        image = np.zeros((2, 64, 64), np.uint8)
+        image[:, 16:24, 16:24] = (90 + index) if index else 0
+        tifffile.imwrite(path, image, ome=True, metadata={"axes": "CYX"})
+        source = workbench.import_native(str(path))
+        sources.append(source["id"])
+        workbench.execute(
+            "sample",
+            {
+                "id": source["id"],
+                "data": {
+                    "study": "Input",
+                    "sample": str(index),
+                    "condition": "A",
+                    "biological_replicate": f"R{index}",
+                },
+            },
+        )
+
+    def run(index, c, recipe):
+        return workbench.execute(
+            "run_recipe",
+            {
+                "source_id": sources[index],
+                "recipe": recipe,
+                "selection": {"c": c},
+            },
+        )["result"]["id"]
+
+    def summarize(*ids):
+        return workbench.execute(
+            "study_summary", {"purpose": "provisional", "result_ids": list(ids)}
+        )
+
+    blank, measured = run(0, 0, recipe), run(1, 0, recipe)
+    empty = summarize(blank)["summaries"][0]
+    assert (empty["n_objects"], empty["mean"], empty["sd"]) == (0, None, None)
+    combined = summarize(blank, measured)["summaries"][0]
+    assert combined["n_images"] == 2
+    assert combined["n_biological_replicates"] == 1
+    assert combined["mean"] == 64
+    different = run(1, 1, recipe)
+    with pytest.raises(ValueError, match="input channels"):
+        summarize(blank, different)
+    processed = run(1, 0, {"steps": [{"op": "gaussian", "sigma": 1.0}]})
+    with pytest.raises(ValueError, match="object measurements"):
+        summarize(processed)
+
+
+def test_summary_compares_adaptive_settings_but_not_realized_counts_or_thresholds(tmp_path):
+    from test_research_adaptive import _request
+
+    from loci_engine.models import SegmentationSettings
+
+    wb = Workbench(ResearchProject.create(tmp_path / "test.loci-study", "Adaptive"))
+    fields = []
+    for index in range(2):
+        path = tmp_path / f"field{index}.tif"
+        image = np.full((256, 256), 225 - index * 20, np.uint8)
+        image[63:90, 63:90] = 25 + index * 10
+        tifffile.imwrite(path, image)
+        source = wb.import_native(str(path))
+        wb.execute(
+            "sample",
+            {
+                "id": source["id"],
+                "data": {
+                    "study": "Adaptive",
+                    "sample": str(index),
+                    "condition": "A",
+                    "biological_replicate": f"R{index}",
+                },
+            },
+        )
+        fields.append(wb.execute("classical_run", _request(source["id"], 256, 256))["result"]["id"])
+    request = {"purpose": "provisional", "result_ids": fields}
+    assert wb.execute("study_summary", request)["summaries"][0]["n_images"] == 2
+    changed = _request(source["id"], 256, 256, settings=SegmentationSettings(min_area_px=25))
+    fields[1] = wb.execute("classical_run", changed)["result"]["id"]
+    with pytest.raises(ValueError, match="methods"):
+        wb.execute("study_summary", request)
+
+
+def test_provisional_read_without_sample_metadata_measures_fields_only(tmp_path):
+    wb = Workbench(ResearchProject.create(tmp_path / "fields.loci-study", "Fields"))
+    path = tmp_path / "field.tif"
+    data = np.zeros((16, 16), np.uint8)
+    data[2:8, 4:8] = 70
+    tifffile.imwrite(path, data)
+    source = wb.import_native(str(path))
+    result = wb.execute(
+        "run_recipe",
+        {
+            "source_id": source["id"],
+            "recipe": {"segmentation": {"method": "components", "threshold": 50}},
+        },
+    )["result"]
+    request = {"result_ids": [result["id"]]}
+    preview = wb.execute("study_summary", {**request, "purpose": "provisional"})
+    assert preview["images_only"]
+    assert preview["measure_kind"] == "area"
+    assert preview["images"] == [
+        {
+            "source_id": source["id"],
+            "result_id": result["id"],
+            "revision": result["revision_hash"],
+            "sample_revision": None,
+            "mean": 24,
+            "n_objects": 1,
+        }
+    ]
+    assert not preview["summaries"]
+    assert wb.project.documents("sample") == []
+    assert wb.project.review_history(result["id"]) == []
+    wb.project.review(result["id"], result["revision_hash"], "reviewed")
+    with pytest.raises(ValueError, match="metadata"):
+        wb.execute("study_summary", request)
+
+
+def test_provisional_summary_keeps_review_history_counts_and_exclusions(tmp_path):
+    workbench, _, left, right, _ = _prepare_runs(tmp_path)
+    request = {"result_ids": [item["id"] for item in left], "purpose": "provisional"}
+    project = workbench.project
+    summary = workbench.execute("study_summary", request)
+    assert summary["purpose"] == "provisional"
+    assert summary["summaries"][0]["mean"] == 6
+    assert summary["summaries"][0]["n_biological_replicates"] == 2
+    assert [row["review"] for row in summary["record_audit"]] == [None, None]
+    assert [row["revision_hash"] for row in summary["record_audit"]] == [
+        item["revision_hash"] for item in left
+    ]
+    for item in left:
+        assert project.review_history(item["id"]) == []
+    with pytest.raises(ValueError, match="reviewed or explicitly excluded"):
+        workbench.execute("study_summary", {**request, "purpose": "reviewed"})
+    with pytest.raises(ValueError, match="reviewed or explicitly excluded"):
+        workbench.execute("study_compare", _request(left, right))
+    with pytest.raises(ValueError, match="purpose"):
+        workbench.execute("study_summary", {**request, "purpose": True})
+    with pytest.raises(ValueError, match="Duplicate source_id"):
+        workbench.execute(
+            "study_summary",
+            {
+                **request,
+                "result_ids": [left[0]["id"], right[0]["id"]],
+            },
+        )
+
+    project.review(left[0]["id"], left[0]["revision_hash"], "pending")
+    project.review(left[1]["id"], left[1]["revision_hash"], "excluded")
+    history = [project.review_history(row["id"]) for row in left]
+    mixed = workbench.execute("study_summary", request)
+    assert mixed["summaries"][0]["mean"] == 4
+    assert mixed["summaries"][0]["n_biological_replicates"] == 1
+    assert [row["review"]["disposition"] for row in mixed["record_audit"]] == [
+        "pending",
+        "excluded",
+    ]
+    assert [project.review_history(row["id"]) for row in left] == history
+    project.review(left[0]["id"], left[0]["revision_hash"], "reviewed")
+    approved = workbench.execute("study_summary", {"result_ids": request["result_ids"]})
+    assert approved["summaries"] == mixed["summaries"]
 
 
 def test_study_comparison_is_review_bound_exclusion_aware_and_reopenable(tmp_path):

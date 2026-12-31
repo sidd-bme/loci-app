@@ -92,7 +92,6 @@
 }
 .result-finder .finder-row[data-active=true] {
   background: color-mix(in srgb, var(--mineral) 14%, var(--graphite-900));
-  box-shadow: inset 3px 0 var(--mineral-bright);
 }
 .result-finder .finder-row svg { opacity: 0; }
 .result-finder .finder-row:is(:hover, [data-active=true]) svg { opacity: 1; }

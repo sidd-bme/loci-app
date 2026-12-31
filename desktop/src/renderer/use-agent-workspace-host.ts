@@ -13,7 +13,8 @@ export function useAgentWorkspaceHost(api: AgentWorkspaceApi | undefined, contex
   const host = useMemo(() => api ? new AgentWorkspaceHost({ api, context: () => latest.current.context,
     actions: () => latest.current.actions, onState: setState, onPresentation: setPresentation,
     onReturn: () => setOpenRequest(value => value + 1), onError: value => latest.current.onError(value) }) : null, [api]);
-  useEffect(() => { host?.start(); return () => host?.dispose(); }, [host]);
+  // The packet effect owns both the first publication and subsequent refreshes.
+  useEffect(() => { host?.start({ publishInitial: false }); return () => host?.dispose(); }, [host]);
   useEffect(() => { host?.publishPassive(); }, [host, context.scope, context.switching, context.packet]);
   return { state, presentation, openRequest,
     detached: Boolean(state && state.status !== "docked"),

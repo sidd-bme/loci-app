@@ -31,8 +31,12 @@ def check_binding(value):
 
 
 def check_view(view):
-    if not isinstance(view, dict) or set(view) != FIELDS:
+    if not isinstance(view, dict) or set(view) not in (FIELDS, FIELDS | {"region"}):
         raise ValueError("Invalid saved spatial view")
+    if "region" in view:
+        from .cytassist_counts import check_reference
+
+        check_reference(view["region"])
     check_binding(view["active"])
     comparison = view["comparison"]
     if comparison is not None:
@@ -92,6 +96,10 @@ def get_view(project):
             raise ValueError("The saved spatial view failed verification")
         check_view(view)
         check_section_bindings(project, db, view)
+        if "region" in view:
+            from .cytassist_counts import bound_count
+
+            bound_count(db, view["active"]["id"], view["feature_id"], view["region"])
         return {"revision": revision, "view": view}
 
 

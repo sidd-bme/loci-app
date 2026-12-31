@@ -8,7 +8,8 @@
  * Add --check-gallery to verify the five rendered crops and owned pixels against the original TIFFs.
  * Add --check-indexed-portable to roundtrip one indexed BBBC039 crop through the packaged CLI.
  * Add --check-assistant to qualify native grant selection and generated Codex MCP stdio
- * after cold reopen. LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
+ * after cold reopen. Use --check-table-only instead to issue just one v10 grant.
+ * LOCI_QA_MCP_PYTHON defaults to the reference interpreter.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -22,6 +23,10 @@ const exec = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../..");
 const { env } = process;
 const prepareOnly = process.argv.slice(2).includes("--prepare-only");
+const tableOnly = process.argv.includes("--check-table-only");
+const studyGrant = process.argv.includes("--check-assistant");
+assert.ok(!(tableOnly && studyGrant), "Choose a single assistant grant journey");
+assert.ok(!(prepareOnly && (tableOnly || studyGrant)), "Assistant grants require the desktop journey");
 const commit = env.LOCI_QA_SOURCE_COMMIT;
 const python = env.LOCI_QA_REFERENCE_PYTHON ?? path.join(repo, "engine/.venv/bin/python");
 const training = env.LOCI_QA_BBBC039_TRAINING;
@@ -52,7 +57,7 @@ const report = {
 let app, page, launchCount = 0;
 const declaration = {
   channel: "BBBC039 published single DNA channel (index 0)",
-  context: "Two prepared BBBC039 v1 training fields. Same native uint16 plane selection and crop; no intensity transformations.",
+  context: "Two pinned BBBC039 v1 training fields. Same native uint16 plane selection and crop; no intensity transformations.",
   rationale: "The same authored Components recipe tests engineering consistency of raw-channel means. Treatment and biological replicate identities are unknown.",
 };
 
@@ -501,7 +506,7 @@ try {
   // Check both source digests and derive expected labels before writing any setup state.
   let assistant;
   const sdkPython = env.LOCI_QA_MCP_PYTHON ?? python;
-  if (process.argv.includes("--check-assistant")) {
+  if (studyGrant || tableOnly) {
     assert.ok(path.isAbsolute(sdkPython), "Use an absolute MCP SDK interpreter path");
     assistant = await import("./cells-assistant.qa.mjs");
     report.assistant_preflight = await json(sdkPython, [assistant.assistantClient, "preflight"]);
@@ -520,7 +525,7 @@ try {
   const prediction = await runOracle();
   const bindings = await prepareStudy(prediction);
   const original = await verifyArtifacts(bindings, "original");
-  report.checks.push("Packaged CLI recipe, exact OME source hashes, all label pixels and raw integer sums/means verified independently");
+  report.checks.push("Packaged CLI recipe, exact TIFF source hashes, all label pixels and raw integer sums/means verified independently");
   report.fields = original.fields.map(({ rows, ...field }) => ({ ...field, count: rows.length, first: rows[0] }));
   if (prepareOnly) {
     report.status = "prepared";
@@ -601,7 +606,21 @@ try {
     assert.equal(rowLayout.nameOverflow, "ellipsis");
     assert.equal(rowLayout.nameWrap, "nowrap");
     assert.equal(rowLayout.locateWrap, "nowrap");
-    assert.ok(rowLayout.height < 125, "The long acquisition filename must fit a compact table row at the tested laptop size");
+    assert.ok(rowLayout.height < 72, "A typical field needs the object and its measurement on two lines");
+    const records = cells().getByRole("region", { name: "Cell observations", exact: true });
+    await records.getByRole("columnheader", { name: "Object mean Source intensity", exact: true }).waitFor();
+    await records.evaluate(el => el.scrollTo(0, el.scrollHeight));
+    const pinned = await records.evaluate(async el => {
+      await new Promise(requestAnimationFrame);
+      const header = el.querySelector("thead th:nth-child(2)").getBoundingClientRect();
+      const last = el.querySelector("tbody tr:last-child").getBoundingClientRect();
+      return {
+        offset: el.scrollTop, label: header.top - el.getBoundingClientRect().top,
+        visible: last.top >= header.bottom && last.bottom <= el.getBoundingClientRect().bottom + 1,
+      };
+    });
+    assert.ok(pinned.offset > 0 && Math.abs(pinned.label) < 1 && pinned.visible, "Keep the unit above the last row");
+    await records.evaluate(el => el.scrollTo(0, 0));
     report.rowLayout = rowLayout;
     assert.ok(await showPageFor(originalTable, second, 1) > 0);
     const secondLocate = await locateLabelOne(second);
@@ -627,7 +646,7 @@ try {
     assert.notEqual(child.revision_hash, second.revision_hash);
     assert.equal(child.source_id, second.source_id);
     await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await button(page, "Mark reviewed").click();
     await waitForSnapshot(page, snapshot => snapshot?.results.some(result =>
       result.id === child.id && result.review?.disposition === "reviewed"), "reviewed correction");
@@ -680,7 +699,7 @@ try {
     if (assistant) {
       report.assistant = await assistant.checkCellsAssistant({
         app, page, output, worker: path.join(contents, "Resources/loci-engine/loci-engine"), python: sdkPython,
-        originalId, correctedId,
+        originalId, correctedId, tableOnly,
       });
       await saveEvidence("cells-assistant.json", report.assistant);
     }

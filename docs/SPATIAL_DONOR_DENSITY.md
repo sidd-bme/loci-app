@@ -6,6 +6,11 @@ explicit time/plane stratum, and optionally an exact phenotype group per field.
 Phenotype names and biological-replicate identities are declarations; Loci does
 not infer cell identity or donor independence from an image.
 
+Use one distance calculation for all included fields. If a result says
+**Earlier distance calculation**, it remains readable with its original
+values. [Remeasure](SPATIAL_DISTANCE_BANDS.md#reading-and-reproducing-the-result)
+those fields before combining them with new results.
+
 ## Endpoints
 
 Within each compatible distance band, the numerator is eligible object count,
@@ -60,5 +65,5 @@ overwrite an existing destination. Source/result grants cover every dependency;
 report possession cannot widen agent access.
 
 Source checks, packaged journeys and annotated-data accuracy are different
-evidence categories. The [release status](RELEASE_STATUS.md) identifies published downloads;
-this source contract alone is not a qualification record.
+evidence categories. Consult [release status](RELEASE_STATUS.md) for the tested
+tree and app; this contract alone is not a qualification record.

@@ -15,9 +15,11 @@ export interface IntensityCatalog {
   results: Array<{ result_id: string; revision_hash: string; source_id: string; name: string;
     review_status: string; descriptors: IntensityDescriptor[]; binding: Record<string, unknown> }>;
 }
+export type IntensityScopePolicy = "exact-grid" | "per-field-focal-roi";
 export interface IntensityRequest {
   result_ids: string[]; endpoint: IntensityEndpoint; metric_ids: Record<string, string>;
   declaration: IntensityDeclaration;
+  scope_policy?: IntensityScopePolicy;
 }
 export interface IntensityImage extends ResearchSampleData {
   result_id: string; source_id: string; revision_hash: string;

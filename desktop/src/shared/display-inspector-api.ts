@@ -1,4 +1,5 @@
 import type { PanelOpenOptions } from "./panel-open-options";
+import type { MarkerRow, Scores } from "./marker-scores";
 import type { ResearchSelection, ResearchSource } from "./research-contracts";
 import type { PreprocessInspectorEdit, PreprocessInspectorSnapshot } from "./preprocess-inspector-api";
 
@@ -14,19 +15,48 @@ export type DisplayChannel = {
   color: string;
   opacity?: number;
 };
+export type HistogramRecord = {
+  component: number; label: string; units: string; dtype: string;
+  sample_count: number; min: number; max: number; bin_range: [number, number];
+  counts: number[]; percentile_1: number; percentile_99: number;
+};
+export type SourceHistogram = {
+  source_id: string; source_sha256: string; sample_semantics: string;
+  sample: { kind: string; level: number; t: number; z: number; c?: number; shape: [number, number];
+    sample_count_per_component: number; viewport_dependent: false };
+  histograms: HistogramRecord[]; display_revision: string;
+};
+
+export type DisplaySections = { channels: number[]; levels: number[] };
+export type DisplayHistogram = SourceHistogram | "unavailable" | null;
+export type DisplayPlane = Pick<ResearchSelection, "t" | "c" | "z">;
 export type ChannelEdit =
+  | { field: "range"; value: [number, number]; plane: DisplayPlane }
   | { field: "visible"; value: boolean }
   | { field: "color"; value: string }
   | { field: "low" | "high" | "window" | "level" | "gamma" | "opacity"; value: number };
 
+export function scoreIdentity(data: Scores) {
+  return { kind: "scores" as const, sourceId: data.source_id, sourceSha256: data.source_sha256,
+    resultId: data.result_id, resultRevisionHash: data.revision_hash,
+    channel: data.channel, modelId: data.model_id, modelSha256: data.model_sha256 };
+}
+
 export type DisplayInspectorTarget = {
-  kind?: "preprocess";
   sourceId: string;
   sourceSha256: string;
   studyGeneration: number;
   documentGeneration: number;
-};
+} & ({ kind?: "preprocess" } | ReturnType<typeof scoreIdentity>);
 export type DisplayInspectorBinding = DisplayInspectorTarget & { generation: number };
+
+/** The owner keeps the previous ranges. The inspector can only undo this exact change. */
+export type AutoRangeStatus = {
+  serial: number;
+  channel?: number;
+  changed: boolean;
+  sample?: { total: number; clipped: number; limited: boolean; neutral: boolean };
+};
 
 export type DisplayInspectorSnapshot = {
   kind?: never;
@@ -40,18 +70,33 @@ export type DisplayInspectorSnapshot = {
   interpretation: SourceInterpretation;
   rgbMapping: [number, number, number] | null;
   viewReady: boolean;
+  autoStatus?: AutoRangeStatus;
+  sections?: DisplaySections;
+  histogram?: DisplayHistogram;
 };
 
 export type DisplayInspectorAction =
   | { kind: "channel"; channel: number; edit: ChannelEdit }
   | { kind: "plane"; axis: "z" | "t" | "c"; value: number }
   | { kind: "projection"; value: DisplayProjection }
-  | { kind: "auto"; channel?: number; plane: Pick<ResearchSelection, "t" | "c" | "z"> }
+  | { kind: "auto"; channel?: number; plane: DisplayPlane }
+  | { kind: "sections"; sections: DisplaySections; sampling: boolean }
+  | { kind: "undo-auto"; serial: number }
   | { kind: "reset" }
   | { kind: "compare"; active: boolean };
 
-export type InspectorAction = DisplayInspectorAction | { kind: "preprocess"; request: number; edit: PreprocessInspectorEdit };
-export type InspectorSnapshot = DisplayInspectorSnapshot | PreprocessInspectorSnapshot;
+export type ScoreSort = { by: keyof MarkerRow; direction: 1 | -1 };
+export type ScoreInspectorSnapshot = {
+  kind: "scores";
+  source: Pick<ResearchSource, "id" | "sha256" | "name">;
+  data: Scores;
+  selected: number | null;
+  busy: boolean;
+  initialSort: ScoreSort;
+};
+export type LocateLabel = { kind: "locate-label"; label: number };
+export type InspectorAction = DisplayInspectorAction | LocateLabel | { kind: "preprocess"; request: number; edit: PreprocessInspectorEdit };
+export type InspectorSnapshot = DisplayInspectorSnapshot | PreprocessInspectorSnapshot | ScoreInspectorSnapshot;
 
 export type DisplayInspectorState = {
   binding: DisplayInspectorBinding;
@@ -88,7 +133,9 @@ export interface DisplayInspectorOwnerApi {
 
 export function sameDisplayTarget(a: DisplayInspectorTarget | null, b: DisplayInspectorTarget | null): boolean {
   return a !== null && b !== null && a.kind === b.kind && a.sourceId === b.sourceId && a.sourceSha256 === b.sourceSha256 &&
-    a.studyGeneration === b.studyGeneration && a.documentGeneration === b.documentGeneration;
+    a.studyGeneration === b.studyGeneration && a.documentGeneration === b.documentGeneration &&
+    (a.kind !== "scores" || (b.kind === "scores" && a.resultId === b.resultId && a.resultRevisionHash === b.resultRevisionHash &&
+      a.channel === b.channel && a.modelId === b.modelId && a.modelSha256 === b.modelSha256));
 }
 
 declare global {

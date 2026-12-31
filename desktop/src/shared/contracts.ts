@@ -398,11 +398,6 @@ export interface QuitProjectSaveResult {
   status: "saved" | "failed";
 }
 
-export interface WindowPresentationState {
-  fullscreen: boolean;
-  maximized: boolean;
-}
-
 export interface CellposeStatus {
   profileId: CellposeProfileId;
   ready: boolean;
@@ -635,10 +630,6 @@ export interface LociDesktopApi {
   ) => () => void;
   updateSessionState: (state: DesktopSessionState) => void;
   requestQuit: () => void;
-  getWindowPresentation: () => Promise<WindowPresentationState>;
-  onWindowPresentationChanged: (
-    callback: (state: WindowPresentationState) => void,
-  ) => () => void;
   platform: NodeJS.Platform;
 }
 

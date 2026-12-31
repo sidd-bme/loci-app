@@ -137,9 +137,14 @@ def test_mismatched_grids_resources_and_cancellation_fail_without_mutation():
         compare(reference, reference.T)
     with pytest.raises(ValueError, match="Pairwise"):
         estimated_working_bytes(100, 3000, 3000, 1)
+    # 4,095 sparse 1:1 objects now succeed via bounded sparse connected-component matching (N-03).
     many = np.arange(4096, dtype=np.uint32).reshape(64, 64)
-    with pytest.raises(ValueError, match="Pairwise|memory"):
-        compare(many, many)
+    sparse_result = compare(many, many, thresholds=[0.5])
+    assert sparse_result["instances"]["scores"][0]["true_positive"] == 4095
+    # Exceeding MAX_INSTANCES (10,000) still fails closed.
+    too_many = np.arange(10_002, dtype=np.uint32).reshape(1, 10_002)
+    with pytest.raises(ValueError, match="10,000|Pairwise|memory"):
+        compare(too_many, too_many, thresholds=[0.5])
 
     def stop():
         raise RuntimeError("cancelled")

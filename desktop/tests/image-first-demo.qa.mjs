@@ -446,7 +446,7 @@ try {
     const selectedResult = page.locator(`button[data-result-id="${phaseResult.id}"]`); await selectedResult.click();
     await page.locator(`button[data-result-id="${phaseResult.id}"][aria-pressed="true"]`).waitFor({ state: "visible", timeout: 30_000 });
     await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     const review = page.getByRole("button", { name: "Mark reviewed", exact: true }); await review.waitFor({ state: "visible", timeout: 30_000 }); await review.click();
     await page.getByText("Reviewed", { exact: true }).waitFor({ timeout: 30_000 });
     await selectResultSection(page, "Export");

@@ -48,7 +48,6 @@
 }
 
 .research-interchange-note {
-  border-left: 2px solid var(--line-strong);
-  padding-left: 8px;
+  color: var(--ink-secondary);
   font-size: var(--type-sm);
 }

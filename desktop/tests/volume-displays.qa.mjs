@@ -104,7 +104,7 @@ tifffile.imwrite(sys.argv[1],data,ome=True,photometric="minisblack",metadata={
   await main.locator(".raw-volume-stage canvas").first().waitFor();
   await main.getByLabel("3D rendering mode", { exact: true }).selectOption("mip");
   await until(async () => await main.locator(".raw-volume").getAttribute("data-context-dimensions") === "256x256x205" &&
-    await main.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "main volume ready");
+    await main.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "main volume ready");
   const title = "Show source image on other display";
   await main.screenshot({ path: path.join(root, "workbench.png") });
   const newWindow = app.waitForEvent("window");
@@ -120,7 +120,7 @@ tifffile.imwrite(sys.argv[1],data,ome=True,photometric="minisblack",metadata={
   await view.locator(".raw-volume-stage canvas").first().waitFor();
   await until(async () => (await requests()).length >= 2 &&
     await view.locator(".raw-volume").getAttribute("data-context-dimensions") === "160x160x128" &&
-    await view.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "verified 32 MiB context");
+    await view.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "verified 32 MiB context");
   report.refinedMs = performance.now() - start;
   report.control = await geometry(main);
   report.viewer = await geometry(view);
@@ -175,7 +175,7 @@ print(json.dumps([digest(s) for s in json.loads(sys.argv[2])]))
     const other = (await state()).views.find(entry => entry.target.viewId !== target.viewId);
     assert(other && other.target.sourceId === target.sourceId);
     await until(async () => await secondView.locator(".raw-volume").getAttribute("data-context-dimensions") === "160x160x128"
-      && await secondView.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "verified second volume");
+      && await secondView.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "verified second volume");
     const both = await requests();
     assert.deepEqual(both.slice(0, 2), report.samples);
     assert.deepEqual(both.slice(2).map(({ elapsed, view, ...row }) => ({ ...row, view })),

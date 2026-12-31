@@ -293,6 +293,18 @@ function PcaAnalysis({ api, page, anchor, tables, disabled, onLocate, selectedRo
           <p>
             {result.points.length} displayed from {result.complete} complete objects at evenly spaced
             ranks in sorted object-key order.
+            {result.fieldBalance && result.fields.length >= 2 && (
+              <>
+                {" "}
+                Field balance: {result.fieldBalance.minComplete}–{result.fieldBalance.maxComplete}{" "}
+                complete objects/field (largest field{" "}
+                {(result.fieldBalance.dominantShare * 100).toFixed(1)}%
+                {result.fieldBalance.imbalanceRatio !== null
+                  ? `, ${result.fieldBalance.imbalanceRatio.toFixed(1)}× ratio`
+                  : ""}
+                ).
+              </>
+            )}
           </p>
           <details>
             <summary>Feature loadings and preprocessing</summary>

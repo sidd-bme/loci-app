@@ -1,0 +1,128 @@
+{
+  "modelId": "axon-bf-rat",
+  "modelVersion": "71e238da22ba",
+  "kind": "prediction",
+  "subject": "Osmium-stained rat peripheral nerve during early regeneration.",
+  "attribution": "Simeon Däschler, Marie-Hélène Bourget, Armand Collin, Dorsa Derakhshan, Vasudev Sharma, Stoyan Asenov, Tessa Gordon, Julien Cohen-Adad and Gregory Howard Borschel (2025). DANDI 001440, rat 17. Loci cropped the published region, overlaid the two scores and reduced the thumbnail.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "licenseRecord": "https://api.dandiarchive.org/api/dandisets/001440/versions/0.250509.1913/",
+  "licenseNotice": "CC BY 4.0 applies to the cited DANDI images and these adaptations.",
+  "sourceUrl": "https://doi.org/10.48324/dandi.001440/0.250509.1913",
+  "sourceAssetUrl": "https://api.dandiarchive.org/api/dandisets/001440/versions/0.250509.1913/assets/9c302603-9c66-45bf-ba4e-9b97885169f9/download/",
+  "sourceTitle": "Bright-Field Images of Rat Nerves at Different Regeneration Stages with Axon and Myelin Segmentations",
+  "sourceAssetUrls": {
+    "sub-uoftRat17_sample-uoftRat17_acq-roi_BF.png": "https://api.dandiarchive.org/api/dandisets/001440/versions/0.250509.1913/assets/9c302603-9c66-45bf-ba4e-9b97885169f9/download/",
+    "sub-uoftRat17_sample-uoftRat17_acq-roi_BF.json": "https://api.dandiarchive.org/api/dandisets/001440/versions/0.250509.1913/assets/80cc3eb9-d503-4430-b142-4ef065fbfc3e/download/",
+    "samples.tsv": "https://api.dandiarchive.org/api/dandisets/001440/versions/0.250509.1913/assets/451a6feb-f5f8-49e5-87ed-0630975a6fca/download/"
+  },
+  "sourceFiles": {
+    "sub-uoftRat17_sample-uoftRat17_acq-roi_BF.png": "07c4c5954133afa145df87fdc36e4e6ab3e4d6a862f0b7de3c22f02d357ca6a8",
+    "sub-uoftRat17_sample-uoftRat17_acq-roi_BF.json": "c27528abc5098405b761d342ea73901ccd90c87707682fd5fb214bfd45216e30",
+    "samples.tsv": "21e3fd720a1a08848b637bda48531ed3536efe5ccd6f896b74faf8fe6654afa0"
+  },
+  "publicationUrl": "https://doi.org/10.1038/s41598-022-10066-6",
+  "displayTransform": "Native grayscale. Cyan shows axon scores and amber shows myelin scores. Higher scores give stronger colour. No threshold.",
+  "predictionOrigin": "Loci ran AxonDeepSeg on a central crop from the training collection. This example cannot establish accuracy on new nerves.",
+  "imageLabel": "Brightfield",
+  "comparisonLabel": "Axon and myelin scores",
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    4228,
+    3644
+  ],
+  "sourceSpacingYXum": [
+    0.1,
+    0.1
+  ],
+  "cropYXHW": [
+    1858,
+    1566,
+    512,
+    512
+  ],
+  "inputAxes": "YX",
+  "inputShape": [
+    512,
+    512
+  ],
+  "inputDtype": "uint8",
+  "sourcePixelArraySha256": "cfe7f7e709f9b6ca12f99fc28cb837208e2bc6c9fbf9f23619cac6fc91c76695",
+  "scoreArraySha256": {
+    "axon": "3703e538aacf417c60eb2e99215a73e218bd825f25d57ad114bf74ee81c85761",
+    "myelin": "fe01a98a0032553806a06295397cf88e6e9b53214fcd13afd3d9c3e4315915f3"
+  },
+  "arrayHashBasis": "Native center crop and little-endian float32 scores in YX C order.",
+  "modelArtifactId": "model_seg_rat_axon-myelin_bf",
+  "modelRevision": "71e238da22bab07a8480827aca7a6cde2c9ad133",
+  "modelLicense": "MIT",
+  "modelLicenseUrl": "https://raw.githubusercontent.com/axondeepseg/default-BF-model/71e238da22bab07a8480827aca7a6cde2c9ad133/LICENSE",
+  "modelConfigUrl": "https://raw.githubusercontent.com/axondeepseg/default-BF-model/71e238da22bab07a8480827aca7a6cde2c9ad133/model_seg_rat_axon-myelin_bf/model_seg_rat_axon-myelin_bf.json",
+  "modelConfigSha256": "a1366d3f7ce13abe023eb466b284e7bf7fa01a14d615302d2c578a68930df751",
+  "modelWeightsUrl": "https://raw.githubusercontent.com/axondeepseg/default-BF-model/71e238da22bab07a8480827aca7a6cde2c9ad133/model_seg_rat_axon-myelin_bf/model_seg_rat_axon-myelin_bf.onnx",
+  "modelWeightsBytes": 78425560,
+  "modelWeightsSha256": "4bbffb3500575b36b272825ba66f53c591ae71b265f854bf2d106de14984e8a5",
+  "predictionSettings": {
+    "processing": "One native 512 × 512 grayscale field at 0.1 µm per pixel. Treat the selection as a separate image. Subtract its mean and divide by its population SD. No resampling or stitching. Independent uncalibrated axon and myelin scores only. Check cut edges, thin sheaths and myelin splits that can mimic axons. Healthy nerves may be oversegmented at this scale. No counts or morphometry.",
+    "activation": "independent sigmoid",
+    "threshold": null,
+    "resampling": "none",
+    "device": "cpu",
+    "threads": 1
+  },
+  "displayOverlay": {
+    "tintRgb": {
+      "axon": [
+        0,
+        173,
+        223
+      ],
+      "myelin": [
+        255,
+        158,
+        36
+      ]
+    },
+    "mapping": "Blend the score-weighted mean tint over grayscale with opacity 0.85 times the greater score. Round to nearest uint8, ties to even. The thumbnail averages each 2 × 2 overlay block and rounds the same way. Lossless WebP."
+  },
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "torch_build_sha256": "1943041ad11240ec18f123ae0f5aa98ed16a9ebf53b479bb4f0c11ea4c6f12f1",
+    "scipy": "1.18.1",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "kernelSha256": {
+    "zoo_myelin.py": "39ec1c015f0db78fbc411593f658d7fe956f521d09d1430e0ab3d1c7bc98cfff"
+  },
+  "reproduction": "scripts/qa/zoo_myelin_verify.py",
+  "files": {
+    "original.webp": {
+      "sha256": "54c343c2b55ce32933ab0dba4328106363593af87a6f7d18f35b2f8875e51c41",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "3776784abe5527602bf8a57113ae4f96ea9129ae9df166cea37d44a57c4b03bf",
+      "dimensionsXY": [
+        512,
+        512
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "7263972b0863b97c6d624e966e8f5ef795044084507e780641c5825144b1fd79",
+      "dimensionsXY": [
+        256,
+        256
+      ]
+    }
+  }
+}

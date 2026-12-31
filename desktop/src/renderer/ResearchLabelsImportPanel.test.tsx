@@ -56,12 +56,30 @@ describe("checked external-label import", () => {
     const { props, picker, execute } = setup(); render(<ResearchLabelsImportPanel {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Import labels" }));
     expect(await screen.findByAltText("Checked label overlay on the selected source plane")).toHaveAttribute("src", preview.image);
+    expect(screen.getByText("Source grid (indices from 0)")).toBeVisible();
     expect(screen.getByText("sparse.tif")).toBeVisible(); expect(screen.getByText(/uint32/)).toBeVisible();
     expect(screen.getByText(/Upstream settings and validation are unknown/)).toBeVisible();
     expect(picker).toHaveBeenCalledWith({ source_id: source.id, source_sha256: source.sha256, selection, working_bytes: preview.working_bytes });
     fireEvent.click(screen.getByRole("button", { name: "Import on this plane" }));
     await waitFor(() => expect(props.onResult).toHaveBeenCalledWith(result, [], expect.any(Function)));
     expect(execute).toHaveBeenCalledWith("labels_import", { source_id: source.id, source_sha256: source.sha256, grant_id: preview.grant_id, alignment: "same-native-yx-grid" });
+  });
+  it("requires a new checked grant when changing the import memory allowance", async () => {
+    const { props, picker } = setup();
+    const onWorkingBytesChange = vi.fn();
+    const renderWith = (workingBytes: number) => <ResearchLabelsImportPanel {...props}
+      workingBytes={workingBytes} onWorkingBytesChange={onWorkingBytesChange} />;
+    const { rerender } = render(renderWith(preview.working_bytes));
+    fireEvent.click(screen.getByRole("button", { name: "Import labels" }));
+    await screen.findByText("sparse.tif");
+    fireEvent.change(screen.getByLabelText("Label import memory allowance"), { target: { value: String(1024 ** 3) } });
+    expect(onWorkingBytesChange).toHaveBeenCalledWith(1024 ** 3);
+    rerender(renderWith(1024 ** 3));
+    expect(screen.queryByRole("button", { name: "Import on this plane" })).not.toBeInTheDocument();
+    picker.mockResolvedValueOnce({ ...preview, working_bytes: 1024 ** 3 });
+    fireEvent.click(screen.getByRole("button", { name: "Import labels" }));
+    await screen.findByText("sparse.tif");
+    expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({ working_bytes: 1024 ** 3 }));
   });
   it("cancellation and failure preserve the old result", async () => {
     const { props, picker, execute } = setup(); picker.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("Unsupported label dtype"));
@@ -139,9 +157,10 @@ describe("exact native volume label import", () => {
     const { props, picker, execute } = setup({ source: volumeSource, selection: volumeSelection });
     picker.mockResolvedValue(volumePreview); execute.mockResolvedValue({ result: volumeResult, measurements: [] });
     render(<ResearchLabelsImportPanel {...props} />);
+    expect(screen.getByText("3D volume on Z 3–7, 8 × 4 px")).toBeVisible();
     fireEvent.click(screen.getByText("Import labels"));
-    expect(await screen.findByAltText(/middle XY plane, source Z 4/)).toBeVisible();
-    expect(screen.getByText("Preview: middle XY plane only, source Z 4, plane 3 of 5.")).toBeVisible();
+    expect(await screen.findByAltText(/middle XY plane, Z 5 \(source index 4\)/)).toBeVisible();
+    expect(screen.getByText("Only the middle plane is shown. Z 5 is plane 3 of 5.")).toBeVisible();
     expect(screen.getByText("uint32, 5 × 4 × 8 ZYX")).toBeVisible();
     expect(picker).toHaveBeenCalledWith(expect.objectContaining({ selection: volumeSelection }));
     fireEvent.click(screen.getByRole("button", { name: "Import on this volume" }));

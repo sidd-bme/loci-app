@@ -40,6 +40,50 @@ describe("source histogram contract", () => {
     fireEvent.click(screen.getByRole("button", { name: "Trim 1–99%" }));
     expect(onRange).toHaveBeenLastCalledWith(0, 3000);
   });
+  it("skips impossible integer bins while retaining real zeros and counts values strictly outside the range", () => {
+    const sparse: HistogramRecord = { ...record, min: 20, max: 23, dtype: "uint8", counts: [5, 0, 0, 0, 0, 92, 0, 3],
+      bin_range: [20, 23], percentile_1: 20, percentile_99: 23 };
+    const change = vi.fn();
+    const { container, rerender } = render(<HistogramPlot records={[sparse]} low={20} high={22}
+      label="RGB" onRange={change} fitSample />);
+    const path = container.querySelector("path")!.getAttribute("d")!;
+    expect(path.split("L")).toHaveLength(4);
+    expect(path.split("L")[1].trim()).toBe(`${256 / 3},77`);
+    expect(screen.getByText("3% of sampled values outside range")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Fit sample" }));
+    expect(change).toHaveBeenCalledWith(20, 23);
+    rerender(<HistogramPlot records={[sparse]} low={20} high={22} label="RGB" onRange={change} showOutside={false} />);
+    expect(screen.queryByText(/outside range/)).toBeNull();
+    const plot = (high: number, showOutside = true) => <HistogramPlot records={[sparse]} low={20} high={high}
+      label="RGB" onRange={change} showSliders={false} showOutside={showOutside} />;
+    rerender(plot(23));
+    const coverage = screen.getByText("All sampled values in range");
+    rerender(plot(22));
+    expect(screen.getByText("3% of sampled values outside range")).toBe(coverage);
+    rerender(plot(22, false));
+    expect(coverage.textContent).toBe("");
+    expect(coverage.isConnected).toBe(true);
+  });
+  it("distinguishes a partially included bin from known out-of-range values", () => {
+    const { rerender } = render(<HistogramPlot records={[record]} low={10} high={4000} label="Ch" onRange={vi.fn()} />);
+    expect(screen.getByText("Range cuts through a populated bin")).toBeTruthy();
+    rerender(<HistogramPlot records={[record]} low={1200} high={4000} label="Ch" onRange={vi.fn()} />);
+    expect(screen.getByText("At least 1% of sampled values outside range")).toBeTruthy();
+  });
+  it("does not invent a colour stretch by pooling constant red, green and blue", () => {
+    const records = [110, 120, 130].map((value, component) => ({
+      ...record, component, min: value, max: value, bin_range: [value, value + 1] as [number, number],
+      counts: [100, 0], percentile_1: value, percentile_99: value,
+    }));
+    const onRange = vi.fn();
+    render(<HistogramPlot records={records} label="RGB" low={0} high={255} fitSample onRange={onRange} />);
+    for (const name of ["Fit sample", "Trim 1–99%"]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(onRange).not.toHaveBeenCalled();
+  });
   it("declines a percentile window for a constant source", () => {
     render(<HistogramPlot records={[{ ...record, percentile_1: 20, percentile_99: 20 }]} low={0} high={4000} label="Flat image" onRange={vi.fn()} />);
     expect((screen.getByRole("button", { name: "Trim 1–99%" }) as HTMLButtonElement).disabled).toBe(true);

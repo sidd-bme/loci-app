@@ -430,6 +430,8 @@ def _request(value):
             binding["subset"] == "groups" and not groups
         ):
             raise ValueError("Group subsets require at least one exact group")
+        if binding["subset"] == "all" and groups:
+            raise ValueError("All objects requires empty group_ids. Choose groups for a subset.")
     return parse_json(canonical_json(value))
 
 
@@ -522,10 +524,10 @@ def _references(project, result, check):
 
 
 def _groups(project, binding, check):
-    from .research_groups import _reader, _record
+    from .research_groups import _group_readers, _record
 
     # Only the relevant revision is validated; unrelated missing sources and groups
-    # never enter _reader. Dependency references must remain in this same revision.
+    # never enter the reader. Dependency references must remain in this same revision.
     indexed = {}
     for document in project.documents("population_group"):
         receipt = document.get("data", {}).get("receipt", {})
@@ -539,7 +541,7 @@ def _groups(project, binding, check):
     if len(indexed) > 256:
         raise ValueError("Too many groups on the exact result")
     selected = binding["group_ids"] or sorted(indexed)
-    read = _reader(project, indexed)
+    read, _ = _group_readers(project, indexed)
     output = []
     for group_id in sorted(selected):
         _check(check)
@@ -581,11 +583,16 @@ def _snapshot(project, request, check=None):
             or source["sha256"] != binding["source_sha256"]
         ):
             raise ValueError("Data export source or result binding is stale")
+        from .research_review import is_human_reviewed
+
         history = project.review_history(result["id"], check=check)
         review = history[-1] if history else None
-        if request["purpose"] == "reviewed" and (
-            review is None or review["disposition"] != "reviewed"
-        ):
+        if request["purpose"] == "reviewed" and not is_human_reviewed(review):
+            if review is not None and review.get("disposition") == "reviewed":
+                raise ValueError(
+                    "Human researcher signoff on this exact revision is required before reviewed "
+                    "data export (currently agent-triaged)"
+                )
             raise ValueError("Review this exact result revision before reviewed data export")
         _artifacts(project, result, check)
         references = _references(project, result, check)
@@ -634,6 +641,7 @@ def _snapshot(project, request, check=None):
                 "source_id": source["id"],
                 "name": _safe(source.get("name")) or source["id"],
                 "review_status": review["disposition"] if review else "pending",
+                "review_actor": review.get("actor", "human") if review else None,
                 "total_count": inspection["total_count"],
                 "selected_count": inspection["selected_count"],
                 "measurement_count": inspection["measurement_count"],
@@ -836,6 +844,23 @@ def _provenance(project, plan, items):
     for item in items:
         result, source = item["result"], item["source"]
         history = project.review_history(result["id"])
+        provenance = result["provenance"]
+        scientific = _safe(provenance)
+        if "remeasurement" in provenance:
+            # Keep both declaration revisions without exposing free-form declarations
+            # or making arbitrary nested "revision" fields exportable.
+            receipt = provenance["remeasurement"]
+            scientific["remeasurement"] = {**_safe(receipt), "schema": receipt["schema"]}
+            for raw, projected in (
+                (provenance, scientific),
+                (receipt, scientific["remeasurement"]),
+            ):
+                if "channel_metadata" in raw:
+                    snapshot = raw["channel_metadata"]
+                    projected["channel_metadata"]["revision"] = snapshot["revision"]
+                    projected["channel_metadata"]["channel_metadata_sha256"] = snapshot.get(
+                        "channel_metadata_sha256"
+                    ) or _hash(snapshot)
         output.append(
             {
                 "source_id": source["id"],
@@ -860,7 +885,7 @@ def _provenance(project, plan, items):
                         if key in source.get("metadata", {})
                     }
                 ),
-                "scientific_provenance": _safe(result["provenance"]),
+                "scientific_provenance": scientific,
                 # This code-owned contract has exact validated keys/rules. Keep
                 # its mathematical text intact; the generic projector omits '/'.
                 **(

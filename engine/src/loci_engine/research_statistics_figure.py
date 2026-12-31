@@ -10,6 +10,7 @@ import platform
 import stat
 import sys
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,14 @@ from .research_project import ResearchProject, canonical_json
 DPI = 600
 MAX_EDGE = 8192
 MAX_PIXELS = 16_000_000
+REQUEST_SCHEMA_V1 = "loci.statistics-figure-request/v1"
+REQUEST_SCHEMA_V2 = "loci.statistics-figure-request/v2"
+MANIFEST_SCHEMA_V1 = "loci.statistics-figure/v1"
+MANIFEST_SCHEMA_V2 = "loci.statistics-figure/v2"
+RECEIPT_SCHEMA_V1 = "loci.statistics-figure-receipt/v1"
+RECEIPT_SCHEMA_V2 = "loci.statistics-figure-receipt/v2"
+MIN_VIEW_SPAN = 9.9999999e-8
+VIEW_ENDPOINT_TOLERANCE = 1e-9
 REQUEST_KEYS = {
     "schema_version",
     "source_id",
@@ -42,6 +51,7 @@ REQUEST_KEYS = {
     "height_mm",
     "preset",
 }
+REQUEST_KEYS_V2 = REQUEST_KEYS | {"axes"}
 QUERY_KEYS = {
     "x_metric",
     "y_metric",
@@ -96,13 +106,30 @@ def _metric(value: Any, nullable=False) -> None:
 
 
 def checked_request(value: Any) -> dict:
-    request = _exact(value, REQUEST_KEYS, "statistics figure")
-    if (
-        request["schema_version"] != "loci.statistics-figure-request/v1"
-        or request["preset"] != "publication-monochrome"
-        or request["chart"] not in ("histogram", "scatter")
-    ):
+    if not isinstance(value, dict):
+        raise ValueError("Invalid statistics figure fields")
+    schema_version = value.get("schema_version")
+    if schema_version == REQUEST_SCHEMA_V1:
+        request = _exact(value, REQUEST_KEYS, "statistics figure")
+        is_v2 = False
+    elif schema_version == REQUEST_SCHEMA_V2:
+        request = _exact(value, REQUEST_KEYS_V2, "statistics figure")
+        is_v2 = True
+    else:
         raise ValueError("Unsupported statistics figure options")
+    charts = ("scatter",) if is_v2 else ("histogram", "scatter")
+    if request["preset"] != "publication-monochrome" or request["chart"] not in charts:
+        raise ValueError("Unsupported statistics figure options")
+    if is_v2:
+        axes = _exact(request["axes"], {"x", "y"}, "statistics figure axes")
+        if (
+            any(
+                type(axes[axis]) is not str or axes[axis] not in ("linear", "log10")
+                for axis in ("x", "y")
+            )
+            or "log10" not in axes.values()
+        ):
+            raise ValueError("Unsupported statistics figure axes")
     import re
 
     for key in BINDINGS:
@@ -155,7 +182,7 @@ def checked_request(value: Any) -> dict:
         raise ValueError("Invalid statistics figure domain")
     if domain.get("mode") == "full":
         _exact(domain, {"mode"}, "full statistics domain")
-    elif domain.get("mode") == "current":
+    elif not is_v2 and domain.get("mode") == "current":
         _exact(domain, {"mode", "x", "y"}, "current statistics domain")
         for key in ("x", "y"):
             bounds = domain[key]
@@ -165,6 +192,15 @@ def checked_request(value: Any) -> dict:
                 or _finite(bounds[0]) > _finite(bounds[1])
             ):
                 raise ValueError("Invalid statistics figure domain bounds")
+    elif is_v2 and domain.get("mode") == "view":
+        _exact(domain, {"mode", "x", "y"}, "view statistics domain")
+        for key in ("x", "y"):
+            bounds = domain[key]
+            if not isinstance(bounds, list) or len(bounds) != 2:
+                raise ValueError("Invalid statistics figure view bounds")
+            low, high = _finite(bounds[0]), _finite(bounds[1])
+            if not (0.0 <= low < high <= 1.0) or high - low < MIN_VIEW_SPAN:
+                raise ValueError("Invalid statistics figure view bounds")
     else:
         raise ValueError("Invalid statistics figure domain mode")
     return request
@@ -212,7 +248,130 @@ def _interpolate(domain: list[float], fraction: float) -> float:
     return domain[0] * (1 - fraction) + domain[1] * fraction
 
 
-def _label(metric: dict) -> str:
+def _domain_value(domain: list[float], position: float) -> float:
+    low, high = domain
+    if position <= 0 or low == high:
+        return low
+    if position >= 1:
+        return high
+    span = high - low
+    if math.isfinite(span):
+        return low + span * position
+    return low * (1.0 - position) + high * position
+
+
+def _domain_fraction(value: float, domain: list[float]) -> float:
+    low, high = domain
+    if low == high:
+        return 0.5
+    span = high - low
+    if math.isfinite(span):
+        return (value - low) / span
+    scale = max(abs(low), abs(high))
+    return (value / scale - low / scale) / (high / scale - low / scale)
+
+
+def _displayed_fraction(value: float, domain: list[float], view: list[float]) -> float:
+    return (_domain_fraction(value, domain) - view[0]) / (view[1] - view[0])
+
+
+def _copy_domain(domain: dict) -> dict:
+    if domain["mode"] == "full":
+        return {"mode": "full"}
+    return {
+        "mode": domain["mode"],
+        "x": list(domain["x"]),
+        "y": list(domain["y"]),
+    }
+
+
+@dataclass(frozen=True)
+class _LogPlot:
+    points: list[dict]
+    display: dict[str, list[float]]
+    effective: dict[str, list[float]]
+    view: dict[str, list[float]]
+    sampled_minima: list[str]
+
+
+def _log_scatter_display(
+    raw_points: list[dict], raw_domains: dict[str, list[float]], axes: dict[str, str], domain: dict
+) -> _LogPlot:
+    """Match the population chart, including the positive minimum of surviving pairs."""
+    if any(not (math.isfinite(point["x"]) and math.isfinite(point["y"])) for point in raw_points):
+        raise ValueError("Statistics figure scatter points must be finite")
+    eligible_raw = [
+        point
+        for point in raw_points
+        if (axes["x"] == "linear" or point["x"] > 0) and (axes["y"] == "linear" or point["y"] > 0)
+    ]
+    if not eligible_raw:
+        raise ValueError("Statistics figure has no positive scatter pairs for log10 axes")
+    transformed_points = [
+        {
+            "label": point["label"],
+            "x": point["x"] if axes["x"] == "linear" else math.log10(point["x"]),
+            "y": point["y"] if axes["y"] == "linear" else math.log10(point["y"]),
+        }
+        for point in eligible_raw
+    ]
+    display_domains: dict[str, list[float]] = {}
+    log_minimum_from_points: list[str] = []
+    for axis in ("x", "y"):
+        raw_low, raw_high = raw_domains[axis]
+        if not (math.isfinite(raw_low) and math.isfinite(raw_high)) or raw_low > raw_high:
+            raise ValueError("Statistics figure raw summary domain is invalid")
+        if axes[axis] == "linear":
+            display_domains[axis] = [raw_low, raw_high]
+            continue
+        if raw_high <= 0:
+            raise ValueError("Log10 statistics figure axis has no positive upper bound")
+        positive_low = raw_low
+        if raw_low <= 0:
+            positive_low = min(point[axis] for point in eligible_raw)
+            log_minimum_from_points.append(axis)
+        log_low = math.log10(positive_low)
+        log_high = math.log10(raw_high)
+        if (
+            not (math.isfinite(log_low) and math.isfinite(log_high))
+            or positive_low > raw_high
+            or log_low > log_high
+        ):
+            raise ValueError("Log10 statistics figure domain is invalid")
+        if positive_low < raw_high and not (log_low < log_high):
+            raise ValueError(
+                "Log10 statistics figure domain collapsed under floating-point precision"
+            )
+        display_domains[axis] = [log_low, log_high]
+    if domain["mode"] == "full":
+        view = {"x": [0.0, 1.0], "y": [0.0, 1.0]}
+        effective_domains = {axis: list(display_domains[axis]) for axis in ("x", "y")}
+    else:
+        view = {axis: [float(domain[axis][0]), float(domain[axis][1])] for axis in ("x", "y")}
+        effective_domains = {}
+        for axis in ("x", "y"):
+            display_domain = display_domains[axis]
+            axis_view = view[axis]
+            if display_domain[0] == display_domain[1]:
+                if axis_view[0] != 0.0 or axis_view[1] != 1.0:
+                    raise ValueError(
+                        "Cannot apply non-full view fractions to a constant statistics figure axis"
+                    )
+                effective_domains[axis] = list(display_domain)
+            else:
+                eff_low = _domain_value(display_domain, axis_view[0])
+                eff_high = _domain_value(display_domain, axis_view[1])
+                if not (math.isfinite(eff_low) and math.isfinite(eff_high)) or not (
+                    eff_low < eff_high
+                ):
+                    raise ValueError("Requested statistics figure view collapses axis precision")
+                effective_domains[axis] = [eff_low, eff_high]
+    return _LogPlot(
+        transformed_points, display_domains, effective_domains, view, log_minimum_from_points
+    )
+
+
+def _label(metric: dict, *, v2: bool = False) -> str:
     display_units = {
         "um^2": "µm²",
         "um^3": "µm³",
@@ -220,6 +379,19 @@ def _label(metric: dict) -> str:
         "pixel^3": "pixel³",
         "um": "µm",
     }
+    if v2:
+        # Human-readable axis spelling follows the viewer. Raw metric IDs and
+        # units remain in the manifest. Reproducing a v1 figure keeps its labels.
+        display_units.update(
+            {
+                "source-intensity": "source units",
+                "source-intensity*pixel": "source units × px",
+                "source-intensity*voxel": "source units × voxel",
+                "pixel": "px",
+                "pixel^2": "px²",
+                "pixel^3": "px³",
+            }
+        )
     unit = display_units.get(metric["unit"], metric["unit"])
     return f"{metric['label']} ({unit})" if unit else metric["label"]
 
@@ -229,6 +401,7 @@ def generate_figure(
 ) -> tuple[dict[str, bytes], dict]:
     """One bounded drawing model drives SVG and raster with identical geometry."""
     checked_request(request)
+    is_v2 = request["schema_version"] == REQUEST_SCHEMA_V2
     chart = request["chart"]
     metrics = {metric["id"]: metric for metric in population["metrics"]}
     if population["query"]["x_metric"] not in metrics or (
@@ -246,20 +419,34 @@ def generate_figure(
     if None in x_data or None in y_data:
         raise ValueError("Statistics figure has no finite measured data")
     raw_domains = {"x": x_data, "y": y_data}
-    domains = (
-        raw_domains
-        if request["domain"]["mode"] == "full"
-        else {key: list(request["domain"][key]) for key in ("x", "y")}
-    )
-    if request["domain"]["mode"] == "current" and any(
-        domains[axis][0] < raw_domains[axis][0] or domains[axis][1] > raw_domains[axis][1]
-        for axis in ("x", "y")
-    ):
-        raise ValueError("Current figure domain must lie within full canonical data domains")
-    x_label = _label(metrics[population["query"]["x_metric"]])
+    axes = dict(request["axes"]) if is_v2 else {}
+    log_plot = None
+    x_label = _label(metrics[population["query"]["x_metric"]], v2=is_v2)
     y_label = (
-        "Object count" if chart == "histogram" else _label(metrics[population["query"]["y_metric"]])
+        "Object count"
+        if chart == "histogram"
+        else _label(metrics[population["query"]["y_metric"]], v2=is_v2)
     )
+    if is_v2:
+        log_plot = _log_scatter_display(
+            population["scatter"]["points"], raw_domains, axes, request["domain"]
+        )
+        domains = log_plot.effective
+        if axes["x"] == "log10":
+            x_label = f"log10({x_label})"
+        if axes["y"] == "log10":
+            y_label = f"log10({y_label})"
+    else:
+        domains = (
+            raw_domains
+            if request["domain"]["mode"] == "full"
+            else {key: list(request["domain"][key]) for key in ("x", "y")}
+        )
+        if request["domain"]["mode"] == "current" and any(
+            domains[axis][0] < raw_domains[axis][0] or domains[axis][1] > raw_domains[axis][1]
+            for axis in ("x", "y")
+        ):
+            raise ValueError("Current figure domain must lie within full canonical data domains")
     width, height = [
         math.floor(request[key] / 25.4 * DPI + 0.5) for key in ("width_mm", "height_mm")
     ]
@@ -294,6 +481,18 @@ def generate_figure(
                 values = tick_values
             else:
                 fractions, values = [], []
+        elif log_plot is not None:
+            # A narrow domain can quantize several nominal tick positions to
+            # one value. Place each representable tick exactly like a point.
+            values, projected = [], []
+            for value in dict.fromkeys(_domain_value(domain, f) for f in fractions):
+                fraction = _displayed_fraction(value, log_plot.display[axis], log_plot.view[axis])
+                if -VIEW_ENDPOINT_TOLERANCE <= fraction <= 1.0 + VIEW_ENDPOINT_TOLERANCE:
+                    values.append(value)
+                    projected.append(min(1.0, max(0.0, fraction)))
+            if not projected:
+                raise ValueError("No representable ticks in this view. Zoom out to export.")
+            fractions = projected
         else:
             values = [_interpolate(domain, fraction) for fraction in fractions]
         for precision in (4, 6, 8, 17):
@@ -472,12 +671,26 @@ def generate_figure(
         radius = max(3, DPI / 72 * 1.2)
         plot_layer = Image.new("RGB", (width, height), "white")
         plot_raster = ImageDraw.Draw(plot_layer)
-        for point in population["scatter"]["points"]:
-            if not all(domains[axis][0] <= point[axis] <= domains[axis][1] for axis in ("x", "y")):
-                continue
-            x = left + _ratio(point["x"], domains["x"]) * (right - left)
-            y = bottom - _ratio(point["y"], domains["y"]) * (bottom - top)
+        points = log_plot.points if log_plot else population["scatter"]["points"]
+        for point in points:
+            if log_plot:
+                fx = _displayed_fraction(point["x"], log_plot.display["x"], log_plot.view["x"])
+                fy = _displayed_fraction(point["y"], log_plot.display["y"], log_plot.view["y"])
+                if not (
+                    -VIEW_ENDPOINT_TOLERANCE <= fx <= 1.0 + VIEW_ENDPOINT_TOLERANCE
+                    and -VIEW_ENDPOINT_TOLERANCE <= fy <= 1.0 + VIEW_ENDPOINT_TOLERANCE
+                ):
+                    continue
+            else:
+                if not all(
+                    domains[axis][0] <= point[axis] <= domains[axis][1] for axis in ("x", "y")
+                ):
+                    continue
+                fx = _ratio(point["x"], domains["x"])
+                fy = _ratio(point["y"], domains["y"])
             # Keep marks inside plot bounds, including canonical endpoint extrema.
+            x = left + min(1.0, max(0.0, fx)) * (right - left)
+            y = bottom - min(1.0, max(0.0, fy)) * (bottom - top)
             plot_raster.ellipse((x - radius, y - radius, x + radius, y + radius), fill="#303030")
             ET.SubElement(
                 marks,
@@ -503,8 +716,18 @@ def generate_figure(
         Path(os.path.realpath(sys.executable)),
         reject_symlink=True,
     )
+    manifest_domains: dict[str, Any] = {
+        "requested": _copy_domain(request["domain"]),
+        "raw": raw_domains,
+        "effective": domains,
+        "constant_policy": (
+            "equal-finite-endpoints-map-to-center; histogram-centered-5-percent-bar"
+        ),
+    }
+    if log_plot:
+        manifest_domains["display"] = log_plot.display
     manifest = {
-        "schema_version": "loci.statistics-figure/v1",
+        "schema_version": MANIFEST_SCHEMA_V2 if is_v2 else MANIFEST_SCHEMA_V1,
         **{key: request[key] for key in BINDINGS},
         "query": population["query"],
         "chart": chart,
@@ -518,14 +741,7 @@ def generate_figure(
             "font_size_pt": 8,
             "axis_labels": {"x": x_label, "y": y_label},
         },
-        "domains": {
-            "requested": request["domain"],
-            "raw": raw_domains,
-            "effective": domains,
-            "constant_policy": (
-                "equal-finite-endpoints-map-to-center; histogram-centered-5-percent-bar"
-            ),
-        },
+        "domains": manifest_domains,
         "metrics": {
             "x": metrics[population["query"]["x_metric"]],
             "y": {"id": "object_count", "label": "Object count", "unit": "object", "kind": "count"}
@@ -543,9 +759,15 @@ def generate_figure(
         "histogram": histogram if chart == "histogram" else None,
         "scatter": population["scatter"] if chart == "scatter" else None,
         "visible_primitives": primitives,
-        "view_policy": "clip-canonical-bins-without-rebinning"
-        if chart == "histogram"
-        else "clip-canonical-deterministic-sample; bounds-from-full-filtered-summaries",
+        "view_policy": (
+            "omit-nonpositive-log10-pairs; transform-canonical-deterministic-sample; "
+            "bounds-from-full-filtered-summaries-with-surviving-log-minimum-fallback; "
+            "view-normalized-display-domain"
+            if is_v2
+            else "clip-canonical-bins-without-rebinning"
+            if chart == "histogram"
+            else "clip-canonical-deterministic-sample; bounds-from-full-filtered-summaries"
+        ),
         "software": {
             "application_version": application_version,
             "engine_version": ENGINE_VERSION,
@@ -563,6 +785,11 @@ def generate_figure(
             for name, data in files.items()
         },
     }
+    if log_plot:
+        manifest["axes"] = axes
+        manifest["log_omitted_count"] = len(population["scatter"]["points"]) - len(log_plot.points)
+        manifest["view_excluded_count"] = len(log_plot.points) - len(primitives)
+        manifest["log_minimum_from_points"] = log_plot.sampled_minima
     files["manifest.json"] = (canonical_json(manifest) + "\n").encode()
     limits = {
         "figure.svg": 4 * 1024 * 1024,
@@ -774,8 +1001,9 @@ def export_statistics_figure(
         reverify()
         _verify_files(stage.files, artifacts)
         stage.publish(artifacts, _rename_noreplace, reverify)
-    return {
-        "schema_version": "loci.statistics-figure-receipt/v1",
+    is_v2 = request["schema_version"] == REQUEST_SCHEMA_V2
+    receipt: dict[str, Any] = {
+        "schema_version": RECEIPT_SCHEMA_V2 if is_v2 else RECEIPT_SCHEMA_V1,
         "basename": name,
         **{
             key: manifest["figure"][key]
@@ -784,3 +1012,7 @@ def export_statistics_figure(
         **{key: request[key] for key in BINDINGS},
         "artifacts": artifacts,
     }
+    if is_v2:
+        receipt["axes"] = dict(request["axes"])
+        receipt["domain"] = _copy_domain(request["domain"])
+    return receipt

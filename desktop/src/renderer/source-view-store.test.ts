@@ -48,6 +48,27 @@ describe("source view persistence", () => {
     await store.flush();
     expect(execute).toHaveBeenCalledWith("save_source_view", expect.objectContaining({ expected_revision: 4 }));
   });
+  it("ignores a repeated camera report after a palette write without swallowing a later edit", async () => {
+    const before = {
+      ...state(4), rgb_mapping: [0, 1, 2],
+      channels: [{ channel: 0, color: "#ffffff", low: 3, high: 70, gamma: 1, visible: true, opacity: 1 }],
+    } as SourceViewState;
+    const channels = [{ ...before.channels[0], color: "#00ffff" }];
+    const execute = vi.fn().mockResolvedValue({ source_id: "a", source_sha256: "hash", revision: 3 });
+    const store = new SourceViewStore({ execute } as unknown as ResearchDesktopApi, "a", "hash", 1, vi.fn(), before);
+    expect(() => store.adoptPalette(3, channels)).toThrow(/changed/);
+    store.adoptPalette(2, channels);
+    const echoed = { ...before, channels, rgb_mapping: null };
+    store.save(structuredClone(echoed));
+    expect(store.hasPending()).toBe(false);
+    expect(await store.flush()).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    store.save({ ...echoed, camera: state(7).camera });
+    expect(() => store.adoptPalette(3, channels)).toThrow(/Flush/);
+    expect(await store.flush()).toBe(true);
+    expect(execute).toHaveBeenCalledExactlyOnceWith("save_source_view",
+      expect.objectContaining({ expected_revision: 2, state: { ...echoed, camera: state(7).camera } }));
+  });
   it("discards pending state and cancelled timers when discarded", async () => {
     const execute = vi.fn();
     const store = new SourceViewStore({ execute } as unknown as ResearchDesktopApi, "a", "hash", 0, vi.fn());

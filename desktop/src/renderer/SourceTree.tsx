@@ -8,13 +8,14 @@ import "./SourceTree.css";
 
 type Activate = (source: ResearchSource, event: React.MouseEvent, rangeIds: string[]) => void;
 type Props = {
+  sourceCaptions?: ReadonlyMap<string, string>;
   sources: ResearchSource[]; activeSourceId: string | null; selectedSourceIds: string[];
   onActivate: Activate; onReorder: (sources: ResearchSource[]) => void; reorderDisabled: boolean;
   onToggleSelection: (source: ResearchSource) => void;
 };
 
 function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, onActivate, onReorder,
-  reorderEnabled }: Omit<Props, "reorderDisabled"> & { allSources: ResearchSource[]; reorderEnabled: boolean }) {
+  reorderEnabled, sourceCaptions }: Omit<Props, "reorderDisabled"> & { allSources: ResearchSource[]; reorderEnabled: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   type Drag = { item: ResearchSource; start: number; current: number; rect: DOMRect; rows: DOMRect[]; offset: number; y: number };
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -82,11 +83,12 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
       const samples = sourceSampleLayout(item.metadata, s);
       const showChannels = c !== undefined && (!samples || (s !== undefined && s > 1 && c > 1));
       const channelLabel = samples ? "C groups" : "Channels";
-      const channelCount = showChannels ? (samples ? `${c} C groups` : `${c}C`) : null;
-      const compactSummary = [samples?.compact, channelCount, z && z > 1 ? `${z}Z` : null,
-        t && t > 1 ? `${t}T` : null].filter(Boolean).join(" · ");
+      const channelCount = showChannels && (c > 1 || allSources.length > 1) ? (samples ? `${c} C groups` : `${c}C`) : null;
+      const caption = sourceCaptions?.get(`${item.id}:${item.sha256}`);
+      const compactSummary = [caption, samples?.compact, channelCount, z && z > 1 ? `${z}Z` : null,
+        t && t > 1 ? `${t}T` : null].filter(Boolean).join(", ");
       const description = [
-        samples?.description,
+        caption, samples?.description,
         showChannels ? `${channelLabel} ${c}` : null,
         z === undefined ? null : `Z planes ${z}`,
         t && t > 1 ? `Time frames ${t}` : null,
@@ -96,7 +98,7 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
         className={`research-source-item source-browser__leaf ${selectedSourceIds.includes(item.id) ? "selected" : ""} ${activeSourceId === item.id ? "active" : ""} ${drag?.item.id === item.id ? "is-ghost" : ""} ${dropped === item.id ? "is-dropped" : ""}`}
         aria-selected={selectedSourceIds.includes(item.id)} aria-current={activeSourceId === item.id ? "true" : undefined}
         aria-label={item.name} aria-description={description || undefined}
-        title={path} data-help-caption={sourceHelpCaption(item, dimensions, samples)}
+        title={caption ? `${caption} (${path})` : path} data-help-caption={sourceHelpCaption(item, dimensions, samples)}
         style={{ transform: shift ? `translateY(${shift}px)` : undefined }}
         onPointerDown={event => pointerDown(item, index, event)}
         onClick={event => { if (dragged.current) { dragged.current = false; return; } onActivate(item, event, sources.map(source => source.id)); }}
@@ -110,7 +112,7 @@ function FlatSources({ sources, allSources, activeSourceId, selectedSourceIds, o
         }}>
         {reorderEnabled && sources.length > 1 ? <span className="research-source-drag-handle" title="Drag to reorder the working list" aria-hidden="true"><GripVertical size={13} /></span> : <FileImage size={14} aria-hidden="true" />}
         <span className="research-source-name"><WorkbenchFilename name={item.name} showTitle={false} /></span>
-        {compactSummary && <span className="source-browser__dimensions" aria-hidden="true">{compactSummary}</span>}
+        {compactSummary && <span className="source-browser__dimensions" data-caption={caption} aria-hidden="true">{compactSummary}</span>}
       </button>;
     })}
     {drag && <div className="research-source-floating-card" style={{ left: drag.rect.left,
@@ -207,12 +209,13 @@ export function SourceTree(props: Props) {
   const render = (nodes: SourceBrowserNode[], level = 1): React.ReactNode => nodes.map(node => {
     const folder = node.kind === "folder";
     const open = folder && effectiveExpanded.has(node.id);
+    const caption = !folder && props.sourceCaptions?.get(`${node.source.id}:${node.source.sha256}`);
     const groupId = `${treeId}-group-${encodeURIComponent(node.id)}`;
     return <li key={node.id} role="none">
       <button type="button" role="treeitem" ref={element => { if (element) elements.current.set(node.id, element); else elements.current.delete(node.id); }}
         className={`source-browser__row ${folder ? "source-browser__folder" : `research-source-item source-browser__leaf ${selectedSourceIds.includes(node.source.id) ? "selected" : ""} ${activeSourceId === node.source.id ? "active" : ""}`}`}
         data-source-id={folder ? undefined : node.source.id} data-folder-id={folder ? node.id : undefined}
-        aria-label={node.label} aria-description={folder ? `${node.sourceIds.length} images` : node.path}
+        aria-label={node.label} aria-description={folder ? `${node.sourceIds.length} images` : caption ? `${caption} (${node.path})` : node.path}
         data-help-caption={folder ? undefined : sourceHelpCaption(node.source)}
         aria-level={level} aria-expanded={folder ? open : undefined}
         aria-owns={folder && open ? groupId : undefined}
@@ -225,6 +228,7 @@ export function SourceTree(props: Props) {
         {folder ? <><ChevronRight size={12} className={open ? "is-expanded" : ""} aria-hidden="true" />
           {open ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}</> : <FileImage size={14} className="source-browser__file-icon" aria-hidden="true" />}
         <span className="research-source-name">{folder ? node.label : <WorkbenchFilename name={node.label} showTitle={false} />}</span>
+        {caption && <span className="source-browser__dimensions" data-caption={caption} aria-hidden="true">{caption}</span>}
         {folder && <span className="source-browser__count" aria-label={`${node.sourceIds.length} images`}>{node.sourceIds.length}</span>}
       </button>
       {folder && open && <ul role="group" id={groupId}>{render(node.children, level + 1)}</ul>}

@@ -162,11 +162,12 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
         if publication_guard is not None:
             publication_guard()
         job = w.project.job(job_id)
-        if (
-            job.get("owner") is not None
-            or job["operation"] != (PREVIEW_OPERATION if preview else OPERATION)
-            or canonical_json(job["request"]) != target
-        ):
+        operation = PREVIEW_OPERATION if preview else OPERATION
+        if job.get("owner") is not None:
+            from .agent_zoo_native import require_owned_native_job
+
+            require_owned_native_job(job, publication_guard, operation, request)
+        if job["operation"] != operation or canonical_json(job["request"]) != target:
             raise PermissionError("CARE requires the matching manual native restoration job")
         if job["state"] != "running" or job["cancel_requested"]:
             raise InterruptedError("CARE restoration cancelled")

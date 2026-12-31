@@ -51,11 +51,11 @@ describe("SampleSheetPanel", () => {
     expect(screen.getByRole("textbox", { name: "Sample sheet CSV" })).toBe(editor);
     expect(editor).toHaveValue(csv); expect(prepared).toBeVisible();
     expect(view.execute.mock.calls.map(([operation]) => operation)).toEqual(["sample_sheet_preview"]);
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeEnabled();
     view.rerender(<SampleSheetPanel {...view.props} onEditMetadata={onEditMetadata}
       snapshot={{ ...snapshot, samples: [{ ...snapshot.samples[0], revision: 2 }] }} />);
     expect(editor).toHaveValue(csv);
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
   });
   it("keeps format limits and validation visible while disclosing the full CSV column reference", () => {
     mount();
@@ -66,7 +66,7 @@ describe("SampleSheetPanel", () => {
     summary.focus(); expect(summary).toHaveFocus(); fireEvent.click(summary);
     expect(columns).toBeVisible();
     expect(columns).toHaveTextContent("exact source_id from the template");
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
   });
   it("loads an inspectable template, downloads literal CSV and applies only the exact preview", async () => {
     const createObjectURL = vi.fn().mockReturnValue("blob:sample-template"), revokeObjectURL = vi.fn();
@@ -81,25 +81,25 @@ describe("SampleSheetPanel", () => {
     await prepare();
     expect(screen.getByRole("table", { name: "Proposed metadata changes" })).toHaveTextContent("Control");
     expect(screen.getByRole("table", { name: "Proposed metadata changes" })).toHaveTextContent("Treatment");
-    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ }));
     await waitFor(() => expect(view.execute).toHaveBeenCalledWith("sample_sheet_apply", { preview: sheetPreview() }));
-    await screen.findByText("Applied sample metadata for 1 images.");
+    await screen.findByText("Applied sample metadata for 1 image.");
     expect(view.onSnapshot).toHaveBeenCalledWith(expect.objectContaining({ samples: [{ id: source.id, revision: 2, data: after }] }));
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
   });
   it("invalidates preview after CSV edits or sample/source revision changes and rejects a stale apply", async () => {
     const view = mount({ execute: async (operation) => { if (operation === "sample_sheet_apply") throw new Error("Preview is stale; no metadata changed"); return undefined; } });
     setCsv(csv); await prepare();
     setCsv(csv.replace("R1", "R2"));
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
     expect(screen.getByText(/CSV or study metadata changed/)).toBeVisible();
     await prepare();
     view.rerender(<SampleSheetPanel {...view.props} snapshot={{ ...snapshot, samples: [{ ...snapshot.samples[0], revision: 2 }] }} />);
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
     await prepare();
-    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Preview is stale");
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
     expect(view.onSnapshot).not.toHaveBeenCalled();
   });
   it("shows every unknown, duplicate and missing-field issue and blocks atomic apply", async () => {
@@ -114,7 +114,7 @@ describe("SampleSheetPanel", () => {
     expect(screen.getByText("2 matched, 1 unmatched")).toBeVisible();
     expect(screen.getAllByText("Conflicting duplicate source_id")).toHaveLength(2);
     expect(screen.getByText("Unknown source_id")).toBeVisible(); expect(screen.getByText("Sample is required")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ }));
     expect(view.execute.mock.calls.some(([operation]) => operation === "sample_sheet_apply")).toBe(false);
   });
   it("checks the 1 MiB bound before file/text preview and reports malformed CSV errors", async () => {
@@ -126,7 +126,7 @@ describe("SampleSheetPanel", () => {
     setCsv("x".repeat(1024 * 1024 + 1)); expect(screen.getByRole("button", { name: "Preview sample sheet" })).toBeDisabled();
     setCsv('source_id,"unterminated'); fireEvent.click(screen.getByRole("button", { name: "Preview sample sheet" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Malformed CSV quoting");
-    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 images)$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
   });
 });
 
@@ -145,7 +145,7 @@ it("downloads a fresh template in one step while retaining current CSV and exact
   await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(2));
   expect(screen.getByRole("textbox", { name: "Sample sheet CSV" })).toHaveValue(edited);
   expect(preview).toBeVisible();
-  expect(screen.getByRole("button", { name: "Apply to 1 images" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Apply to 1 image" })).toBeEnabled();
   expect(view.execute.mock.calls.filter(([op]) => op === "sample_sheet_template")).toHaveLength(2);
 });
 
@@ -163,7 +163,7 @@ it("shows extended declarations before atomic apply and displays authored zero",
   const table = screen.getByRole("region", { name: "Sample sheet before and after" });
   for (const text of ["No design declarations", "Dose", "0", "µM", "T2", "R1", "D1"])
     expect(within(table).getByText(text)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Apply to 1 images" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply to 1 image" }));
   await waitFor(() => expect(view.execute).toHaveBeenCalledWith("sample_sheet_apply", { preview }));
 });
 
@@ -191,4 +191,60 @@ it("reads only an expanded image, replaces an old design on refresh and rejects 
   read.mockResolvedValueOnce({ ...binding, revision: 0, design: null });
   fireEvent.click(details.getByRole("button", { name: "Refresh design" }));
   expect(await details.findByText(/No extended study design/)).toBeVisible();
+});
+
+it("avoids re-serializing sources/samples or re-encoding CSV on same-reference rerenders while keeping staleness and in-flight checks intact", async () => {
+  let resolvePreview!: (value: SampleSheetPreview) => void;
+  let holdPreview = false;
+  const view = mount({
+    execute: async (operation, request) => {
+      if (operation === "sample_sheet_preview" && holdPreview) {
+        return new Promise((resolve) => { resolvePreview = resolve; });
+      }
+      if (operation === "sample_sheet_preview") return sheetPreview(request.csv_text as string);
+      return undefined;
+    },
+  });
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  const encodeSpy = vi.spyOn(TextEncoder.prototype, "encode");
+  const countSnapshotSerializations = () =>
+    stringifySpy.mock.calls.filter(([arg]) => Array.isArray(arg) && arg.includes(snapshot.sources)).length;
+
+  setCsv(csv);
+  stringifySpy.mockClear();
+  encodeSpy.mockClear();
+  for (let i = 0; i < 4; i++) {
+    view.rerender(<SampleSheetPanel {...view.props} busy={i % 2 === 0} />);
+  }
+  expect(countSnapshotSerializations()).toBe(0);
+  expect(encodeSpy).not.toHaveBeenCalled();
+
+  await prepare();
+  stringifySpy.mockClear();
+  encodeSpy.mockClear();
+  for (let i = 0; i < 4; i++) {
+    view.rerender(<SampleSheetPanel {...view.props} busy={i % 2 === 0} />);
+  }
+  expect(countSnapshotSerializations()).toBe(0);
+  expect(encodeSpy).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Apply to 1 image" })).toBeEnabled();
+
+  // Structurally identical snapshot clone preserves preview validity.
+  view.rerender(<SampleSheetPanel {...view.props} snapshot={structuredClone(snapshot)} />);
+  expect(screen.getByRole("button", { name: "Apply to 1 image" })).toBeEnabled();
+
+  // Revision bump invalidates preview and shows stale caution.
+  const updatedSnapshot = { ...snapshot, samples: [{ ...snapshot.samples[0], revision: 2 }] };
+  view.rerender(<SampleSheetPanel {...view.props} snapshot={updatedSnapshot} />);
+  expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
+  expect(screen.getByText(/CSV or study metadata changed/)).toBeVisible();
+
+  // In-flight preview response is discarded if study metadata changes before it resolves.
+  holdPreview = true;
+  fireEvent.click(screen.getByRole("button", { name: "Preview sample sheet" }));
+  view.rerender(<SampleSheetPanel {...view.props} snapshot={{ ...updatedSnapshot, samples: [{ ...snapshot.samples[0], revision: 3 }] }} />);
+  resolvePreview(sheetPreview(csv));
+  await waitFor(() => expect(screen.queryByText("Previewing sample sheet…")).not.toBeInTheDocument());
+  expect(screen.queryByRole("region", { name: "Sample sheet before and after" })).toBeNull();
+  expect(screen.getByRole("button", { name: /^Apply (sample sheet|to 1 image)$/ })).toBeDisabled();
 });

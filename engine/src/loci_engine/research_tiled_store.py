@@ -311,6 +311,79 @@ def label_value_hash(project: ResearchProject, descriptor: dict[str, Any], check
     return digest.hexdigest()
 
 
+def verify_label_grid_and_collect(
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    *,
+    check: Callable[[], None] | None = None,
+) -> tuple[str, set[int]]:
+    """Fuse label tile verification, canonical row-major SHA-256, and unique label collection.
+
+    Verifies every tile shard's SHA-256 and shape once (instead of 3 separate passes)
+    while producing the exact canonical global C-order hash and bounded unique label set.
+    """
+    validate_grid(project, descriptor, verify=False)
+    if descriptor["dtype"] != "uint32":
+        raise ValueError("Label value hashing requires uint32 tiles")
+    height, width = descriptor["shape"]
+    tile_size = descriptor["tile_size"]
+    rows = (height - 1) // tile_size + 1
+    columns = (width - 1) // tile_size + 1
+    tiles = descriptor["tiles"]
+
+    digest = hashlib.sha256()
+    digest.update(b"loci-label-array-v1\0")
+    digest.update(canonical_json({"dtype": "<u4", "shape": [height, width]}).encode())
+    digest.update(b"\0")
+    grid_labels: set[int] = set()
+
+    max_band_height = min(tile_size, height)
+    if max_band_height * width * 4 <= MAX_REGION_BYTES:
+        for ty in range(rows):
+            y0 = ty * tile_size
+            band_height = min(tile_size, height - y0)
+            band = np.empty((band_height, width), dtype="<u4")
+            for tx in range(columns):
+                if check is not None:
+                    check()
+                tile = tiles[ty * columns + tx]
+                arr = project.load_array(tile["artifact"])
+                x0 = tx * tile_size
+                band[:, x0 : x0 + arr.shape[1]] = arr
+                grid_labels.update(int(v) for v in np.unique(arr) if v != 0)
+                if len(grid_labels) > MAX_OBJECT_ROWS:
+                    raise ValueError("Tiled result exceeds 100000 objects")
+            digest.update(memoryview(band).cast("B"))
+        return digest.hexdigest(), grid_labels
+
+    # Wide-grid fallback (>8192 px wide): verify every shard, then stream bounded row stripes.
+    validate_grid(project, descriptor, verify=True, check=check)
+    read = partial(_read_region, project, copy.deepcopy(descriptor))
+    stripe_width = min(width, MAX_REGION_BYTES // 4)
+    stripe_height = max(1, MAX_REGION_BYTES // (stripe_width * 4)) if stripe_width == width else 1
+    for y in range(0, height, stripe_height):
+        if check is not None:
+            check()
+        block_height = min(stripe_height, height - y)
+        if stripe_width == width:
+            values = read(y, 0, block_height, width)
+            grid_labels.update(int(v) for v in np.unique(values) if v != 0)
+            if len(grid_labels) > MAX_OBJECT_ROWS:
+                raise ValueError("Tiled result exceeds 100000 objects")
+            digest.update(memoryview(values.astype("<u4", copy=False)).cast("B"))
+        else:
+            for row_offset in range(block_height):
+                for x in range(0, width, stripe_width):
+                    if check is not None:
+                        check()
+                    values = read(y + row_offset, x, 1, min(stripe_width, width - x))
+                    grid_labels.update(int(v) for v in np.unique(values) if v != 0)
+                    if len(grid_labels) > MAX_OBJECT_ROWS:
+                        raise ValueError("Tiled result exceeds 100000 objects")
+                    digest.update(memoryview(values.astype("<u4", copy=False)).cast("B"))
+    return digest.hexdigest(), grid_labels
+
+
 def _row_within_budget(record: Any) -> bool:
     return isinstance(record, str) and (
         len(record) <= MAX_OBJECT_ROW_BYTES // 4 or len(record.encode()) <= MAX_OBJECT_ROW_BYTES
@@ -627,16 +700,52 @@ def validate_object_table(
     descriptor: dict[str, Any],
     check: Callable[[], None] | None = None,
 ) -> None:
+    for _ in _checked_table_rows(project, descriptor, check, validation_only=True):
+        pass
+
+
+def iter_object_rows(
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    check: Callable[[], None] | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Validate the table while streaming. Full verification requires exhaustion."""
+    return _checked_table_rows(project, descriptor, check, validation_only=False)
+
+
+def _checked_table_rows(
+    project: ResearchProject,
+    descriptor: dict[str, Any],
+    check: Callable[[], None] | None,
+    *,
+    validation_only: bool,
+) -> Iterator[dict[str, Any]]:
     # Cache semantic validation only after fresh byte identity verification. A
     # changed file still fails its hash; no rows or database handles are cached.
-    path = _table_path(project, descriptor, check=check)
+    # Bind the file, cache key and count before even the first hash callback.
+    # A caller may retain the descriptor across a yield or cancellation check.
+    validate_object_table_descriptor(descriptor)
+    supplied = descriptor
+    descriptor = descriptor.copy()
+
+    def checked_path() -> Path:
+        path = _table_path(project, descriptor, check=check)
+        validate_object_table_descriptor(supplied)
+        if supplied != descriptor:
+            raise ValueError("Object table descriptor changed during verification")
+        return path
+
+    path = checked_path()
     key = (descriptor["sha256"], descriptor["bytes"], descriptor["count"])
     verified = getattr(project, "_validated_object_tables", set())
-    if key in verified:
+    already_verified = key in verified
+    if validation_only and already_verified:
         return
     with closing(_open_table(project, descriptor, check=check, path=path)) as connection:
-        if connection.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
-            raise ValueError("Object table failed SQLite integrity verification")
+        if not already_verified:
+            integrity = connection.execute("PRAGMA integrity_check(1)").fetchone()
+            if integrity != ("ok",):
+                raise ValueError("Object table failed SQLite integrity verification")
         count = 0
         for label, record in connection.execute("SELECT label,record FROM objects ORDER BY label"):
             if check is not None and count % 200 == 0:
@@ -650,9 +759,12 @@ def validate_object_table(
             count += 1
             if count > MAX_OBJECT_ROWS:
                 raise ValueError("Object table exceeds 100000 rows")
+            yield row
         if count != descriptor["count"]:
             raise ValueError("Object table count disagrees with descriptor")
-    _table_path(project, descriptor, check=check)
+    checked_path()
+    if already_verified:
+        return
     if len(verified) >= 32:
         verified.clear()
     verified.add(key)
@@ -701,30 +813,3 @@ def object_row(
     if checked != label or encoded != found[0]:
         raise ValueError("Object row is invalid")
     return value
-
-
-def iter_object_rows(
-    project: ResearchProject,
-    descriptor: dict[str, Any],
-    check: Callable[[], None] | None = None,
-) -> Iterator[dict[str, Any]]:
-    with closing(_open_table(project, descriptor, check=check)) as connection:
-        cursor = connection.execute("SELECT label,record FROM objects ORDER BY label")
-        count = 0
-        while page := cursor.fetchmany(200):
-            if check is not None:
-                check()
-            for label, record in page:
-                if not _row_within_budget(record):
-                    raise ValueError("Object row is oversized or invalid")
-                value = parse_json(record)
-                checked, encoded = _checked_row(value)
-                if label != checked or record != encoded:
-                    raise ValueError("Object row is invalid")
-                yield value
-                count += 1
-                if count > MAX_OBJECT_ROWS:
-                    raise ValueError("Object table exceeds 100000 rows")
-        if count != descriptor["count"]:
-            raise ValueError("Object table count disagrees with descriptor")
-    _table_path(project, descriptor, check=check)

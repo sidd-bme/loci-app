@@ -301,7 +301,8 @@ describe("ResearchWorkbench detachable Images navigator", () => {
     expect(openSnapshot.sources[0].metadata).not.toHaveProperty("timing");
 
     // Main window retains Add/Remove, Layers & results, and Manage images & results
-    expect(screen.getByRole("button", { name: "Add images" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: /^Add images/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Add images…" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Remove selected images" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Original image" })).toBeVisible();
     expect(screen.getByText(/42 objects/)).toBeVisible();
@@ -342,7 +343,7 @@ describe("ResearchWorkbench detachable Images navigator", () => {
     });
   });
 
-  it("supports physical drag of the Images header outside the window while keeping header Add/Remove buttons interactive", async () => {
+  it("supports dragging the Images header without capturing Add images or Remove selected images", async () => {
     const study = makeStudy();
     const bridge = createBridge(study);
     const nav = stubNavigatorOwner();
@@ -354,8 +355,8 @@ describe("ResearchWorkbench detachable Images navigator", () => {
     await waitFor(() => expect(header).toHaveClass("detachable-panel-grab-area"), { container: header });
     const { capture } = installPanelPointerCapture(header);
 
-    for (const name of ["Add images", "Remove selected images"]) {
-      panelPointer(within(header).getByRole("button", { name }), "pointerdown", { clientX: 160, clientY: 50 });
+    for (const name of ["Add images…", "Remove selected images"]) {
+      panelPointer(screen.getByRole("button", { name }), "pointerdown", { clientX: 160, clientY: 50 });
       panelPointer(window, "pointermove", { clientX: -40, clientY: 50 });
       panelPointer(window, "pointerup", { clientX: -40, clientY: 50 });
     }
@@ -417,4 +418,31 @@ describe("ResearchWorkbench detachable Images navigator", () => {
     fireEvent.click(within(fileMenu).getByRole("button", { name: "Open study" }));
     await waitFor(() => expect(nav.native.revoke).toHaveBeenCalledWith(oldBinding));
   });
+});
+
+it("locates only the chosen field in the existing viewer from a saved specimen lookup", async () => {
+  const study = makeStudy();
+  study.samples = study.sources.map(source => ({ id: source.id, revision: 3,
+    data: { study: "Trial", plate: "01", sample: "Check 4", well: "c04", condition: "Example" } }));
+  let send!: Parameters<NonNullable<ResearchDesktopApi["onAssayImageLookup"]>>[0];
+  const bridge = createBridge(study, {
+    onAssayImageLookup: listener => { send = listener; return () => {}; },
+    checkAssayImageLookup: vi.fn().mockResolvedValue(undefined),
+  });
+  render(<ResearchWorkbench api={bridge} onBack={vi.fn()}/>);
+  await screen.findByLabelText(`Image viewer: ${sourceA.name}`);
+  act(() => send({ id: "lookup", projectId: study.project.project_id!, sha256: "d".repeat(64), revision: 7,
+    view_sha256: "e".repeat(64), rows: 8, columns: 12, signal: 5, warnings: [], well: "C4",
+    specimen: "Check 4", status: "in range", state: "value" }));
+  const dialog = await screen.findByRole("dialog", { name: /Image lookup for C4/ });
+  const fields = within(dialog).getAllByRole("button", { name: /Show field/ });
+  expect(fields).toHaveLength(2);
+  expect(dialog).not.toHaveTextContent("must-not-leak");
+  await waitFor(() => expect(fields[1]).toBeEnabled());
+  fireEvent.click(fields[1]);
+  await screen.findByLabelText(`Image viewer: ${sourceB.name}`);
+  expect(bridge.checkAssayImageLookup).toHaveBeenCalledExactlyOnceWith("lookup");
+  expect(dialog).not.toBeInTheDocument();
+  expect(bridge.openStudy).not.toHaveBeenCalled();
+  expect(bridge.openImages).not.toHaveBeenCalled();
 });

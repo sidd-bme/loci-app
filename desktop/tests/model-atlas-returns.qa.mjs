@@ -170,7 +170,7 @@ async function journey() {
     await memory.selectOption(String(2 * 1024 ** 3));
     const panel = page.getByRole("region", { name: "Import external labels" });
     await panel.getByRole("button", { name: "Import labels", exact: true }).click();
-    const overlay = panel.getByAltText("Checked label overlay on the volume’s middle XY plane, source Z 20", { exact: true });
+    const overlay = panel.getByAltText("Checked label overlay on the volume’s middle XY plane, Z 21 (source index 20)", { exact: true });
     await overlay.waitFor();
     await overlay.evaluate(img => img.decode());
     assert.ok(await overlay.evaluate(img => img.naturalWidth > 0));

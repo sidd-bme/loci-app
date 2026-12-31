@@ -7,6 +7,7 @@ The result is a suggestion. Applying it creates a separate immutable comparison.
 from __future__ import annotations
 
 from collections import defaultdict
+from operator import itemgetter
 from statistics import fmean
 
 import numpy as np
@@ -23,14 +24,26 @@ from .training_splits import _validate_group
 from .workbench import runtime_record
 
 KIND = "training_calibration"
-SCHEMA = "loci.cell-operating-points/v1"
+LEGACY_SCHEMA = "loci.cell-operating-points/v1"
+SCHEMA = "loci.cell-operating-points/v2"
 MAX_FIELDS = 15
 OBJECTIVE = (
     "mean F1 at 0.50 + mean F1 at 0.75 − 0.25 × mean absolute count error / mean reference count"
 )
 
 
-def sample_training_rows(rows):
+def checked_calibration(record):
+    if type(record) is dict and record.get("schema") == LEGACY_SCHEMA:
+        return checked(record, LEGACY_SCHEMA)
+    return checked(record, SCHEMA)
+
+
+def sample_training_rows(rows, *, schema=SCHEMA):
+    # Decoded image hashes are unique in a verified split. Reimporting the
+    # same field assigns a new result ID, which v1 used for both choices.
+    if schema not in (SCHEMA, LEGACY_SCHEMA):
+        raise ValueError("Unsupported calibration sampling version")
+    field_key = itemgetter("image_sha256" if schema == SCHEMA else "id")
     allowed = [r for r in rows if r["split"] == "train"]
     source = (
         "reviewed"
@@ -44,14 +57,13 @@ def sample_training_rows(rows):
     order = sorted(groups, key=digest)
     picks = []
     for key in order:
-        items = sorted(groups[key], key=lambda r: r["id"])
-        # Sample the extremes and middle of stable, opaque identifiers.
+        items = sorted(groups[key], key=field_key)
         picks.append([items[i] for i in dict.fromkeys((0, len(items) // 2, len(items) - 1))])
     rows = [g[i] for i in range(3) for g in picks if len(g) > i][:MAX_FIELDS]
     if not any(r["objects"] for r in rows):
         positive = min(
             (r for r in allowed if r["reference"] == source and r["objects"]),
-            key=lambda r: r["id"],
+            key=field_key,
             default=None,
         )
         if positive is None:
@@ -88,7 +100,7 @@ def saved(wb, request):
     records = wb.project.documents(KIND, document_id=run["id"])
     if not records:
         return {"calibration": None}
-    record = checked(records[0]["data"], SCHEMA)
+    record = checked_calibration(records[0]["data"])
     if record["run_sha256"] != run["digest"]:
         raise ValueError("Calibration belongs to a different run")
     return {"calibration": record}

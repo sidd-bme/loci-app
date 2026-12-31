@@ -351,7 +351,7 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
         result_id: args.result_id,
         revision_hash: args.revision_hash,
         label: args.label,
-        point_index: args.result_id === resultB.id ? [18, 44] : [12, 20],
+        point_index: args.result_id === resultB.id ? (args.label === 1 ? [18, 44] : [30, 40]) : [12, 20],
       };
     }
     if (op === "result") {
@@ -368,6 +368,7 @@ function buildWorkbenchApi(options: { snapshotOverride?: ResearchSnapshot; stale
       const target = snapshot.results.find(r => r.id === args.result_id)!;
       return {
         image: "data:image/png;base64,iVBORw0KGgo=",
+        label_image: "data:image/png;base64,iVBORw0KGgo=",
         result_id: target.id,
         revision_hash: target.revision_hash,
         axis: args.axis ?? "z",
@@ -423,6 +424,23 @@ function tablePagination(table: HTMLElement) {
 }
 
 describe("ResearchWorkbench Cells bidirectional navigation", () => {
+  it("checks each owned pixel but reuses the exact field and measurement page when moving between cells", async () => {
+    const { api, execute } = buildWorkbenchApi();
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    const table = await openCellsTab();
+    await act(async () => { fireEvent.click(locateFieldBObject(table, 1)); });
+    await waitFor(() => expect(document.querySelector("[data-located-label='1']")).toBeInTheDocument());
+    expect(execute).toHaveBeenCalledWith("result_view", expect.objectContaining({ result_id: resultB.id }));
+    execute.mockClear();
+    await act(async () => { fireEvent.click(locateFieldBObject(table, 2)); });
+    await waitFor(() => expect(document.querySelector("[data-located-label='2']")).toBeInTheDocument());
+    expect(execute).toHaveBeenCalledWith("population_locate", {
+      result_id: resultB.id, revision_hash: resultB.revision_hash, label: 2,
+    });
+    expect(execute).not.toHaveBeenCalledWith("result_view", expect.anything());
+    expect(execute).not.toHaveBeenCalledWith("result", expect.anything());
+  });
+
   it("jumps from a cross-field cell row to exact source, revision, channel, Z, T and highlights owned pixel via population_locate, then returns off-page from image selection", async () => {
     const { api, execute } = buildWorkbenchApi();
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
@@ -464,7 +482,9 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
 
     const stage = document.getElementById("research-image-stage")!;
     const showInCells = within(stage).getByRole("button", { name: "Show object 1 in Cells table" });
+    fireEvent.click(screen.getByRole("button", { name: "Hide tools panel" }));
     await act(async () => { fireEvent.click(showInCells); });
+    expect(screen.getByRole("button", { name: "Hide tools panel" })).toBeVisible();
 
     await waitFor(() =>
       expect(execute).toHaveBeenCalledWith("experiment_observations_get", {
@@ -505,8 +525,11 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const { api, execute } = buildWorkbenchApi({ indexedB: true });
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
     const table = await openCellsTab();
-    fireEvent.click(locateFieldBObject(table, 1));
-    const canvas = await screen.findByRole("region", { name: "Large quantitative result" });
+    const locate = locateFieldBObject(table, 1);
+    await waitFor(() => expect(locate).toBeEnabled());
+    await act(async () => { fireEvent.click(locate); });
+    const stage = document.getElementById("research-image-stage")!;
+    const canvas = await within(stage).findByRole("region", { name: "Large quantitative result" });
     const image = await within(canvas).findByRole("img");
     fireEvent.load(image);
     const marker = canvas.querySelector("[data-located-label]");
@@ -552,7 +575,7 @@ describe("ResearchWorkbench Cells bidirectional navigation", () => {
     const image = await within(canvas).findByRole("img");
     fireEvent.load(image);
     fireEvent.click(screen.getByRole("combobox", { name: "Results tool" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Review & export" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Details & export" }));
     const inspector = await screen.findByRole("region", { name: "Large result objects" });
     expect(canvas.querySelector("[data-located-label]")).toHaveAttribute("data-located-label", "1");
     fireEvent.click(await within(inspector).findByRole("button", { name: action === "select" ? "#2" : "Inspect object pixels" }));

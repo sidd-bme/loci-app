@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, Power, RefreshCw, Save, Search, Server, Settings, Waypoints, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Boxes, Check, ChevronRight, Eye, Palette, RefreshCw, Save, Search, Server, Settings, Waypoints, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { InterfaceTextSize, LociTheme, UserPreferences } from "./preferences";
@@ -39,7 +39,6 @@ interface SettingsDialogProps {
   preferences: UserPreferences;
   onChange: (preferences: UserPreferences) => void;
   onClose: () => void;
-  onQuit: () => void;
   onOpenGuide?: (sectionId?: string) => void;
   agents?: AgentSettingsProps;
   onManageSetup?: () => void;
@@ -123,7 +122,9 @@ function PreferenceGroup({ title, children, target }: { title: string; children:
 
 function ChoiceButton({ checked, label, onClick }: { checked: boolean; label: string; onClick: () => void }): React.JSX.Element {
   return <button className="settings-choice" type="button" role="radio" aria-label={label} aria-checked={checked}
-    tabIndex={checked ? 0 : -1} onClick={onClick}>{label}</button>;
+    tabIndex={checked ? 0 : -1} onClick={onClick}>
+    {label}<Check size={14} strokeWidth={2.25} aria-hidden="true" />
+  </button>;
 }
 
 function ChoiceRow({ label, name = label, target, children }: {
@@ -150,17 +151,12 @@ function ToggleRow({ checked, label, note, onChange, target }: {
 
 function ThemeChoices({ value, onChange }: { value: LociTheme; onChange: (theme: LociTheme) => void }): React.JSX.Element {
   const heading = useId();
+  const selectedId = themeOptions.some(option => option.id === value) ? value : themeOptions[0].id;
   return <section className="settings-group settings-theme-group" aria-labelledby={heading} data-setting="theme">
-    <div className="settings-theme-heading">
-      <h3 id={heading}>Theme</h3>
-      <select className="interface-field" aria-label="Application theme" value={value}
-        onChange={event => onChange(event.target.value as LociTheme)}>
-        {themeOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-      </select>
-    </div>
-    <div className="settings-theme-grid" role="radiogroup" aria-label="Theme previews" onKeyDown={event => moveChoice(event, "[role='radio']")}>
+    <h3 id={heading}>Theme</h3>
+    <div className="settings-theme-grid" role="radiogroup" aria-label="Application theme" onKeyDown={event => moveChoice(event, "[role='radio']")}>
       {themeOptions.map(({ id, label, note }) => <button type="button" key={id} className="settings-theme-option"
-        role="radio" aria-label={label} aria-checked={value === id} title={note} tabIndex={value === id ? 0 : -1} onClick={() => onChange(id)}>
+        role="radio" aria-label={label} aria-checked={value === id} title={note} tabIndex={selectedId === id ? 0 : -1} onClick={() => onChange(id)}>
         <span className="settings-theme-preview" data-preview-theme={id} aria-hidden="true">
           <span className="settings-preview-toolbar"><i /><i /><i /></span>
           <span className="settings-preview-sources"><i /><i /><i /></span>
@@ -191,7 +187,7 @@ function ComputePage({ api, onStudyChanged }: {
     : <p role="status" className="settings-loading">Loading compute targets…</p>;
 }
 
-export default function SettingsDialog({ preferences, onChange, onClose, onQuit, onOpenGuide, agents, onOpenModel, onManageSetup, computeApi, onComputeStudyChanged,
+export default function SettingsDialog({ preferences, onChange, onClose, onOpenGuide, agents, onOpenModel, onManageSetup, computeApi, onComputeStudyChanged,
   initialPage = "appearance", active = true, preferenceError, navigationRevision = 0 }: SettingsDialogProps): React.JSX.Element {
   const [history, setHistory] = useState<NavigationState>({ pages: [initialPage], index: 0 });
   const page = history.pages[history.index];
@@ -348,8 +344,8 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
       </aside>
       <header className="settings-chrome">
         <div className="settings-history" role="group" aria-label="Settings history">
-          <button type="button" className="settings-icon-button" aria-label={history.index ? "Previous settings page" : "Back to workspace"}
-            title={history.index ? "Previous settings page" : "Back to workspace"} onClick={() => history.index ? moveHistory(-1) : onClose()}>
+          <button type="button" className="settings-icon-button" aria-label="Previous settings page" title="Previous settings page"
+            disabled={history.index === 0} onClick={() => moveHistory(-1)}>
             <ArrowLeft size={16} aria-hidden="true" /></button>
           <button type="button" className="settings-icon-button" aria-label="Next settings page" title="Next settings page"
             disabled={history.index === history.pages.length - 1} onClick={() => moveHistory(1)}><ArrowRight size={16} aria-hidden="true" /></button>
@@ -474,16 +470,12 @@ export default function SettingsDialog({ preferences, onChange, onClose, onQuit,
                 <nav className="settings-guide-topics" aria-label="Guide topics">{[
                   ["read-the-workspace", "Find your way around"], ["work-with-external-agents", "Work with an external agent"],
                   ["compose-and-reuse-workflows", "Reuse and continue workflows"], ["inspect-scalar-volumes-and-mpr", "Inspect volumes and linked slices"],
-                  ["review-batch-and-export-results", "Review and export exact results"],
+                  ["find-and-export-results", "Find and export results"],
                 ].map(([id, label]) => <button key={id} type="button" disabled={!onOpenGuide} onClick={() => onOpenGuide?.(id)}>{label}<ChevronRight size={15} aria-hidden="true" /></button>)}</nav>
               </PreferenceGroup>
             </>}
           </>}
         </div>
       </div>
-    <footer className="settings-footer"><button className="button button-quiet button-danger-quiet" type="button" onClick={onQuit}>
-      <Power size={14} aria-hidden="true" />Quit Loci</button>
-      <button className="button button-quiet" type="button" onClick={onClose}>Done</button>
-    </footer>
   </dialog>;
 }

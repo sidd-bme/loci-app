@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { MAX_PREPROCESS_DRAFT_LENGTH, type PreprocessDraft, type PreprocessEditorEdit,
   type PreprocessEditorView, type PreprocessOp, type PreprocessRow, type StepParameter } from "../shared/preprocess-inspector-api";
+import { stepParameterFor } from "./processing-step";
 import type { ResearchRecipe } from "../shared/research-contracts";
 
 export const MAX_PROCESSING_STEPS = 32;
@@ -14,14 +15,6 @@ type EditorState = {
   drafts: Record<number, Draft>;
   focus: Focus | null;
 };
-
-function stepParameterFor(step: Step): StepParameter | null {
-  const op = String(step.op ?? "");
-  if (op === "flatfield") return null;
-  if ("sigma" in step || op === "gaussian" || op === "subtract_background") return "sigma";
-  if ("radius" in step || op === "median" || op === "opening" || op === "closing") return "radius";
-  return "value" in step || op === "subtract_constant" ? "value" : null;
-}
 
 function supportsClipNegative(op: string): boolean {
   return op === "subtract_background" || op === "subtract_constant" || op === "flatfield";

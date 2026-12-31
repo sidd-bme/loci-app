@@ -472,17 +472,31 @@ try:
     )
 
     def execute(python, code, args, timeout):
-        result = subprocess.run(
+        with subprocess.Popen(
             [str(python), "-I", "-B", "-c", code, *args],
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            check=True,
-        )
-        require(len(result.stdout) <= 4096)
-        return json.loads(result.stdout)
+        ) as child:
+            try:
+                output, _ = child.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # The installer traps TERM, stops its pip process group and removes its
+                # private staging directory. Use part of the reserved final minute for
+                # cleanup only. A late result must never count as a successful setup.
+                if answer["stage"] == "install":
+                    child.terminate()
+                    try:
+                        child.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        pass
+                raise
+            finally:
+                if child.poll() is None:
+                    child.kill()
+        require(child.returncode == 0 and len(output) <= 4096)
+        return json.loads(output)
 
     answer["stage"] = "install"
     installed = execute(
@@ -512,6 +526,10 @@ try:
         env["XDG_CACHE_HOME"] = str(job)
     smoke = execute(root / "runtime/bin/python", CHECK, args, 180 if training else 90)
     answer.update(ok=True, installed=installed, smoke=smoke)
+except subprocess.TimeoutExpired:
+    # Return a bounded reason, never the command, output or remote path.
+    answer["timed_out"] = True
+    sys.exit(1)
 finally:
     atomic(job / "receipt.json", json.dumps(answer).encode())
 """

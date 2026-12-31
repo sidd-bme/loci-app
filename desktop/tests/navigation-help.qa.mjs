@@ -48,6 +48,22 @@ try {
   });
   assert.equal(report.display.secondary, !primaryDisplay, "The app must open on the requested display");
   assert.equal(await realpath(report.display.profile), await realpath(profile));
+  const support = await app.evaluate(async ({ Menu, BrowserWindow, shell }) => {
+    const help = Menu.getApplicationMenu().items.find(item => item.label === "Help").submenu;
+    const items = help.items.filter(item => item.label === "Support Loci on Ko-fi");
+    const destinations = [];
+    const open = shell.openExternal;
+    try {
+      shell.openExternal = async url => { destinations.push(url); };
+      const item = items[0];
+      if (item?.enabled) await item.click(item, BrowserWindow.getFocusedWindow(), {});
+      return { count: items.length, last: help.items.at(-1) === item, destinations };
+    } finally {
+      shell.openExternal = open;
+    }
+  });
+  assert.deepEqual(support, { count: 1, last: true, destinations: ["https://ko-fi.com/lociimaging"] });
+  report.checks.push("Optional support uses the fixed project link from Help only (external opening intercepted)");
   await page.getByRole("button", { name: "Try a synthetic example" }).click();
   const groups = page.getByRole("navigation", { name: "Task groups" });
   await groups.waitFor();
@@ -69,6 +85,12 @@ try {
   await page.clock.runFor(1);
   assert.match(await tip.textContent(), /Image channels/);
   const original = await tip.elementHandle();
+  assert.ok(await tip.evaluate(node => {
+    const surface = node.closest(".context-tooltip");
+    const style = getComputedStyle(surface);
+    return style.pointerEvents === "none" && style.paddingLeft === style.paddingRight &&
+      !surface.querySelector("button, [tabindex], a");
+  }), "Tips must not intercept clicks, add tab stops or leave space for a close button");
   await pointAt(analyze);
   assert.match(await tip.textContent(), /Segmentation/);
   assert.ok(await tip.evaluate((element, prior) => element === prior, original));

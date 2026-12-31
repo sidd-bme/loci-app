@@ -1,5 +1,6 @@
 """Durable prompted mask, immutable raw measurement, correction and cold portability."""
 
+import base64
 import copy
 import hashlib
 import json
@@ -425,6 +426,71 @@ assert record["provenance"]["microsam"]["foreground_pixels"] == 12759
         w.close()
 
 
+@pytest.mark.skipif(
+    not os.environ.get("LOCI_MICROSAM_EM_REFERENCE"),
+    reason="explicit local EM checkpoints and pinned independent U2-OS arrays required",
+)
+@pytest.mark.parametrize("letter", ["t", "b", "l"])
+def test_real_em_preview_save_and_offline_edit(tmp_path, monkeypatch, letter):
+    from loci_engine import microsam_setup
+
+    reference = Path(os.environ["LOCI_MICROSAM_EM_REFERENCE"]).resolve(strict=True)
+    root = Path(__file__).resolve().parents[2]
+    source_path = (
+        root / "desktop/src/renderer/model-zoo/examples/micro-sam-vit-b-em-organelles/source.png"
+    )
+    spec = ms.variant(f"micro-sam-vit-{letter}-em-organelles")
+    monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "models"))
+    status = microsam_setup.install_checkpoint(
+        str(reference / spec.filename), model_id=spec.model_id
+    )
+    assert status["ready"] and status["model_id"] == spec.model_id
+    w = Workbench(ResearchProject.create(tmp_path / "study", "Public FIB-SEM"))
+    try:
+        source = w.import_native(str(source_path))
+        request = {
+            "source_id": source["id"],
+            "source_sha256": source["sha256"],
+            "selection": dict(t=0, c=0, z=0, level=0, x=0, y=0, width=1440, height=1080),
+            "model_id": spec.model_id,
+            "box_xyxy": [532, 493, 823, 995],
+        }
+        job = submit_job(w, request, "em-preview", "microsam_preview")
+        preview = run_job(w, job["id"])
+        assert preview["job"]["state"] == "succeeded" and not w.project.list_results()
+        receipt = preview["receipt"]
+        record = _execute(w, {**request, "expected_mask_sha256": receipt["mask_sha256"]})
+        assert record["provenance"]["microsam"] == receipt
+        monkeypatch.setenv("LOCI_MODEL_HOME", str(tmp_path / "empty"))
+        assert not microsam_setup.status(model_id=spec.model_id)["model_ready"]
+        oracle = subprocess.check_output(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(root / "scripts/qa/verify_microsam_native.py"),
+                "--require-npy",
+                "--model",
+                spec.model_id,
+                "--reference",
+                str(reference),
+                "--source",
+                str(source_path),
+                "--study",
+                str(w.project.root),
+            ],
+            text=True,
+        )
+        verified = json.loads(oracle)["study"]
+        assert verified["revision_hash"] == record["revision_hash"]
+        assert verified["label_pixels_compared"] == verified["raw_pixels_compared"] == 1_555_200
+        _cold_edit_portable(
+            w, record, tmp_path, artifact=spec.repository + "/v3", weights=spec.weights_sha256
+        )
+    finally:
+        w.close()
+
+
 def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, scene):
     w, req, _ = scene
     monkeypatch.setattr(study, "_predict", _double)
@@ -439,17 +505,34 @@ def test_preview_runs_on_native_selection_without_storing_results(monkeypatch, s
     output = run_job(w, submit_job(w, req, "manual-preview", operation)["id"])
     assert output["job"]["state"] == "succeeded" and output["job"]["result_ids"] == []
     assert output["request"] == req and output["receipt"]
+    # 108 pixels includes a partial byte. Last four high bits must be zero.
+    raw = base64.b64decode(output["mask_yx_lsb"], validate=True)
+    assert len(raw) == 14 and not raw[-1] >> 4
+    expected = np.zeros((9, 12), bool)
+    expected[2:5, 3:8] = True
+    np.testing.assert_array_equal(
+        np.unpackbits(np.frombuffer(raw, np.uint8), bitorder="little")[:108].reshape(9, 12),
+        expected,
+    )
+    assert _hash(expected) == output["receipt"]["mask_sha256"]
+    from loci_engine.research_task_preview import get_preview
+
+    cached = get_preview(w.project, output["job"]["id"])["preview"]["output"]
+    assert "mask_yx_lsb" not in cached
+    assert cached["receipt"] == output["receipt"]
     assert len(output["layers"]) == 1
     assert all(layer["overlay"].startswith("data:image/png;base64,") for layer in output["layers"])
     assert not w.project.list_results()
 
 
-@pytest.mark.parametrize("letter", ["t", "l"])
+@pytest.mark.parametrize(
+    "suffix", ["t-lm", "l-lm", "t-em-organelles", "b-em-organelles", "l-em-organelles"]
+)
 def test_variant_is_bound_across_preview_save_correction_and_offline_restore(
-    scene, monkeypatch, tmp_path, letter
+    scene, monkeypatch, tmp_path, suffix
 ):
     w, req, _ = scene
-    spec = ms.variant(f"micro-sam-vit-{letter}-lm")
+    spec = ms.variant(f"micro-sam-vit-{suffix}")
     request = {**req, "model_id": spec.model_id}
     observations = []
 
@@ -479,6 +562,12 @@ def test_variant_is_bound_across_preview_save_correction_and_offline_restore(
         bad["provenance"]["microsam"][name] = ms.receipt_identity(ms.variant())[name]
         with pytest.raises(ValueError):
             study.validate_record(bad)
+    if spec.is_em:
+        for key in ("registry_name", "model_modality"):
+            bad = copy.deepcopy(record)
+            bad["provenance"]["microsam"][key] = "light microscopy"
+            with pytest.raises(ValueError, match="pinned box model"):
+                study.validate_record(bad)
     _cold_edit_portable(
         w, record, tmp_path, artifact=spec.repository + "/v3", weights=spec.weights_sha256
     )
@@ -497,3 +586,32 @@ def test_variant_denials_precede_publication(scene, monkeypatch):
     with pytest.raises(ValueError, match="checkpoint"):
         run_job(w, job["id"])
     assert not w.project.list_results()
+
+
+def test_preview_digest_guards_mask_publication(monkeypatch, scene):
+    w, req, _ = scene
+    monkeypatch.setattr(study, "_predict", _double)
+    preview = run_job(w, submit_job(w, req, "inspect", "microsam_preview")["id"])
+    guarded = {**req, "expected_mask_sha256": preview["receipt"]["mask_sha256"]}
+    with pytest.raises(ValueError):
+        submit_job(w, guarded, "no-preview-of-preview", "microsam_preview")
+    for i, bad in enumerate([None, [], "0", 0, "A" * 64, "f" * 65]):
+        with pytest.raises(ValueError):
+            submit_job(w, {**req, "expected_mask_sha256": bad}, f"bad-{i}", study.OPERATION)
+
+    def changed_output(*args, **kwargs):
+        predicted = _double(*args, **kwargs)
+        predicted.mask_yx[1, 1] = True
+        predicted.receipt["mask_sha256"] = _hash(predicted.mask_yx)
+        predicted.receipt["foreground_pixels"] += 1
+        return predicted
+
+    monkeypatch.setattr(study, "_predict", changed_output)
+    job = submit_job(w, guarded, "drift", study.OPERATION)
+    with pytest.raises(ValueError, match="preview"):
+        run_job(w, job["id"])
+    assert not w.project.list_results()
+    assert w.project.job(job["id"])["state"] == "failed"
+    monkeypatch.setattr(study, "_predict", _double)
+    result = _execute(w, guarded)
+    assert result["provenance"]["microsam"]["mask_sha256"] == guarded["expected_mask_sha256"]

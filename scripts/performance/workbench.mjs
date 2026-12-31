@@ -106,6 +106,7 @@ async function observe(app, start, profile, report) {
   const zoom = [], lookup = [];
   for (let i = 0; i < 6; i++) {
     await viewer.focus();
+    assert.ok(await viewer.evaluate(el => el === document.activeElement), "The image must own keyboard focus before zoom");
     const zooming = performance.now();
     await page.keyboard.press("=");
     await page.waitForFunction((scale) => {
@@ -165,6 +166,10 @@ async function run([bundle, output, mode, ...extra]) {
   try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^(LOCI_|PYTHON|ELECTRON_|VIRTUAL_ENV|NODE_OPTIONS)/.test(key)));
+    // Observe a returning user's image workflow. Exercise onboarding separately
+    // in modular-setup.qa.mjs with a fresh, unmodified first-run profile.
+    env.LOCI_QA_SKIP_SETUP = "1";
+    report.profile = "fresh-setup-skipped";
     const start = performance.now();
     const app = await _electron.launch({ executablePath: path.join(bundle, "Contents/MacOS/Loci"),
       env, cwd: desktop, args: [`--user-data-dir=${profile}`] });

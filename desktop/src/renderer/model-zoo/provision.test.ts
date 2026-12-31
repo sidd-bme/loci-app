@@ -2,7 +2,9 @@ import { expect, it, vi } from "vitest";
 import type { ResearchDesktopApi } from "../../shared/research-contracts";
 import type { LociDesktopApi } from "../../shared/contracts";
 import { MODEL_LIBRARY_ENTRIES, type ModelLibrarySelectionId } from "../../shared/model-library";
+import { SPOTIFLOW_3D, type Spotiflow3DId } from "../../shared/spotiflow3d";
 import { spotiflowIdentity } from "../../shared/spotiflow";
+import { MICROSAM_VARIANTS } from "../../shared/microsam";
 import { STARDIST2D_MODELS, starDist2DIdentity } from "../../shared/stardist2d";
 import { findReadyPackage, importedPackageId } from "./study-package";
 import { inspectInstall, provision, zooInstaller, type ZooInstaller } from "./provision";
@@ -32,6 +34,45 @@ it("uses explicit native installers for every local family except the dedicated 
     expect(zooInstaller(id, api, native)?.model).toBeTruthy();
   expect(zooInstaller("unknown" as ModelLibrarySelectionId, api, native)).toBeNull();
   expect(stub).not.toHaveBeenCalled();
+});
+
+it.each(["t", "b", "l"] as const)("installs only EM ViT-%s and rejects same-size light microscopy readiness", async letter => {
+  const id = `micro-sam-vit-${letter}-em-organelles` as const;
+  const bytes = MICROSAM_VARIANTS[id].sizeBytes;
+  let ready = false;
+  const status = () => ({ model_id: id as string, ready, model_ready: ready, runtime_ready: true });
+  const api = {
+    microsamStatus: vi.fn(async () => status()), cancelMicrosamDownload: vi.fn(),
+    setupMicrosam: vi.fn(async () => { ready = true; return status(); }),
+  };
+  const installer = zooInstaller(id, api as unknown as ResearchDesktopApi, undefined)!;
+  const plan = await inspectInstall(installer, bytes);
+  expect(plan).toEqual({ state: "available", bytes, weights: true });
+  expect(api.setupMicrosam).not.toHaveBeenCalled();
+  await provision(installer, bytes, plan, new AbortController().signal, () => () => {});
+  expect(api.setupMicrosam).toHaveBeenCalledExactlyOnceWith("download", id);
+  for (const args of api.microsamStatus.mock.calls) expect(args).toEqual([id]);
+  api.microsamStatus.mockResolvedValueOnce({ ...status(), model_id: `micro-sam-vit-${letter}-lm` });
+  await expect(inspectInstall(installer, bytes)).rejects.toThrow(/Invalid µSAM/);
+});
+
+it("only downloads the requested 3D archive after explicit provision and verifies it again", async () => {
+  for (const id of Object.keys(SPOTIFLOW_3D) as Spotiflow3DId[]) {
+    const { sha256, sizeBytes } = SPOTIFLOW_3D[id];
+    let ready = false;
+    const status = () => ({ model_id: id, sha256, size_bytes: sizeBytes, ready, model_ready: ready,
+      platform_supported: true, runtime_ready: true });
+    const api = { spotiflow3DStatus: vi.fn(async () => status()), cancelSpotiflow3DDownload: vi.fn(),
+      installSpotiflow3D: vi.fn(async () => { ready = true; return status(); }) };
+    const installer = zooInstaller(id, api as unknown as ResearchDesktopApi)!;
+    const plan = await inspectInstall(installer, sizeBytes);
+    expect(plan).toEqual({ state: "available", weights: true, bytes: sizeBytes });
+    expect(api.installSpotiflow3D).not.toHaveBeenCalled();
+    await provision(installer, sizeBytes, plan, new AbortController().signal, () => () => {});
+    expect(api.installSpotiflow3D).toHaveBeenCalledExactlyOnceWith(id);
+    expect((await inspectInstall(installer, sizeBytes)).state).toBe("ready");
+    for (const args of api.spotiflow3DStatus.mock.calls) expect(args).toEqual([id]);
+  }
 });
 
 it("installs only the selected Spotiflow release and rejects another checkpoint's readiness", async () => {

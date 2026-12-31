@@ -99,7 +99,7 @@ describe("SourceExportPanel", () => {
     fireEvent.click(screen.getByText("Export rendered image"));
 
     expect(screen.getByText(
-      "8-bit display RGB with rendering provenance. Uses display settings; excludes raw values and annotations.",
+      "8-bit display RGB with rendering provenance. Excludes raw values and annotations.",
     )).toBeVisible();
     const button = screen.getByRole("button", { name: "Export PNG…" });
     fireEvent.click(button);
@@ -129,6 +129,30 @@ describe("SourceExportPanel", () => {
     expect(button).toHaveTextContent("Export PNG…");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("retires the previous plane receipt and never expands a reduced-level crop to the whole image", async () => {
+    const save = vi.fn().mockResolvedValue({ basename: "crop.png", width: 200, height: 160 });
+    const api = bridge(save);
+    const props = { api, source: sources[0], channels, projection: "plane" as const, onError: vi.fn(), resultRegion: true };
+    const crop = { ...selection, z_stop: undefined, elapsed_time_s: 11 };
+    const view = render(<SourceExportPanel {...props} selection={crop} />);
+    fireEvent.click(screen.getByText("Export rendered image"));
+    const extent = screen.getByLabelText("Rendered export extent");
+    fireEvent.change(extent, { target: { value: "region" } });
+    const saveButton = screen.getByRole("button", { name: "Export PNG…" });
+    fireEvent.click(saveButton);
+    expect(await screen.findByText(/crop\.png/)).toBeVisible();
+    expect(screen.getByText("200 × 160 px at X 10, Y 20")).toBeVisible();
+    expect(save.mock.calls[0][0].view.selection).toStrictEqual({ x: 10, y: 20, width: 200, height: 160, z: 2, t: 1, c: 1, level: 0 });
+    view.rerender(<SourceExportPanel {...props} selection={{ ...crop, z: 3 }} />);
+    expect(screen.queryByText(/crop\.png/)).toBeNull();
+    view.rerender(<SourceExportPanel {...props} selection={{ ...crop, level: 1 }} />);
+    expect(extent).toHaveValue("region");
+    expect(screen.queryByText(/px at X/)).toBeNull();
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByText(/reduced-resolution level/)).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("requests a full-resolution TIFF16 for the whole selected source plane", async () => {
@@ -538,6 +562,8 @@ describe("SourceExportPanel", () => {
     expect(screen.getByRole("button", { name: "Export PNG…" })).toBeDisabled();
 
     fireEvent.change(layoutSelect, { target: { value: "merge" } });
+    expect(screen.queryByLabelText("Rendered export layout")).toBeNull();
+    expect(screen.queryByText(/Show at least two channels/)).toBeNull();
     expect(screen.getByRole("button", { name: "Export PNG…" })).toBeEnabled();
   });
 

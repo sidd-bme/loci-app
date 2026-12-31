@@ -12,7 +12,7 @@ export class SourceDisplayFollower {
   private ready: Promise<boolean> | null = null;
   constructor(private api: Pick<ResearchDesktopApi, "execute">, private sourceId: string,
     private sha: string, private store: SourceViewStore, private onChannels: (channels: ViewerChannel[]) => void,
-    private onError: (error: unknown) => void) {}
+    private onError: (error: unknown) => void, private canRead: () => boolean = () => true) {}
   async start() {
     if (this.active) return;
     this.active = true;
@@ -37,6 +37,9 @@ export class SourceDisplayFollower {
   }
   private async read() {
     try {
+      // Native exports and grants hold the study lock across dialogs. Keep the
+      // local writer paused and read the latest revision once the lock clears.
+      if (!this.canRead()) return;
       const view = await this.api.execute("source_view", { source_id: this.sourceId }) as SavedSourceView;
       if (!this.active) return;
       if (view.source_id !== this.sourceId || view.source_sha256 !== this.sha ||
@@ -48,11 +51,12 @@ export class SourceDisplayFollower {
         this.revision = view.revision;
         if (channels) this.onChannels(channels);
       }
-      this.timer = setTimeout(() => { this.timer = null; void this.poll(); }, 1000);
     } catch (error) {
       if (!this.active) return;
       this.active = false;
       this.onError(error);
+    } finally {
+      if (this.active) this.timer = setTimeout(() => { this.timer = null; void this.poll(); }, 1000);
     }
   }
 }

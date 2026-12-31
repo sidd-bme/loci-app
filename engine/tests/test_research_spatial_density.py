@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 
 import numpy as np
 import pytest
@@ -253,9 +254,74 @@ def test_phenotype_group_exact_binding_definition_and_full_denominator(density):
     report = preview(wb.project, request)
     assert len(report["phenotype_bindings"]) == 4
     assert report["aggregation"]["donor_rows"][0]["sampled_area"] == 480
+    saved = save(wb.project, request)
     request["fields"][0]["phenotype_record_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="stale"):
         preview(wb.project, request)
+    with wb.project.connection() as connection:
+        connection.execute(
+            "UPDATE documents SET record=record||' ' WHERE kind='population_group' AND id=?",
+            (report["phenotype_bindings"][-1]["id"],),
+        )
+    with pytest.raises(ValueError, match="phenotype canonical record hash"):
+        load(wb.project, saved["report_id"])
+
+
+def test_warm_page_refuses_off_page_parent_rewritten_during_read(density, monkeypatch):
+    from loci_engine import research_project
+
+    wb, request, _, parents = density
+    saved = save(wb.project, request)
+    descriptor = parents[-1]["arrays"]["image"]
+    path = wb.project.arrays / (descriptor["sha256"] + ".npy")
+    assert descriptor not in [record["arrays"]["image"] for record in parents[:3]]
+    page = {"report_id": saved["report_id"], "table": "field_rows", "offset": 0, "limit": 1}
+    original = research_project._sha256_file_stable
+    changed = False
+
+    def replace_after_first_pass(file, **kwargs):
+        nonlocal changed
+        result = original(file, **kwargs)
+        if file == path and not changed:
+            changed = True
+            before = path.stat()
+            data = bytearray(path.read_bytes())
+            data[-1] ^= 1
+            path.write_bytes(data)
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(research_project, "_sha256_file_stable", replace_after_first_pass)
+    with pytest.raises(ValueError, match="changed|hash/size"):
+        execute(wb.project, "spatial_density_query", page)
+    assert changed
+
+
+def test_cold_replay_cannot_mix_two_versions_of_a_shared_dependency(density, monkeypatch):
+    from loci_engine import research_spatial_density as module
+
+    wb, request, _, parents = density
+    saved = save(wb.project, request)
+    project = ResearchProject(wb.project.root)
+    original = module._resolve_results
+    shared = copy.deepcopy(parents[-1])
+    shared["provenance"]["fixture_version"] = 1
+    shared["revision_hash"] = digest({k: v for k, v in shared.items() if k != "revision_hash"})
+
+    def switched(study, identities, *args, **kwargs):
+        records, sources = original(study, identities, *args, **kwargs)
+        if identities == [request["fields"][0]["result_id"]]:
+            # The first field observes a different revision of the last field's parent.
+            records[shared["id"]] = shared
+            kwargs["record_hashes"][shared["id"]] = digest(shared)
+            source = study.source(shared["source_id"])
+            sources[source["id"]] = module._source_snapshot(source)
+        return records, sources
+
+    monkeypatch.setattr(module, "_resolve_results", switched)
+    for _ in range(2):
+        with pytest.raises(ValueError, match="dependencies changed"):
+            load(project, saved["report_id"])
 
 
 def test_tampered_mask_bytes_refused_by_getter(density):
@@ -263,11 +329,20 @@ def test_tampered_mask_bytes_refused_by_getter(density):
     saved = save(wb.project, request)
     descriptor = results[0]["arrays"]["boundary_labels"]
     path = wb.project.arrays / (descriptor["sha256"] + ".npy")
+    identity = {"report_id": saved["report_id"]}
+    page = {**identity, "table": "field_rows", "offset": 0, "limit": 1}
+    assert execute(wb.project, "spatial_density_query", page)["returned"] == 1
+    before = path.stat()
     data = bytearray(path.read_bytes())
     data[-1] ^= 1
     path.write_bytes(data)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     with pytest.raises(ValueError, match="hash/size"):
         load(wb.project, saved["report_id"])
+    with pytest.raises(ValueError, match="hash/size"):
+        execute(wb.project, "spatial_density_query", page)
+    with pytest.raises(ValueError, match="hash/size"):
+        plan(wb.project, saved["report_id"])
 
 
 @pytest.mark.parametrize("tamper", ["units", "grid"])
@@ -733,6 +808,10 @@ def test_metadata_open_binds_full_records_without_replaying_cells(density, monke
     assert calls == []
     assert load(reopened, saved["report_id"]) == saved["report"]
     assert len(calls) == 4
+    first = saved["report"]["aggregation"]["field_rows"][0]
+    page = {"report_id": saved["report_id"], "table": "field_rows", "offset": 0, "limit": 1}
+    assert execute(reopened, "spatial_density_query", page)["rows"] == [first]
+    assert len(calls) == 4  # Exact bytes, same open project. No cell recomputation.
     binding = saved["report"]["result_bindings"][0]
     record = wb.project.result(binding["id"])
     record["provenance"]["fixture_tampering"] = True
@@ -741,5 +820,7 @@ def test_metadata_open_binds_full_records_without_replaying_cells(density, monke
         connection.execute(
             "UPDATE results SET record=? WHERE id=?", (canonical_json(record), record["id"])
         )
+    with pytest.raises(ValueError, match="canonical record hash"):
+        execute(reopened, "spatial_density_query", page)
     with pytest.raises(ValueError, match="canonical record hash"):
         ResearchProject(wb.project.root)

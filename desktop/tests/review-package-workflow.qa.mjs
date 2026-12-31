@@ -89,7 +89,7 @@ async function pickers() {
     dialog.showOpenDialog = async (...args) => {
       const options = args.at(-1);
       if (options?.title === "Open research study") return { canceled: false, filePaths: [values.openStudy] };
-      if (options?.title === "Choose a parent folder for the review package")
+      if (options?.title === "Choose a folder for counts and outlines")
         return { canceled: false, filePaths: [values.output] };
       throw new Error(`Unexpected open dialog: ${options?.title}`);
     };
@@ -124,7 +124,7 @@ async function reviewedExportBlocked(items) {
     await result.click();
     await page.locator(`button[data-result-id="${result_id}"][aria-pressed="true"]`).waitFor();
     await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await until(() => page.getByRole("button", { name: "Mark reviewed", exact: true }).isEnabled(), Boolean,
       "pending result loaded and available for researcher review");
     await selectResultSection(page, "Export");
@@ -264,12 +264,14 @@ try {
   assert.deepEqual(resultRecords(afterSave), resultRecords(before));
   assert.deepEqual(await reviewHistories(ids), histories);
   await reviewedExportBlocked(fixture.items);
-  await selectWorkbenchTool(page, "Study");
-  for (const id of ids) await page.getByRole("checkbox", { name: `Compare ${id}`, exact: true }).check();
+  await selectWorkbenchTool(page, "Study", "Summary");
+  await page.getByText("Reviewed result bundles", { exact: true }).click();
+  await page.getByText("Images with outlines", { exact: true }).click();
+  for (const id of ids) await page.locator(`input[data-study-result="${id}"]`).check();
   assert.equal(await page.getByRole("button", { name: "Export selected reviewed results", exact: true }).isEnabled(), false);
-  await page.getByLabel("Review package name", { exact: true }).fill(rootLabel);
+  await page.getByLabel("Folder name", { exact: true }).fill(rootLabel);
   await shot("02-pending-export-selection");
-  await page.getByRole("button", { name: "Export review package", exact: true }).click();
+  await page.getByRole("button", { name: "Export counts & outlines…", exact: true }).click();
   await until(() => page.getByRole("status").allTextContents(), texts => texts.some(text => text.includes("Saved 2 images and counts.csv in root.")), "review package UI receipt");
   report.checks.artifacts = JSON.parse((await run(python, ["-c", auditProgram, output], pythonOptions)).stdout);
   assert.deepEqual(resultRecords(await snapshot()), resultRecords(afterSave));

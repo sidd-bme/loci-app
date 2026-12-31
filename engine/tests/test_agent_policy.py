@@ -86,7 +86,7 @@ def source_result_policy(tmp_path, project, source_id):
 
 
 def specification(workbench, source, request, export_root, *, disclosures=None, recipes=True):
-    validation = workbench.validate_recipe(request)
+    validation = workbench.validate_recipe(request) if recipes else None
     return {
         "sources": [
             {

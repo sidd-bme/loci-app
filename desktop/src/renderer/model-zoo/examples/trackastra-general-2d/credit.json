@@ -1,0 +1,117 @@
+{
+  "modelId": "trackastra-general-2d",
+  "modelVersion": "Trackastra general_2d v0.3.0",
+  "kind": "prediction",
+  "subject": "Budding yeast in phase contrast, 180.43 seconds apart.",
+  "attribution": "Francesco Padovani, Benedikt Mairhörmann, Jette Lengefeld, Pascal Falter-Braun and Kurt Schmoller (2022). Cell-ACDC dataset, Zenodo 6795124. Loci cropped and windowed the aligned frames, then outlined the supplied masks.",
+  "imageLicense": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.6795124",
+  "publicationUrl": "https://doi.org/10.1186/s12915-022-01372-6",
+  "sourceAssetUrl": "https://zenodo.org/records/6795124/files/test_data_budding_yeast.zip",
+  "sourceArchiveMd5": "4380de0dd7f0c9e5f5cac1689a7787e0",
+  "sourceMemberPrefix": "test_data_budding_yeast/TimeLapse_2D/MIA_KC_htb1_mCitrine_flu_control_labeled/Position_1/Images/KC_2021-03-19-ASY020-1_00nM_SCGE-Subset_s1_",
+  "sourceFiles": {
+    "test_data_budding_yeast.zip": "391b774888946ccd201be2ad0719a9ddd966b2d2215712ea3f4df9e52fbf9cc6",
+    "metadata.csv": "3cd4de79b2f188186ea77adf7900e8b2e7125d0da7a163fd7b8a9d593630c311",
+    "acdc_output.csv": "d6c6f5ee27c50e4eb476a264848add0b2c7d4945aa875da54e41bc1ed220314f",
+    "phase_contr_aligned.npz": "72664165194fee50c3bf70149229d1f398104d9ac3797162ac3be74dec0293d3",
+    "segm.npz": "13006ac52a4f66f59fd64dcff06d476fcb2e6a6b66c006862364cdca29c0596d"
+  },
+  "displayTransform": "T225 at left and T226 at right. Same crop, 380–3700 counts clipped and mapped to grayscale with exponent 0.58. A one-pixel gutter separates the images. Each native pixel occupies a 4 × 4 block. Mint outlines the source and the Trackastra proposal. Amber outlines the saved Loci target.",
+  "predictionOrigin": "Loci ran Trackastra general_2d on 16 frames with the supplied masks. The model proposes a different target from the saved Loci link. The training configuration names this field. This example shows a disagreement for review and establishes no biological identity.",
+  "imageLabel": "Phase contrast",
+  "comparisonLabel": "Candidate links",
+  "selection": {
+    "t": [
+      225,
+      226
+    ],
+    "pixelSizeUm": 0.227,
+    "intervalSeconds": 180.43,
+    "cropYXHW": [
+      14,
+      109,
+      70,
+      56
+    ],
+    "contextTInclusive": [
+      225,
+      240
+    ]
+  },
+  "modelSource": "https://github.com/weigertlab/trackastra-models/releases/download/v0.3.0/general_2d.zip",
+  "modelArchiveSha256": "35cefd8634860d1dd43bcdcbdef7ae0caa24445f19bcfd35ec6b19039f2cd876",
+  "modelWeightsSha256": "5183fc65d759b09dad4a772ffb94c0598a8687dadf871050d41e4f5de1c37b6b",
+  "linking": "greedy_nodiv",
+  "example": {
+    "centroid_yx_px": [
+      48.51712328767123,
+      136.263698630137
+    ],
+    "competing_model_links": [
+      {
+        "centroid_yx_px": [
+          49.00699300699301,
+          136.20454545454547
+        ],
+        "distance_um": 0.11200821325441387,
+        "outside_loci_limits": false,
+        "score": 0.9999961853027344,
+        "target_label": "4000004942"
+      }
+    ],
+    "elapsed_s": 180.4300000000003,
+    "from_t": 225,
+    "loci_centroid_yx_px": [
+      49.00699300699301,
+      136.20454545454547
+    ],
+    "loci_distance_um": 0.11200821325441387,
+    "loci_target": "4000004942",
+    "loci_uncertain": false,
+    "model_centroid_yx_px": [
+      42.925925925925924,
+      150.1851851851852
+    ],
+    "model_distance_um": 3.405524146850071,
+    "model_outside_loci_limits": true,
+    "model_score": 0.9999972581863403,
+    "model_target": "4000001012",
+    "ordinal": 0,
+    "source_label": "4000004024",
+    "source_ordinal": 0,
+    "state": "different_link",
+    "target_ordinal": 1,
+    "to_t": 226
+  },
+  "objectAreasPx": [
+    584,
+    572,
+    27
+  ],
+  "trainingOverlap": "The model train_config.yaml lists MIA_KC_htb1_mCitrine_flu_control_labeled/Position_1 under input_train. Exact temporal sampling is unknown.",
+  "files": {
+    "original.webp": {
+      "sha256": "057bb52cc4d0461786ba9ea66d28172c314d44d61036ddeb1f5b323633651464",
+      "dimensionsXY": [
+        452,
+        280
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "82aaf760eb049230d68fccba35d5599fe5afa27bf1cf046df3dcfe85fc0708ee",
+      "dimensionsXY": [
+        452,
+        280
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "82aaf760eb049230d68fccba35d5599fe5afa27bf1cf046df3dcfe85fc0708ee",
+      "dimensionsXY": [
+        452,
+        280
+      ]
+    }
+  }
+}

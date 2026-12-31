@@ -1,9 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
 import "./ContextHelp.css";
 
 type ShownHelp = { owner: HTMLElement; text: string; caption?: string; placement?: string };
+
+function repeatsVisibleLabel(target: HTMLElement, text: string): boolean {
+  if (target.dataset.helpCaption) return false;
+  const label = (target.innerText ?? target.textContent ?? "").trim().replace(/\s+/g, " ");
+  if (!label || label !== text.trim()) return false;
+  // Icon-only buttons and clipped labels still need a readable name.
+  const clipped = (element: Element) => element.scrollWidth > element.clientWidth + 1;
+  return !clipped(target) && ![...target.children].some(clipped);
+}
 
 /** Native titles and explicitly authored help share one dismissible surface per window or dialog. */
 export function ContextHelp({ enabled = true, scopeRef }: {
@@ -12,7 +20,6 @@ export function ContextHelp({ enabled = true, scopeRef }: {
 }) {
   const id = useId();
   const surface = useRef<HTMLDivElement>(null);
-  const dismiss = useRef<() => void>(() => {});
   const [help, setHelp] = useState<ShownHelp | null>(null);
 
   useLayoutEffect(() => {
@@ -20,7 +27,7 @@ export function ContextHelp({ enabled = true, scopeRef }: {
     const anchor = help.owner.getBoundingClientRect();
     const tip = surface.current.getBoundingClientRect();
     const gap = 6, edge = 8;
-    let x = anchor.left;
+    let x = anchor.left + (anchor.width - tip.width) / 2;
     let y = anchor.bottom + gap;
     if (help.placement === "side" && anchor.right + gap + tip.width <= window.innerWidth - edge) {
       x = anchor.right + gap;
@@ -37,7 +44,7 @@ export function ContextHelp({ enabled = true, scopeRef }: {
 
   useEffect(() => {
     const scope = scopeRef?.current ?? document.querySelector(".image-first-workbench, .image-first-empty") ?? document.body;
-    const titles = new Map<HTMLElement, string>();
+    const titles = new WeakMap<HTMLElement, string>();
     let dwell: ReturnType<typeof setTimeout> | undefined;
     let bridge: ReturnType<typeof setTimeout> | undefined;
     let pending: HTMLElement | null = null;
@@ -47,6 +54,7 @@ export function ContextHelp({ enabled = true, scopeRef }: {
     let keyboard = true;
     let touch = false;
     let readingTip = false;
+    let press: { x: number; y: number } | null = null;
 
     const groupAt = (target: Element) => target.closest<HTMLElement>("[data-help-group]");
     const targetAt = (target: EventTarget | null) => target instanceof Element && scope.contains(target)
@@ -69,15 +77,6 @@ export function ContextHelp({ enabled = true, scopeRef }: {
       releaseOwner();
       setHelp(null);
     };
-    const dismissTip = () => {
-      if (owner && inTip(document.activeElement)) {
-        keyboard = false;
-        owner.focus({ preventScroll: true });
-      }
-      reset();
-    };
-    dismiss.current = dismissTip;
-
     const show = (target: HTMLElement, fromKeyboard: boolean) => {
       const text = target.dataset.lociHelp;
       if (!enabled || !text || !target.isConnected) return reset();
@@ -88,8 +87,9 @@ export function ContextHelp({ enabled = true, scopeRef }: {
       reset();
       pending = target;
       const reveal = () => {
-        if (pending !== target || !target.isConnected || !scope.contains(target)) return;
+        if (pending !== target) return;
         pending = null;
+        if (!target.isConnected || !scope.contains(target) || target.dataset.lociHelp !== text || repeatsVisibleLabel(target, text)) return;
         owner = target;
         ownerText = text;
         warmGroup = group;
@@ -108,6 +108,17 @@ export function ContextHelp({ enabled = true, scopeRef }: {
         control.removeAttribute("title");
       }
     };
+    const restoreNative = (element: Element) => {
+      // A project can replace many thousands of rows over a session. Retain no detached trees.
+      for (const control of [element, ...element.querySelectorAll("[data-loci-help]")]) {
+        if (!(control instanceof HTMLElement)) continue;
+        const title = titles.get(control);
+        if (title === undefined) continue;
+        if (!control.hasAttribute("title")) control.setAttribute("title", title);
+        delete control.dataset.lociHelp;
+        titles.delete(control);
+      }
+    };
     suppressNative(scope);
     const observer = new MutationObserver(records => {
       for (const record of records) {
@@ -119,9 +130,13 @@ export function ContextHelp({ enabled = true, scopeRef }: {
           else reset();
         }
         if (record.type === "childList") {
-          for (const node of record.addedNodes) if (node instanceof Element) suppressNative(node);
+          for (const node of record.removedNodes) {
+            if (node instanceof Element && !scope.contains(node)) restoreNative(node);
+          }
+          for (const node of record.addedNodes) if (node instanceof Element && scope.contains(node)) suppressNative(node);
         }
       }
+      if ((pending && !scope.contains(pending)) || (warmGroup && !scope.contains(warmGroup))) reset();
       if (owner && (!scope.contains(owner) || owner.dataset.lociHelp !== ownerText ||
         records.some(record => record.target === owner && record.attributeName === "data-help-caption"))) reset();
     });
@@ -129,7 +144,13 @@ export function ContextHelp({ enabled = true, scopeRef }: {
 
     const ignorePointer = (event: MouseEvent) => {
       if ("pointerType" in event) touch = event.pointerType === "touch";
-      return touch || event.buttons > 0;
+      if (touch || event.buttons > 0) return true;
+      // Entering 3D or changing tools can move another control under a stationary pointer.
+      // Ignore those layout-generated enter/leave events until the user moves again.
+      // Chromium truncates the compatibility mouse event on HiDPI screens.
+      if (press && Math.floor(event.clientX) === press.x && Math.floor(event.clientY) === press.y) return true;
+      press = null;
+      return false;
     };
     const leaveTo = (related: EventTarget | null) => {
       const next = targetAt(related);
@@ -181,20 +202,21 @@ export function ContextHelp({ enabled = true, scopeRef }: {
       leaveTo(event.relatedTarget);
     };
     const focusIn = (event: FocusEvent) => {
-      if (inTip(event.target)) { clearTimeout(bridge); return; }
       const target = targetAt(event.target);
       if (keyboard && target) show(target, true);
     };
     const focusOut = (event: FocusEvent) => {
-      if (keyboard && !inTip(event.relatedTarget) && !targetAt(event.relatedTarget)) reset();
+      if (keyboard && !targetAt(event.relatedTarget)) reset();
     };
     const pointerDown = (event: PointerEvent) => {
-      if (!inTip(event.target)) { keyboard = false; touch = event.pointerType === "touch"; reset(); }
+      keyboard = false;
+      touch = event.pointerType === "touch";
+      press = { x: Math.floor(event.clientX), y: Math.floor(event.clientY) };
+      reset();
     };
     const keyDown = (event: KeyboardEvent) => {
       keyboard = true;
-      if (event.key === "Escape") dismissTip();
-      else if (["Enter", " "].includes(event.key) && !inTip(event.target)) reset();
+      if (["Escape", "Enter", " "].includes(event.key)) reset();
     };
     const events = new AbortController();
     const listen = { capture: true, signal: events.signal };
@@ -216,14 +238,13 @@ export function ContextHelp({ enabled = true, scopeRef }: {
       events.abort();
       observer.disconnect();
       reset();
-      for (const [control, title] of titles) { control.setAttribute("title", title); delete control.dataset.lociHelp; }
+      restoreNative(scope);
     };
   }, [id, enabled, scopeRef]);
   return help ? createPortal(<div ref={surface} data-help-surface={id} className="context-tooltip">
     <div role="tooltip" id={id}>{help.caption ? <>
       <strong>{help.text}</strong><span className="context-tooltip-caption">{help.caption}</span>
     </> : help.text}</div>
-    <button type="button" aria-label="Close tip" onClick={() => dismiss.current()}><X size={14} /></button>
   </div>, help.owner.closest("dialog[open]") ?? document.fullscreenElement ?? document.body) : null;
 }
 
@@ -241,24 +262,31 @@ export function sanitizeRendererError(error: string): string {
     .slice(0, 4000);
 }
 
+function recoverySummary(first: string) {
+  if (first.includes("OME-Zarr store changed") && first.includes(".DS_Store"))
+    return "The OME-Zarr folder changed, including macOS metadata. Verify the folder before reopening it.";
+  if (window.loci?.platform === "darwin" && first.includes("cannot decode JPEG-XR with this reader"))
+    return "This Mac reader needs x86-64 Java for JPEG-XR. Choose the vendor image again with a compatible JDK, or convert it to OME-TIFF with a trusted reader.";
+  if (/source does not match the expected full SHA-256 fingerprint/i.test(first))
+    return "The image does not match the saved fingerprint. Choose an exact copy of the original.";
+  if (/source.*chang|fingerprint|checksum/i.test(first))
+    return "This source has changed. Reopen an intact copy to continue.";
+  if (/existing plain directory|symlink|unavailable.*study/i.test(first))
+    return "This study is unavailable. Locate it again or open another image.";
+  return first.length > 180 ? "This action could not be completed. Open details for the reason." : first;
+}
+
 export function ResearchError({ error, onDismiss }: { error: string; onDismiss: () => void }) {
   const details = sanitizeRendererError(error);
-  const first = details.split("\n")[0];
-  const summary = /source.*chang|fingerprint|checksum/i.test(first)
-    ? "This source has changed. Reopen an intact copy to continue."
-    : /existing plain directory|symlink|unavailable.*study/i.test(first)
-      ? "This study is unavailable. Locate it again or open another image."
-      : first.length > 180
-        ? "This action could not be completed. Open details for the reason."
-        : first;
+  const summary = recoverySummary(details.split("\n")[0]);
   return (
     <div role="alert" className="research-alert recoverable-error">
       <div>
         <span>{summary}</span>
-        <details>
+        {details !== summary && <details>
           <summary>Details</summary>
           <pre>{details}</pre>
-        </details>
+        </details>}
       </div>
       <button aria-label="Dismiss" onClick={onDismiss}>
         ×

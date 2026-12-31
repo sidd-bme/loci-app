@@ -13,12 +13,24 @@ export type WoundClosurePanelProps = WoundCallbacks & {
   exportAvailable?: boolean;
   active?: boolean; busy?: boolean;
 };
-type FrameDraft = { id: string; time: string; missing: boolean; reason: string; result: string; labels: string; zero: boolean };
+const secondsPerUnit = { s: 1, min: 60, h: 3600 };
+type TimeUnit = keyof typeof secondsPerUnit;
+type FrameDraft = { id: string; time: string; timeUnit: TimeUnit; missing: boolean; reason: string; result: string; labels: string; zero: boolean };
+// Retain the typed value and its unit so toggling the display never rounds a measurement.
+function secondsFor(frame: FrameDraft) {
+  const value = frame.time.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu.test(value)) return NaN;
+  return Number(value) * secondsPerUnit[frame.timeUnit];
+}
+function displayTime(frame: FrameDraft, unit: TimeUnit) {
+  if (frame.timeUnit === unit || !frame.time.trim()) return frame.time;
+  return String(secondsFor(frame) / secondsPerUnit[unit]);
+}
 type Draft = { specimen: string; sequence: string; timeDeclaration: string; areaDeclaration: string;
   gridDeclaration: string; filled: boolean; workingMiB: string; frames: FrameDraft[] };
 type View = { summary: WoundSummary; rows: WoundRows; token: WoundToken | null;
   reportId: string | null; status: WoundStatus | null; timeDeclaration: string };
-const newFrame = (n: number): FrameDraft => ({ id: `Frame ${n}`, time: "", missing: false, reason: "", result: "", labels: "", zero: false });
+const newFrame = (n: number): FrameDraft => ({ id: `Frame ${n}`, time: "", timeUnit: "s", missing: false, reason: "", result: "", labels: "", zero: false });
 const fresh = (): Draft => ({ specimen: "", sequence: "", timeDeclaration: "", areaDeclaration: "", gridDeclaration: "", filled: false,
   workingMiB: "256", frames: [newFrame(1), newFrame(2)] });
 const key = (r: Pick<WoundBinding, "result_id" | "revision_hash">) => `${r.result_id}:${r.revision_hash}`;
@@ -42,8 +54,8 @@ function requestFor(draft: Draft, masks: WoundMaskChoice[]): WoundRequest {
     const frame_id = requireText(frame.id, `Frame ${i + 1} identity`, 128);
     if (ids.has(frame_id)) throw new Error("Each frame slot needs a unique identity.");
     ids.add(frame_id);
-    const seconds = Number(frame.time);
-    if (!frame.time.trim() || !Number.isFinite(seconds) || Math.abs(seconds) > 1e15 || (i > 0 && seconds <= time_s[i - 1])) throw new Error("Enter actual seconds for every slot in strictly increasing order.");
+    const seconds = secondsFor(frame);
+    if (!Number.isFinite(seconds) || Math.abs(seconds) > 1e15 || (i > 0 && seconds <= time_s[i - 1])) throw new Error("Enter a valid time for every slot in strictly increasing order.");
     time_s.push(seconds);
     if (frame.missing) {
       if (!i) throw new Error("The first scheduled frame must be observed with positive baseline area.");
@@ -83,21 +95,30 @@ function ClosurePlot({ rows }: { rows: WoundRows }) {
   const low = Math.min(0, ...observed.map((r) => r.closure_fraction! / scale));
   const high = Math.max(1 / scale, ...observed.map((r) => r.closure_fraction! / scale));
   const first = rows.frames[0].time_s, last = rows.frames.at(-1)!.time_s;
+  // Use a compact axis only when every scheduled time is exact in that unit.
+  const divisor = [3600, 60].find((factor) => rows.frames.every((r) => r.time_s % factor === 0)) ?? 1;
+  const suffix = divisor === 3600 ? "h" : divisor === 60 ? "min" : "s";
   const x = (t: number) => 65 + 480 * (t - first) / (last - first);
   const y = (v: number) => 30 + 160 * (1 - (v / scale - low) / (high - low));
   const points = new Map(observed.map((r) => [r.frame_id, r]));
-  return <figure className="wound-plot"><h4>Closure over observed time</h4><svg viewBox="0 0 580 245" role="img" aria-label="Closure fraction over actual seconds; missing frames remain gaps">
-    <title>Closure over observed time</title>
-    {[low, high].map((v, i) => <g key={i}><line x1={65} x2={545} y1={y(v * scale)} y2={y(v * scale)} stroke="currentColor" opacity="0.25" /><text x={55} y={y(v * scale) + 4} textAnchor="end">{Number((v * scale).toPrecision(4))}</text></g>)}
-    <line x1={65} x2={545} y1={y(0)} y2={y(0)} stroke="currentColor" opacity="0.4" />
-    {rows.intervals.filter((r) => r.status === "defined").map((r) => {
-      const a = points.get(r.from_frame_id)!, b = points.get(r.to_frame_id)!;
-      return <line key={r.from_frame_id} x1={x(a.time_s)} y1={y(a.closure_fraction!)} x2={x(b.time_s)} y2={y(b.closure_fraction!)} className="wound-plot-line" data-wound-interval={r.from_frame_id} />;
-    })}
-    {rows.frames.map((r) => r.status === "missing" ? <g key={r.frame_id}><path d={`M${x(r.time_s) - 4},210 l8,8 m-8,0 l8,-8`} stroke="currentColor" /><title>{r.frame_id}: missing at {r.time_s} s</title></g>
-      : <circle key={r.frame_id} cx={x(r.time_s)} cy={y(r.closure_fraction!)} r="4" className="wound-plot-point"><title>{r.frame_id}: {r.closure_fraction} closure at {r.time_s} s</title></circle>)}
-    <text x={65} y={235}>{first} s</text><text x={545} y={235} textAnchor="end">{last} s</text><text x={305} y={235} textAnchor="middle">Actual time (s)</text>
-  </svg><figcaption>Closure fraction = 1 − area / baseline area. Negative values retain area growth. Lines join adjacent observed slots only; crosses mark missing slots.</figcaption></figure>;
+  return <figure className="wound-plot"><h4>Closure over observed time</h4>
+    <div className="wound-axes">
+      <div className="wound-range">{[high, low].map((v, i) => <span key={i}>{Number((v * scale).toPrecision(4))}</span>)}</div>
+      <svg viewBox="65 30 480 160" role="img" aria-label={`Closure fraction over time (${suffix}), missing frames remain gaps`}>
+        <title>Closure over observed time</title>
+        {[low, high].map((v, i) => <line key={i} x1={65} x2={545} y1={y(v * scale)} y2={y(v * scale)} stroke="currentColor" opacity="0.25" />)}
+        <line x1={65} x2={545} y1={y(0)} y2={y(0)} stroke="currentColor" opacity="0.4" />
+        {rows.intervals.filter((r) => r.status === "defined").map((r) => {
+          const a = points.get(r.from_frame_id)!, b = points.get(r.to_frame_id)!;
+          return <line key={r.from_frame_id} x1={x(a.time_s)} y1={y(a.closure_fraction!)} x2={x(b.time_s)} y2={y(b.closure_fraction!)} className="wound-plot-line" data-wound-interval={r.from_frame_id} />;
+        })}
+        {rows.frames.map((r) => r.status === "missing" ? <g key={r.frame_id}><path d={`M${x(r.time_s) - 4},210 l8,8 m-8,0 l8,-8`} stroke="currentColor" /><title>{r.frame_id}: missing at {r.time_s} s</title></g>
+          : <circle key={r.frame_id} cx={x(r.time_s)} cy={y(r.closure_fraction!)} r="4" className="wound-plot-point"><title>{r.frame_id}: {r.closure_fraction} closure at {r.time_s} s</title></circle>)}
+      </svg>
+      <div className="wound-times"><span>{first / divisor} {suffix}</span><span>{last / divisor} {suffix}</span></div>
+    </div>
+    <figcaption>Closure fraction = 1 − area / baseline area. Negative values indicate area growth.{observed.length < rows.frames.length && " Crosses mark missing frames. Lines stop at gaps."}</figcaption>
+  </figure>;
 }
 function FrameTables({ view, masks, disabled, onInspect }: { view: View; masks: WoundBinding[]; disabled: boolean; onInspect: WoundCallbacks["onInspect"] }) {
   const [page, setPage] = useState(0), [intervalPage, setIntervalPage] = useState(0);
@@ -106,20 +127,20 @@ function FrameTables({ view, masks, disabled, onInspect }: { view: View; masks: 
     const exact = masks.find((r) => r.result_id === input.result_id && r.revision_hash === input.revision_hash && r.source_id === input.source_id && r.source_sha256 === input.source_sha256);
     return exact ? <button type="button" disabled={disabled} onClick={() => onInspect({ result_id: exact.result_id, revision_hash: exact.revision_hash, source_id: exact.source_id, source_sha256: exact.source_sha256 })}>Inspect exact mask</button> : <small>Exact mask revision unavailable</small>;
   };
-  const pages = (name: string, current: number, total: number, change: (v: number) => void) => <div className="wound-pages" role="group" aria-label={`${name} pages`}>
+  const pages = (name: string, current: number, total: number, change: (v: number) => void) => total <= size ? null : <div className="wound-pages" role="group" aria-label={`${name} pages`}>
     <button type="button" disabled={disabled || !current} onClick={() => change(current - 1)}>Previous</button>
     <span>{Math.min(current * size + 1, total)}–{Math.min((current + 1) * size, total)} of {total}</span>
     <button type="button" disabled={disabled || (current + 1) * size >= total} onClick={() => change(current + 1)}>Next</button>
   </div>;
   return <><ClosurePlot rows={rows} />
-    <div className="wound-table" role="region" aria-label="Wound frame endpoints" tabIndex={0}><table><caption>Scheduled frames, area in {area}, closure is a fraction</caption>
-      <thead><tr><th scope="col">Frame / seconds</th><th scope="col">Selected area ({area})</th><th scope="col">Area / baseline</th><th scope="col">Closure fraction</th><th scope="col">State / exact mask</th></tr></thead>
+    <div className="wound-table" role="region" aria-label="Wound frame endpoints" tabIndex={0}><table><caption>Frame measurements</caption>
+      <thead><tr><th scope="col">Frame / time</th><th scope="col">Closure fraction</th><th scope="col">Area ({area})</th><th scope="col">Area / baseline</th><th scope="col">State / exact mask</th></tr></thead>
       <tbody>{rows.frames.slice(page * size, (page + 1) * size).map((r, i) => <tr key={r.frame_id}><th scope="row">{r.frame_id}<br />{" "}{number(r.time_s)} s</th>
-        <td>{r.status === "missing" ? "Missing" : number(r.area)}</td><td>{r.status === "missing" ? "—" : number(r.area_fraction)}</td><td>{r.status === "missing" ? "—" : number(r.closure_fraction)}</td>
+        <td>{r.status === "missing" ? "—" : number(r.closure_fraction)}</td><td>{r.status === "missing" ? "Missing" : number(r.area)}</td><td>{r.status === "missing" ? "—" : number(r.area_fraction)}</td>
         <td>{r.status === "missing" ? <>Missing — {r.missing_reason}</> : <>{r.area === 0 ? "Observed zero area" : "Observed"}<br />{inspect(rows.inputs[page * size + i])}</>}</td></tr>)}</tbody></table></div>
     {pages("Frame", page, rows.frames.length, setPage)}
-    <div className="wound-table" role="region" aria-label="Adjacent wound intervals" tabIndex={0}><table><caption>Adjacent scheduled intervals, no estimate across a missing frame</caption>
-      <thead><tr><th scope="col">From → to</th><th scope="col">Elapsed (s)</th><th scope="col">Area change ({area}/s)</th><th scope="col">Closure change (1/s)</th></tr></thead>
+    <div className="wound-table" role="region" aria-label="Adjacent wound intervals" tabIndex={0}><table><caption>Adjacent intervals</caption>
+      <thead><tr><th scope="col">From → to</th><th scope="col">Elapsed <br />(s)</th><th scope="col">Area change <br />({area}/s)</th><th scope="col">Closure change <br />(1/s)</th></tr></thead>
       <tbody>{rows.intervals.slice(intervalPage * size, (intervalPage + 1) * size).map((r) => <tr key={r.from_frame_id}><th scope="row">{r.from_frame_id} → {r.to_frame_id}</th><td>{number(r.delta_time_s)}</td>
         <td>{r.status === "missing_endpoint" ? "Undefined: missing endpoint" : number(r.area_change_rate)}</td><td>{r.status === "missing_endpoint" ? "Undefined: missing endpoint" : number(r.closure_change_rate)}</td></tr>)}</tbody></table></div>
     {pages("Interval", intervalPage, rows.intervals.length, setIntervalPage)}
@@ -136,6 +157,7 @@ function FrameTables({ view, masks, disabled, onInspect }: { view: View; masks: 
 export function WoundClosurePanel(props: WoundClosurePanelProps) {
   const { masks, reports, studyKey, inputVersion, active = true, busy = false } = props;
   const [draft, setDraft] = useState<Draft>(fresh), [view, setView] = useState<View | null>(null);
+  const [timeUnit, setTimeUnit] = useState<TimeUnit>("s");
   const [pending, setPending] = useState<string | null>(null), [error, setError] = useState("");
   const setupStatus = useId();
   const generation = useRef(0), lock = useRef(false), alive = useRef(true), nextFrame = useRef(3);
@@ -146,7 +168,7 @@ export function WoundClosurePanel(props: WoundClosurePanelProps) {
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current++; }; }, []);
   useEffect(() => {
     generation.current++; lock.current = false; setPending(null); setError("");
-    if (lastStudy.current !== studyKey) { lastStudy.current = studyKey; nextFrame.current = 3; setDraft(fresh()); setView(null); }
+    if (lastStudy.current !== studyKey) { lastStudy.current = studyKey; nextFrame.current = 3; setDraft(fresh()); setTimeUnit("s"); setView(null); }
     else setView((old) => old?.reportId ? { ...old, status: null } : null);
   }, [scope, studyKey, active]);
   const edit = (change: (old: Draft) => Draft) => { generation.current++; setDraft(change); setView((old) => old?.reportId ? old : null); setError(""); };
@@ -197,20 +219,25 @@ export function WoundClosurePanel(props: WoundClosurePanelProps) {
     {!view?.reportId && <fieldset className="wound-author" disabled={locked}><legend>Specimen and acquisition</legend>
       <div className="wound-fields"><label>Specimen identity<input value={draft.specimen} maxLength={240} onChange={(e) => edit((d) => ({ ...d, specimen: e.target.value }))} /></label>
         <label>Sequence identity<input value={draft.sequence} maxLength={240} onChange={(e) => edit((d) => ({ ...d, sequence: e.target.value }))} /></label></div>
-      <label>Acquisition time basis<textarea value={draft.timeDeclaration} maxLength={2048} placeholder="Where the actual elapsed seconds were recorded" onChange={(e) => edit((d) => ({ ...d, timeDeclaration: e.target.value }))} /></label>
+      <label>Acquisition time basis<textarea value={draft.timeDeclaration} maxLength={2048} placeholder="Where the elapsed times were recorded" onChange={(e) => edit((d) => ({ ...d, timeDeclaration: e.target.value }))} /></label>
       <label>Filled-area definition<textarea value={draft.areaDeclaration} maxLength={2048} placeholder="Which filled regions represent the wound area" onChange={(e) => edit((d) => ({ ...d, areaDeclaration: e.target.value }))} /></label>
       <label className="wound-check"><input type="checkbox" checked={draft.filled} onChange={(e) => edit((d) => ({ ...d, filled: e.target.checked }))} />Selected labels represent filled wound area</label>
       <p>Boundary-only and skeleton masks cannot supply wound area. Masks are not filled or modified here.</p>
       <label>Shared field of view and calibration<textarea value={draft.gridDeclaration} maxLength={2048} placeholder="How this sequence retains one field of view, plane, grid and calibration" onChange={(e) => edit((d) => ({ ...d, gridDeclaration: e.target.value }))} /></label>
-      <h3>Scheduled frames</h3><p>Enter actual seconds for every slot. The first frame must have positive observed area. Mark an unavailable acquisition as missing.</p>
+      <h3>Scheduled frames</h3>
+      <label>Time unit<select value={timeUnit} onChange={(e) => setTimeUnit(e.target.value as TimeUnit)}
+        disabled={draft.frames.some((frame) => frame.time.trim() && !Number.isFinite(secondsFor(frame)))}>
+        <option value="s">Seconds</option><option value="min">Minutes</option><option value="h">Hours</option>
+      </select></label>
+      <p>Changing units converts entered times. Reports use seconds. Start with a positive area and mark unavailable acquisitions as missing.</p>
       {draft.frames.map((frame, i) => <fieldset key={i} className="wound-frame"><legend>Frame slot {i + 1}{!i ? ", baseline" : ""}</legend>
         <div className="wound-fields"><label>Frame identity<input value={frame.id} maxLength={128} onChange={(e) => patch(i, { id: e.target.value })} /></label>
-          <label>Actual time (s)<input type="text" inputMode="decimal" value={frame.time} onChange={(e) => patch(i, { time: e.target.value })} /></label></div>
+          <label>Actual time ({timeUnit})<input type="text" inputMode="decimal" value={displayTime(frame, timeUnit)} onChange={(e) => patch(i, { time: e.target.value, timeUnit })} /></label></div>
         {i > 0 && <label className="wound-check"><input type="checkbox" checked={frame.missing} onChange={(e) => patch(i, { missing: e.target.checked })} />Missing acquisition</label>}
         {frame.missing ? <label>Missing frame reason<input value={frame.reason} maxLength={512} onChange={(e) => patch(i, { reason: e.target.value })} /></label> : <>
           <label>Exact filled-area mask<select value={frame.result} onChange={(e) => patch(i, { result: e.target.value, labels: "", zero: false })}><option value="">Choose a mask revision</option>
             {masks.map((mask) => <option key={key(mask)} value={key(mask)} disabled={mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton"}>{mask.name}, {mask.revision_hash.slice(0, 10)}{mask.mask_semantics === "boundary-only" || mask.mask_semantics === "skeleton" ? ", boundary/skeleton" : ""}</option>)}</select></label>
-          {!frame.zero && <label>Filled-region label IDs<input value={frame.labels} placeholder="Positive label IDs, separated by commas" onChange={(e) => patch(i, { labels: e.target.value })} /></label>}
+          {!frame.zero && <label>Filled-region label IDs<input value={frame.labels} placeholder="e.g. 1, 3, 7" onChange={(e) => patch(i, { labels: e.target.value })} /></label>}
           <div className="wound-actions"><button type="button" disabled={!frame.result || frame.zero} onClick={() => patch(i, { labels: masks.find((m) => key(m) === frame.result)!.label_ids.join(", ") })}>Use all available labels</button>
             {i > 0 && <label className="wound-check"><input type="checkbox" checked={frame.zero} onChange={(e) => patch(i, { zero: e.target.checked })} />Observed zero area (no selected labels)</label>}</div>
           {frame.result && <details className="wound-details"><summary>Chosen mask identity</summary><code>{frame.result.replace(":", "\n")}</code></details>}

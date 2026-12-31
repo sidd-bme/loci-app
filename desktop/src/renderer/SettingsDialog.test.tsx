@@ -10,7 +10,7 @@ import SettingsDialog from "./SettingsDialog";
 afterEach(cleanup);
 
 function show(overrides: Partial<UserPreferences> = {}, callbacks: {
-  onChange?: (value: UserPreferences) => void; onClose?: () => void; onQuit?: () => void; onOpenGuide?: (sectionId?: string) => void;
+  onChange?: (value: UserPreferences) => void; onClose?: () => void; onOpenGuide?: (sectionId?: string) => void;
 } = {}) {
   const preferences: UserPreferences = {
     ...structuredClone(DEFAULT_PREFERENCES),
@@ -18,7 +18,7 @@ function show(overrides: Partial<UserPreferences> = {}, callbacks: {
     viewer: { ...DEFAULT_PREFERENCES.viewer, ...overrides.viewer },
   };
   return render(<SettingsDialog preferences={preferences} onChange={callbacks.onChange ?? vi.fn()}
-    onClose={callbacks.onClose ?? vi.fn()} onQuit={callbacks.onQuit ?? vi.fn()} onOpenGuide={callbacks.onOpenGuide} />);
+    onClose={callbacks.onClose ?? vi.fn()} onOpenGuide={callbacks.onOpenGuide} />);
 }
 
 describe("SettingsDialog", () => {
@@ -71,11 +71,15 @@ describe("SettingsDialog", () => {
     const navigation = screen.getByRole("tablist", { name: "Settings categories" });
     for (const label of ["Appearance", "Viewing & help", "Saving & export", "Capabilities", "User guide"])
       expect(within(navigation).getByRole("tab", { name: label })).toBeVisible();
-    const themeControl = screen.getByRole("combobox", { name: "Application theme" });
+    expect(screen.queryByRole("combobox", { name: "Application theme" })).not.toBeInTheDocument();
+    const themeControl = screen.getByRole("radiogroup", { name: "Application theme" });
     expect(themeControl).toBeVisible();
-    expect(within(themeControl).getAllByRole("option").map(option => (option as HTMLOptionElement).value).sort()).toEqual([...LOCI_THEMES].sort());
-    for (const theme of ["Graphite", "Midnight", "Paper", "Aurora", "Ember", "Lagoon"])
-      expect(screen.getByRole("option", { name: theme })).toBeVisible();
+    expect(within(themeControl).getAllByRole("radio").map(option =>
+      option.querySelector("[data-preview-theme]")?.getAttribute("data-preview-theme")).sort()).toEqual([...LOCI_THEMES].sort());
+    for (const theme of ["Black", "Graphite", "Midnight", "Paper", "Aurora", "Ember", "Lagoon", "FIJI"])
+      expect(within(themeControl).getByRole("radio", { name: theme })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Quit Loci" })).not.toBeInTheDocument();
     expect(screen.queryByText("Count summary CSV")).not.toBeInTheDocument();
 
     fireEvent.click(within(navigation).getByRole("tab", { name: "Capabilities" }));
@@ -134,7 +138,7 @@ describe("SettingsDialog", () => {
       const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
       return <SettingsDialog preferences={preferences} onChange={(next) => {
         setPreferences(next); onChange(next);
-      }} onClose={onClose} onQuit={vi.fn()} />;
+      }} onClose={onClose} />;
     }
     render(<ControlledSettings />);
     fireEvent.click(screen.getByRole("tab", { name: "Saving & export" }));
@@ -165,7 +169,7 @@ describe("SettingsDialog", () => {
     fireEvent.change(dpi, { target: { value: "bad draft" } });
     fireEvent.blur(dpi);
     view.rerender(<SettingsDialog preferences={{ ...DEFAULT_PREFERENCES, theme: "aurora" }}
-      onChange={vi.fn()} onClose={vi.fn()} onQuit={vi.fn()} />);
+      onChange={vi.fn()} onClose={vi.fn()} />);
     expect(dpi).toHaveValue("bad draft");
     expect(dpi).toHaveAttribute("aria-invalid", "true");
   });
@@ -186,50 +190,74 @@ describe("SettingsDialog", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ density: "compact" }));
   });
 
-  it("changes theme and locally available font through native selects", () => {
+  it("changes theme through preview radios and locally available font through native select", () => {
     const onChange = vi.fn(); show({}, { onChange });
-    fireEvent.change(screen.getByRole("combobox", { name: "Application theme" }), { target: { value: "midnight" } });
+    const palettes = screen.getByRole("radiogroup", { name: "Application theme" });
+    fireEvent.click(within(palettes).getByRole("radio", { name: "Midnight" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ theme: "midnight" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Interface font" }), { target: { value: "verdana" } });
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ font: "verdana" }));
     expect(screen.queryByText("Loci preferences")).not.toBeInTheDocument();
   });
 
-  it("selects the exact Black theme from a keyboard-operable workbench preview and keeps Graphite as the default", () => {
+  it("selects the exact Black theme from a keyboard-operable workbench preview, supports search focus and keeps Graphite as default", () => {
     const onChange = vi.fn();
     function ControlledSettings() {
       const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
       return <SettingsDialog preferences={preferences} onChange={next => { setPreferences(next); onChange(next); }}
-        onClose={vi.fn()} onQuit={vi.fn()} />;
+        onClose={vi.fn()} />;
     }
     render(<ControlledSettings />);
-    const palettes = screen.getByRole("radiogroup", { name: "Theme previews" });
+    const palettes = screen.getByRole("radiogroup", { name: "Application theme" });
     const graphite = within(palettes).getByRole("radio", { name: "Graphite" });
     const black = within(palettes).getByRole("radio", { name: "Black" });
     expect(graphite).toHaveAttribute("aria-checked", "true");
+    expect(graphite).toHaveAttribute("tabindex", "0");
+    expect(black).toHaveAttribute("tabindex", "-1");
     expect(black.querySelector('[data-preview-theme="black"]')).toBeInTheDocument();
     graphite.focus(); fireEvent.keyDown(graphite, { key: "ArrowLeft" });
     expect(black).toHaveFocus();
     expect(black).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("combobox", { name: "Application theme" })).toHaveValue("black");
+    expect(black).toHaveAttribute("tabindex", "0");
+    expect(graphite).toHaveAttribute("tabindex", "-1");
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...DEFAULT_PREFERENCES, theme: "black" });
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "theme" } });
+    fireEvent.click(screen.getByRole("button", { name: /Application theme/ }));
+    const restoredPalettes = screen.getByRole("radiogroup", { name: "Application theme" });
+    expect(within(restoredPalettes).getByRole("radio", { name: "Black" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    const fiji = within(restoredPalettes).getByRole("radio", { name: "FIJI" });
+    expect(fiji).toHaveFocus();
+    expect(fiji).toHaveAttribute("aria-checked", "true");
+    expect(fiji).toHaveAttribute("tabindex", "0");
+    expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_PREFERENCES, theme: "fiji" });
   });
 
-  it("navigates Back and Forward through settings pages, then returns to the workspace", () => {
-    const onClose = vi.fn(), onQuit = vi.fn();
-    show({}, { onClose, onQuit });
+  it("navigates Back and Forward through settings history without closing Settings", () => {
+    const onClose = vi.fn();
+    show({}, { onClose });
+    const previous = screen.getByRole("button", { name: "Previous settings page" });
     const next = screen.getByRole("button", { name: "Next settings page" });
+    expect(previous).toBeDisabled();
     expect(next).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back to workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Quit Loci" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "User guide" }));
-    fireEvent.click(screen.getByRole("button", { name: "Previous settings page" }));
+    expect(previous).toBeEnabled();
+    fireEvent.click(previous);
     expect(screen.getByRole("tabpanel", { name: "Appearance" })).toBeVisible();
+    expect(previous).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(next);
     expect(screen.getByRole("tabpanel", { name: "User guide" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Previous settings page" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to workspace" }));
+    fireEvent.click(previous);
+    expect(previous).toBeDisabled();
+    fireEvent.click(previous);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(onClose).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Quit Loci" }));
-    expect(onQuit).toHaveBeenCalledOnce();
   });
 
   it("supports keyboard search result navigation and keeps focus on the setting that was selected", () => {
@@ -250,7 +278,7 @@ describe("SettingsDialog", () => {
   });
 
   it("adopts an explicit route without unmounting fields on a repeated request for the same page", () => {
-    const props = { preferences: DEFAULT_PREFERENCES, onChange: vi.fn(), onClose: vi.fn(), onQuit: vi.fn() };
+    const props = { preferences: DEFAULT_PREFERENCES, onChange: vi.fn(), onClose: vi.fn() };
     const view = render(<SettingsDialog {...props} initialPage="saving" navigationRevision={1} />);
     expect(screen.getByRole("dialog", { name: "Settings" })).toHaveAttribute("aria-modal", "true");
     const dpi = screen.getByRole("textbox", { name: "Default figure DPI" });
@@ -262,7 +290,7 @@ describe("SettingsDialog", () => {
     view.rerender(<SettingsDialog {...props} initialPage="compute" navigationRevision={3} />);
     expect(screen.getByRole("tabpanel", { name: "Compute" })).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Back to workspace" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Previous settings page" })).toBeDisabled();
   });
 
   it("opens Compute before its worker request and cancels deferred work after a fast switch", async () => {
@@ -280,7 +308,7 @@ describe("SettingsDialog", () => {
     };
     const computeTargets = vi.fn().mockResolvedValue({ targets: [], study_profiles: [], study_binding: null });
     const view = render(<SettingsDialog initialPage="compute" computeApi={{ computeTargets }}
-      preferences={DEFAULT_PREFERENCES} onChange={vi.fn()} onClose={vi.fn()} onQuit={vi.fn()} />);
+      preferences={DEFAULT_PREFERENCES} onChange={vi.fn()} onClose={vi.fn()} />);
     try {
       expect(screen.getByRole("tabpanel", { name: "Compute" })).toBeVisible();
       expect(screen.getByRole("status")).toHaveTextContent("Loading compute targets");
@@ -304,11 +332,11 @@ describe("SettingsDialog", () => {
   it("wraps keyboard focus at both edges of the open dialog", () => {
     show();
     const search = screen.getByRole("searchbox", { name: "Search settings" });
-    const done = screen.getByRole("button", { name: "Done" });
+    const lastControl = screen.getByRole("radio", { name: "Follow system" });
     search.focus();
     fireEvent.keyDown(search, { key: "Tab", shiftKey: true });
-    expect(done).toHaveFocus();
-    fireEvent.keyDown(done, { key: "Tab" });
+    expect(lastControl).toHaveFocus();
+    fireEvent.keyDown(lastControl, { key: "Tab" });
     expect(search).toHaveFocus();
   });
 
@@ -322,7 +350,7 @@ describe("SettingsDialog", () => {
     const dpi = screen.getByRole("textbox", { name: "Default figure DPI" });
     dpi.focus();
     view.rerender(<SettingsDialog preferences={{ ...DEFAULT_PREFERENCES, theme: "aurora" }}
-      onChange={vi.fn()} onClose={latestClose} onQuit={vi.fn()} />);
+      onChange={vi.fn()} onClose={latestClose} />);
     expect(screen.getByRole("textbox", { name: "Default figure DPI" })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(latestClose).toHaveBeenCalledOnce();

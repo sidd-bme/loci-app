@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { webcrypto } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ResearchAgentAccessReceipt,
+  ResearchAgentAccessRequest,
   ResearchDesktopApi,
   ResearchRecipe,
   ResearchSelection,
@@ -13,6 +15,8 @@ import type {
 import { ResearchAgentPanel } from "./ResearchAgentPanel";
 import { AgentConnectionReceipt } from "./AgentConnectionReceipt";
 import { CELLPOSE_SAM_SHA256, CELLPOSE_SAM_V2_SHA256 } from "../shared/model-registry";
+import { PUMA_CONVERSION_RECEIPT_SHA256, PUMA_CONVERTED_WEIGHTS_SHA256 } from "../shared/model-library";
+import { specialist } from "../shared/specialists";
 import sessionFixture from "./__fixtures__/agent-sessions-snapshot.json";
 
 afterEach(cleanup);
@@ -84,6 +88,50 @@ function renderPanel(
 }
 
 describe("ResearchAgentPanel", () => {
+  it("only shares a selected, installed model and clears it on source changes", async () => {
+    const id = "gelgenie-universal-v1", { sha256, size_bytes } = specialist(id);
+    const model = { id, sha256 } as const;
+    const create = vi.fn().mockResolvedValue(null), status = vi.fn().mockResolvedValue({
+      model_id: id, sha256, size_bytes, ready: true, model_ready: true, platform_supported: true, runtime_ready: true,
+    });
+    const operations: ResearchSnapshot["operations"] = {
+      classical_run: { summary: "Classical", mutates: true, agent_execution: "task" },
+      specialist_predict: { summary: "Image models", mutates: true, agent_execution: "task", agent_models: [model] },
+      trackastra_compare: { summary: "Compare links", mutates: false, agent_execution: "read",
+        agent_models: [{ id: "trackastra-general-2d", sha256: "4".repeat(64) }] },
+    };
+    const plane = { x: 0, y: 0, t: 0, c: 0, z: 0, width: 64, height: 64, level: 0 };
+    const dimensions = { t: 1, c: 1, z: 1, y: 64, x: 64, s: 1 };
+    const image: ResearchSource = { ...source, source_kind: "native",
+      metadata: { dimensions, levels: [{ index: 0, dimensions }], selected_series: 0, sample_semantics: "none",
+        axes: "YX", channel_dtypes: ["<u2"] } };
+    const setup = vi.fn();
+    const { props, rerender } = renderPanel({
+      ...bridge(vi.fn().mockResolvedValue({ ...validation, selection: plane }), create),
+      specialistStatus: status, setupSpecialist: setup, cancelSpecialistDownload: vi.fn(),
+    }, image, plane, { ...recipe, measurement_channels: [0] });
+    rerender(<ResearchAgentPanel {...props} operations={operations} />);
+    fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "analyze" } });
+    const button = screen.getByRole("button", { name: /Grant selected access/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].actions).toEqual(["classical_run"]);
+    expect(create.mock.calls[0][0]).not.toHaveProperty("zoo_models");
+    expect(status).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Share an image model"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Model Zoo" }), { target: { value: id } });
+    fireEvent.click(await screen.findByText("Add to grant"));
+    expect(status).toHaveBeenCalledExactlyOnceWith(id);
+    expect(setup).not.toHaveBeenCalled();
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1][0]).toMatchObject({ actions: ["classical_run", "specialist_predict"], zoo_models: [model] });
+    expect(screen.getByText("Image models (1)")).toBeVisible();
+    rerender(<ResearchAgentPanel {...props} source={{ ...image, sha256: "e".repeat(64) }} operations={operations} />);
+    expect(screen.queryByText("Image models (1)")).not.toBeInTheDocument();
+  });
   it("keeps Cellpose separate from Analyze and issues the exact measurement list on the selected plane", async () => {
     const getCellposeStatus = vi.fn().mockResolvedValue({
       profileId: "cellpose-sam-v2", ready: true, package: { exact: true, installedVersion: "4.2.1.1" },
@@ -487,6 +535,9 @@ describe("ResearchAgentPanel", () => {
     renderPanel(bridge(execute, createAgentAccess));
     expect(screen.queryByText(/static\).*analysis_context/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Disclose agent_metadata"));
+    expect(screen.getByText(/provider may receive Analysis context/)).toBeVisible();
+    expect(screen.getByText(/static\).*analysis_context/)).not.toBeVisible();
+    fireEvent.click(screen.getByText("Technical record"));
     expect(screen.getByText(/static\).*analysis_context/)).toBeVisible();
     await screen.findByLabelText("Exact recipe validation");
     fireEvent.click(screen.getByRole("button", { name: /Grant selected access/ }));
@@ -498,6 +549,25 @@ describe("ResearchAgentPanel", () => {
     fireEvent.click(screen.getByLabelText("Disclose agent_metadata"));
     expect(screen.queryByText(/static\).*analysis_context/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Created agent access receipt")).not.toBeInTheDocument();
+  });
+
+  it("shows the scope, covered channels and effects before granting access", async () => {
+    const create = vi.fn();
+    const { props, rerender } = renderPanel(bridge(vi.fn().mockResolvedValue(validation), create));
+    await screen.findByLabelText("Exact recipe validation");
+    expect(screen.getAllByText("Technical record")).toHaveLength(1);
+    expect(screen.getByText(/Source and recipe checks only/)).toBeVisible();
+    expect(screen.queryByText(/without confirmation/)).toBeNull();
+    rerender(<ResearchAgentPanel {...props} operations={{
+      classical_run: { summary: "Classical", mutates: true, agent_execution: "task" },
+    }} />);
+    fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "analyze" } });
+    expect(screen.getByLabelText("Agent access expiry")).toBeVisible();
+    expect(screen.getByText("Display channels")).toBeVisible();
+    expect(screen.getByText(/without confirmation/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Session permission mode"), { target: { value: "ask_approval" } });
+    expect(screen.queryByText(/without confirmation/)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("creates access from the unchanged validated scope with exact grants and limits", async () => {
@@ -544,6 +614,8 @@ describe("ResearchAgentPanel", () => {
     fireEvent.change(screen.getByLabelText("Agent memory MiB"), { target: { value: "63" } });
     expect(screen.getByRole("button", { name: /Grant selected access/ })).toBeDisabled();
     expect(screen.getByText(/Use integer limits/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Agent memory MiB"), { target: { value: "128" } });
+    expect(screen.getByText(/at least 512 MiB per task/)).toBeVisible();
 
     const referenceRecipe: ResearchRecipe = {
       ...recipe,
@@ -776,6 +848,177 @@ it("points file-based vision clients to Agent and keeps source fingerprints in a
   expect(fingerprint).not.toBeVisible();
   fireEvent.click(within(scope).getByText("Technical record"));
   expect(fingerprint).toBeVisible();
+});
+
+describe("PUMA assistant access", () => {
+  const id = "puma-tissue-cpu";
+  const plane = { x: 0, y: 0, width: 1024, height: 1024, c: 0, z: 1, t: 2, level: 0 };
+  const rgba: ResearchSource = { ...source, source_kind: "native", metadata: {
+    selected_series: 3, dimensions: { x: 1024, y: 1024, c: 1, s: 4, z: 2, t: 3 },
+    sample_semantics: "RGBA", channel_dtypes: ["uint8"],
+  } };
+  const read = { summary: "Inspect", mutates: false, agent_execution: "read" } as const;
+  const task = { summary: "Run", mutates: true, agent_execution: "task" } as const;
+  const operations = {
+    classical_run: task, task_preview_get: read, tissue_model_profiles: read,
+    tissue_model_status: read, tissue_model_preview: task, tissue_model_run: task,
+  };
+  const contract = "5".repeat(64);
+  function profiles() {
+    return { profiles: [{
+      profile: {
+        schema: "loci.tissue-model-profile/v1", id, contract_sha256: contract,
+        model: { sha256: PUMA_CONVERTED_WEIGHTS_SHA256, bytes: 185432060, conversion_receipt_sha256: PUMA_CONVERSION_RECEIPT_SHA256 },
+        input: { rgb_policy: "puma-first-three-samples", maximum_context_edge: 1024 },
+        resources: { minimum_working_bytes: 2 * 1024 ** 3, maximum_working_bytes: 8 * 1024 ** 3 },
+        selected_compartment: { class_id: 4, name: "epidermis" }, runtime: { device: "cpu" },
+      },
+      runtime: { status: "metadata-matches-unverified", runtime_import_verified: false,
+        technical_compatibility_verified: false, missing: [], mismatched: [] },
+      store: { schema: "loci.puma-store-status/v1", profile_id: id, profile_contract_sha256: contract,
+        weights_sha256: PUMA_CONVERTED_WEIGHTS_SHA256, weights_bytes: 185432060,
+        conversion_receipt_sha256: PUMA_CONVERSION_RECEIPT_SHA256, state: "provisioned-unverified",
+        provisioned: true, files_verified: false, runtime_compatibility: "not-established",
+        scientific_qualification: "not-established", model_execution_performed: false, execution_authority: false },
+    }] };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function setup(image = rgba, selection: ResearchSelection = plane, catalog = profiles()) {
+    vi.stubGlobal("crypto", webcrypto);
+    const create = vi.fn().mockResolvedValue(null);
+    const status = vi.fn().mockResolvedValue(catalog);
+    const install = vi.fn(), browse = vi.fn(), errors = vi.fn(), created = vi.fn();
+    const props = {
+      api: { ...bridge(vi.fn().mockResolvedValue({ ...validation, selection }), create),
+        tissueModelProfiles: status, downloadOriginalTissueModel: install },
+      source: image, selection, recipe: { ...recipe, measurement_channels: [0] }, operations,
+      busy: false, onBusyChange: vi.fn(), onChooseZooModel: browse, onCreated: created,
+      report: async <T,>(work: () => Promise<T>) => {
+        try { return await work(); } catch (error) { errors(error); }
+      },
+    };
+    const view = render(<ResearchAgentPanel {...props} />);
+    fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "analyze" } });
+    await screen.findByLabelText("Exact recipe validation");
+    const grant = screen.getByRole("button", { name: /Grant selected access/ });
+    const choose = () => {
+      fireEvent.click(screen.getByText("Share an image model"));
+      fireEvent.change(screen.getByLabelText("Model Zoo"), { target: { value: id } });
+    };
+    return { ...view, props, create, status, install, browse, grant, choose, errors, created };
+  }
+
+  it("keeps ordinary Analyze ungranted, then confirms a single declared H&E output and exact receipt", async () => {
+    const { create, status, install, grant, choose, errors, created } = await setup();
+    expect(status).not.toHaveBeenCalled();
+    fireEvent.click(grant);
+    await waitFor(() => expect(grant).toBeEnabled());
+    expect(create.mock.calls[0][0].actions).toEqual(["classical_run", "task_preview_get"]);
+    expect(create.mock.calls[0][0]).not.toHaveProperty("tissue_model");
+    choose();
+    const add = await screen.findByText("Confirm H&E and add PUMA");
+    expect(status).toHaveBeenCalledOnce();
+    expect(install).not.toHaveBeenCalled();
+    const width = screen.getByLabelText("PUMA output Width");
+    fireEvent.change(width, { target: { value: "" } });
+    expect(add).toBeDisabled();
+    fireEvent.keyDown(width, { key: "Escape" });
+    expect(width).toHaveValue("1024");
+    fireEvent.change(screen.getByLabelText("PUMA output X offset"), { target: { value: "64" } });
+    expect(add).toBeDisabled();
+    fireEvent.change(width, { target: { value: "512" } });
+    fireEvent.change(screen.getByLabelText("PUMA output Height"), { target: { value: "512" } });
+    fireEvent.click(add);
+    expect(screen.getByText("PUMA output (H&E)").nextElementSibling).toHaveTextContent("512 × 512 px");
+    const response = (request: ResearchAgentAccessRequest): ResearchAgentAccessReceipt => ({
+      ...receipt, schema: "loci.agent-policy/v6", plugin_filename: "plugin/plugin.json", selection: plane,
+      disclosures: request.disclosures, actions: Object.keys(operations).sort(), export_scope: "listed",
+      sources: [{ id: source.id, sha256: source.sha256 }], tissue_model: request.tissue_model,
+      delegation: { id: "1".repeat(32), client_id: "codex", expires_at: null, result_scope: "granted-sources" },
+      operations: [...receipt.operations, "agent_task_read", "agent_task_write", "analysis_context", "inspect_action",
+        "review_history", "set_source_display", "source_display", "source_image", "study_results", "submit_action", "validate_action"],
+    });
+    create.mockImplementationOnce((request: ResearchAgentAccessRequest) => ({
+      ...response(request), tissue_model: { ...request.tissue_model, output_selection: plane },
+    })).mockImplementationOnce(response);
+    fireEvent.click(grant);
+    await waitFor(() => expect(errors).toHaveBeenCalledOnce());
+    expect(created).not.toHaveBeenCalled();
+    const request = create.mock.calls[1][0];
+    expect(request).not.toHaveProperty("zoo_models");
+    expect(request).not.toHaveProperty("source_scope");
+    expect(request).toMatchObject({
+      allow_run: true, allow_preview: true, selection: plane, actions: Object.keys(operations).sort(),
+      tissue_model: { source_id: source.id, source_sha256: source.sha256, series: 3, context_selection: plane,
+        output_selection: { ...plane, x: 64, width: 512, height: 512 }, declared_stain: "hematoxylin-eosin",
+        rgb_policy: "puma-first-three-samples", profile_id: id, weights_sha256: PUMA_CONVERTED_WEIGHTS_SHA256,
+        profile_contract_sha256: contract, runtime_contract_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        working_bytes: 4 * 1024 ** 3 },
+    });
+    fireEvent.click(grant);
+    expect(await screen.findByLabelText("Created agent access receipt")).toBeVisible();
+    expect(created).toHaveBeenCalledOnce();
+  });
+
+  it.each(["missing", "runtime", "changed files"])("withholds an unready installation (%s)", async reason => {
+    const catalog = profiles(), entry = catalog.profiles[0];
+    if (reason === "missing") Object.assign(entry.store, { provisioned: false, state: "missing" });
+    if (reason === "runtime") entry.runtime.status = "mismatch";
+    if (reason === "changed files") {
+      Object.assign(entry.store, { weights_sha256: "0".repeat(64) });
+      Object.assign(entry.profile.model, { sha256: "0".repeat(64) });
+    }
+    const { choose, browse, install } = await setup(rgba, plane, catalog);
+    choose();
+    fireEvent.click(await screen.findByText("Set up in Model Zoo"));
+    expect(browse).toHaveBeenCalledWith(id);
+    expect(install).not.toHaveBeenCalled();
+    expect(screen.queryByText("Confirm H&E and add PUMA")).toBeNull();
+  });
+
+  it.each(["crop", "stack", "scalar", "study"])("never expands an incompatible %s grant", async reason => {
+    const { status, choose } = await setup(reason === "scalar" ? source : rgba,
+      reason === "crop" ? { ...plane, width: 512 } : reason === "stack" ? { ...plane, z_stop: 2 } : plane);
+    if (reason === "study") fireEvent.change(screen.getByLabelText("Assistant access level"), { target: { value: "full" } });
+    choose();
+    expect(screen.getByText(/Select the full plane|one native level-0|native 8-bit RGB|Confirm this specimen on a single/)).toBeVisible();
+    expect(status).not.toHaveBeenCalled();
+    expect(screen.queryByText("Confirm H&E and add PUMA")).toBeNull();
+  });
+
+  it("disables a selected model when permissions narrow and clears the declaration on source change", async () => {
+    const { choose, grant, props, rerender } = await setup();
+    choose();
+    fireEvent.click(await screen.findByText("Confirm H&E and add PUMA"));
+    const permission = screen.getByLabelText("Session permission mode");
+    fireEvent.change(permission, { target: { value: "inspect_only" } });
+    expect(grant).toBeDisabled();
+    fireEvent.change(permission, { target: { value: "ask_approval" } });
+    expect(grant).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Agent memory MiB"), { target: { value: "1024" } });
+    expect(grant).toBeDisabled();
+    rerender(<ResearchAgentPanel {...props} source={{ ...rgba, sha256: "7".repeat(64) }} />);
+    expect(screen.queryByText("PUMA output (H&E)")).toBeNull();
+  });
+
+  it("removes PUMA permissions with the model even when the catalogue also lists it", async () => {
+    const { choose, props, rerender, create, grant } = await setup();
+    const model = { id, sha256: PUMA_CONVERTED_WEIGHTS_SHA256, declaration: "hematoxylin-eosin" } as const;
+    rerender(<ResearchAgentPanel {...props} operations={{
+      ...operations, tissue_model_preview: { ...task, agent_models: [model] },
+    }} />);
+    choose();
+    expect(screen.getAllByRole("option", { name: /PUMA/ })).toHaveLength(1);
+    fireEvent.click(await screen.findByText("Confirm H&E and add PUMA"));
+    fireEvent.click(screen.getByRole("button", { name: /Remove PUMA/ }));
+    fireEvent.click(grant);
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const request = create.mock.calls[0][0];
+    expect(request).not.toHaveProperty("tissue_model");
+    expect(request).not.toHaveProperty("zoo_models");
+    expect(request.actions).toEqual(["classical_run", "task_preview_get"]);
+  });
 });
 
 describe("explicit shared 3D grants", () => {

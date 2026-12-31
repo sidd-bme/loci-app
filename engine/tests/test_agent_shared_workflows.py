@@ -89,12 +89,19 @@ def test_execution_contract_distinguishes_preview_from_mutation():
         "tissue_model_preview",
         "model_preview",
         "cellpose_preview",
+        "microsam_preview",
+        "spotiflow_preview",
+        "organoid_positions_preview",
+        "dynacell_preview",
+        "mindgrab_preview",
     } == PREVIEW_ACTIONS
     guide = {item["operation"]: item for item in action_guide()["actions"]}
     assert guide["cellpose_model_status"]["execution_kind"] == "inspection"
     assert guide["cellpose_preview"]["execution_kind"] == "preview-task"
     assert guide["cellpose_adopt"]["execution_kind"] == "publication-task"
     assert guide["workflow_preview"]["execution_kind"] == "preview-task"
+    assert guide["dynacell_preview"]["execution_kind"] == "preview-task"
+    assert guide["mindgrab_preview"]["execution_kind"] == "preview-task"
     assert guide["tissue_model_preview"]["execution_kind"] == "preview-task"
     assert guide["tissue_model_run"]["execution_kind"] == "publication-task"
     assert guide["exploration_compare"]["side_effects"] == "saved-comparison-receipt"
@@ -244,6 +251,12 @@ def test_population_exact_membership_group_and_stale_revision(scene):
 def test_summary_intensity_exact_raw_mean_and_saved_report_leakage(scene, tmp_path):
     agent, workbench, result, _ = scene
     sample(workbench.project, result)
+    request = {"result_ids": [result["id"]], "purpose": "provisional"}
+    provisional = inspect_action(agent, workbench, "study_summary", request)
+    assert provisional == workbench.execute("study_summary", request)
+    assert provisional["purpose"] == "provisional"
+    assert provisional["record_audit"][0]["review"] is None
+    assert workbench.project.review_state(result["id"]) is None
     workbench.project.review(result["id"], result["revision_hash"], "reviewed")
     summary = inspect_action(agent, workbench, "study_summary", {"result_ids": [result["id"]]})
     assert summary == workbench.execute("study_summary", {"result_ids": [result["id"]]})

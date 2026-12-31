@@ -1,4 +1,4 @@
-"""Compare a saved µSAM study with the original 16-bit DAPI image and pinned reference."""
+"""Compare a saved µSAM study with a pinned DAPI or FIB-SEM image and mask."""
 
 from __future__ import annotations
 
@@ -31,6 +31,10 @@ SELECTION = {
     "height": 1020,
 }
 DEFAULT_MODEL_ID = "micro-sam-vit-b-lm"
+EM_PINS = json.loads(
+    Path(__file__).with_name("microsam_em_references.json").read_text("utf-8")
+)
+EM_SELECTION = {**SELECTION, "width": EM_PINS["width"], "height": EM_PINS["height"]}
 
 # Legacy ViT-B module-level pins preserved for direct callers.
 MASK_FILE_SHA = "50767370b518a6cd3ba6887a3127c545a889ccee29fe6fc836ccb4b1659012a9"
@@ -59,11 +63,13 @@ class VariantSpec:
     points_sum_yx: tuple[int, int]
     intensity_sum: int
     score: float
-    windows_score: (
-        float  # Independent upstream CPU replay (windows_microsam_reference.py).
-    )
+    windows_score: float | None  # Only LM has a separate Windows reference.
     allowed_scores: tuple[float, ...]
     score_atol: float
+
+    @property
+    def is_em(self) -> bool:
+        return self.model_id.endswith("-em-organelles")
 
 
 VARIANTS: dict[str, VariantSpec] = {
@@ -162,7 +168,40 @@ VARIANTS: dict[str, VariantSpec] = {
     ),
 }
 
+
+def _em_spec(item: dict) -> VariantSpec:
+    letter = item["architecture"][-1]
+    return VariantSpec(
+        model_id=item["id"],
+        architecture=item["architecture"],
+        repository=item["repository"],
+        bioimageio_artifact=item["repository"] + "/v3",
+        registry_xxh128=item["registryXxh128"],
+        weights_filename=item["filename"],
+        weights_bytes=item["sizeBytes"],
+        weights_sha256=item["weightsSha256"],
+        mask_file_candidates=(f"{letter}-em-mask.npy", f"arrays/{letter}-em-mask.npy"),
+        score_file_candidates=(
+            f"{letter}-em-score.npy",
+            f"arrays/{letter}-em-score.npy",
+        ),
+        mask_file_sha256=item["maskFileSha256"],
+        score_file_sha256=item["scoreFileSha256"],
+        mask_sha256=item["maskSha256"],
+        labels_sha256=item["labelsSha256"],
+        foreground_pixels=item["foregroundPixels"],
+        points_sum_yx=tuple(item["pointsSumYX"]),
+        intensity_sum=item["intensitySum"],
+        score=item["score"],
+        windows_score=None,
+        allowed_scores=(item["score"],),
+        score_atol=0.0,
+    )
+
+
+VARIANTS.update({item["id"]: _em_spec(item) for item in EM_PINS["variants"]})
 MODEL_ALIASES: dict[str, str] = {
+    **{item["id"]: item["id"] for item in EM_PINS["variants"]},
     "t": "micro-sam-vit-t-lm",
     "tiny": "micro-sam-vit-t-lm",
     "vit_t": "micro-sam-vit-t-lm",
@@ -209,18 +248,21 @@ def _find_candidate(root: Path, candidates: tuple[str, ...]) -> Path | None:
     return None
 
 
-def read_source(source: Path) -> tuple[str, np.ndarray]:
+def read_source(
+    source: Path, spec: VariantSpec | None = None
+) -> tuple[str, np.ndarray]:
     assert not source.is_symlink() and source.is_file(), (
         f"Invalid source file: {source}"
     )
     source_sha = file_sha(source)
-    assert source_sha in (PNG_SHA, TIFF_SHA), (
-        f"Unexpected DAPI source digest: {source_sha}"
-    )
+    em = spec is not None and spec.is_em
+    allowed = (EM_PINS["pngSha256"],) if em else (PNG_SHA, TIFF_SHA)
+    assert source_sha in allowed, f"Unexpected µSAM source digest: {source_sha}"
     with Image.open(source) as image:
         raw = np.asarray(image)
-    assert raw.dtype == np.dtype("<u2") and raw.shape == SHAPE_YX
-    assert array_sha(raw) == RAW_SHA
+    shape = (EM_PINS["height"], EM_PINS["width"]) if em else SHAPE_YX
+    assert raw.dtype == np.dtype("u1" if em else "<u2") and raw.shape == shape
+    assert array_sha(raw) == (EM_PINS["rawSha256"] if em else RAW_SHA)
     return source_sha, raw
 
 
@@ -276,7 +318,7 @@ def read_inputs(
     require_npy: bool = False,
 ) -> tuple[str, np.ndarray, np.ndarray | None, float, str]:
     resolved = resolve_variant() if spec is None else spec
-    source_sha, raw = read_source(source)
+    source_sha, raw = read_source(source, resolved)
     labels, score, mode = read_reference_arrays(
         reference, raw.shape, resolved, require_npy=require_npy
     )
@@ -332,6 +374,9 @@ def verify_predicted_iou(
         f"Non-finite predicted_iou: {observed!r}"
     )
     if windows:
+        assert spec.windows_score is not None, (
+            "Missing Windows reference for this checkpoint"
+        )
         assert observed == spec.windows_score, (
             f"Windows predicted_iou mismatch for {spec.model_id}"
         )
@@ -366,22 +411,27 @@ def verify_study(
     assert result["kind"] == "microsam-box-2d" and result["source_sha256"] == source_sha
     p = result["provenance"]
     assert len(p["measurements"]) == 1
-    assert p["series"] == 0 and p["selection"] == SELECTION
+    selection = EM_SELECTION if spec.is_em else SELECTION
+    box = EM_PINS["boxXYXY"] if spec.is_em else BOX_XYXY
+    assert p["series"] == 0 and p["selection"] == selection
     assert p["measurement_channels"] == [0]
     assert p["measurement_basis"] == "raw-selected-channel-values-on-result-grid"
-    assert p["box_xyxy"] == BOX_XYXY
+    assert p["box_xyxy"] == box
     ms = p["microsam"]
     assert ms["model"] == spec.model_id
     assert ms["weights_sha256"] == spec.weights_sha256
     assert ms["bioimageio_artifact"] == spec.bioimageio_artifact
     assert ms["registry_xxh128"] == spec.registry_xxh128
-    assert ms["source_sha256"] == RAW_SHA
+    assert ms["source_sha256"] == (EM_PINS["rawSha256"] if spec.is_em else RAW_SHA)
+    if spec.is_em:
+        assert ms["registry_name"] == spec.architecture + "_em_organelles"
+        assert ms["model_modality"] == "electron microscopy"
     assert ms["mask_sha256"] == spec.mask_sha256
     assert ms["foreground_pixels"] == spec.foreground_pixels
     assert ms["prompt"] == {
         "kind": "box",
         "frame": "zero-based native pixel centres",
-        "xyxy": BOX_XYXY,
+        "xyxy": box,
     }
     assert ms["runtime"]["device"] == "cpu" and ms["runtime"]["threads"] == 1
     # Follow the saved runtime even when a study moves between machines.
@@ -464,7 +514,7 @@ def main():
         "model": spec.model_id,
         "reference_mode": reference_mode,
         "source_file_sha256": source_sha,
-        "raw_sha256": RAW_SHA,
+        "raw_sha256": array_sha(raw),
         "mask_sha256": spec.mask_sha256,
         "labels_sha256": spec.labels_sha256,
         "foreground_pixels": spec.foreground_pixels,

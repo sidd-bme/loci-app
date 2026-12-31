@@ -12,10 +12,8 @@ import type {
   ResearchSource,
 } from "../shared/research-contracts";
 import type { PreprocessEditorView } from "../shared/preprocess-inspector-api";
-import {
-  PreprocessingPanel,
-  PreprocessingScopeControl,
-} from "./PreprocessingPanel";
+import { PreprocessingPanel } from "./PreprocessingPanel";
+import { AnalysisScopeControl } from "./AnalysisScopeControl";
 
 afterEach(cleanup);
 
@@ -129,10 +127,10 @@ function PanelHarness({
   );
 }
 
-describe("PreprocessingScopeControl", () => {
+describe("AnalysisScopeControl", () => {
   it("shows compact whole image scope and omits Z/T for single-plane single-timepoint images", () => {
     render(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={baseSelection}
         dimensions={baseDimensions}
         drawing={false}
@@ -154,7 +152,7 @@ describe("PreprocessingScopeControl", () => {
 
   it("shows Z and T metadata only when the source has multiple planes or timepoints", () => {
     const { rerender } = render(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={{ ...baseSelection, z: 2, t: 1 }}
         dimensions={{ ...baseDimensions, z: 5, t: 4 }}
         drawing={false}
@@ -168,7 +166,7 @@ describe("PreprocessingScopeControl", () => {
     expect(screen.getByText("Z 3/5, T 2/4")).toBeInTheDocument();
 
     rerender(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={{ ...baseSelection, z: 1, z_stop: 4, t: 0 }}
         dimensions={{ ...baseDimensions, z: 5, t: 1 }}
         drawing={false}
@@ -188,7 +186,7 @@ describe("PreprocessingScopeControl", () => {
     const onCancelDrawRegion = vi.fn();
 
     const { rerender } = render(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={baseSelection}
         dimensions={baseDimensions}
         drawing={false}
@@ -203,7 +201,7 @@ describe("PreprocessingScopeControl", () => {
 
     // While drawing from whole image, actual scope remains Whole image until a drag completes.
     rerender(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={baseSelection}
         dimensions={baseDimensions}
         drawing={true}
@@ -226,7 +224,7 @@ describe("PreprocessingScopeControl", () => {
 
     // Once a crop is applied, Region becomes active with coordinates and a contextual Redraw action.
     rerender(
-      <PreprocessingScopeControl
+      <AnalysisScopeControl
         selection={{ ...baseSelection, x: 8, y: 12, width: 32, height: 24 }}
         dimensions={baseDimensions}
         drawing={false}
@@ -255,7 +253,7 @@ describe("PreprocessingPanel", () => {
     expect(screen.queryByRole("heading", { name: /^Preprocess$/i })).not.toBeInTheDocument();
     expect(screen.getByText("Processing pipeline")).toBeInTheDocument();
     expect(screen.getByText("0 steps")).toBeInTheDocument();
-    expect(screen.getByText("No steps configured. Steps run in sequence.")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
 
     const trigger = screen.getByRole("button", { name: "Add processing step" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -398,7 +396,7 @@ describe("PreprocessingPanel", () => {
     expect(step1Input).toHaveValue("-2");
     expect(step1Input).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("alert")).toHaveTextContent(/0 to 1000000/);
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
 
     // Collapse step 1 -> streamlined single-line row hides duplicate actions, keeps Invalid badge & blocks preview
     fireEvent.click(screen.getByRole("button", { name: /Gaussian blur/i }));
@@ -406,14 +404,14 @@ describe("PreprocessingPanel", () => {
     expect(screen.queryByRole("button", { name: "Remove gaussian" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Move step 1 down" })).not.toBeInTheDocument();
     expect(screen.getByText("Invalid")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
 
     // Add step 2: Subtract constant (valid) -> step 2 opens, step 1 stays collapsed & invalid
     fireEvent.click(screen.getByRole("button", { name: "Add processing step" }));
     fireEvent.click(screen.getByRole("button", { name: "Subtract constant" }));
     fireEvent.change(screen.getByLabelText("Step 2 value"), { target: { value: "25" } });
     expect(screen.getByText("Invalid")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
 
     // Move Step 2 (Subtract constant) UP past invalid Step 1 -> invalid draft travels WITH Gaussian blur to Step 2!
     fireEvent.click(screen.getByRole("button", { name: "Move step 2 up" }));
@@ -423,7 +421,7 @@ describe("PreprocessingPanel", () => {
     expect(itemsAfterMove[1]).toHaveTextContent("02");
     expect(itemsAfterMove[1]).toHaveTextContent("Gaussian blur");
     expect(within(itemsAfterMove[1]).getByText("Invalid")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
     // Moving Step 2 to the top boundary disabled Move up, so focus stays on its toggle button
     expect(within(itemsAfterMove[0]).getByRole("button", { name: /01 Subtract constant/i })).toHaveFocus();
 
@@ -437,19 +435,19 @@ describe("PreprocessingPanel", () => {
     fireEvent.keyDown(movedInput, { key: "Escape" });
     expect(movedInput).toHaveValue("1");
     expect(movedInput).toHaveAttribute("aria-invalid", "false");
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeEnabled();
 
     // Make step 2 invalid again, collapse it, re-expand to remove -> validity recovers & focus restores to neighbor
     fireEvent.change(movedInput, { target: { value: "" } });
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
     fireEvent.click(within(screen.getAllByRole("listitem")[1]).getByRole("button", { name: /Gaussian blur/i }));
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
     fireEvent.click(within(screen.getAllByRole("listitem")[1]).getByRole("button", { name: /Gaussian blur/i }));
     fireEvent.click(screen.getByRole("button", { name: "Remove gaussian" }));
 
     expect(screen.getByRole("button", { name: /01 Subtract constant/i })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview).toHaveBeenCalledTimes(1);
     expect(onPreview.mock.calls[0][0].steps).toEqual([
       { op: "subtract_constant", value: 25 },
@@ -494,7 +492,7 @@ describe("PreprocessingPanel", () => {
     fireEvent.click(within(rows[0]).getByRole("button", { name: /Gaussian blur/i }));
     fireEvent.change(screen.getByLabelText("Step 1 sigma"), { target: { value: "3.75" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview).toHaveBeenCalledTimes(1);
     const submittedSteps = onPreview.mock.calls[0][0].steps;
     expect(submittedSteps).toEqual([
@@ -540,7 +538,7 @@ describe("PreprocessingPanel", () => {
     expect(clipBoxes[0]).not.toBeChecked();
 
     // Preview unchanged -> preserves explicit false on step 1 and implicit omitted key on step 2
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview.mock.calls[0][0].steps).toEqual([
       { op: "subtract_background", sigma: 2.5, clip_negative: false },
       { op: "subtract_background", sigma: 6 },
@@ -565,7 +563,7 @@ describe("PreprocessingPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /02 Background subtraction/i }));
     expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("σ 6 px, ≥0");
 
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview.mock.calls[1][0].steps).toEqual([
       { op: "subtract_background", sigma: 2.5, clip_negative: false },
       { op: "subtract_background", sigma: 6, clip_negative: true },
@@ -574,7 +572,7 @@ describe("PreprocessingPanel", () => {
     // Undo clip on step 2 -> restores original omitted-key record (implicit false)
     fireEvent.click(screen.getByRole("button", { name: /02 Background subtraction/i }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Clip negative values to zero" }));
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview.mock.calls[2][0].steps).toEqual([
       { op: "subtract_background", sigma: 2.5, clip_negative: false },
       { op: "subtract_background", sigma: 6 },
@@ -596,7 +594,7 @@ describe("PreprocessingPanel", () => {
     fireEvent.change(screen.getByLabelText("Step 1 sigma"), { target: { value: "1.5e" } });
     fireEvent.click(screen.getByRole("button", { name: /Gaussian blur/i }));
     expect(screen.getByText("Invalid")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
 
     // Restoring applied numbers increments numberKey -> clears collapsed invalid draft
     rerender(
@@ -606,7 +604,7 @@ describe("PreprocessingPanel", () => {
       />,
     );
     expect(screen.queryByText("Invalid")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Preview recipe" })).toBeEnabled();
 
     // External flatfield step keeps its reference guidance and exposes clip_negative toggle
     cleanup();
@@ -622,7 +620,7 @@ describe("PreprocessingPanel", () => {
     expect(flatClip).toBeChecked();
     fireEvent.click(flatClip);
     expect(flatClip).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Preview selected crop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview recipe" }));
     expect(onPreview.mock.calls[0][0].steps).toEqual([
       { op: "flatfield", clip_negative: false },
     ]);

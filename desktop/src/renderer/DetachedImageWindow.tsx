@@ -1,5 +1,5 @@
 import { AlertTriangle, Image as ImageIcon, Maximize2, Minimize2, PanelsTopLeft, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ImageWindowApi,
   ImageWindowEntry,
@@ -10,11 +10,15 @@ import type {
 import type { ImageViewTargetSnapshot } from "../shared/image-view-contracts";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import { ImageViewport, type ImagePoint } from "./ImageViewport";
-import { RawVolumeViewport, type RawVolumeRefinementRequest, type RawVolumeResponse } from "./RawVolumeViewport";
+import type { RawVolumeRefinementRequest, RawVolumeResponse } from "./RawVolumeViewport";
 import { rawVolumeUnavailableReason } from "./raw-volume-eligibility";
 import { applyAppearancePreferences, loadPreferences } from "./preferences";
 import type { VolumeDisplayControls } from "./raw-volume-display";
 import "./detached-windows.css";
+
+const RawVolumeViewport = lazy(() =>
+  import("./RawVolumeViewport").then((mod) => ({ default: mod.RawVolumeViewport })),
+);
 
 const VIEW_VOLUME_BYTES = 32 * 1024 ** 2;
 
@@ -53,6 +57,18 @@ function boundViewportApi(
       }
       return api.execute(target, operation, request, options);
     },
+    ...(api.readZarrTiles
+      ? {
+          readZarrTiles: (group, lane) => {
+            if (group.source_id !== target.sourceId || group.source_sha256 !== target.sourceSha256) {
+              return Promise.reject(
+                new Error("The image tile group does not match this window's source."),
+              );
+            }
+            return api.readZarrTiles!(target, group, lane);
+          },
+        }
+      : {}),
     cancelView: async () => {
       try {
         await api.cancel(target);
@@ -346,15 +362,17 @@ export function DetachedImageWindow({ api }: { api: ImageWindowApi }) {
     </header>
     <section className="detached-image-stage" aria-label={`Detached image: ${entry.source.name}`}>
       {presentation.mode === "volume" ? <>
-        <RawVolumeViewport
-          externalDisplay={{ channels: presentation.channels, ...(presentation.volumeDisplay ?? { renderMode: "blend", quality: 50 }) }}
-          onDisplayChange={onVolumeDisplayChange}
-          volume={volume}
-          loading={volumeLoading}
-          error={volumeError}
-          onRequestRefinement={(request) => void requestVolume(request)}
-          onExportFigure={(request) => api.exportFigure(target, request)}
-        />
+        <Suspense fallback={<div className="viewport-loading" role="status">Loading 3D volume viewer…</div>}>
+          <RawVolumeViewport
+            externalDisplay={{ channels: presentation.channels, ...(presentation.volumeDisplay ?? { renderMode: "blend", quality: 50 }) }}
+            onDisplayChange={onVolumeDisplayChange}
+            volume={volume}
+            loading={volumeLoading}
+            error={volumeError}
+            onRequestRefinement={(request) => void requestVolume(request)}
+            onExportFigure={(request) => api.exportFigure(target, request)}
+          />
+        </Suspense>
         {volumeError && <button className="detached-stage-retry" onClick={() => void requestVolume()}>
           <RefreshCw aria-hidden="true" /> Retry volume
         </button>}

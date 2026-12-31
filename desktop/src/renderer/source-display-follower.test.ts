@@ -45,6 +45,31 @@ describe("source display following", () => {
       expect(store.currentRevision).toBe(1); await follower.stop();
     },
   );
+  it("holds local writes and follows the newest revision after an access dialog", async () => {
+    vi.useFakeTimers();
+    let creatingAccess = false;
+    const execute = vi.fn().mockResolvedValueOnce(receipt(1)).mockResolvedValueOnce(receipt(3, "#ff623d"));
+    const api = { execute } as unknown as ResearchDesktopApi;
+    const adopted = vi.fn(), error = vi.fn(), store = new SourceViewStore(api, sourceId, sha, 1, error);
+    const follower = new SourceDisplayFollower(api, sourceId, sha, store, adopted, error, () => !creatingAccess);
+    await follower.start();
+    creatingAccess = true;
+    store.save(state);
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(adopted).not.toHaveBeenCalled();
+    creatingAccess = false;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(adopted).toHaveBeenCalledExactlyOnceWith([{ ...channel, color: "#ff623d" }]);
+    expect(store.currentRevision).toBe(3);
+    expect(error).not.toHaveBeenCalled();
+    creatingAccess = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    await follower.stop();
+    creatingAccess = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
   it("discards a read that arrives after a source switch or stop", async () => {
     let resolve!: (value: unknown) => void;
     let markStarted!: () => void;

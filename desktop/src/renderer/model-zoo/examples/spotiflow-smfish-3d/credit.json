@@ -1,0 +1,65 @@
+{
+  "modelId": "spotiflow-smfish-3d",
+  "modelVersion": "smfish_3d 0.6.0 best",
+  "kind": "prediction",
+  "subject": "Yeast smFISH, MDN1 position 1. 24 candidates across 25 planes.",
+  "attribution": "Padovani et al., SpotMAX, BioImage Archive S-BIAD3750. Loci plotted a crop and the model centers.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.6019/S-BIAD3750",
+  "sourceAssetUrl": "https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD3750",
+  "sourceMember": "SpotMAX_gt_dataset/Yeast_smFISH/MDN1_gene/Position_1/Images/MMY116_2c_ACT1_MDN1_7_s10_MDN1.tif",
+  "publicationUrl": "https://doi.org/10.1126/sciadv.adw3811",
+  "modelPublication": "https://doi.org/10.1038/s41592-025-02662-x",
+  "imageLabel": "MDN1 · Z maximum",
+  "comparisonLabel": "24 candidates",
+  "displayTransform": "Maximum of 25 Z planes. Linear grayscale from 940 to 1260, enlarged 3×. Rings show fractional XY centers at all depths, with a display radius of 2.55 pixels.",
+  "predictionOrigin": "Loci CPU inference on a native 25 × 160 × 192 block, score above 0.4. The model saw all planes. Detector differences do not establish accuracy.",
+  "modelArchiveSha256": "a6c79f767eaddff7e4c85ba370b370ffdb752829ea0a06d7ca71e5556b554775",
+  "weightsSha256": "1fdfd62c89a007094870782c27da163052ed72952a72d29f12e6730514d3ad6d",
+  "shapeZYX": [
+    25,
+    160,
+    192
+  ],
+  "startZYX": [
+    0,
+    224,
+    456
+  ],
+  "spacingZYXum": [
+    0.29,
+    0.0720635,
+    0.0720635
+  ],
+  "candidateCount": 24,
+  "sourceFiles": {
+    "MMY116_2c_ACT1_MDN1_7_s10_MDN1.tif": "57b7cd21da77a56138d1d3a54f0c60cef0b090e50854038748a474a7d80b59b9",
+    "raw.ome.tif": "ffe9abd64943831087753517e288d0fd6a901a37a3af4ed913dd684f225930fd",
+    "spotiflow-smfish-3d.json": "e597d575cfca53ece40fb90c509bf1247c99fef98c91748ec68ba5c7c8fe3911"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "26e750e6b1952c05071947943482a0aa83b0799cb38723463d38376942e2202e",
+      "dimensionsXY": [
+        576,
+        480
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "ebc1ff092f9c43c239b0c7879df2f8c49caf4622f17a9f76e03c892b52b56f27",
+      "dimensionsXY": [
+        576,
+        480
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "1255317ecaa5d61fd4d35a822dce1496fdb3fee62b30914632ad6d807b2fb101",
+      "dimensionsXY": [
+        192,
+        160
+      ]
+    }
+  },
+  "reproduction": "scripts/fixtures/spotiflow3d_gallery.py with the mdn1 output documented in docs/design/SPOTIFLOW3D.md"
+}

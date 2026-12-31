@@ -4,17 +4,29 @@ import asyncio
 import copy
 import json
 import tempfile
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 from mcp.client.session import ClientSession
 from mcp.client.stdio import stdio_client
-from test_agent_review import setup
+from mcp.server.mcpserver.exceptions import ToolError
+from test_agent_adaptive import adaptive_request
+from test_agent_policy import make_study
+from test_agent_review import DISCLOSURES, setup
+from test_agent_sessions import session_fixture
 from test_agent_vision import channel
+from test_research_agent_setup import access_request
 from test_research_mcp import stdio_parameters
 
-from loci_engine.agent_policy import write_policy
+from loci_engine import agent_policy
+from loci_engine.agent_policy import load_policy, write_policy
+from loci_engine.agent_sessions import control_agent_session
+from loci_engine.agent_tasks import TASK_WRITE_REQUEST_SCHEMA
 from loci_engine.agent_vision import CHANNEL_FIELDS, REQUEST_FIELDS, render_source_image
+from loci_engine.agent_workflow_graph import GRAPH_CONTROL_REQUEST_SCHEMA
+from loci_engine.research_agent_setup import create_agent_access
+from loci_engine.research_mcp import JobSupervisor, PolicyAgent, build_server
 from loci_engine.research_tool_schemas import (
     REVIEW_RESULT_REQUEST_SCHEMA,
     SOURCE_IMAGE_REQUEST_SCHEMA,
@@ -47,6 +59,166 @@ def discovered_request(schema, values):
     request = {key: values[key] for key in schema["required"]}
     Draft202012Validator(schema).validate(request)
     return request
+
+
+def test_generated_study_discovery_to_measured_result_and_revocation(tmp_path):
+    wb, source, recipe = make_study(tmp_path)
+    bundle = tmp_path / "access"
+    access = create_agent_access(
+        wb,
+        access_request(
+            recipe,
+            client="codex",
+            disclosures=DISCLOSURES,
+            delegation={
+                "client_id": "codex",
+                "expires_at": None,
+                "result_scope": "granted-sources",
+                "allow_review": False,
+            },
+            actions=["classical_run"],
+            allow_task_records=True,
+        ),
+        bundle,
+    )
+    prompt = access["verification_prompt"]
+    assert "catalog(compact=true)" in prompt and access["policy_sha256"] in prompt
+    assert source["id"] in prompt and "Do not run analysis" in prompt
+    skill = (bundle / "plugin/skills/loci-analysis/SKILL.md").read_text()
+    assert "action_guide(operation)" in skill and "owned_worker_active=false" in skill
+
+    async def exercise():
+        async with (
+            stdio_client(stdio_parameters(bundle / access["policy_filename"])) as streams,
+            ClientSession(*streams) as session,
+        ):
+            await session.initialize()
+            tools = {t.name: t for t in (await session.list_tools()).tools}
+            graph = tools["workflow_graph_control"]
+            assert graph.description == "Not granted in this session."
+            assert graph.input_schema["properties"]["request"] == {"type": "object"}
+            plan = tools["agent_task_write"].input_schema["properties"]["request"]
+            assert plan["anyOf"] == TASK_WRITE_REQUEST_SCHEMA["anyOf"]
+            wait_schema = tools["job_status"].input_schema["properties"]["wait_ms"]
+            assert (wait_schema["default"], wait_schema["minimum"], wait_schema["maximum"]) == (
+                0,
+                0,
+                15_000,
+            )
+
+            async def read(name, **arguments):
+                reply = await session.call_tool(name, arguments)
+                assert not reply.is_error, reply
+                assert json.loads(reply.content[0].text) == reply.structured_content
+                return reply.structured_content
+
+            async def refused(name, **arguments):
+                reply = await session.call_tool(name, arguments)
+                assert reply.is_error and reply.structured_content is None
+                assert source["sha256"] not in reply.model_dump_json()
+
+            short = await read("catalog", compact=True)
+            assert short["policy"]["sha256"] == access["policy_sha256"]
+            legacy = (await read("catalog"))["policy"]
+            assert "permission_mode" not in legacy
+            assert short == {"policy": {**legacy, "permission_mode": "full_access"}}
+            await refused("catalog", compact="true")
+            await refused("workflow_graph_inspect", operation="workflow_graph_list", request={})
+            verified = await read("inspect_source", source_id=source["id"])
+            assert verified["verified"] and verified["source_sha256"] == source["sha256"]
+            context = await read("analysis_context")
+            assert context["policy"]["operations"] == short["policy"]["operations"]
+            assert context["actions"] == ["classical_run"]
+            assert (await read("study_results", source_id=verified["source_id"]))["results"] == []
+            operation = context["actions"][0]
+            (action,) = (await read("action_guide", operation=operation))["actions"]
+            assert action["execution"] == "durable-task"
+            request = discovered_request(action["request_schema"], adaptive_request(verified))
+            await refused(
+                "validate_action",
+                operation=operation,
+                request={**request, "measurement_channels": [1]},
+            )
+            valid = await read("validate_action", operation=operation, request=request)
+            assert valid["authorized"] and valid["request"] == request
+            job = (
+                await read(
+                    "submit_action", operation=operation, request=request, request_key="one-plane"
+                )
+            )["job"]
+            for invalid in (True, "1", -1, 0.5, 15_001):
+                await refused("job_status", job_id=job["id"], wait_ms=invalid)
+            async with asyncio.timeout(20):
+                while True:
+                    status = (await read("job_status", job_id=job["id"], wait_ms=15_000))["job"]
+                    assert (
+                        status["id"] == job["id"] and status["request_hash"] == job["request_hash"]
+                    )
+                    if (
+                        status["state"] not in ("queued", "running")
+                        and not status["owned_worker_active"]
+                    ):
+                        break
+            assert status["state"] == "succeeded"
+            assert (await read("job_status", job_id=job["id"]))["job"] == status
+            (result_id,) = status["result_ids"]
+            result = await read("result", result_id=result_id, limit=1)
+            (saved,) = (await read("study_results", source_id=source["id"]))["results"]
+            assert saved["id"] == result_id
+            assert saved["revision_hash"] == result["result"]["revision_hash"]
+            assert result["total_rows"] == 1
+            assert result["measurements"][0]["intensity"]["source_channel_0"]["mean"] == 100
+            pin = {"policy_sha256": access["policy_sha256"]}
+            control_agent_session(
+                wb, {**pin, "action": "set_permission_mode", "permission_mode": "inspect_only"}
+            )
+            live = await read("catalog", compact=True)
+            assert live["policy"]["permission_mode"] == "inspect_only"
+            control_agent_session(wb, {"action": "revoke_policy", **pin})
+            await refused("catalog", compact=True)
+            await refused("job_status", job_id=job["id"], wait_ms=2000)
+            await refused("result", result_id=result_id)
+
+    asyncio.run(exercise())
+
+
+def test_no_metadata_keeps_static_schemas_and_withholds_compact_policy(tmp_path):
+    _, wb, _, path, _, spec, _ = setup(tmp_path)
+    spec.update(operations=["inspect_source"], disclosures=[], export=None)
+    write_policy(path, wb.project, spec)
+    agent = PolicyAgent(load_policy(path))
+    assert "policy" not in agent.catalog()
+    with pytest.raises(PermissionError):
+        agent.catalog(compact=True)
+    tools = {t.name: t for t in asyncio.run(build_server(path).list_tools())}
+    graph = tools["workflow_graph_control"].input_schema["properties"]["request"]
+    assert graph["anyOf"] == GRAPH_CONTROL_REQUEST_SCHEMA["anyOf"]
+
+
+def test_status_wait_drops_prior_observation_if_access_expires(tmp_path, monkeypatch):
+    deadline = datetime.now(UTC) + timedelta(hours=1)
+    policy, wb, _, path, request, *_ = session_fixture(tmp_path, expires_at=deadline.isoformat())
+    job = wb.project.submit("run_recipe", request, "waiting", owner=PolicyAgent(policy).job_owner)
+    server = build_server(path)
+
+    class AtDeadline(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return deadline
+
+    polls = []
+
+    def active(self, job_id):
+        polls.append(job_id)
+        if len(polls) == 1:
+            return True
+        monkeypatch.setattr(agent_policy, "datetime", AtDeadline)
+        return False
+
+    monkeypatch.setattr(JobSupervisor, "owned_worker_active", active)
+    with pytest.raises(ToolError, match="not authorized"):
+        asyncio.run(server.call_tool("job_status", {"job_id": job["id"], "wait_ms": 50}))
+    assert polls == [job["id"], job["id"]]
 
 
 def test_static_schemas_cover_native_fields_and_catalog_copies_are_detached():

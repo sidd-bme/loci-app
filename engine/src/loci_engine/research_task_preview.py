@@ -44,6 +44,8 @@ def _verified_spotiflow_csv(data, public, job):
 
 def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None):
     """Publish cache and terminal job state together, after the final guard."""
+    from .agent_volume_models import MODELS as volume_models
+
     job = project.job(checked_id(job_id))
     if job["operation"] not in PREVIEW_OPERATIONS or job["state"] != "running":
         raise ValueError("Only a running preview task can publish a preview")
@@ -83,6 +85,24 @@ def complete_preview(project, job_id: str, output: dict[str, Any], *, check=None
             raise ValueError("The preview was cancelled or interrupted before publication")
         if current["request_hash"] != record["request_sha256"]:
             raise ValueError("Preview task binding changed")
+        if job["operation"] in volume_models and (
+            job.get("owner") is not None
+            or current.get("owner") is not None
+            or getattr(check, "volume_policy", None) is not None
+        ):
+            from .agent_zoo_native import require_owned_native_job
+
+            if (
+                not current.get("owner")
+                or current["owner"] != job.get("owner")
+                or getattr(check, "volume_policy", None) is None
+            ):
+                raise PermissionError("The volume preview owner changed before publication")
+            require_owned_native_job(
+                current, check, job["operation"], job["request"]["task_request"]
+            )
+            # Keep an independent digest with the owner, in the same transaction.
+            current["preview_output_sha256"] = record["output_sha256"]
         connection.execute(
             "INSERT OR REPLACE INTO metadata VALUES(?,?)", (PREFIX + job_id, encoded)
         )

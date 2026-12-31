@@ -5,7 +5,7 @@ import {
   checkContrastList, checkContrastResult, contrastPrefix, type ContrastDesign,
   type ContrastResult, type SavedContrast,
 } from "../shared/paired-replicate-contracts";
-import { ScientificNumber } from "./ScientificNumber";
+import { PairedDifferenceFigure } from "./PairedDifferenceFigure";
 
 const emptyDesign: ContrastDesign = { name: "", pairing_basis: "", reference_condition: "", comparison_condition: "", pairs: [] };
 
@@ -96,14 +96,16 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
     }
   }
 
-  async function exportComparison() {
+  async function exportComparison(figure = false) {
     if (!api.exportPairedComparison || !savedHash || savedHash !== result?.comparison_sha256) return;
     const token = ++version.current;
     setBusy(true);
     setError("");
     setExportNotice("");
     try {
-      const receipt = await api.exportPairedComparison({table_id, report_hash, comparison_sha256: savedHash});
+      const receipt = await api.exportPairedComparison({
+        table_id, report_hash, comparison_sha256: savedHash, ...(figure && {format: "svg" as const}),
+      });
       if (token === version.current) setExportNotice(receipt ? `Saved ${receipt.basename}.` : "Export cancelled.");
     } catch (e) {
       if (token === version.current) setError(e instanceof Error ? e.message : "Comparison export failed.");
@@ -160,29 +162,21 @@ export function StudyPairedConditions({api, plot, drafts, disabled, onLocate}: P
       {error && <p role="alert">{error}</p>}
       {result && <section aria-label="Comparison results" data-comparison-sha256={result.comparison_sha256}>
         <h4>{result.design.name}</h4>
-        {savedHash && <div>
-          <button disabled={disabled || busy || !api.exportPairedComparison} onClick={() => void exportComparison()}>Export paired comparison…</button>
-          <p className="cells-hint">Save the comparison JSON beside the folder from “Export cell table…”. The table readers use both files and this saved comparison SHA-256.</p>
-          <code>{savedHash}</code>
+        <PairedDifferenceFigure key={result.comparison_sha256} result={result} fields={fields}
+          disabled={disabled || busy} onLocate={onLocate} />
+        {savedHash && <>
+          <div className="research-actions">
+            <button disabled={disabled || busy || !api.exportPairedComparison} onClick={() => void exportComparison(true)}>Export paired figure…</button>
+            <button disabled={disabled || busy || !api.exportPairedComparison} onClick={() => void exportComparison()}>Export paired comparison…</button>
+          </div>
           {exportNotice && <p role="status">{exportNotice}</p>}
-        </div>}
-        <p>Equal-weight mean difference, <span data-mean-difference={result.summary.mean_difference}><ScientificNumber value={result.summary.mean_difference}/></span>
-          {" "}{result.unit}, {result.summary.complete_pairs} complete of {result.summary.declared_pairs} declared pairs</p>
-        <div className="cells-table-scroll"><table>
-          <caption>Comparison minus reference ({result.unit})</caption>
-          <thead><tr><th>Reference replicate</th><th>Reference mean</th><th>Comparison replicate</th><th>Comparison mean</th><th>Difference</th><th>Contributing fields</th></tr></thead>
-          <tbody>{result.pairs.map(row => <tr key={row.reference_replicate}><th scope="row">{row.reference_replicate}</th>
-            <td><ScientificNumber value={row.reference_mean}/></td><td>{row.comparison_replicate}</td>
-            <td><ScientificNumber value={row.comparison_mean}/></td><td><ScientificNumber value={row.difference}/></td>
-            <td><details><summary>Fields ({row.reference_fields.length + row.comparison_fields.length})</summary>
-              {(["reference", "comparison"] as const).map(side => row[`${side}_fields`].map(f =>
-                <div key={f.result_id}>{side === "reference" ? "Reference" : "Comparison"}, {fields.get(f.result_id)}, Mean <ScientificNumber value={f.field_mean}/>
-                  {", "}{f.finite_objects}/{f.total_objects} finite objects, {f.null_objects} null, {f.missing_objects} missing
-                  {f.example_label !== null && <button disabled={disabled} data-example-result={f.result_id}
-                    onClick={() => onLocate({source_id: f.source_id, result_id: f.result_id, revision_hash: f.revision_hash, label: f.example_label!})}>
-                    Locate example #{f.example_label}</button>}</div>))}
-            </details></td></tr>)}</tbody>
-        </table></div>
+          <p className="cells-hint">The editable SVG includes all declared pairs and their replicate IDs.</p>
+          <details>
+            <summary>Reproduce the comparison</summary>
+            <p className="cells-hint">Save the comparison JSON beside the folder from “Export cell table…”. The table readers use both files and this saved comparison SHA-256.</p>
+            <code>{savedHash}</code>
+          </details>
+        </>}
       </section>}
     </>)}
   </section>;

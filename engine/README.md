@@ -4,6 +4,13 @@ The engine is a UI-independent, stdin/stdout JSON-lines worker. Keeping image
 analysis outside the desktop renderer prevents long-running work from freezing
 the interface and keeps model/runtime choices replaceable.
 
+## Local cytometry
+
+The desktop and development extras include the FCS reader and transforms.
+For a standalone source checkout, run `uv sync --frozen --extra cytometry`
+in this directory, then `uv run loci cytometry SAMPLE.fcs --json`.
+These libraries stay off the offline Linux worker. FCS analysis is local.
+
 ## Protocol
 
 Each request is one JSON object per line. Import previews may request a bounded
@@ -204,7 +211,8 @@ tiled artifacts through its existing object table and viewport reads.
 The legacy `research_snapshot`, pinned numerical reads, and the cursor-based
 identity API keep their existing contracts. The navigation snapshot still
 scans and hashes the result records and retains the existing checks for other
-derived results and reports. See the [result history contract and QA instructions](../docs/RESULT_HISTORY.md).
+derived results and reports. See [STORE-01/08 measurements and packaged
+journey](../docs/design/RESULT_HISTORY_GROWTH.md).
 
 ## Recover a linked CytAssist study
 

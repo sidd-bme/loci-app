@@ -589,7 +589,9 @@ export class ManagedResearchSessionStore {
     });
   }
 
-  keep<T>(sessionId: string, open: (projectPath: string) => Promise<T>): Promise<{ projectPath: string; result: T }> {
+  keep<T>(
+    sessionId: string, open: (projectPath: string) => Promise<T>, copy?: "earlier",
+  ): Promise<{ projectPath: string; result: T }> {
     return this.exclusively(async () => {
       const document = await this.readDocument();
       const record = document.sessions.find((entry) => entry.sessionId === sessionId);
@@ -600,14 +602,17 @@ export class ManagedResearchSessionStore {
         );
       }
       const current = await this.summarize(record);
-      if (current.status === "recoverable") {
-        if (!record.managed || await this.managedStatus(sessionId) !== "ready") {
-          throw new ManagedResearchSessionError(
-            "session-unavailable",
-            "The selected recovery session is unavailable.",
-          );
-        }
+      // A drive can disappear or come back between listing and opening. Never
+      // substitute a different version from the one the researcher selected.
+      if (copy === "earlier" && current.canKeep) {
         record.activeLocation = "managed";
+      } else if (copy === "earlier" || current.status === "recoverable") {
+        throw new ManagedResearchSessionError(
+          "session-unavailable",
+          current.canKeep
+            ? "The saved study is unavailable. Locate it or choose the earlier local copy."
+            : "This study’s availability changed. Check Recent work again.",
+        );
       }
       const projectPath = record.activeLocation === "managed" ? this.managedPath(sessionId) : record.savedPath;
       if (!projectPath) throw new ManagedResearchSessionError("session-unavailable", "The selected recovery session is unavailable.");

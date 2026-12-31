@@ -22,7 +22,7 @@ function tensor(value: unknown) {
     shape.every(n => Number.isSafeInteger(n) && n > 0);
   return {
     channels: validChannels ? channels : [],
-    description: validShape && typeof id === "string" ? `${id} · ${shape.join(" × ")} BCYX` : null,
+    description: validShape && typeof id === "string" ? `${id}, ${shape.join(" × ")} BCYX` : null,
   };
 }
 

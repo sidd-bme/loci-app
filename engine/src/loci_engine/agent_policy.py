@@ -13,7 +13,7 @@ import os
 import stat
 import tempfile
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,19 @@ CELLPOSE_POLICY_SCHEMA = "loci.agent-policy/v8"
 TABLE_POLICY_SCHEMA = "loci.agent-policy/v9"
 TABLE_ONLY_SCHEMA = "loci.agent-policy/v10"
 TABLE_ACTION = "experiment_observations_get"
+BOUNDARY_SCHEMA = "loci.agent-policy/v11"
+BOUNDARY_ACTION = "boundary_counts_get"
+INSTRUMENT_SCHEMA = "loci.agent-policy/v12"
+PLATE_GROUPS_SCHEMA = "loci.agent-policy/v13"
+PLATE_ASSAY_SCHEMA = "loci.agent-policy/v14"
+INSTRUMENT_SCHEMAS = {
+    INSTRUMENT_SCHEMA: "instrument-view",
+    PLATE_GROUPS_SCHEMA: "plate-groups",
+    PLATE_ASSAY_SCHEMA: "plate-assay",
+}
+INSTRUMENT_ACTION = "instrument_comparison_get"
+PLATE_ASSAY_ACTION = "plate_assay_get"
+RECORD_SCHEMAS = frozenset({TABLE_ONLY_SCHEMA, BOUNDARY_SCHEMA, *INSTRUMENT_SCHEMAS})
 STUDY_POLICY_SCHEMAS = frozenset(
     {
         STUDY_POLICY_SCHEMA,
@@ -170,11 +183,49 @@ def table_only_grants() -> dict[str, Any]:
     }
 
 
-def _validate_delegation(value: Any, *, table_only=False) -> dict[str, Any]:
+def boundary_grants() -> dict[str, Any]:
+    """No source, recipe, export or general action access."""
+    return {**table_only_grants(), "actions": [BOUNDARY_ACTION]}
+
+
+def instrument_grants() -> dict[str, Any]:
+    return {**table_only_grants(), "actions": [INSTRUMENT_ACTION]}
+
+
+def plate_assay_grants() -> dict[str, Any]:
+    return {**table_only_grants(), "actions": [PLATE_ASSAY_ACTION]}
+
+
+def check_instrument_pin(pin: Any, *, scope: str | None = None) -> None:
+    fields = {"sha256", "revision", "view_sha256"}
+    if scope is not None:
+        fields.add("scope")
+    _exact_keys(pin, fields, "saved instrument view")
+    if scope is not None and (
+        scope not in ("plate-groups", "plate-assay") or pin["scope"] != scope
+    ):
+        raise ValueError("Choose only the granted saved plate result")
+    _sha256(pin["sha256"], "run hash")
+    _integer(pin["revision"], "saved run revision", 1, 2**53 - 1)
+    _sha256(pin["view_sha256"], "view hash")
+
+
+def _validate_delegation(value: Any, *, record_schema=None) -> dict[str, Any]:
     grant = _exact_keys(value, {"id", "client_id", "expires_at", "result_scope"}, "delegation")
     checked_id(grant["id"])
     _text(grant["client_id"], "declared client identity")
-    if table_only:
+    if record_schema in INSTRUMENT_SCHEMAS:
+        expected = INSTRUMENT_SCHEMAS[record_schema]
+        if (
+            grant["client_id"] != "other"
+            or grant["result_scope"] != expected
+            or not grant["expires_at"]
+        ):
+            raise ValueError("Instrument access requires one expiring saved view grant")
+    elif record_schema == BOUNDARY_SCHEMA:
+        if grant["result_scope"] != "boundary-counts" or not grant["expires_at"]:
+            raise ValueError("Boundary counts require one expiring comparison grant")
+    elif record_schema == TABLE_ONLY_SCHEMA:
         if grant["result_scope"] != "saved-table":
             raise ValueError("Table-only access must be scoped to one saved table")
     elif grant["result_scope"] not in ("pinned-recipes", "granted-sources"):
@@ -187,7 +238,10 @@ def _validate_delegation(value: Any, *, table_only=False) -> dict[str, Any]:
             raise ValueError("Delegation expiry must be an ISO timestamp with a timezone") from exc
         if deadline.tzinfo is None:
             raise ValueError("Delegation expiry must include a timezone")
-        if deadline <= datetime.now(UTC):
+        now = datetime.now(UTC)
+        if record_schema in INSTRUMENT_SCHEMAS and deadline > now + timedelta(hours=1):
+            raise ValueError("Share a saved instrument view for up to one hour")
+        if deadline <= now:
             raise PermissionError("The study delegation has expired")
     return grant
 
@@ -374,15 +428,41 @@ class AgentPolicy:
     tissue_outputs: tuple[dict[str, Any], ...] | None = None
     volume_views: dict[str, Any] | None = None
     saved_table_sha256: str | None = None
+    boundary_sha256: str | None = None
+    instrument_view: dict[str, Any] | None = None
     cellpose_scope: dict[str, Any] | None = None
+
+    @property
+    def remote_tools(self) -> frozenset[str]:
+        """Discovery only. Each call still authorizes its own exact grant key."""
+        return frozenset(
+            f"remote_{operation}"
+            for grant in self.remote_grants.values()
+            for operation in grant["operations"]
+        )
 
     @property
     def table_only(self) -> bool:
         return self.schema == TABLE_ONLY_SCHEMA
 
-    def recheck(self) -> None:
+    @property
+    def boundary_only(self) -> bool:
+        return self.schema == BOUNDARY_SCHEMA
+
+    @property
+    def instrument_only(self) -> bool:
+        return self.schema in INSTRUMENT_SCHEMAS
+
+    @property
+    def record_only(self) -> bool:
+        return self.schema in RECORD_SCHEMAS
+
+    def check_delegation(self) -> None:
         if self.delegation is not None:
-            _validate_delegation(self.delegation, table_only=self.table_only)
+            _validate_delegation(self.delegation, record_schema=self.schema)
+
+    def recheck(self) -> None:
+        self.check_delegation()
         encoded, identity = _read_plain_policy(self.path)
         if (
             identity != self.file_identity
@@ -508,6 +588,8 @@ def _validated_document(
     tuple[int, int] | None,
     frozenset[str],
 ]:
+    instrument = isinstance(document, dict) and document.get("schema") in INSTRUMENT_SCHEMAS
+    v11 = isinstance(document, dict) and document.get("schema") == BOUNDARY_SCHEMA
     v10 = isinstance(document, dict) and document.get("schema") == TABLE_ONLY_SCHEMA
     v9 = isinstance(document, dict) and document.get("schema") == TABLE_POLICY_SCHEMA
     v8 = isinstance(document, dict) and (
@@ -552,14 +634,28 @@ def _validated_document(
         | ({"cellpose_scope"} if v8 else set())
         | ({"saved_table_sha256"} if v9 else set())
     )
-    if v10:
-        grants = table_only_grants()
-        extra = set(grants) | {"delegation", "saved_table_sha256"}
+    if v10 or v11 or instrument:
+        grants, pin = {
+            TABLE_ONLY_SCHEMA: (table_only_grants, "saved_table_sha256"),
+            BOUNDARY_SCHEMA: (boundary_grants, "boundary_sha256"),
+            INSTRUMENT_SCHEMA: (instrument_grants, "instrument_view"),
+            PLATE_GROUPS_SCHEMA: (instrument_grants, "instrument_view"),
+            PLATE_ASSAY_SCHEMA: (plate_assay_grants, "instrument_view"),
+        }[document["schema"]]
+        grants = grants()
+        extra = set(grants) | {"delegation", pin}
     root = _exact_keys(document, _TOP_LEVEL_KEYS | extra, "policy")
-    if v10:
+    if v10 or v11 or instrument:
         if any(root[key] != expected for key, expected in grants.items()):
-            raise ValueError("Table-only policy cannot grant additional access")
-        _validate_delegation(root["delegation"], table_only=True)
+            raise ValueError("A single-record policy cannot grant additional access")
+        _validate_delegation(root["delegation"], record_schema=root["schema"])
+        if instrument:
+            scope = (
+                None if root["schema"] == INSTRUMENT_SCHEMA else INSTRUMENT_SCHEMAS[root["schema"]]
+            )
+            check_instrument_pin(root["instrument_view"], scope=scope)
+        if v11:
+            _sha256(root["boundary_sha256"], "comparison hash")
     elif root["schema"] not in {POLICY_SCHEMA, REMOTE_POLICY_SCHEMA, *VISION_POLICY_SCHEMAS}:
         raise ValueError("Unsupported policy schema")
     if v9 or v10:
@@ -594,7 +690,9 @@ def _validated_document(
     if project.meta["project_id"] != project_id:
         raise ValueError("Policy project identity does not match the selected study")
 
-    if not isinstance(root["sources"], list) or (not root["sources"] and not v10):
+    if not isinstance(root["sources"], list) or (
+        not root["sources"] and not (v10 or v11 or instrument)
+    ):
         raise ValueError("Policy requires at least one explicit source grant")
     sources: dict[str, SourceGrant] = {}
     for item in root["sources"]:
@@ -647,7 +745,7 @@ def _validated_document(
     operations = frozenset(root["operations"])
     supported_operations = (
         (OPERATIONS | STUDY_OPERATIONS)
-        if v4 or v10
+        if v4 or v10 or v11 or instrument
         else OPERATIONS
         if v3 or v7
         else LEGACY_OPERATIONS
@@ -822,6 +920,8 @@ def load_policy(path: str | Path) -> AgentPolicy:
         tissue_outputs=tuple(document["tissue_outputs"]) if "tissue_outputs" in document else None,
         volume_views=document.get("volume_views"),
         saved_table_sha256=document.get("saved_table_sha256"),
+        boundary_sha256=document.get("boundary_sha256"),
+        instrument_view=document.get("instrument_view"),
         cellpose_scope=document.get("cellpose_scope"),
     )
 
@@ -855,6 +955,8 @@ def write_policy(
 ) -> dict[str, Any]:
     """Atomically write a human-supplied policy specification as a private file."""
     study = project if isinstance(project, ResearchProject) else ResearchProject(project)
+    instrument = isinstance(specification, dict) and "instrument_view" in specification
+    v11 = isinstance(specification, dict) and "boundary_sha256" in specification
     v9 = isinstance(specification, dict) and "saved_table_sha256" in specification
     v10 = (
         v9
@@ -880,9 +982,24 @@ def write_policy(
         | ({"cellpose_scope"} if v8 else set())
         | ({"saved_table_sha256"} if v9 else set())
     )
+    if instrument:
+        expected = set(instrument_grants()) | {"instrument_view", "delegation", "limits"}
+        delegation = specification.get("delegation")
+        scope = delegation.get("result_scope") if isinstance(delegation, dict) else None
+        instrument_schema = next(
+            (key for key, value in INSTRUMENT_SCHEMAS.items() if value == scope), None
+        )
+        if instrument_schema is None:
+            raise ValueError("Choose one saved instrument view grant")
+    elif v11:
+        expected = set(boundary_grants()) | {"boundary_sha256", "delegation", "limits"}
     _exact_keys(specification, expected, "policy specification")
     document = {
-        "schema": TABLE_ONLY_SCHEMA
+        "schema": instrument_schema
+        if instrument
+        else BOUNDARY_SCHEMA
+        if v11
+        else TABLE_ONLY_SCHEMA
         if v10
         else TABLE_POLICY_SCHEMA
         if v9
@@ -904,11 +1021,11 @@ def write_policy(
         "project": {"path": str(study.root), "id": study.meta["project_id"]},
         **specification,
     }
-    if v4 and not v10:
+    if v4 and not (v10 or v11 or instrument):
         document.setdefault("actions", [])
         if document["export"] is not None:
             document["export"] = {"filename_mode": "listed", **document["export"]}
-    if v3 and not v10:
+    if v3 and not (v10 or v11 or instrument):
         from .agent_experiments import normalize_templates
 
         document["experimental_recipes"] = normalize_templates(

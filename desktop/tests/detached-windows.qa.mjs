@@ -11,7 +11,7 @@ import { resolveDevPython, verifyWindowsClient } from "../../scripts/packaged-qa
 import { parseDevelopmentBuildIdentity } from "../src/main/build-identity.ts";
 import { checkWindowsDirectory, sessionConfiguration, sessionEnvironment } from "./agent-sessions.qa.mjs";
 import { executableFile, plainDirectory, plainFile, projectRoot, run, sha256 as hash, waitForSavedStudyCopy } from "./research-model-workbench.qa.mjs";
-import { fileMenuAction, selectWorkbenchTool, setVolumeDetailsOpen, sourceRowByName } from "./workbench-qa-helpers.mjs";
+import { fileMenuAction, guardDetachedNetwork, selectWorkbenchTool, setVolumeDetailsOpen, sourceRowByName } from "./workbench-qa-helpers.mjs";
 import { startProcessTreeRssSampler } from "./navigation-performance-qa-helpers.mjs";
 
 export function detachedConfiguration(env, target = {}, checkout = projectRoot) {
@@ -209,7 +209,7 @@ async function compactControls() {
 }
 let report, focusJourney;
 try {
-  await app.context().route(/^https?:/i, route => { errors.push("Unexpected renderer network request"); return route.abort(); });
+  const checkNetwork = await guardDetachedNetwork(app);
   const actual = await app.evaluate(({ app }) => ({
     packaged: app.isPackaged, profile: app.getPath("userData"), exe: app.getPath("exe"), asar: app.getAppPath(),
     modelHome: process.env.LOCI_MODEL_HOME, temp: process.env.TEMP,
@@ -308,7 +308,7 @@ try {
   await main.getByRole("button", { name: "Add processing step", exact: true }).click();
   await main.getByRole("button", { name: "Gaussian blur", exact: true }).click();
   await main.getByLabel("Step 1 sigma", { exact: true }).fill("");
-  assert.equal(await main.getByRole("button", { name: "Preview selected crop", exact: true }).isDisabled(), true);
+  assert.equal(await main.getByRole("button", { name: "Preview recipe", exact: true }).isDisabled(), true);
   await main.getByRole("button", { name: "Detach image", exact: true }).click();
   await main.getByRole("heading", { name: "Image controls", exact: true }).waitFor();
   assert.equal(await main.locator("#research-image-stage").count(), 0);
@@ -394,8 +394,15 @@ try {
 
   await focusNative(pageA);
   const controlsA = await controller(first.label);
-  await controlsA.getByRole("button", { name: "Rectangle", exact: true }).click();
+  const rectangle = controlsA.getByRole("button", { name: "Rectangle", exact: true });
+  await rectangle.click();
   await until(async () => (await pageA.evaluate(() => window.lociImageWindows.presentation()))?.presentation.tool === "rectangle", "rectangle tool synchronized");
+  await rectangle.hover();
+  await until(() => rectangle.evaluate(active => {
+    const idle = active.parentElement.querySelector('button[aria-pressed="false"]');
+    if (active.getAttribute("aria-pressed") !== "true" || !idle) return false;
+    return getComputedStyle(active).boxShadow !== getComputedStyle(idle).boxShadow;
+  }), "detached tool keeps its selected outline under the pointer");
   // Draw through the real native child canvas using independently chosen source coordinates.
   const geometry = await pageA.locator(".image-viewport").evaluate((node) => ({
     bounds: (() => { const r = node.querySelector("canvas").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })(),
@@ -479,7 +486,7 @@ try {
   await (await controller(first.label)).getByRole("button", { name: "3D", exact: true }).click();
   await pageA.locator(".raw-volume-stage canvas").first().waitFor({ timeout: 60000 });
   await until(async () => await pageA.locator(".raw-volume").getAttribute("data-source-id") === a.id &&
-    await pageA.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "verified volume ready");
+    await pageA.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "verified volume ready");
   await histogramA.getByText("Only this plane is sampled. Levels apply to the 3D view.", { exact: true }).waitFor();
   await until(async () => (await pageA.locator(".raw-volume").getAttribute("data-transfer-ranges"))?.split(",")[0] === "0:45000",
     "fitted plane levels reach the 3D transfer for C1");
@@ -487,6 +494,13 @@ try {
   await pageA.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await capture(pageA, "06-detached-volume");
   await setVolumeDetailsOpen(pageA);
+  const controlQuality = controlsA.getByRole("slider", { name: `${first.label} volume quality` });
+  const viewerQuality = pageA.getByRole("slider", { name: "3D rendering quality" });
+  await controlQuality.fill("51");
+  await until(async () => await viewerQuality.inputValue() === "51" &&
+    await viewerQuality.getAttribute("aria-valuetext") === "51%", "3D quality preserves controller increments");
+  await viewerQuality.press("ArrowLeft");
+  await until(async () => await controlQuality.inputValue() === "50", "3D keyboard change reaches controls at the same precision");
   await pageA.getByRole("button", { name: /Export PNG/ }).click();
   try {
     await until(async () => {
@@ -544,7 +558,7 @@ try {
   const restoredSigma = main.getByLabel("Step 1 sigma", { exact: true });
   assert.equal(await restoredSigma.inputValue(), "");
   assert.equal(await restoredSigma.getAttribute("aria-invalid"), "true");
-  assert.equal(await main.getByRole("button", { name: "Preview selected crop", exact: true }).isDisabled(), true);
+  assert.equal(await main.getByRole("button", { name: "Preview recipe", exact: true }).isDisabled(), true);
   passed.push("unfinished preprocessing draft and input validation survive detach and return");
   await fileMenuAction(main, "Open study");
   await main.getByRole("button", { name: "Restore image windows", exact: true }).click();
@@ -634,7 +648,7 @@ try {
   await until(async () => await medicalPage.getByLabel("3D rendering mode", { exact: true }).inputValue() === "mip", "main mode reaches image renderer");
   await medicalPage.getByLabel("3D rendering mode", { exact: true }).selectOption("normal_shading");
   await until(async () => await medicalControls.getByLabel(`${medicalEntry.label} volume mode`, { exact: true }).inputValue() === "normal_shading", "image mode reaches main controls");
-  await until(async () => await medicalPage.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "medical volume ready for capture");
+  await until(async () => await medicalPage.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "medical volume ready for capture");
   await medicalPage.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await capture(medicalPage, "11-medical-volume");
   passed.push("medical scalar volume uses declared LPS geometry, independently checked native window/level and bidirectional 3D render controls");
@@ -656,7 +670,7 @@ try {
   const info = main.locator("details.source-information");
   if (!await info.evaluate(node => node.open)) await info.locator(":scope > summary").click();
   await main.getByLabel("Open as", { exact: true }).selectOption("volume");
-  await main.locator(".raw-volume").getByText("Export PNG…", { exact: true }).waitFor({ state: "attached", timeout: 60000 });
+  await main.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).waitFor({ state: "attached", timeout: 60000 });
   await main.getByLabel("3D rendering mode", { exact: true }).selectOption("mip");
   const volumeChannel = main.locator("details.raw-volume-channel").first();
   if (!await volumeChannel.evaluate(node => node.open)) await volumeChannel.locator(":scope > summary").click();
@@ -670,12 +684,13 @@ try {
   const volumeSeed = (await volumePage.evaluate(() => window.lociImageWindows.presentation())).presentation;
   assert.equal(volumeSeed.volumeDisplay.renderMode, "mip");
   assert.equal(volumeSeed.channels[0].opacity, 0.61);
-  await until(async () => await volumePage.locator(".raw-volume").getByText("Export PNG…", { exact: true }).isEnabled(), "transferred volume rendered");
+  await until(async () => await volumePage.locator("details.raw-volume-rendering-detail").getByText("Export PNG…", { exact: true }).isEnabled(), "transferred volume rendered");
   assert.equal(await volumePage.locator(".raw-volume-opacity output").first().textContent(), "0.61");
   assert.equal(await main.getByLabel(`${volumeEntry.label} channel 1 opacity value`, { exact: true }).textContent(), "0.61");
   await capture(volumePage, "13-transferred-main-volume");
   passed.push("main volume transfer preserves MIP mode and channel opacity through actual detached rendering");
   assert.deepEqual(await Promise.all(fixtures.map(hash)), fixtureHashes, "The generated source files changed");
+  await checkNetwork();
   assert.deepEqual(errors, []);
   report = { status: "passed", source, identity, fixtures: fixtureHashes, passed, screenshots, annotation: polygon, geometryBeforeDetach, controlsGeometry,
     not_exercised: ["native file pickers and human interaction", "physical second monitor disconnect/reconnect", "clinical data", "all formats/platforms", "detached immutable-result correction UI"], errors };

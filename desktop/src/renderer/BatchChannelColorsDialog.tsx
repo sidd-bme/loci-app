@@ -6,6 +6,7 @@ import type {
   ResearchDesktopApi,
   ResearchSource,
 } from "../shared/research-contracts";
+import { sanitizeRendererError } from "./ContextHelp";
 import { checkColorPreview, describeMatches, planColors, validColor, type ColorDraft, type MatchMode } from "./batch-color-mapping";
 import type { ViewerChannel } from "./ImageViewport";
 import "./BatchChannelColorsDialog.css";
@@ -54,6 +55,14 @@ function Changes({ row, matches }: { row: BatchChannelColorSource; matches: Matc
 
 function sourceKey(source: ResearchSource) {
   return [source.id, source.sha256, source.metadata.channel_names, source.metadata.dimensions?.c, source.metadata.sample_semantics];
+}
+
+export function batchColourError(reason: unknown, undo = false) {
+  const text = reason instanceof Error ? sanitizeRendererError(reason.message) : "";
+  if (/saved view changed for source/i.test(text)) return undo
+    ? "Display settings changed after the copy. Undo stopped to keep the newer settings."
+    : "Display settings changed. Preview the colours again before applying.";
+  return text || (undo ? "Could not restore channel colours." : "Could not check display settings. Preview again.");
 }
 
 export function BatchChannelColorsDialog(props: BatchChannelColorsDialogProps) {
@@ -218,12 +227,12 @@ function BatchEditor({ onClose, api, activeSource, sources, selectedSourceIds, a
       onApplied?.(response, active ? activeChannels.map(channel =>
         colors.has(channel.channel) ? { ...channel, color: colors.get(channel.channel)! } : channel,
       ) : null);
-      setSuccess(`Applied channel colors to ${response.applied_count} ${response.applied_count === 1 ? "image" : "images"}.`);
+      setSuccess(`Applied channel colours to ${response.applied_count} ${response.applied_count === 1 ? "image" : "images"}.`);
       setPreview(response);
     } catch (reason) {
       if (current.current !== ticket) return;
       invalidate();
-      setError(reason instanceof Error ? reason.message : "Could not verify the saved display settings. Preview again.");
+      setError(batchColourError(reason));
     } finally {
       if (current.current === ticket) setBusy(null);
     }

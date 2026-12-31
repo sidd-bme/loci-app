@@ -20,6 +20,7 @@ from .native_image import (
     PhysicalCalibration,
 )
 from .ome_zarr import (
+    SPATIAL_UNITS_TO_MICROMETRES,
     OMEZarrError,
     OMEZarrIntegrityReceipt,
     OMEZarrMetadata,
@@ -30,7 +31,7 @@ from .ome_zarr import (
 )
 from .quantitative import Geometry
 
-_TO_UM = {"nanometer": 0.001, "micrometer": 1.0, "millimeter": 1000.0, "meter": 1e6}
+_TO_UM = SPATIAL_UNITS_TO_MICROMETRES
 
 
 def _zarr_native_levels(metadata: OMEZarrMetadata) -> tuple[NativeLevel, ...]:
@@ -252,6 +253,10 @@ class ZarrAdapter:
 
     def geometry(self, selection: dict, volume: bool) -> Geometry:
         return _zarr_geometry(self.store.metadata, selection, volume)
+
+    def validate_source(self) -> None:
+        """Verify full OME-Zarr root and file/chunk inventory per ADR-0006 navigation."""
+        self.store._verify_inventory()
 
     def verify_strict(self) -> OMEZarrIntegrityReceipt:
         receipt = self.store.verify_strict()

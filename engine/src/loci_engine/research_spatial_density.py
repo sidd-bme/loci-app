@@ -726,8 +726,8 @@ def execute(project, operation, request, check=None, *, job_id=None):
     raise ValueError("Unknown spatial density report operation")
 
 
-def plan(project, report_id, check=None, *, _replay=None):
-    report = load(project, report_id, verify_sources=True, check=check, _replay=_replay)
+def _prepare_export(project, report_id, check=None, *, replay=None):
+    report = load(project, report_id, verify_sources=True, check=check, _replay=replay)
     value = {
         "schema": "loci.spatial-density-export-plan/v1",
         "report_id": report_id,
@@ -737,7 +737,12 @@ def plan(project, report_id, check=None, *, _replay=None):
     }
     if check:
         check()
-    return {**value, "plan_hash": _hash(value)}
+    return report, {**value, "plan_hash": _hash(value)}
+
+
+def plan(project, report_id, check=None):
+    _, prepared = _prepare_export(project, report_id, check)
+    return prepared
 
 
 def grant(project, report_id, expected_plan_hash, destination):
@@ -745,13 +750,12 @@ def grant(project, report_id, expected_plan_hash, destination):
     from .research_data_export import _destination, _package_capability
 
     _package_capability()
-    current = plan(project, checked_id(report_id))
+    report, current = _prepare_export(project, checked_id(report_id))
     if current["plan_hash"] != _sha(expected_plan_hash):
         raise ValueError("Density inputs changed; prepare a fresh export preview")
     target = _destination(project, destination)
     parent = target.parent.stat()
     grant_id = uuid.uuid4().hex
-    report = load(project, report_id)
     project.put_document(
         GRANT_KIND,
         grant_id,
@@ -905,11 +909,12 @@ def publish(project, report_id, expected_plan, destination, check=None):
     def bound():
         if check:
             check()
-        if plan(project, report_id, check=check, _replay=replay) != expected_plan:
+        report, current = _prepare_export(project, report_id, check, replay=replay)
+        if current != expected_plan:
             raise ValueError("Spatial density export inputs changed; prepare a new preview")
+        return report
 
-    bound()
-    report = load(project, report_id, verify_sources=True, check=check, _replay=replay)
+    report = bound()
     contents = _contents(report, expected_plan["status"])
     records = {
         name: {
@@ -1027,6 +1032,13 @@ def _result_binding(record, *, record_sha256=None):
         "dependency_result_ids": sorted({b["result_id"] for b in _bindings(record)}),
         "source_ids": sorted(_sources_for_result(record)),
     }
+
+
+def _retain(records, value):
+    """Overlapping graphs must resolve each dependency to one exact version."""
+    prior = records.setdefault(value["id"], value)
+    if prior is not value and not _same(prior, value):
+        raise ValueError("Density dependencies changed while resolving fields")
 
 
 def _report_request(request):
@@ -1282,7 +1294,7 @@ def preview(project, request, check=None):
             _validate_result_crossrefs(record, actual_sources, results)
         for document in actual_groups.values():
             validate_group_document(document, actual_sources, results, list(actual_groups.values()))
-            groups[document["id"]] = phenotype_binding(document)
+            _retain(groups, phenotype_binding(document))
         phenotype = actual_groups[field["phenotype_group_id"]] if actual_groups else None
         if (
             phenotype is not None
@@ -1301,10 +1313,9 @@ def preview(project, request, check=None):
         )
         for record in results.values():
             binding = _result_binding(record, record_sha256=hashes[record["id"]])
-            if record["id"] in bindings and not _same(bindings[record["id"]], binding):
-                raise ValueError("Density dependencies changed during preview")
-            bindings[record["id"]] = binding
-        sources.update(actual_sources)
+            _retain(bindings, binding)
+        for source in actual_sources.values():
+            _retain(sources, source)
     report = {
         "schema": SCHEMA,
         "created_at": timestamp(),
@@ -1415,6 +1426,38 @@ class _ProjectionReplay:
         self._matches[result["id"]] = key
 
 
+def _verify_record_bytes(project, report, check):
+    if check:
+        check()
+    with project.connection() as connection:
+        for binding in report["result_bindings"]:
+            if check:
+                check()
+            row = connection.execute(
+                "SELECT record FROM results WHERE id=?", (binding["id"],)
+            ).fetchone()
+            if (
+                row is None
+                or hashlib.sha256(row[0].encode()).hexdigest() != binding["record_sha256"]
+            ):
+                raise ValueError(
+                    "Density result dependency is stale or mismatched "
+                    "(canonical record hash changed)"
+                )
+        for binding in report["phenotype_bindings"]:
+            if check:
+                check()
+            row = connection.execute(
+                "SELECT record FROM documents WHERE kind='population_group' AND id=?",
+                (binding["id"],),
+            ).fetchone()
+            if (
+                row is None
+                or hashlib.sha256(row[0].encode()).hexdigest() != binding["snapshot_sha256"]
+            ):
+                raise ValueError("Density retained phenotype canonical record hash changed")
+
+
 def references(
     project, report, *, verify_sources=False, verify_arrays=True, check=None, _replay=None
 ):
@@ -1427,36 +1470,29 @@ def references(
     from .research_interchange import _validate_result_crossrefs
     from .spatial_density import phenotype_binding
 
-    if not verify_arrays:
-        # Project-open/policy identity checks bind exact canonical stored bytes,
-        # not another full cell replay. All scientific getters, pages, saves and
-        # exports use verify_arrays=True and rederive projections from originals.
-        if check:
-            check()
-        with project.connection() as connection:
-            for binding in report["result_bindings"]:
-                row = connection.execute(
-                    "SELECT record FROM results WHERE id=?", (binding["id"],)
-                ).fetchone()
-                if (
-                    row is None
-                    or hashlib.sha256(row[0].encode()).hexdigest() != binding["record_sha256"]
-                ):
-                    raise ValueError("Density retained result canonical record hash changed")
-            for binding in report["phenotype_bindings"]:
-                row = connection.execute(
-                    "SELECT record FROM documents WHERE kind='population_group' AND id=?",
-                    (binding["id"],),
-                ).fetchone()
-                if (
-                    row is None
-                    or hashlib.sha256(row[0].encode()).hexdigest() != binding["snapshot_sha256"]
-                ):
-                    raise ValueError("Density retained phenotype canonical record hash changed")
+    # A compact report binds every exact result, phenotype and array used by
+    # its pure projection. Only a successful *full* replay on this open study
+    # can establish this proof. Never retain data or trust a pathname or mtime.
+    proven = getattr(project, "_verified_density_reports", ())
+    # Publication must resolve and validate the complete bundle at every guard.
+    # Neither saving nor exporting supplies the proof for the first subsequent read.
+    if not verify_arrays or (not verify_sources and report["report_hash"] in proven):
+        _verify_record_bytes(project, report, check)
         for source in report["source_snapshots"]:
             actual = project.source(source["id"], verify=verify_sources, check=check)
             if not _same(_source_snapshot(actual), source):
                 raise ValueError("Density retained source fingerprint or derivation changed")
+        if verify_arrays:
+            # Re-read every referenced byte, including parents outside this
+            # page. The digest binds the NPY header, shape and numeric data.
+            checked = set()
+            for binding in report["result_bindings"]:
+                for artifact in binding["arrays"].values():
+                    if artifact["sha256"] not in checked:
+                        if check:
+                            check()
+                        project.verify_array(artifact)
+                        checked.add(artifact["sha256"])
         if check:
             check()
         return report
@@ -1480,21 +1516,28 @@ def references(
             _validate_result_crossrefs(r, sources, results)
         for d in groups.values():
             validate_group_document(d, sources, results, list(groups.values()))
-            actual_groups[d["id"]] = phenotype_binding(d)
+            _retain(actual_groups, phenotype_binding(d))
         phenotype = groups[field["phenotype"]["id"]] if field["phenotype"] is not None else None
         identity = field["result"]["id"]
         replay.verify(field, results[identity], hashes[identity], phenotype)
-        if verify_arrays:
-            _verify_arrays(project, list(results.values()), check)
+        _verify_arrays(project, list(results.values()), check)
         for identity, record in results.items():
-            actual_bindings[identity] = _result_binding(record, record_sha256=hashes[identity])
-        actual_sources.update(sources)
+            _retain(actual_bindings, _result_binding(record, record_sha256=hashes[identity]))
+        for source in sources.values():
+            _retain(actual_sources, source)
     if not _same([actual_bindings[k] for k in sorted(actual_bindings)], report["result_bindings"]):
         raise ValueError("Density retained result bindings changed or are unavailable")
     if not _same([actual_sources[k] for k in sorted(actual_sources)], report["source_snapshots"]):
         raise ValueError("Density retained source bindings changed")
     if not _same([actual_groups[k] for k in sorted(actual_groups)], report["phenotype_bindings"]):
         raise ValueError("Density retained phenotype bindings changed")
+    if check:
+        check()
+    # Catch concurrent writes and re-encodings with unchanged parsed values
+    # before allowing a later page to reuse this projection.
+    _verify_record_bytes(project, report, check)
+    if not verify_sources:
+        project._verified_density_reports = (*proven[-15:], report["report_hash"])
     return report
 
 

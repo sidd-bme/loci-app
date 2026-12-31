@@ -5,7 +5,7 @@ import type { LocalModel, ModelNotes, SetupApi } from "../shared/setup";
 import "./SetupModelLibrary.css";
 
 type Props = {
-  api: SetupApi;
+  api: Pick<SetupApi, "models" | "useModel" | "importModel" | "checkModel">;
   inStudy: boolean;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
@@ -48,7 +48,7 @@ function ModelIdentity({ model }: { model: LocalModel }) {
       {model.status === "awaiting-validation" && <span>Recheck with the local ONNX runtime.</span>}
       {model.description && <span>{model.description}</span>}
       <details>
-        <summary>Package details · <code>{model.package_sha256.slice(0, 12)}</code></summary>
+        <summary>Package details <code>{model.package_sha256.slice(0, 12)}</code></summary>
         <dl>
           {model.source_format && <><dt>Format</dt><dd>{formats[model.source_format] ?? "Unknown"}</dd></>}
           {model.creator && <><dt>Creator</dt><dd>{model.creator}</dd></>}
@@ -126,7 +126,7 @@ export default function SetupModelLibrary({ api, inStudy, disabled, onBusyChange
       if (action.kind === "check") {
         if (result.package_sha256 !== action.model.package_sha256) throw new Error();
         setModels(models.map(model => model.package_sha256 === result.package_sha256 ? result : model));
-        setMessage(`${result.id ?? "Model"} · ${statuses[result.status]}`);
+        setMessage(`${result.id ?? "Model"} (${statuses[result.status]})`);
       } else {
         setModels([result, ...models.filter(model => model.package_sha256 !== result.package_sha256)]);
         restoreToggle.current = true;

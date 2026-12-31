@@ -419,7 +419,9 @@ describe("Direct image open in 3D", () => {
     { kind: "native", known: false, saved: false, expected: "mip" },
     { kind: "native", known: true, saved: false, expected: "blend" },
     { kind: "native", known: false, saved: true, expected: "blend" },
-    { kind: "medical", known: false, saved: false, expected: "blend" },
+    { kind: "medical", known: false, saved: false, expected: "mip" },
+    { kind: "medical", known: true, saved: false, expected: "blend" },
+    { kind: "medical", known: false, saved: true, expected: "blend" },
   ] as const)("seeds $expected on direct open of $kind (known $known, saved $saved)", async ({ kind, known, saved, expected }) => {
     const f = fixture();
     const snapshot = structuredClone((await f.api.getSnapshot())!);
@@ -447,6 +449,25 @@ describe("Direct image open in 3D", () => {
     await screen.findByLabelText(`Image viewer: ${first.name}`);
     openVolumeFromFileMenu();
     expect(await screen.findByLabelText("Mock volume renderer ready")).toHaveAttribute("data-render-mode", expected);
+  });
+
+  it.each([
+    ["nifti", "mip"],
+    ["nrrd", "blend"],
+    ["dicom-series", "blend"],
+  ])("opens a first 3D view for %s in %s and returns to the original image", async (format, expected) => {
+    const f = fixture();
+    const snapshot = structuredClone((await f.api.getSnapshot())!);
+    snapshot.sources[0].source_kind = "medical";
+    snapshot.sources[0].metadata = {
+      format, axes: "ZYX", shape: [3, 48, 64],
+      geometry: { frame: "LPS", unit: "mm", affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1.5, 0], [0, 0, 0, 1]] },
+    };
+    f.api.getSnapshot = vi.fn().mockResolvedValue(snapshot);
+    await openVolume(f);
+    expect(screen.getByLabelText("Mock volume renderer ready")).toHaveAttribute("data-render-mode", expected);
+    fireEvent.click(screen.getByRole("button", { name: "2D image" }));
+    expect(await screen.findByLabelText(`Image viewer: ${first.name}`)).toBeVisible();
   });
 
   it("keeps the normal 2D to 3D mode for an OME-Zarr source", async () => {
@@ -737,6 +758,55 @@ async function holdOlderAutosave(f: ReturnType<typeof fixture>) {
 }
 
 describe("Workbench volume scene lifecycle barriers", () => {
+  it("does not describe an empty initial 3D view as a saved revision", async () => {
+    const f = fixture();
+    const pending = f.holdSave();
+    await openVolume(f, false);
+    try {
+      await waitFor(() => expect(pending.entered()).toBe(true));
+      expect(screen.queryByText(/Shared 3D view saved/)).not.toBeInTheDocument();
+    } finally { await act(async () => pending.release()); }
+    expect(await screen.findByText("Shared 3D view saved, revision 1")).toBeVisible();
+  });
+
+  it.each(["pointer", "keyboard"])("saves the exact view before leaving 3D by %s", async input => {
+    const f = fixture(); await openVolume(f);
+    const pending = f.holdSave();
+    fireEvent.click(screen.getByRole("button", { name: "Move mock crosshair" }));
+    const current = structuredClone(renderers.get(first.id)!.snapshot.state);
+    const back = screen.getByRole("button", { name: "2D image" });
+    expect(screen.queryByRole("button", { name: "Return to 2D" })).not.toBeInTheDocument();
+    if (input === "pointer") pointerClick(back);
+    else {
+      back.focus();
+      fireEvent.keyDown(back, { key: "Enter" });
+      fireEvent.click(back, { detail: 0 });
+    }
+    try {
+      await waitFor(() => expect(pending.entered()).toBe(true));
+      expect(screen.getByText("Saving 3D view…")).toBeVisible();
+      expect(back).toBeDisabled();
+      expect(screen.getByLabelText("Mock volume renderer ready")).toBeInTheDocument();
+    } finally { await act(async () => pending.release()); }
+    await screen.findByLabelText("Channel 2 visible");
+    expect(f.state().state).toEqual(current);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("leaves the inspector open if new input supersedes a pending return to 2D", async () => {
+    const f = fixture(); await openVolume(f);
+    const pending = f.holdSave();
+    fireEvent.click(screen.getByRole("button", { name: "Move mock crosshair" }));
+    pointerClick(screen.getByRole("button", { name: "2D image" }));
+    try {
+      await waitFor(() => expect(pending.entered()).toBe(true));
+      fireEvent.keyDown(window, { key: "Escape" });
+    } finally { await act(async () => pending.release()); }
+    await waitFor(() => expect(screen.getByRole("button", { name: "2D image" })).toBeEnabled());
+    expect(screen.getByLabelText("Mock volume renderer ready")).toBeInTheDocument();
+    expect(await screen.findByText(/local volume view changed/i)).toBeVisible();
+  });
+
   it("keeps the channel re-enabled in 2D while restoring the rest of the saved 3D scene", async () => {
     const f = fixture();
     render(<ResearchWorkbench api={f.api} onBack={vi.fn()} />);
@@ -772,6 +842,14 @@ describe("Workbench volume scene lifecycle barriers", () => {
     await openVolume(f);
     expect(renderers.get(first.id)!.appliedStates).toEqual([saved]);
     expect(f.state().state).toEqual(saved);
+    const time = screen.getByRole("slider", { name: "Volume time frame" });
+    expect(time).toHaveValue("1");
+    expect(document.querySelector(".workbench-status-grid")).toHaveTextContent("T 2/2");
+    const before = f.execute.mock.calls.length;
+    fireEvent.change(time, { target: { value: "0" } });
+    await waitFor(() => expect(f.execute.mock.calls.slice(before).filter(([op]) => op === "viewer_volume")
+      .map(([, request]) => [request.t, request.channel_indices])).toEqual([[0, [1]]]));
+    expect(time).toHaveValue("0");
   });
 
   it("hydrates a newly published exact child once before acknowledging its rendered scene without reloading raw input", async () => {
@@ -862,6 +940,34 @@ describe("Workbench volume scene lifecycle barriers", () => {
     expect(renderer.snapshot.state.labels).toEqual(f.state().state?.labels);
     expect(renderer.appliedStates).toEqual([]);
     expect(screen.queryByRole("button", { name: "Retry shared view" })).not.toBeInTheDocument();
+  });
+
+  it.each(["Detach image", "Restore image windows"])("saves the current 3D scene before %s and freezes the handoff", async name => {
+    const f = fixture();
+    const opening = gate();
+    const handoff = vi.fn(async () => { await opening.wait(); return { views: [] }; });
+    window.lociImageWindows = { open: handoff, restore: handoff } as unknown as Window["lociImageWindows"];
+    try {
+      await openVolume(f);
+      const renderer = renderers.get(first.id)!;
+      const pending = f.holdSave();
+      act(() => {
+        renderer.snapshot.liveEpoch++;
+        renderer.snapshot.state.labels.opacity = .37;
+        renderer.changed?.();
+      });
+      await act(async () => { pointerClick(screen.getByRole("button", { name })); });
+      try {
+        await waitFor(() => expect(pending.entered()).toBe(true));
+        expect(handoff).not.toHaveBeenCalled();
+      } finally { await act(async () => pending.release()); }
+      await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+      expect(f.state().state?.labels.opacity).toBe(.37);
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+      await act(async () => opening.release());
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally { opening.release(); delete window.lociImageWindows; }
   });
 
   it("drains an unchanged boundary snapshot after its pointer click supersedes an older autosave", async () => {

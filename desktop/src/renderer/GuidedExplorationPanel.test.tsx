@@ -60,30 +60,185 @@ function mount(execute = vi.fn<ResearchDesktopApi["execute"]>(async () => previe
   return { ...render(<GuidedExplorationPanel {...props} />), props, execute, getSnapshot, cancelJob };
 }
 function run() { fireEvent.click(screen.getByRole("button", { name: "Preview setting 1" })); }
-async function shown() { await screen.findByRole("button", { name: "Adopt this region" }); }
+async function shown() { await screen.findByRole("button", { name: "Measure region" }); }
 function addRegions(view: ReturnType<typeof mount>) { for (const region of regions) { view.rerender(<GuidedExplorationPanel {...view.props} selection={region} />); fireEvent.click(screen.getByRole("button", { name: /Add current ROI/ })); } }
 function compare() { fireEvent.click(screen.getByRole("button", { name: "Compare 3 regions × 3 settings" })); }
 
 describe("guided exploration behavior", () => {
+  it("links counts and listed regions both ways without invalidating unchanged comparison settings", async () => {
+    const view = mount(vi.fn(async () => comparison()));
+    const onSelection = vi.fn();
+    const select = (next: ResearchSelection) =>
+      view.rerender(<GuidedExplorationPanel {...view.props} selection={next} onSelection={onSelection} />);
+    addRegions(view);
+    select(regions[2]);
+    compare();
+    const table = await screen.findByRole("table", { name: "Object counts by region and setting" });
+    const counts = within(table).getAllByRole("button");
+    expect(counts[6]).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(counts[5]);
+    expect(onSelection).toHaveBeenLastCalledWith(regions[1]);
+    select(regions[1]);
+    expect(counts[5]).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Show region 1 at/ }));
+    expect(onSelection).toHaveBeenLastCalledWith(regions[0]);
+    select(regions[0]);
+    expect(counts[2]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("article")).toHaveAccessibleName("Comparison region 1 setting 3");
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Use settings" }));
+    expect(view.props.onUse).toHaveBeenCalledExactlyOnceWith(recipe(regions[0], configurations[2]), regions[0]);
+    expect(view.execute).toHaveBeenCalledTimes(1);
+
+    select({ ...selection, x: 104 });
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled();
+    fireEvent.click(counts[4]);
+    expect(onSelection).toHaveBeenCalledTimes(2);
+    select(regions[1]);
+    fireEvent.change(screen.getByLabelText("Setting 1 threshold"), { target: { value: "99" } });
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Setting 1 threshold"), { target: { value: "64" } });
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove comparison region 3" }));
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled();
+  });
+
+  it("keeps a one-setting preview tied to its own crop even in a comparison list", async () => {
+    const view = mount();
+    addRegions(view);
+    view.rerender(<GuidedExplorationPanel {...view.props} />);
+    run(); await shown();
+    view.rerender(<GuidedExplorationPanel {...view.props} selection={regions[1]} />);
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled();
+  });
+
+  it("waits for a successful list before claiming no saved comparisons and retries in place", async () => {
+    let finish!: () => void;
+    const blocked = new Promise<void>(resolve => { finish = resolve; });
+    const execute = vi.fn<ResearchDesktopApi["execute"]>().mockImplementationOnce(async () => {
+      await blocked;
+      throw new Error("Read failed");
+    }).mockResolvedValue({ comparisons: [] });
+    mount(execute);
+    fireEvent.click(screen.getByText("Saved comparisons"));
+    await waitFor(() => expect(execute).toHaveBeenCalledWith("exploration_list", expect.anything()));
+    const empty = "No comparisons saved for this image.";
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(screen.getByText("Loading comparisons…")).toBeVisible();
+    await act(async () => finish());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read saved comparisons");
+    expect(screen.queryByText(empty)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry comparisons" }));
+    expect(await screen.findByText(empty)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("downloads exactly the chosen saved record without switching the live preview export", async () => {
+    const saved = comparison().comparison;
+    const item = { id: saved.id, updated_at: "2026-10-18T00:00:00Z", region_count: 3, configuration_count: 3, receipt_sha256: saved.data.receipt_sha256 };
+    const json = JSON.stringify(saved, null, 1);
+    const execute = vi.fn<ResearchDesktopApi["execute"]>(async operation => {
+      if (operation === "exploration_list") return { comparisons: [item] };
+      if (operation === "exploration_get") return { comparison: saved, comparison_json: json };
+      return preview();
+    });
+    mount(execute); run(); await shown();
+    fireEvent.click(screen.getByText("Saved comparisons"));
+    const button = await screen.findByRole("button", { name: "Download JSON for comparison 44444444" });
+    const blobs: Blob[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL(blob: Blob) { blobs.push(blob); return "blob:test"; }
+      static revokeObjectURL() {}
+    });
+    try {
+      fireEvent.click(button);
+      await waitFor(() => expect(blobs).toHaveLength(1));
+      fireEvent.click(screen.getByRole("button", { name: "Download preview record" }));
+      const read = (blob: Blob) => new Promise<string>(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result)); reader.readAsText(blob);
+      });
+      expect(await Promise.all(blobs.map(read))).toEqual([json, preview().receipt_json]);
+      const wrongDigest = { ...saved, data: { ...saved.data, receipt_sha256: "7".repeat(64) } };
+      execute.mockResolvedValueOnce({ comparison: wrongDigest, comparison_json: JSON.stringify(wrongDigest) });
+      fireEvent.click(button);
+      expect(await screen.findByRole("alert")).toHaveTextContent("no longer matches");
+      expect(click).toHaveBeenCalledTimes(2);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    } finally { vi.unstubAllGlobals(); click.mockRestore(); }
+  });
+  it("edits the viewer's one-based planes and zero-based origins without shifting the region", () => {
+    const view = mount(), onSelection = vi.fn();
+    view.rerender(<GuidedExplorationPanel {...view.props} onSelection={onSelection} />);
+    const field = (key: string) => screen.getByLabelText(`Exploration ROI ${key}`);
+    for (const [key, value] of [["x", 8], ["y", 16], ["c", 3], ["t", 2], ["z", 2]] as const) {
+      expect(field(key)).toHaveValue(String(value));
+      fireEvent.change(field(key), { target: { value: "1" } });
+      fireEvent.blur(field(key));
+      expect(onSelection).toHaveBeenLastCalledWith({ ...selection, [key]: key === "x" || key === "y" ? 1 : 0 });
+    }
+    fireEvent.change(field("width"), { target: { value: "249" } });
+    fireEvent.blur(field("width"));
+    expect(onSelection).toHaveBeenCalledTimes(5);
+    expect(screen.getByRole("button", { name: "Preview setting 1" })).toBeDisabled();
+    fireEvent.keyDown(field("width"), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Preview setting 1" })).toBeEnabled();
+    const plane = { ...source, metadata: { ...source.metadata, dimensions: { x: 256, y: 256, t: 1, z: 1, c: 1 } } };
+    view.rerender(<GuidedExplorationPanel {...view.props} source={plane} selection={{ ...selection, c: 0, z: 0, t: 0 }} onSelection={onSelection} />);
+    expect(screen.queryByLabelText(/Exploration ROI [czt]$/)).not.toBeInTheDocument();
+  });
+  it("compares the current crop directly and preserves decimals and exponent drafts", async () => {
+    const output = comparison();
+    output.cells = output.cells.slice(0, 3);
+    output.receipt.cells = output.receipt.cells.slice(0, 3);
+    output.receipt.regions = [selection];
+    output.receipt_json = JSON.stringify(output.receipt);
+    const view = mount(vi.fn(async () => output));
+    const threshold = screen.getByLabelText("Setting 1 threshold");
+    const button = screen.getByRole("button", { name: "Compare 1 region × 3 settings" });
+    for (const text of ["6.", "6.4", "6.4e", "6.4e+", "6.4e+1"]) {
+      fireEvent.change(threshold, { target: { value: text } });
+      expect(threshold).toHaveValue(text);
+      expect(button).toHaveProperty("disabled", !Number.isFinite(Number(text)));
+    }
+    fireEvent.click(button);
+    const table = await screen.findByRole("table", { name: "Object counts by region and setting" });
+    expect(within(table).getAllByRole("button")).toHaveLength(3);
+    expect(view.execute).toHaveBeenCalledWith("exploration_compare", { source_id: source.id, source_sha256: source.sha256, regions: [selection], configurations }, expect.anything());
+    fireEvent.change(threshold, { target: { value: "128" } });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/three distinct settings/)).toBeVisible();
+  });
+  it("takes the researcher back to the added plane before comparing", () => {
+    const view = mount(), onSelection = vi.fn();
+    fireEvent.click(screen.getByRole("button", { name: /Add current ROI/ }));
+    view.rerender(<GuidedExplorationPanel {...view.props} onSelection={onSelection} selection={{ ...selection, c: 1 }} />);
+    expect(screen.getByRole("button", { name: /Compare 1 region/ })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("channel 3, Z 2, T 2");
+    fireEvent.click(screen.getByRole("button", { name: /Show region 1/ }));
+    expect(onSelection).toHaveBeenCalledWith(selection);
+    expect(view.execute).not.toHaveBeenCalled();
+  });
   it("binds preview to explicit source/hash/CZT/ROI without saving a workflow or adopting", async () => {
     const view = mount(), original = structuredClone({ source, selection }); run(); await shown();
     expect(view.execute).toHaveBeenCalledExactlyOnceWith("exploration_preview", { source_id: source.id, source_sha256: source.sha256, selection, threshold: 64, min_size: 4 }, { request_key: expect.stringMatching(/^exploration:/) });
     expect(view.props.onResult).not.toHaveBeenCalled(); expect(view.props.onUse).not.toHaveBeenCalled(); expect({ source, selection }).toEqual(original);
-    expect(screen.getByText(/No result has been adopted/)).toBeInTheDocument();
+    expect(screen.getByText(/Preview only/)).toBeInTheDocument();
   });
   it.each(["c", "z", "t", "x", "level"] as const)("discards a pending preview when selection %s changes", async (field) => {
     const pending = deferred<ReturnType<typeof preview>>(), view = mount(vi.fn(async () => pending.promise)); run();
     view.rerender(<GuidedExplorationPanel {...view.props} selection={{ ...selection, [field]: selection[field] + 1 }} />);
-    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Adopt this region" })).not.toBeInTheDocument(); expect(view.props.onResult).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Measure region" })).not.toBeInTheDocument(); expect(view.props.onResult).not.toHaveBeenCalled();
   });
   it.each(["id", "sha256"] as const)("discards a pending preview after source %s changes", async (field) => {
     const pending = deferred<ReturnType<typeof preview>>(), view = mount(vi.fn(async () => pending.promise)); run();
     view.rerender(<GuidedExplorationPanel {...view.props} source={{ ...source, [field]: "9".repeat(field === "id" ? 32 : 64) }} />);
-    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Adopt this region" })).not.toBeInTheDocument(); expect(view.props.onResult).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Measure region" })).not.toBeInTheDocument(); expect(view.props.onResult).not.toHaveBeenCalled();
   });
   it("retains a valid zero-object preview and an undefined mean", async () => {
     const view = mount(vi.fn(async () => preview(selection, configurations[0], 0))); run(); await shown();
-    expect(screen.getByText(/0 objects, mean — pixel\^2/)).toBeInTheDocument(); expect(screen.getByRole("button", { name: "Adopt this region" })).toBeEnabled(); expect(view.props.onResult).not.toHaveBeenCalled();
+    expect(screen.getByRole("article")).toHaveTextContent(/0 objects, mean — px²/); expect(screen.getByRole("button", { name: "Measure region" })).toBeEnabled(); expect(view.props.onResult).not.toHaveBeenCalled();
   });
   it.each(["", " ", "NaN", "Infinity", "unfinished"])("blocks invalid threshold %j until Escape restores the applied value", (value) => {
     const view = mount(), input = screen.getByLabelText("Setting 1 threshold"); fireEvent.change(input, { target: { value } });
@@ -101,24 +256,45 @@ describe("guided exploration behavior", () => {
   });
   it("adopts only the exact receipt and reports a result with matching source and selection", async () => {
     const cell = preview(), output = adopted(), view = mount(vi.fn(async (operation) => operation === "exploration_run" ? output : cell)); run(); await shown();
-    fireEvent.click(screen.getByRole("button", { name: "Adopt this region" })); await waitFor(() => expect(view.props.onResult).toHaveBeenCalledExactlyOnceWith(output.result, output.measurements));
+    fireEvent.click(screen.getByRole("button", { name: "Measure region" })); await waitFor(() => expect(view.props.onResult).toHaveBeenCalledExactlyOnceWith(output.result, output.measurements));
     expect(view.execute).toHaveBeenNthCalledWith(2, "exploration_run", { receipt_json: cell.receipt_json }, { request_key: expect.stringMatching(/^exploration:/) });
   });
   it.each(["source_id", "source_sha256", "selection"] as const)("rejects adopted result with mismatched %s", async (field) => {
     const output = adopted(); if (field === "selection") output.result.selection = { ...selection, c: 0 }; else output.result[field] = "0".repeat(field === "source_id" ? 32 : 64);
-    const view = mount(vi.fn(async (operation) => operation === "exploration_run" ? output : preview())); run(); await shown(); fireEvent.click(screen.getByRole("button", { name: "Adopt this region" }));
+    const view = mount(vi.fn(async (operation) => operation === "exploration_run" ? output : preview())); run(); await shown(); fireEvent.click(screen.getByRole("button", { name: "Measure region" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/does not match the preview region/); expect(view.props.onResult).not.toHaveBeenCalled();
   });
   it("binds a 3×3 comparison in region-major order and uses only the selected configuration", async () => {
-    const view = mount(vi.fn(async () => comparison())); addRegions(view); compare(); const articles = await screen.findAllByRole("article"); expect(articles).toHaveLength(9);
+    const view = mount(vi.fn(async () => comparison())); addRegions(view); compare(); const table = await screen.findByRole("table", { name: "Object counts by region and setting" });
     expect(view.execute).toHaveBeenCalledExactlyOnceWith("exploration_compare", { source_id: source.id, source_sha256: source.sha256, regions, configurations }, { request_key: expect.stringMatching(/^exploration:/) });
-    expect(articles.map((article) => article.getAttribute("aria-label"))).toEqual(regions.flatMap((_, r) => configurations.map((_, c) => `Comparison region ${r + 1} setting ${c + 1}`)));
-    fireEvent.click(within(articles[5]).getByRole("button", { name: "Use settings in Analyze" })); expect(view.props.onUse).toHaveBeenCalledExactlyOnceWith(recipe(regions[1], configurations[2]), regions[1]); expect(view.props.onResult).not.toHaveBeenCalled();
+    const counts = within(table).getAllByRole("button");
+    expect(counts.map(button => button.getAttribute("aria-label"))).toEqual(
+      regions.flatMap((_, r) => configurations.map((_, c) => `Region ${r + 1} setting ${c + 1}, ${c === 2 ? 0 : 2} objects`)));
+    for (const [i, button] of counts.entries()) {
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      const article = screen.getByRole("article");
+      expect(article).toHaveAccessibleName(`Comparison region ${Math.floor(i / 3) + 1} setting ${i % 3 + 1}`);
+      expect(article).toHaveTextContent(`Threshold ${configurations[i % 3].threshold},`);
+    }
+    fireEvent.click(counts[5]);
+    fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Use settings" })); expect(view.props.onUse).toHaveBeenCalledExactlyOnceWith(recipe(regions[1], configurations[2]), regions[1]); expect(view.props.onResult).not.toHaveBeenCalled();
+  });
+  it.each(["preview", "record"])("refuses inconsistent %s data in a shared comparison row", async kind => {
+    const output = comparison();
+    if (kind === "preview") output.cells[1].image += "wrong";
+    else {
+      output.receipt.cells[2].receipt = output.cells[1].receipt;
+      output.receipt_json = JSON.stringify(output.receipt);
+    }
+    const view = mount(vi.fn(async () => output)); addRegions(view); compare();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/different source previews|differs from the displayed/);
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
   it("disables adoption and use-settings after ROI or configuration changes", async () => {
     const view = mount(); run(); await shown(); view.rerender(<GuidedExplorationPanel {...view.props} selection={{ ...selection, x: 48 }} />);
-    expect(screen.getByRole("button", { name: "Adopt this region" })).toBeDisabled(); expect(screen.getByRole("button", { name: "Use settings in Analyze" })).toBeDisabled();
-    view.rerender(<GuidedExplorationPanel {...view.props} />); fireEvent.change(screen.getByLabelText("Setting 1 threshold"), { target: { value: "100" } }); expect(screen.getByRole("button", { name: "Adopt this region" })).toBeDisabled(); expect(screen.getByText(/Previous preview/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled(); expect(screen.getByRole("button", { name: "Use settings" })).toBeDisabled();
+    view.rerender(<GuidedExplorationPanel {...view.props} />); fireEvent.change(screen.getByLabelText("Setting 1 threshold"), { target: { value: "100" } }); expect(screen.getByRole("button", { name: "Measure region" })).toBeDisabled(); expect(screen.getByText(/Previous preview/)).toBeInTheDocument();
   });
   it.each(["missing-cell", "wrong-order", "wrong-source", "wrong-region", "wrong-count"])("rejects malformed comparison %s", async (kind) => {
     const output = comparison(); if (kind === "missing-cell") output.cells.pop(); if (kind === "wrong-order") [output.cells[0], output.cells[1]] = [output.cells[1], output.cells[0]];
@@ -153,19 +329,19 @@ describe("guided exploration behavior", () => {
     const request = { source_id: source.id, source_sha256: source.sha256, selection, ...configurations[0] };
     view.getSnapshot.mockResolvedValue({ jobs: [job("wrong-sha", "exploration_preview", { ...request, source_sha256: "0".repeat(64) }), job("wrong-roi", "exploration_preview", { ...request, selection: { ...selection, c: 0 } }), job("wrong-setting", "exploration_preview", { ...request, threshold: 128 }), job("other-operation", "exploration_compare", request), job("finished", "exploration_preview", request, "succeeded"), job("own-job", "exploration_preview", request)] });
     run(); fireEvent.click(await screen.findByRole("button", { name: "Cancel exploration" })); await waitFor(() => expect(view.cancelJob).toHaveBeenCalledExactlyOnceWith("own-job"));
-    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Adopt this region" })).not.toBeInTheDocument();
+    await act(async () => pending.resolve(preview())); expect(screen.queryByRole("button", { name: "Measure region" })).not.toBeInTheDocument();
   });
   it("does not cancel a different exploration when this request has no running job", async () => {
     const pending = deferred<ReturnType<typeof preview>>(), view = mount(vi.fn(async () => pending.promise));
     view.getSnapshot.mockResolvedValue({ jobs: [job("another", "exploration_preview", { source_id: source.id, source_sha256: source.sha256, selection: { ...selection, x: 48 }, ...configurations[0] })] });
     run(); fireEvent.click(await screen.findByRole("button", { name: "Cancel exploration" })); await waitFor(() => expect(view.getSnapshot).toHaveBeenCalledOnce()); await act(async () => pending.resolve(preview()));
-    expect(view.cancelJob).not.toHaveBeenCalled(); expect(screen.queryByRole("button", { name: "Adopt this region" })).not.toBeInTheDocument();
+    expect(view.cancelJob).not.toHaveBeenCalled(); expect(screen.queryByRole("button", { name: "Measure region" })).not.toBeInTheDocument();
   });
   it("cancels adoption by its exact receipt request and does not publish a late result", async () => {
     const pending = deferred<ReturnType<typeof adopted>>(), cell = preview();
     const view = mount(vi.fn(async (operation) => operation === "exploration_run" ? pending.promise : cell)); run(); await shown();
     view.getSnapshot.mockResolvedValue({ jobs: [job("own-adoption", "exploration_run", { receipt_json: cell.receipt_json })] });
-    fireEvent.click(screen.getByRole("button", { name: "Adopt this region" })); fireEvent.click(await screen.findByRole("button", { name: "Cancel exploration" }));
+    fireEvent.click(screen.getByRole("button", { name: "Measure region" })); fireEvent.click(await screen.findByRole("button", { name: "Cancel exploration" }));
     await waitFor(() => expect(view.cancelJob).toHaveBeenCalledExactlyOnceWith("own-adoption")); await act(async () => pending.resolve(adopted())); expect(view.props.onResult).not.toHaveBeenCalled();
   });
 });
@@ -175,7 +351,11 @@ it("opens the complete comparison with keyboard focus and restores focus on Esca
   await screen.findAllByRole("article");
   const enlarge = screen.getByRole("button", { name: "Enlarge parameter comparison" }); enlarge.focus(); fireEvent.click(enlarge);
   const dialog = screen.getByRole("dialog", { name: "Parameter comparison" });
-  expect(within(dialog).getAllByRole("article")).toHaveLength(9);
+  const cells = within(dialog).getAllByRole("article");
+  expect(cells.map(cell => cell.getAttribute("aria-label"))).toEqual(
+    regions.flatMap((_, r) => configurations.map((_, c) => `Comparison region ${r + 1} setting ${c + 1}`)));
+  expect(within(dialog).getAllByRole("img", { name: /raw channel preview/ })).toHaveLength(3);
+  expect(within(dialog).getAllByRole("img", { name: "Object labels over image" })).toHaveLength(9);
   expect(within(dialog).getByRole("button", { name: "Close parameter comparison" })).toHaveFocus();
   expect(within(dialog).getAllByText(/Threshold 128/)).toHaveLength(3);
   fireEvent.keyDown(dialog, { key: "Escape" });
@@ -190,7 +370,7 @@ it("retains the original comparison plane while a changed scope disables adoptio
   const dialog = screen.getByRole("dialog", { name: "Parameter comparison" });
   expect(within(dialog).getByText(/C 3 \/ Z 2 \/ T 2/)).toBeInTheDocument();
   expect(within(dialog).getByRole("status")).toHaveTextContent(/Close and compare again/);
-  for (const button of within(dialog).getAllByRole("button", { name: "Adopt this region" })) expect(button).toBeDisabled();
+  for (const button of within(dialog).getAllByRole("button", { name: "Measure region" })) expect(button).toBeDisabled();
 });
 
 
@@ -202,7 +382,7 @@ it("automatically cancels the exact owned request when navigation makes it obsol
   view.rerender(<GuidedExplorationPanel {...view.props} selection={{ ...selection, z: 0 }} />);
   await waitFor(() => expect(view.cancelJob).toHaveBeenCalledExactlyOnceWith("own-navigation-task"));
   await act(async () => pending.resolve(preview()));
-  expect(screen.queryByRole("button", { name: "Adopt this region" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Measure region" })).not.toBeInTheDocument();
 });
 
 
@@ -210,7 +390,7 @@ it("forwards the original sealed JSON text without rewriting integral float spel
   const cell = preview();
   cell.receipt_json = cell.receipt_json.replace('"threshold":64', '"threshold":64.0');
   const view = mount(vi.fn(async operation => operation === "exploration_run" ? adopted() : cell));
-  run(); await shown(); fireEvent.click(screen.getByRole("button", { name: "Adopt this region" }));
+  run(); await shown(); fireEvent.click(screen.getByRole("button", { name: "Measure region" }));
   await waitFor(() => expect(view.props.onResult).toHaveBeenCalledOnce());
   expect(view.execute).toHaveBeenNthCalledWith(2, "exploration_run", { receipt_json: cell.receipt_json }, { request_key: expect.stringMatching(/^exploration:/) });
 });

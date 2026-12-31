@@ -461,7 +461,7 @@ async function qualifyStainRule(page, report, sourceFixture, selection, destinat
   );
   report.screenshots.push(await screenshot(page, `${path.basename(sourceFixture.file)}-stain-rule`));
   await selectTool(page, "Results", "Info");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await waitForValue(
     () => snapshot(page),
     (state) => state.results.find((item) => item.id === result.id)?.review?.disposition === "reviewed",
@@ -768,7 +768,7 @@ try {
     "the exact WSI mask object table",
   );
   await selectTool(page, "Results", "Info");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   const reviewedSnapshot = await waitForValue(
     () => snapshot(page),
     (state) => state.results.some(

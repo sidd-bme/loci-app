@@ -30,10 +30,22 @@ it("selects exact folder descendants in working-list order with partial state, a
   expect(screen.getByRole("checkbox", { name: "Include SFM/Preview.tif in batch" })).not.toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Select all batch images" }));
   expect(selection).toHaveBeenLastCalledWith(sources.map(source => source.id));
-  fireEvent.click(screen.getByRole("button", { name: "Preview", description: "Preview SFM/Preview.tif" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview", description: "Count objects in SFM/Preview.tif without saving a result" }));
   expect(preview).toHaveBeenCalledWith("source-1");
   fireEvent.click(screen.getByRole("button", { name: "Clear batch image selection" }));
   expect(selection).toHaveBeenLastCalledWith([]);
+});
+
+it("keeps a single image explicit without redundant bulk actions", () => {
+  const onSelection = vi.fn();
+  render(<BatchSourcePicker sources={[{ ...sources[0], browser_location: undefined }]} selectedSourceIds={[]}
+    onSelection={onSelection} busy={false} previewDisabled={false} previewSourceId={null} onPreview={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "Select all batch images" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear batch image selection" })).toBeNull();
+  const image = screen.getByRole("checkbox");
+  expect(image).not.toBeChecked();
+  fireEvent.click(image);
+  expect(onSelection).toHaveBeenCalledWith([sources[0].id]);
 });
 
 it("keeps 64-component batch paths compact under the inspector fieldset cascade", () => {

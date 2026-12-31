@@ -9,6 +9,9 @@ import {
   FilePlus2,
   FolderOpen,
   ImagePlus,
+  FileSearch,
+  ChartScatter,
+  ChartSpline,
   ScanLine,
   Search,
   X,
@@ -32,7 +35,7 @@ export type { WorkbenchTab } from "./workbench-discovery";
 
 const GROUP_HELP: Record<Group, string> = {
   View: "Image channels, display and import", Annotate: "Drawing, measurements and label correction",
-  Analyze: "Segmentation, preprocessing, models and workflows", Results: "Review, compare and export results",
+  Analyze: "Segmentation, preprocessing, models and workflows", Results: "Plot measurements, compare results and export data",
 };
 const tabId = (tab: string) => tab.replaceAll(" ", "-");
 const ADVANCED_LABELS: Partial<Record<Group, string>> = {
@@ -45,6 +48,44 @@ export function workbenchShortcutAvailable(event: globalThis.KeyboardEvent) {
     !event.defaultPrevented && !event.isComposing && !document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])') &&
     !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"], [inert], .agent-workspace')) &&
     !document.querySelector("main.research-workbench[inert]");
+}
+
+/** Native disclosure semantics with predictable keyboard travel between commands. */
+export function WorkbenchFileMenu({ children }: { children: ReactNode }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false;
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+  const handleKey = (event: KeyboardEvent<HTMLDetailsElement>) => {
+    const panel = event.currentTarget;
+    if (event.key === "Escape" && panel.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      panel.open = false;
+      panel.querySelector("summary")?.focus();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    panel.open = true;
+    const items = Array.from(panel.querySelectorAll<HTMLButtonElement>("button:enabled"));
+    const index = items.findIndex(item => item === document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : event.key === "ArrowDown" ? (index + 1) % items.length : index <= 0 ? items.length - 1 : index - 1;
+    items[next]?.focus();
+  };
+  return <details className="workbench-file-menu" ref={menu} onKeyDown={handleKey}
+    onBlur={event => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
+    onClick={event => {
+      if (event.target instanceof Element && event.target.closest("button")) event.currentTarget.open = false;
+    }}>
+    <summary title="Open files and manage this study">File<ChevronDown aria-hidden="true" /></summary>
+    <div>{children}</div>
+  </details>;
 }
 
 export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults = hasResult, suggested, layoutControl, onReveal, dismissSearchRef, ...actions }: DiscoveryActions & {
@@ -123,7 +164,8 @@ export function WorkbenchTools({ tab, onTab, source, hasResult, hasStudyResults 
   };
   function openGroup(item: Group) {
     const remembered = lastTools.current[item];
-    const next = remembered && !reason(remembered) ? remembered
+    const next = remembered && !reason(remembered) && !(remembered === "Population" && suggested === "Info") ? remembered
+      : item === "Results" && suggested === "Population" && !reason("Population") ? "Population"
       : TOOLS.find((tool) => tool.group === item && !tool.advanced)!.tab;
     onTab(next);
     setSearch(null);
@@ -412,11 +454,14 @@ export function recentRegistryError(value: unknown): string | null {
   return Object.values(RECENT_WORK_READ_ERRORS).find(message => clean === message) ?? null;
 }
 
-export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy, onEmptyStudy, onConvert, onExample, state, onRecovery, onError, onRetryRecent, onRecentReadError,
+export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy, onEmptyStudy, onConvert, onMolecular, onCytometry, onOpenData, onExample, state, onRecovery, onError, onRetryRecent, onRecentReadError,
   dragActive = false, busy = false }: {
   api: ResearchDesktopApi; onOpen: (kind?: "files" | "folder" | "dicom" | "ome_zarr") => void;
   onOpenVolumeImage?: () => void;
   onStudy: () => void; onLegacy: () => void; state: ManagedSessionState;
+  onMolecular?: () => void;
+  onCytometry?: () => void;
+  onOpenData?: () => void;
   onEmptyStudy?: () => void;
   onExample?: () => void;
   onConvert?: () => void;
@@ -462,9 +507,14 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
     void read();
     return () => { current = false; };
   }, [api, state, undo, recentAttempt, onRecentReadError]);
-  const keep = async (sessionId: string) => {
-    try { if (api.recoveryKeep) onRecovery(await api.recoveryKeep(sessionId)); }
-    catch (error) { onError(error instanceof Error ? error.message : "Could not reopen this session."); }
+  const keep = async (sessionId: string, earlier = false) => {
+    if (!api.recoveryKeep) return;
+    try {
+      onRecovery(await (earlier ? api.recoveryKeep(sessionId, "earlier") : api.recoveryKeep(sessionId)));
+    } catch (error) {
+      setRecentAttempt(attempt => attempt + 1);
+      onError(error instanceof Error ? error.message : "Could not reopen this session.");
+    }
   };
   // Search all registry titles, including those beyond the initial five. No
   // study is opened and no source metadata is requested to filter the list.
@@ -477,20 +527,43 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
     })
     : showAllRecent ? recent.entries : recent.entries.slice(0, 5);
   return <div className={`image-welcome${dragActive ? " is-drag-active" : ""}`} aria-busy={busy || undefined}>
-    <div className="welcome-heading"><WelcomeEmblem /><h1>{dragActive ? "Drop to open" : "Open data"}</h1></div>
+    <div className="welcome-heading"><WelcomeEmblem /><span>Loci</span></div>
     {dragActive && <p role="status">Release to check and open files.</p>}
     {state.status === "recoverable" && <div className="session-recovery" role="status">
       <strong>{state.title} is unavailable</strong>
       <p>{state.reason?.includes("unsafe") ? "This location cannot be opened safely. Choose the original study or an intact copy." : "The study may have moved or its drive may be disconnected."}</p>
-      <button disabled={busy} onClick={onStudy}><FolderOpen /> Locate study</button>
-      <span>Opening images keeps this session available for recovery.</span>
+      <div className="session-recovery-actions">
+        <button disabled={busy} onClick={onStudy}><FolderOpen /> Locate study</button>
+        {state.canKeep && api.recoveryKeep && <button disabled={busy}
+          onClick={() => void keep(state.sessionId, true)}>Open earlier local copy</button>}
+      </div>
+      <span>{state.canKeep && api.recoveryKeep
+        ? "Changes made after saving to the original location may be missing from the local copy."
+        : "Opening images keeps this session available for recovery."}</span>
     </div>}
     <div className="welcome-columns">
     <section className="welcome-open-section" aria-label="Open data">
+    <h1>{dragActive ? "Drop to open" : "Open data"}</h1>
     <div className="welcome-main-actions">
       <button aria-label="Open images" className="welcome-open" disabled={busy} onClick={() => onOpen()}><ImagePlus /><span>Open images</span><kbd aria-hidden="true">{workbenchModifier()}O</kbd></button>
       {onOpenVolumeImage && <button type="button" disabled={busy} onClick={onOpenVolumeImage}><Box aria-hidden="true" /><span>Open image in 3D…</span></button>}
       <button aria-label="Open folder" disabled={busy} onClick={() => onOpen("folder")}><FolderOpen /><span>Open folder</span><kbd aria-hidden="true">{workbenchModifier()}⇧O</kbd></button>
+      {onOpenData && <button type="button" className="welcome-source-option" aria-label="Open instrument data"
+        aria-describedby="welcome-data-formats" disabled={busy} onClick={onOpenData}>
+        <ChartSpline aria-hidden="true" /><span><strong>Open instrument data</strong>
+          <small id="welcome-data-formats">NanoDrop, plates and qPCR</small></span>
+      </button>}
+      {onMolecular && <button type="button" className="welcome-source-option" aria-label="Open molecular data"
+        aria-describedby="welcome-molecular-formats" disabled={busy} onClick={onMolecular}>
+        <FileSearch aria-hidden="true" /><span><strong>Open molecular data</strong>
+          <small id="welcome-molecular-formats">AnnData, Xenium or Visium HD</small></span>
+      </button>}
+      {onCytometry && <button type="button" className="welcome-source-option" aria-label="Open FCS"
+        aria-describedby="welcome-cytometry-formats" disabled={busy} onClick={onCytometry}>
+        <ChartScatter aria-hidden="true" /><span><strong>Open FCS</strong>
+          <small id="welcome-cytometry-formats">Flow cytometry samples and gates</small></span>
+      </button>}
+      <div className="welcome-action-divider" aria-hidden="true" />
       <button aria-label="Open study" disabled={busy} onClick={onStudy}><Database /><span>Open study</span><kbd aria-hidden="true">{workbenchModifier()}⇧P</kbd></button>
       {onEmptyStudy && <button type="button" disabled={busy} onClick={onEmptyStudy}><FilePlus2 /><span>New empty study</span></button>}
     </div>
@@ -545,21 +618,26 @@ export function ImageWelcome({ api, onOpen, onOpenVolumeImage, onStudy, onLegacy
           </div>
           : recent.entries.length === 0 ? <div id={recentListId} className="recent-empty">
             <span>No recent work yet</span>
-            {api.openDropped && <small>Drop images anywhere to begin.</small>}
+            {api.openDropped && <small>{onOpenData ? "Drop images or instrument exports to begin." : "Drop images anywhere to begin."}</small>}
           </div>
           : !visibleRecent.length ? <div className="recent-empty" id={recentListId}>No matching titles</div>
           : <div className="recent-list" id={recentListId} data-help-group="side">
             {visibleRecent.map((item, index) => {
               const updated = updatedLabel(item.updatedAt);
               const details = recentListId + "-" + index;
+              const earlier = item.status === "recoverable" && item.canKeep &&
+                !(state.status === "recoverable" && state.canKeep && state.sessionId === item.sessionId);
               return <div key={item.sessionId}>
-                <button aria-label={item.title} aria-describedby={details} title={[item.title, updated].filter(Boolean).join(", ")}
-                  disabled={busy || item.status !== "ready" || !api.recoveryKeep} onClick={() => void keep(item.sessionId)}>
+                <button aria-label={earlier ? `Open earlier local copy of ${item.title}` : item.title}
+                  aria-describedby={details} title={[item.title, updated].filter(Boolean).join(", ")}
+                  disabled={busy || (item.status !== "ready" && !earlier) || !api.recoveryKeep}
+                  onClick={() => void keep(item.sessionId, earlier)}>
                   <span>{item.title}</span>
                   <small id={details}>
                     <span>{item.storage === "managed" ? "Autosaved session" : "Saved study"}{item.status === "recoverable" ? ", unavailable" : ""}</span>
                     {updated && <time dateTime={item.updatedAt}>{updated}</time>}
                   </small>
+                  {earlier && <span className="recent-open-copy">Open earlier local copy</span>}
                 </button>
                 {item.canDiscard && <button className="recent-discard" disabled={busy} aria-label={`Discard ${item.title}`}
                   title="Discard this session. You can undo this." onClick={() => {

@@ -533,8 +533,8 @@ journey: try {
     'declared-HE-and-full1024-context-exact64-output-ROI', 'disposable-preview-and-durable-adoption-native-jobs',
     windows ? 'pinned-Windows-probabilities-and-bounded-comparison-with-Mac-CPU' : 'bitwise-Mac-CPU-reference-arrays',
     'exact-classes-region-labels-and-independent-geometry-measurements', 'independent-native-PNG-pixels', 'visible-retained-fields-and-exact-view-identity');
-  await panel.getByRole('button', { name: 'Review & export', exact: true }).click();
-  await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Review');
+  await panel.getByRole('button', { name: 'Details & export', exact: true }).click();
+  await selectWorkbenchTool(page, 'Info'); await selectResultSection(page, 'Details');
   await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
   await wait(snapshot, value => value.results.find(item => item.id === result.id)?.review?.disposition === 'reviewed', 'automated QA review transition');
   await selectResultSection(page, 'Export'); await page.getByRole('button', { name: 'Export result', exact: true }).click();

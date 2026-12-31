@@ -33,8 +33,13 @@ underlying mask and rerun; direct edits to the morphology derivative are refused
 
 **Wound closure** measures the union of explicitly selected positive labels on
 compatible saved YX masks. The researcher declares filled-wound-area semantics,
-specimen and sequence identity, actual elapsed seconds, and the shared field of
-view/calibration. A boundary or skeleton is not automatically filled or treated
+specimen and sequence identity, elapsed times, and the shared field of view and
+calibration. Enter seconds, minutes or hours under **Scheduled frames**.
+Changing units converts existing entries. For example, a 24-hour observation
+is saved as 86,400 seconds. The plot uses hours or minutes when every scheduled
+time is an exact multiple of that unit. Frame rows, stored times and exports
+retain seconds.
+A boundary or skeleton is not automatically filled or treated
 as an area mask. The mask selector reads all bounded population pages to recover
 exact positive label IDs, including masks containing more than 1,000 objects.
 

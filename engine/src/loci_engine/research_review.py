@@ -34,6 +34,24 @@ def review_sha256(receipt: dict[str, Any] | None) -> str | None:
     return None if receipt is None else hashlib.sha256(canonical_json(receipt).encode()).hexdigest()
 
 
+def is_human_reviewed(receipt: dict[str, Any] | None) -> bool:
+    """True only when an exact review receipt records human researcher signoff."""
+    return bool(
+        isinstance(receipt, dict)
+        and receipt.get("disposition") == "reviewed"
+        and receipt.get("actor", "human") == "human"
+    )
+
+
+def is_agent_reviewed(receipt: dict[str, Any] | None) -> bool:
+    """True when an exact review receipt records delegated agent triage."""
+    return bool(
+        isinstance(receipt, dict)
+        and receipt.get("disposition") == "reviewed"
+        and receipt.get("actor") == "agent"
+    )
+
+
 def validate_review(
     receipt: Any,
     *,

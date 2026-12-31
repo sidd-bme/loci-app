@@ -1,0 +1,45 @@
+.plate-main .trace-heading .instrument-segment button { flex: auto; white-space: nowrap; }
+.instrument .well-evidence > .instrument-segment:has(button:nth-child(4)) button {
+  flex: auto; padding-inline: 3px;
+}
+.interval-bounds, .interval-meta { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.interval-bounds label {
+  flex: 1; min-width: 0; display: grid; gap: 5px;
+  font-size: var(--type-sm); color: var(--ink-secondary);
+}
+.interval-bounds select { width: 100%; padding-inline: 6px; }
+.interval-meta { margin-top: 5px; color: var(--ink-secondary); font-size: var(--type-sm); }
+.instrument .interval-meta button {
+  border: 0; padding-inline: 6px; background: transparent; color: var(--ink-secondary);
+}
+.plate-interval .interval-measure, .plate-interval .interval-gap, .plate-interval .interval-use-zoom {
+  width: 100%; margin-top: 10px;
+}
+.plate-interval .interval-gap { color: var(--state-warning); }
+.instrument .plate-interval p { margin-top: 10px; text-wrap: pretty; }
+.plate-interval details { margin-top: 13px; font-size: var(--type-sm); color: var(--ink-secondary); }
+.plate-interval summary { cursor: pointer; padding-block: 4px; }
+.plate-interval summary:hover { color: var(--ink); }
+.plate-interval table { font-variant-numeric: tabular-nums; margin-top: 10px; }
+.plate-interval table :is(th,td) { padding: 7px 2px; font-size: var(--type-sm); }
+.plate-interval th { vertical-align: top; }
+.plate-interval th:first-child { text-align: left; color: var(--ink-secondary); }
+.plate-interval th:nth-child(2) { color: var(--ink); }
+.plate-interval th:nth-child(3) { color: var(--compare); }
+.plate-interval th small { display: block; font-weight: 400; color: var(--ink-secondary); font-size: inherit; }
+.plate-interval td:has(button) { padding-block: 1px; }
+.instrument .plate-interval td button {
+  background: transparent; padding: 4px 0; font-variant-numeric: tabular-nums;
+  width: 100%; justify-content: flex-end; border: 0; color: var(--mineral-bright);
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong);
+}
+.instrument .interval-table p { margin: 4px 0 10px; }
+.instrument .interval-table .data-table-frame tbody button:hover:not(:disabled) { background: transparent; color: inherit; }
+.interval-table .data-table-frame table { font-variant-numeric: tabular-nums; }
+.interval-table .data-table-frame thead button { display: flex; justify-content: flex-end; min-height: 24px; }
+.interval-table .data-table-frame th:first-child button { display: flex; justify-content: flex-start; color: inherit; }
+.interval-table .data-table-frame tbody th { color: var(--ink); }
+.interval-table .data-table-frame tbody tr[aria-current=true] th { color: var(--mineral-bright); }
+.interval-table .data-table-frame tbody tr[data-compare] th { color: var(--compare); }
+.interval-table .data-table-frame tbody th span { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; color: var(--ink-secondary); }
+.interval-table th small { color: var(--state-warning); font-size: var(--type-xs); }

@@ -1,0 +1,77 @@
+.presentation {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  color: var(--ink);
+  background: var(--canvas);
+  font-size: var(--type-md);
+  font-variant-numeric: tabular-nums;
+}
+.presentation header {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 44px;
+  padding: 6px 12px 6px 16px;
+  background: var(--graphite-925);
+  border-bottom: 1px solid var(--line);
+}
+.presentation :is(header strong, header span, figcaption) {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.presentation header span {
+  color: var(--ink-secondary);
+}
+.presentation header button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: transparent;
+}
+.presentation header button:hover { background: var(--graphite-800); }
+.presentation header button[aria-pressed=true] { color: var(--mineral-bright); background: var(--mineral-wash); }
+.presentation header svg { width: 15px; height: 15px; }
+.presentation section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 1px;
+  background: var(--graphite-750);
+}
+.presentation section[data-stack] { flex-direction: column; }
+.presentation section p {
+  flex: 1;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  color: var(--ink-secondary);
+}
+.presentation figure:not([hidden]) {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0;
+  background: var(--canvas);
+}
+.presentation figcaption {
+  padding: 8px 14px;
+  font-weight: 550;
+  background: var(--graphite-950);
+}
+.presentation canvas {
+  flex: 1;
+  width: 100%;
+  height: 0;
+  min-height: 0;
+  object-fit: contain;
+}

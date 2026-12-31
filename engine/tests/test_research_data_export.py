@@ -197,6 +197,14 @@ def test_stale_state_rejects_package(task, tmp_path, change):
     assert not list(tmp_path.glob(".loci-data-*"))
 
 
+def test_all_objects_cannot_be_narrowed_by_group_ids(task):
+    workbench, result, request = task
+    group = _group(workbench, result)
+    request["bindings"][0].update(subset="all", group_ids=[group["id"]])
+    with pytest.raises(ValueError, match="empty group_ids"):
+        _plan(task)
+
+
 def test_complete_overlapping_groups_subset_union_and_unrelated_source(task, tmp_path):
     workbench, result, request = task
     first = _group(workbench, result, "first")

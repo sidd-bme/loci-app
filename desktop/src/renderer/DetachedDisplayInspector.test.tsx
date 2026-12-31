@@ -2,13 +2,13 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DisplayInspectorApi, DisplayInspectorState } from "../shared/display-inspector-api";
+import type { DisplayInspectorApi, DisplayInspectorSnapshot, DisplayInspectorState } from "../shared/display-inspector-api";
 import { DetachedDisplayInspector } from "./DetachedDisplayInspector";
 
 afterEach(cleanup);
 
 const binding = { generation: 1, studyGeneration: 2, documentGeneration: 3, sourceId: "source", sourceSha256: "a".repeat(64) };
-const state: DisplayInspectorState = {
+const state: DisplayInspectorState & { snapshot: DisplayInspectorSnapshot } = {
   binding, sequence: 0,
   snapshot: {
     source: { id: binding.sourceId, sha256: binding.sourceSha256, name: "Kidney volume.tif",
@@ -40,7 +40,8 @@ it("uses shared Display controls, sends only field intents and discards a reject
   fireEvent.click(screen.getByText("Image info"));
   expect(screen.getByText("1 × 2 × 3 µm", { exact: false })).toBeVisible();
   expect(screen.queryByText("Analysis region")).toBeNull();
-  expect(screen.queryByText("Histogram & levels")).toBeNull();
+  expect(screen.getByText("Histogram & levels").closest("details")?.open).toBe(false);
+  expect(screen.queryByRole("img", { name: "Channel 1 histogram" })).toBeNull();
 
   fireEvent.change(screen.getByLabelText("Z plane"), { target: { value: "2" } });
   expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "plane", axis: "z", value: 2 });
@@ -62,13 +63,60 @@ it("uses shared Display controls, sends only field intents and discards a reject
   act(() => receive({ ...state, sequence: 3, rejectedSequence: 3 }));
   expect(windowWidth).toHaveValue("255");
   expect(channel.open).toBe(true);
-  const compare = screen.getByRole("button", { name: "Hold for default display" });
+  const compare = screen.getByRole("button", { name: "Hold for default levels" });
+  expect(compare.closest(".source-channel-heading")).not.toBeNull();
   fireEvent.keyDown(compare, { key: " " });
+  expect(compare).toHaveAttribute("data-active", "true");
   expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "compare", active: true });
   fireEvent.blur(window);
   expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "compare", active: false });
+  expect(compare).toHaveAttribute("data-active", "false");
+  fireEvent.pointerDown(compare, { button: 0 });
+  fireEvent.keyDown(compare, { key: "Escape" });
+  expect(compare).toHaveAttribute("data-active", "false");
   fireEvent.click(screen.getByRole("button", { name: "Dock Display" }));
   expect(api.dock).toHaveBeenCalledExactlyOnceWith(binding);
+});
+
+it("retains expanded levels across docking, requests only the bound plane and sends Trim as one range", async () => {
+  let receive!: (value: DisplayInspectorState) => void;
+  const expanded = { channels: [0], levels: [0] };
+  const snapshot: DisplayInspectorSnapshot = {
+    ...(state.snapshot as DisplayInspectorSnapshot), sections: expanded,
+  };
+  const api: DisplayInspectorApi = {
+    state: async () => ({ ...state, snapshot }),
+    dock: vi.fn(async () => {}), edit: vi.fn(async () => {}),
+    onState: (listener) => { receive = listener; return () => {}; },
+  };
+  await act(async () => render(<DetachedDisplayInspector api={api} />));
+  expect(screen.getByText("Histogram & levels").closest("details")?.open).toBe(true);
+  expect(api.edit).toHaveBeenCalledWith(binding, { kind: "sections", sections: expanded, sampling: true });
+  const loaded: DisplayInspectorSnapshot = {
+    ...snapshot, histogram: {
+      source_id: binding.sourceId, source_sha256: binding.sourceSha256, display_revision: "v1", sample_semantics: "none",
+      sample: { kind: "deterministic-native-pyramid-level", t: 0, z: 0, level: 0, shape: [10, 10],
+        sample_count_per_component: 100, viewport_dependent: false },
+      histograms: [{ component: 0, label: "Channel 1", units: "native", dtype: "uint8", sample_count: 100,
+        min: 0, max: 255, bin_range: [0, 255], counts: [10, 80, 10], percentile_1: 20, percentile_99: 215 }],
+    },
+  };
+  act(() => receive({ ...state, sequence: 1, snapshot: loaded }));
+  expect(screen.getByRole("img", { name: "Channel 1 histogram" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Trim 1–99%" }));
+  expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "channel", channel: 0,
+    edit: { field: "range", value: [20, 215], plane: { t: 0, z: 0, c: 0 } } });
+  act(() => receive({ ...state, sequence: 2, snapshot: {
+    ...loaded, selection: { ...loaded.selection, z: 1 }, viewReady: false,
+  } }));
+  expect(screen.getByRole("button", { name: "Auto" })).toBeDisabled();
+  expect(screen.getByLabelText("Z plane")).toBeEnabled();
+  expect(screen.getByText(/Waiting for the selected plane/)).toBeVisible();
+  expect(screen.queryByRole("img", { name: "Channel 1 histogram" })).toBeNull();
+  const levels = screen.getByText("Histogram & levels").closest("details")!;
+  levels.open = false;
+  fireEvent(levels, new Event("toggle"));
+  expect(api.edit).toHaveBeenLastCalledWith(binding, { kind: "sections", sections: { channels: [0], levels: [] }, sampling: false });
 });
 
 const preprocessBinding = { ...binding, kind: "preprocess" as const };
@@ -78,8 +126,37 @@ const preprocessSnapshot = {
   dimensions: { x: 32, y: 32, z: 5, t: 1, c: 1 }, spatialUnit: "µm", drawing: false, revision: 4,
   editor: { rows: [{ id: 8, op: "gaussian", parameter: "sigma" as const, value: 2.5 }], selected: 8,
     focus: { kind: "input" as const, id: 8, revision: 2 } },
+  input: { kind: "scalar" as const, names: ["Channel 1"], hidden: false }, inputDisabled: false,
   previewDisabled: false,
 };
+
+it("names a hidden raw input and waits for the workspace before previewing a new channel", async () => {
+  const snapshot = { ...preprocessSnapshot, dimensions: { ...preprocessSnapshot.dimensions, c: 2 },
+    input: { kind: "scalar" as const, names: ["First", "Second"], hidden: true } };
+  let receive!: (value: DisplayInspectorState) => void;
+  const api: DisplayInspectorApi = {
+    state: async () => ({ binding: preprocessBinding, sequence: 0, snapshot }),
+    dock: vi.fn(async () => {}), edit: vi.fn(async () => {}),
+    onState: listener => { receive = listener; return () => {}; },
+  };
+  render(<DetachedDisplayInspector api={api} />);
+  const pick = await screen.findByLabelText("Recipe input");
+  expect(pick).toHaveAccessibleDescription(/Hidden in view/);
+  fireEvent.change(pick, { target: { value: "1" } });
+  expect(api.edit).toHaveBeenCalledWith(preprocessBinding, { kind: "preprocess", request: 1,
+    edit: { kind: "channel", channel: 1, revision: 4 } });
+  expect(pick).toBeDisabled();
+  const preview = screen.getByRole("button", { name: "Preview recipe" });
+  expect(preview).toBeDisabled();
+  act(() => receive({ binding: preprocessBinding, sequence: 1, acknowledgedRequest: 1, snapshot: {
+    ...snapshot, selection: { ...snapshot.selection, c: 1 }, revision: 5, input: { ...snapshot.input, hidden: false },
+  } }));
+  expect(pick).toHaveValue("1");
+  expect(pick).not.toHaveAccessibleDescription(/Hidden in view/);
+  fireEvent.click(preview);
+  expect(api.edit).toHaveBeenLastCalledWith(preprocessBinding, { kind: "preprocess", request: 2,
+    edit: { kind: "preview", revision: 5 } });
+});
 
 it("shows the source Preprocess panel and keeps an unacknowledged number visible during a native dock request", async () => {
   const snapshot = preprocessSnapshot;
@@ -105,7 +182,7 @@ it("shows the source Preprocess panel and keeps an unacknowledged number visible
   fireEvent.change(input, { target: { value: "1e" } });
   fireEvent.change(input, { target: { value: "1e-" } });
   expect(dock).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Preview selected crop" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview recipe" })).toBeDisabled();
   expect(api.edit).toHaveBeenLastCalledWith(preprocessBinding, { kind: "preprocess", request: 2, edit: { kind: "draft", id: 8, text: "1e-" } });
   act(() => receive({ binding: preprocessBinding, sequence: 1, snapshot, acknowledgedRequest: 1 }));
   expect(input).toHaveFocus();
@@ -130,7 +207,7 @@ it("offers numeric recovery only while the owner reports blocked fields", async 
   };
   render(<DetachedDisplayInspector api={api} />);
   const restore = await screen.findByRole("button", { name: "Restore applied numbers" });
-  const preview = screen.getByRole("button", { name: "Preview selected crop" });
+  const preview = screen.getByRole("button", { name: "Preview recipe" });
   expect(screen.getByRole("status")).toHaveTextContent("Finish numeric fields before previewing or running a recipe.");
   expect(preview).toBeDisabled();
   fireEvent.click(restore);

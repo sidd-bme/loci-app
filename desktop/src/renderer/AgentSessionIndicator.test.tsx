@@ -349,6 +349,106 @@ describe("AgentSessionIndicator", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("last received state");
   });
 
+  it.each<[string | null, string]>([
+    ["analysis_context", "Agent checking analysis access"],
+    ["result_view", "Agent viewing a result image"],
+    ["result", "Agent reading a saved result"],
+    ["source_image", "Agent viewing the source image"],
+    ["find_models", "Agent searching for models"],
+    ["study_results", "Agent checking study results"],
+    ["private/future_operation", "Agent working"],
+    ["constructor", "Agent working"],
+    [null, "Agent working"],
+  ])("names %s consistently in the pill and workspace without exposing request text", (operation, label) => {
+    const snapshot = makeSnapshot({ status: "executing", connected_count: 1, sessions: [{
+      ...wire.sessions[0], state: "executing", policy_sha256: "d".repeat(64),
+      current_operation: operation, current_target: { destination_name: "private filename" },
+    }] });
+    render(<AgentSessionIndicator api={makeApi()} snapshot={snapshot} followAgent={false}
+      onFollowAgentChange={vi.fn()} onSnapshot={vi.fn()} onError={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: "Agent session status" });
+    expect(trigger).toHaveTextContent(label);
+    expect(trigger).toHaveAccessibleDescription(label);
+    fireEvent.click(trigger);
+    const workspace = within(screen.getByRole("region", { name: "Agent workspace" }));
+    expect(workspace.getByText(label)).toBeVisible();
+    expect(workspace.queryByRole("heading", { name: "No agent plan yet" })).toBeNull();
+    fireEvent.click(workspace.getByText("Connection and permissions"));
+    expect(screen.queryByText(/private filename|private\/future_operation/)).toBeNull();
+    if (operation === "analysis_context") {
+      expect(workspace.getByText("Checking analysis access")).toBeVisible();
+      fireEvent.click(workspace.getByText("Connection details"));
+      expect(workspace.getByText(operation)).toBeVisible();
+    }
+  });
+
+  it("ignores inactive calls and keeps approval and pause ahead of operation names", () => {
+    const snapshot = makeSnapshot({ status: "executing", connected_count: 2, sessions: [
+      { ...wire.sessions[0], state: "paused", current_operation: "result_view" },
+      { ...wire.sessions[0], session_id: "2".repeat(32), state: "executing", current_operation: "analysis_context" },
+    ] });
+    const show = () => <AgentSessionIndicator api={makeApi()} snapshot={snapshot} followAgent={false}
+      onFollowAgentChange={vi.fn()} onSnapshot={vi.fn()} onError={vi.fn()} />;
+    const { rerender } = render(show());
+    const trigger = screen.getByRole("button", { name: "Agent session status" });
+    expect(trigger).toHaveAccessibleDescription("Agent checking analysis access");
+    snapshot.agent_sessions!.sessions[0].state = "executing";
+    rerender(show());
+    expect(trigger).toHaveAccessibleDescription("Agent working");
+    snapshot.agent_sessions!.status = "awaiting_approval";
+    rerender(show());
+    expect(trigger).toHaveAccessibleDescription("Approval needed");
+    snapshot.agent_sessions!.status = "paused";
+    rerender(show());
+    expect(trigger).toHaveAccessibleDescription("Agent session paused");
+    expect(trigger).toHaveClass("tone-warning");
+  });
+
+  it("shows the granted model between MCP calls and lets approval or loss of access take priority", () => {
+    const jobId = "9".repeat(32), policy = "d".repeat(64), session = "2".repeat(32);
+    const snapshot = makeSnapshot({ status: "connected_idle", connected_count: 1, sessions: [{
+      ...wire.sessions[0], session_id: session, policy_sha256: policy, project_id: "e".repeat(32),
+      state: "connected_idle", current_operation: null, active_job_id: null, owned_job_ids: [jobId],
+    }] });
+    const item = snapshot.jobs[0];
+    item.operation = "specialist_predict";
+    item.request = { task_request: { model_id: "n2v-sem-torch" } };
+    snapshot.operations.specialist_predict = { summary: "Image prediction", mutates: true,
+      agent_models: [{ id: "n2v-sem-torch", sha256: "f".repeat(64) }] };
+    const show = () => <AgentSessionIndicator api={makeApi()} snapshot={snapshot} followAgent={false}
+      onFollowAgentChange={vi.fn()} onSnapshot={vi.fn()} onError={vi.fn()} />;
+    const { rerender } = render(show());
+    const trigger = screen.getByRole("button", { name: "Agent session status" });
+    expect(trigger).toHaveTextContent("MCP connected and idle");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("heading", { name: "No agent plan yet" })).toBeVisible();
+    item.owner = { policy_sha256: policy, session_id: session };
+    rerender(show());
+    expect(trigger).toHaveTextContent("Agent running Noise2Void for SEM, 50%");
+    expect(trigger).toHaveAccessibleDescription("Agent running Noise2Void for SEM, 50%");
+    expect(screen.queryByRole("heading", { name: "No agent plan yet" })).toBeNull();
+    snapshot.agent_sessions!.status = "executing";
+    snapshot.agent_sessions!.sessions[0].state = "executing";
+    snapshot.agent_sessions!.sessions[0].current_operation = "result_view";
+    rerender(show());
+    expect(trigger).toHaveAccessibleDescription("Agent running Noise2Void for SEM, 50%");
+    item.request = { task_request: { model_id: "private project name" } };
+    item.progress = 0;
+    rerender(show());
+    expect(trigger).toHaveTextContent(/^Agent running image prediction$/);
+    item.cancel_requested = true;
+    rerender(show());
+    expect(trigger).toHaveTextContent("Stopping image prediction");
+    const state = snapshot.agent_sessions!;
+    state.status = "awaiting_approval";
+    rerender(show());
+    expect(trigger).toHaveTextContent("Approval needed");
+    state.status = "connected_idle";
+    state.policies[0].revoked = true;
+    rerender(show());
+    expect(trigger).not.toHaveTextContent("prediction");
+  });
+
   it("never offers a human or another policy's job as this session's active job", () => {
     const snapshot = makeSnapshot({ status: "connected_idle", connected_count: 1,
       sessions: [{ ...wire.sessions[0], session_id: "2".repeat(32), policy_sha256: "d".repeat(64), project_id: "e".repeat(32),

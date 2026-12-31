@@ -12,16 +12,20 @@ import base64
 import copy
 import hashlib
 import math
+import os
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from .native_image import NativeImageMetadata, NativeRegion, NativeSelection
 from .quantitative import Geometry
 from .viewer_display import ResolvedChannelDisplay, resolve_display_defaults
+
+if TYPE_CHECKING:
+    from .medical_image import MedicalFileIdentities
 
 DEFAULT_VOLUME_TARGET = 128
 MAX_VOLUME_TARGET = 256
@@ -363,6 +367,7 @@ def _native_block(
     budget: int,
     explicit_channel_selection: bool,
     derive_display: bool = True,
+    binary_output: bool = False,
 ) -> dict[str, Any]:
     metadata = session.metadata
     full = metadata.levels[0].dimensions
@@ -535,7 +540,11 @@ def _native_block(
         "encoding_basis": encoding_basis,
         "interleave": "voxel-major",
         "components": components_payload,
-        "data_base64": base64.b64encode(encoded_bytes).decode("ascii"),
+        **(
+            {"_binary_data": bytes(encoded_bytes)}
+            if binary_output
+            else {"data_base64": base64.b64encode(encoded_bytes).decode("ascii")}
+        ),
         "data_sha256": digest,
         "byte_length": len(encoded_bytes),
         "sampling": {
@@ -562,6 +571,7 @@ def build_volume_payload(
     target_long_axis: int = DEFAULT_VOLUME_TARGET,
     max_decoded_bytes: int = DEFAULT_VOLUME_BUDGET_BYTES,
     focus_region_xyzxyz: Sequence[int] | None = None,
+    binary_output: bool = False,
 ) -> dict[str, Any]:
     """Build a bounded context payload and optional level-zero focus brick."""
 
@@ -608,6 +618,7 @@ def build_volume_payload(
             target=target,
             budget=budget - focus_budget,
             explicit_channel_selection=channel_indices is not None,
+            binary_output=binary_output,
         )
         # A reduced pyramid level or a sampled extent need not admit finer
         # display. Plan the maximum request without opening another source plane.
@@ -647,6 +658,7 @@ def build_volume_payload(
                 budget=focus_budget,
                 explicit_channel_selection=channel_indices is not None,
                 derive_display=False,
+                binary_output=binary_output,
             )
             # Focus is a separate spatial payload but belongs to the context's
             # display session, so it uses the context-derived transfer defaults.
@@ -697,6 +709,8 @@ def _medical_block(
     budget: int,
     role: str,
     decoded_full: np.ndarray | None,
+    file_ids: MedicalFileIdentities | None,
+    binary_output: bool = False,
 ) -> dict[str, Any]:
     from .medical_image import read_medical
 
@@ -740,6 +754,8 @@ def _medical_block(
                     slice(x0, x1 + 1),
                 ),
                 expected_identity=inspection,
+                verify_mode="stat" if file_ids is not None else "strict",
+                expected_file_identities=file_ids,
                 max_decoded_bytes=max(1, min(MAX_VOLUME_BUDGET_BYTES, budget)),
             )
             plane = np.asarray(volume.array[0])
@@ -780,7 +796,11 @@ def _medical_block(
         "encoding_basis": encoding_basis,
         "interleave": "voxel-major",
         "components": [_medical_display(inspection.dtype)],
-        "data_base64": base64.b64encode(encoded_bytes).decode("ascii"),
+        **(
+            {"_binary_data": bytes(encoded_bytes)}
+            if binary_output
+            else {"data_base64": base64.b64encode(encoded_bytes).decode("ascii")}
+        ),
         "data_sha256": hashlib.sha256(encoded_bytes).hexdigest(),
         "byte_length": len(encoded_bytes),
         "sampling": {
@@ -840,13 +860,28 @@ def build_medical_volume_payload(
     target_long_axis: int = DEFAULT_VOLUME_TARGET,
     max_decoded_bytes: int = DEFAULT_VOLUME_BUDGET_BYTES,
     focus_region_xyzxyz: Sequence[int] | None = None,
+    binary_output: bool = False,
 ) -> dict[str, Any]:
     """Build the same bounded contract for NIfTI, NRRD, or an explicit DICOM series."""
 
-    from .medical_image import _file_plan, _safe_file, inspect_medical, read_medical
+    from .medical_image import (
+        _WINDOWS,
+        _file_plan,
+        _safe_file,
+        inspect_medical,
+        medical_file_identities,
+        read_medical,
+    )
 
     target = _integer(target_long_axis, "target_long_axis", 16, MAX_VOLUME_TARGET)
     budget = _integer(max_decoded_bytes, "max_decoded_bytes", 1024 * 1024, MAX_VOLUME_BUDGET_BYTES)
+    # Bracket the full fingerprint with the same file identities that guard
+    # each plane (ADR-0006). Retain the Windows reader's per-read snapshot.
+    file_ids = (
+        medical_file_identities(source)
+        if not _WINDOWS and isinstance(source, (str, os.PathLike))
+        else None
+    )
     inspection = inspect_medical(source)
     if (
         expected_source_identity is not None
@@ -868,6 +903,7 @@ def build_medical_volume_payload(
     )
     decoded_full = None
     if eager:
+        file_ids = None
         decoded_full = np.asarray(
             read_medical(
                 source,
@@ -891,6 +927,8 @@ def build_medical_volume_payload(
         budget=block_budget,
         role="whole-volume-context",
         decoded_full=decoded_full,
+        file_ids=file_ids,
+        binary_output=binary_output,
     )
     context["refinement"] = {
         "available": max(context["dimensions_xyz"]) < max(maximum_output_shape),
@@ -920,5 +958,12 @@ def build_medical_volume_payload(
             budget=block_budget,
             role="native-detail-focus",
             decoded_full=decoded_full,
+            file_ids=file_ids,
+            binary_output=binary_output,
         )
+    if file_ids is not None and (
+        inspect_medical(source).source_identity != inspection.source_identity
+        or medical_file_identities(source) != file_ids
+    ):
+        raise ViewerVolumeError("The medical source changed during volume rendering.")
     return {"schema_version": 1, "context": context, "focus": focus}

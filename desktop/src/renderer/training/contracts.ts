@@ -37,10 +37,10 @@ export function sameSettings(a: Config, b: Config, adjustable: object = {}): boo
 }
 export type Baseline = "dark" | "bright" | "brightfield_dark" | "brightfield_bright" | "parent" | "unadapted";
 export const baselines: Record<Baseline, string> = {
-  brightfield_dark: "Brightfield · dark interior",
-  brightfield_bright: "Brightfield · bright interior",
-  dark: "Otsu · dark objects",
-  bright: "Otsu · bright objects",
+  brightfield_dark: "Brightfield (dark interior)",
+  brightfield_bright: "Brightfield (bright interior)",
+  dark: "Otsu (dark objects)",
+  bright: "Otsu (bright objects)",
   parent: "Parent model",
   unadapted: "Original readout",
 };
@@ -51,7 +51,7 @@ export type Config = {
   batch_size: number; seed: number; augment: boolean; downsample: number; working_bytes: number;
 };
 export type Binding = {
-  id: string; revision_hash: string; source_id: string; source_sha256: string; review_sha256: string;
+  id: string; revision_hash: string; source_id: string; source_sha256: string; review_sha256: string | null;
   mapping: { mode: "channel" | "rgb_intensity"; channel?: number }; selection: ResearchSelection;
   objects: number; border_objects: number; width: number; height: number; minutes: number | null;
   geometry: { unit?: string; axes?: string };
@@ -60,7 +60,7 @@ export type Binding = {
 export type Detail = { token: string; width: number; height: number; side: number };
 export type FieldCheck = { detail?: Detail; field: Binding; human_reviewed: boolean; image: string; raw: string };
 export type Field = {
-  result_id: string; revision_hash: string; review_sha256: string;
+  result_id: string; revision_hash: string; review_sha256: string | null;
   group: string; split: Partition; reference: Reference; coverage: "complete" | "negative"; minutes: number | null;
 };
 export type Chosen = { binding: Binding; field: Field; reviewed: boolean };
@@ -101,7 +101,7 @@ export type Progress = {
 };
 export type RemoteStatus = {
   state: string; attempt: number; job_id: string | null; checked_at: string; has_checkpoint: boolean;
-  checkpoint_epoch?: number | null; cancel_requested?: boolean;
+  checkpoint_epoch?: number | null; cancel_requested?: boolean; archived_from?: "preparing" | "unknown";
   request_sha256: string; error: string | null; progress: Progress | null; bytes: number;
 };
 export type Run = {
@@ -179,9 +179,16 @@ export async function inspect(api: ResearchDesktopApi, row: ResearchResult, deta
     ...(detail ? { include_detail: true } : {}) });
   const f = reply.field;
   if (f?.id !== row.id || f.source_id !== row.source_id || f.revision_hash !== row.revision_hash ||
-      (row.source_sha256 && f.source_sha256 !== row.source_sha256) || !isDigest(f.review_sha256) ||
+      (row.source_sha256 && f.source_sha256 !== row.source_sha256) ||
       !Number.isSafeInteger(f.objects) || f.objects < 0 || typeof reply.human_reviewed !== "boolean")
     throw new Error("This field changed. Refresh the results before including it.");
+  // No review event is bound as explicit null, including when the example is frozen.
+  const review = row.review;
+  if ((review == null ? f.review_sha256 !== null : !isDigest(f.review_sha256)) ||
+      review?.disposition === "excluded" || (review?.revision_hash != null && review.revision_hash !== row.revision_hash) ||
+      (review?.result_id != null && review.result_id !== row.id) ||
+      reply.human_reviewed !== (review?.actor === "human" && review.disposition === "reviewed"))
+    throw new Error("The field review changed. Refresh the results before including it.");
   safeImage(reply.raw); safeImage(reply.image);
   return reply;
 }

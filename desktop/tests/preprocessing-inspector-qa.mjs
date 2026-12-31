@@ -16,7 +16,7 @@ export async function auditPreprocessingInspector(page, sourceId, capture) {
   const whole = action(scope, "Whole image");
   const region = action(scope, "Region");
   const add = action(pipeline, "Add processing step");
-  const preview = action(page, "Preview selected crop");
+  const preview = action(page, "Preview recipe");
   const memory = page.locator(".preprocess-inspector-memory details");
   const viewport = page.locator(`.image-viewport[data-viewer-source="${sourceId}"][data-prepared="true"]`).first();
   const list = pipeline.locator("ol");
@@ -155,7 +155,7 @@ async function waitForCropPaint(canvas, selection, image, matches = true) {
 /** Exercise the real child editor and recover the preview produced by each UI click. */
 export async function auditDetachedPreprocessing({ app, page, entry, capture, evidence, output, source, runPython, save, onPageError }) {
   const button = (root, name) => root.getByRole("button", { name, exact: true });
-  const preview = root => button(root, "Preview selected crop");
+  const preview = root => button(root, "Preview recipe");
   const snapshot = () => page.evaluate(() => window.lociResearch.getSnapshot());
   const scope = root => root.getByRole("region", { name: "Analysis scope", exact: true });
   const pipeline = root => root.getByRole("region", { name: "Processing pipeline", exact: true });

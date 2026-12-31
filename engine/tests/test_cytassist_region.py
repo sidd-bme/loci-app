@@ -516,6 +516,18 @@ def test_region_rpc_two_sections_repeated_barcodes_states_stale_and_export(tmp_p
     assert exported["provenance"]["region"]["points"] == poly_points
     assert exported["dictionary"]["inclusion_rule"]["id"] == region_mod.INCLUSION_RULE
     assert exported["summary"] == eval_s1["summary"]
+    interp = eval_s1["interpretation"]
+    assert interp["covered_positions"] == 3
+    assert interp["occupied_in_tissue_spots"] == 2
+    assert interp["excluded_off_tissue_positions"] == 1
+    assert interp["raw_feature_umi"] == 17
+    assert interp["region_library_umi"] == 25
+    assert interp["mean_umi_per_in_tissue_spot"] == pytest.approx(8.5)
+    assert interp["compositional_per_10k_region"] == pytest.approx(6800.0)
+    assert interp["calibrated_area_um2"] is None
+    assert interp["area_density_umi_per_um2"] is None
+    assert "compositional" in interp["compositional_basis"].lower()
+    assert exported["interpretation"] == interp
     assert [
         (o["barcode"], o["umi"], o["state"], o["on_boundary"]) for o in exported["observations"]
     ] == [

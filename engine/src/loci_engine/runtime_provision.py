@@ -1,5 +1,6 @@
 """Install explicitly selected, hash-locked local runtimes."""
 
+import errno
 import hashlib
 import io
 import json
@@ -192,6 +193,25 @@ def _remove_build(path):
             raise ValueError("Invalid runtime setup staging directory.")
         path = extended_local_path(path)
     shutil.rmtree(path)
+
+
+@contextmanager
+def _install_stage(root):
+    temporary = tempfile.TemporaryDirectory(prefix="stage-", dir=root)
+    stage = Path(temporary.name)
+    identity = stage.stat()
+    try:
+        (stage / ".provision-stage").touch()
+        yield stage
+    finally:
+        try:
+            temporary.cleanup()
+        except OSError as exc:
+            # Finder can add metadata between the last unlink and rmdir. Retry
+            # cleanup only on the directory we created, never a replacement.
+            if exc.errno != errno.ENOTEMPTY or not os.path.samestat(identity, stage.lstat()):
+                raise
+            _remove_build(stage)
 
 
 def _recover(root, registered):
@@ -399,9 +419,7 @@ class RuntimeInstaller:
                 if os.name == "nt":
                     runtime_windows.build_site(self.name, cache, env, check, on_install=installing)
                 else:
-                    with tempfile.TemporaryDirectory(prefix="stage-", dir=root) as temp:
-                        stage = Path(temp)
-                        (stage / ".provision-stage").touch()
+                    with _install_stage(root) as stage:
                         python = _unpack(cache, stage, candidate, check)
                         installing()
                         lock = stage / "requirements.txt"
@@ -464,6 +482,11 @@ class RuntimeInstaller:
                 if isinstance(exc, OSError) and not isinstance(
                     exc, (InterruptedError, TimeoutError)
                 ):
+                    if phase in {"install", "unpack"}:
+                        raise ValueError(
+                            "Could not finish local runtime setup. Check storage space and "
+                            "write access, then retry to reuse the verified downloads."
+                        ) from None
                     raise ValueError(
                         "Runtime setup could not access its official downloads or local storage. "
                         "Retry to reuse verified files."

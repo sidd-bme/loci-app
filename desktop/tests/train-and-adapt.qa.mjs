@@ -11,7 +11,10 @@
  * Set LOCI_PACKAGED_APP to the bundle, installed app-* or unpacked directory,
  * LOCI_QA_SOURCE_COMMIT to its clean commit, LOCI_QA_OUTPUT_ROOT to a new
  * directory outside the checkout and LOCI_QA_DISPOSABLE=1 for disposable copies.
- * LOCI_QA_RUNTIME_PACK is required except for a Windows bundled full worker.
+ * LOCI_QA_BBBC039=1 uses the new Training.loci-study prepared by
+ * scripts/qa/bbbc039_training_fields.py as LOCI_QA_FIELDS_COPY. The fifth
+ * distinct plate is used for a full-plane prediction after a cold restart.
+ * Set LOCI_QA_RUNTIME_PACK unless using bundled full on Windows or in this mode.
  * Windows: node desktop/tests/train-and-adapt.qa.mjs
  * For synthetic LOCI_QA_FIELDS_COPY see scripts/qa/windows_training_fields.py.
  * Mac: use the secondary-display loader described in docs/BUILDING.md.
@@ -72,7 +75,17 @@ async function runTrainingJourney() {
   const { close, launch, plainDirectory, plainFile, projectRoot, requiredPath, sha256 } =
     await import("./research-model-workbench.qa.mjs");
   assert.equal(process.env.LOCI_QA_DISPOSABLE, "1");
-  const pack = process.platform === "win32" && !process.env.LOCI_QA_RUNTIME_PACK ? null : requiredPath("LOCI_QA_RUNTIME_PACK");
+  const broad = process.env.LOCI_QA_BBBC039 === "1";
+  if (broad) assert.ok(!process.env.LOCI_QA_ADAPT_ORIGINAL, "Use one training fixture at a time");
+  const plates = new Map([
+    ["588808cacb2985263edd7afff831e1391b37b83f796a496d124b1cc3ebde59e6", "Plate 20639"],
+    ["5029f62a7cd06ad30d528ac22fa83a94ac0f2aef9d01f041ff96e80ea621ae9d", "Plate 20592"],
+    ["be0de5924e22ab3f7ff7e39cc041b8f3c71d4f0ee2f3deff9a29f7ce102133e1", "Plate 20585"],
+    ["6d9c79e14473510fce59f9634e25eca437dff8893de5143f8d27c3a9ece321fc", "Plate 20608"],
+  ]);
+  const broadInputs = [...plates.keys()].sort();
+  const predictionField = "c118bfba48188ad76d17c36135384f7658bf98c4399d97a037b3cd0623ce78ff";
+  const pack = (broad || process.platform === "win32") && !process.env.LOCI_QA_RUNTIME_PACK ? null : requiredPath("LOCI_QA_RUNTIME_PACK");
   if (pack) await plainFile(pack, "Offline runtime pack");
   const originalFile = process.env.LOCI_QA_ADAPT_ORIGINAL && requiredPath("LOCI_QA_ADAPT_ORIGINAL");
   const pin = resolveCellposePin("cellpose-sam");
@@ -84,8 +97,9 @@ async function runTrainingJourney() {
     return fs.realpath(folder);
   };
   const fields = await studyCopy("LOCI_QA_FIELDS_COPY");
-  const candidates = originalFile ? fields : await studyCopy("LOCI_QA_CANDIDATES_COPY");
-  if (!originalFile) assert.notEqual(fields, candidates);
+  const sameStudy = Boolean(originalFile || broad);
+  const candidates = sameStudy ? fields : await studyCopy("LOCI_QA_CANDIDATES_COPY");
+  if (!sameStudy) assert.notEqual(fields, candidates);
   const { root, layout, build } = await trainingLayout({
     bundle: requiredPath("LOCI_PACKAGED_APP"), output: requiredPath("LOCI_QA_OUTPUT_ROOT"),
     projectRoot, studies: [fields, candidates], commit: process.env.LOCI_QA_SOURCE_COMMIT,
@@ -149,14 +163,28 @@ async function runTrainingJourney() {
     if (app) await close(app);
     app = undefined;
   }
-  async function open(file, count) {
+  async function open(file, count, predict = false) {
     await start([{ title: "Open research study", property: "openDirectory", file }]);
     verifyTrainingRuntime(await page.evaluate(() => window.lociSetup.read()), Boolean(pack));
     await button("Open study", page).click();
     const before = await waitForSnapshot(page, s => s?.sources.length > 0 && s.results.length === count, "opened disposable study");
     await page.locator('[data-viewer-source][data-prepared="true"]').first().waitFor();
-    await selectWorkbenchTool(page, "Analyze");
-    await page.getByTestId("training-open").click();
+    if (broad) {
+      assert.deepEqual(before.sources.map(source => source.sha256).sort(), [...broadInputs, predictionField].sort());
+      if (predict) {
+        const source = before.sources.find(item => item.sha256 === predictionField);
+        await page.locator(`#research-image-list button[data-source-id="${source.id}"]`).click();
+        await page.locator(`[data-viewer-source="${source.id}"][data-prepared="true"]`).waitFor();
+      }
+      await page.keyboard.press("Control+k");
+      await combo("Search all tools", page).fill("Train & adapt");
+      await page.getByRole("option", { name: "Train & adapt", exact: true }).click();
+    } else {
+      await selectWorkbenchTool(page, "Analyze");
+      const methods = page.getByText("Reusable methods", { exact: true });
+      if (!await methods.evaluate(summary => summary.parentElement.open)) await methods.click();
+      await page.getByTestId("training-open").click();
+    }
     await studio.waitFor();
     return before;
   }
@@ -166,15 +194,16 @@ async function runTrainingJourney() {
     const map = button("Position inspection area", dlg);
     const grid = dlg.locator(".cs-native-grid");
     await grid.waitFor();
-    const before = await map.getAttribute("aria-describedby");
-    assert.ok(before);
     const read = () => dlg.locator(".cs-origin").textContent();
     const coords = await read();
-    await map.press("Shift+ArrowRight");
     if (originalFile) {
       assert.match(coords, /X 0–511\s+Y 0–511/);
-      assert.equal(await read(), coords, "The whole crop already fits at native resolution");
+      await dlg.getByText("The whole field fits at native resolution.", { exact: true }).waitFor();
+      assert.equal(await map.count(), 0);
+      await dlg.getByAltText("Source image overview", { exact: true }).waitFor();
     } else {
+      assert.ok(await map.getAttribute("aria-describedby"));
+      await map.press("Shift+ArrowRight");
       await page.waitForFunction(text => document.querySelector(".cs-native[open] .cs-origin")?.textContent !== text, coords);
     }
     await grid.waitFor();
@@ -226,19 +255,20 @@ async function runTrainingJourney() {
     await button("Review plan").click();
     const start = studio.getByTestId("training-start");
     await start.waitFor();
-    assert.equal(await start.isEnabled(), false);
+    assert.equal(await start.isEnabled(), !originalFile);
     assert.equal((await start.innerText()).trim(), originalFile ? "Start adaptation" : adapting ? "Start fine-tuning" : "Start training");
     const approve = label((originalFile ? "Use the original Cellpose-SAM weights for private research. " : "") +
       "I approve training this model within the reviewed budget.");
-    await approve.check();
+    if (originalFile) await approve.check();
+    else assert.equal(await approve.count(), 0, "Local training needs only the explicit Start action");
     if (!adapting) {
       await label("Maximum epochs").fill("4");
       await start.waitFor({ state: "hidden" });
       await label("Maximum epochs").fill("3");
       await button("Review plan").click();
       await start.waitFor();
-      assert.equal(await start.isEnabled(), false, "An edit must invalidate consent");
-      await approve.check();
+      assert.equal(await start.isEnabled(), !originalFile, "An edit must invalidate external weight consent");
+      if (originalFile) await approve.check();
     }
     await capture(name + "-plan");
     report.stage = name + " optimization";
@@ -256,7 +286,7 @@ async function runTrainingJourney() {
       weights_sha256: await detail("Weights SHA-256"), steps: Number(await detail("Optimization steps")),
     };
     assert.equal(run.device, "CPU");
-    if (layout.platform === "win32") assert.equal(run.runtime, "win32 · Torch 2.13.0+cpu");
+    if (layout.platform === "win32") assert.equal(run.runtime, "win32, Torch 2.13.0+cpu");
     assert.match(run.weights_sha256, /^[a-f0-9]{64}$/);
     assert.equal(run.steps, originalFile ? 9 : 18);
     report.runs.push(run);
@@ -267,18 +297,94 @@ async function runTrainingJourney() {
     await button("Compare results").click();
     report.stage = "inspect " + name;
     await combo("Fields").selectOption("validation");
-    if (adapting) await combo("Compare against").selectOption("parent");
+    if (adapting) assert.equal(await combo("Compare against").inputValue(), "parent");
+    else if (!originalFile) {
+      assert.equal(await combo("Compare against").inputValue(), "");
+      assert.ok(await button("Run comparison").isDisabled());
+      await combo("Compare against").selectOption(broad ? "bright" : "dark");
+    }
     if (originalFile) {
       assert.equal(await combo("Compare against").inputValue(), "unadapted");
       await label("Cutoff").fill("0.75");
       await label("Min area (px²)").fill("564");
     }
+    const checkActionVisible = async () => {
+      const inView = await button("Run comparison").evaluate(control => {
+        const box = control.getBoundingClientRect();
+        const side = control.closest("aside").getBoundingClientRect();
+        return box.bottom <= side.bottom && box.top >= side.top &&
+          control.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      });
+      assert.equal(inView, true, "Run comparison should be reachable without scrolling");
+    };
+    if (broad && !adapting) {
+      report.stage = "suggest settings on training fields";
+      const cutoff = label("Cutoff");
+      const area = label("Min area (px²)");
+      const current = async () => [Number(await cutoff.inputValue()), Number(await area.inputValue())];
+      const before = await current();
+      await button("Suggest settings").click();
+      const choices = studio.getByRole("table", { name: "Training suggestions" });
+      await choices.waitFor();
+      await studio.getByText(/3 training fields in 3 acquisition groups\./u).waitFor();
+      const trials = choices.getByRole("radio");
+      const settings = await trials.evaluateAll(items => items.map(item => item.getAttribute("aria-label")));
+      const scores = await choices.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+        Array.from(row.querySelectorAll("td"), cell => cell.innerText)));
+      assert.equal(scores.length, 25);
+      assert.ok(scores.every(cells => cells.length === 7 && cells[4] === "3/3"));
+      assert.equal(await choices.evaluate(t => t.parentElement.scrollWidth <= t.parentElement.clientWidth), true);
+      await checkActionVisible();
+      assert.equal(settings.length, 25);
+      assert.deepEqual(await current(), before, "Suggestions must not silently change settings");
+      const alternative = settings.findIndex(item => !item.endsWith(`Cutoff ${before[0]}, minimum ${before[1]} px²`));
+      assert.ok(alternative >= 0);
+      await trials.first().press("ArrowDown");
+      assert.equal(await trials.nth(1).isChecked(), true);
+      assert.deepEqual(await current(), before, "Reading another row must not change settings");
+      await choices.locator("tbody tr").nth(alternative).getByRole("cell").first().click();
+      assert.equal(await trials.nth(alternative).isChecked(), true);
+      await button("Use these settings").click();
+      const chosen = await current();
+      assert.notDeepEqual(chosen, before);
+      assert.equal(settings[alternative], `${alternative + 1}. Cutoff ${chosen[0]}, minimum ${chosen[1]} px²`);
+      await capture(name + "-settings");
+      await button("Reset").click();
+      assert.deepEqual(await current(), before);
+      report.suggestions = { settings, scores, chosen, reset: before };
+    }
     await button("Run comparison").click();
     const choice = studio.locator(".cs-scores tbody th button");
     await choice.first().waitFor({ timeout: 180_000 });
     assert.equal(await choice.count(), 1);
+    assert.ok(await label("Private model name").inputValue());
+    assert.ok(await button("Keep model in study").isEnabled(), "A saved comparison can be kept before opening a field");
+    assert.equal(await studio.getByLabel(/I inspected the masks/).count(), 0);
     await choice.click();
     await button("Inspect native detail").waitFor();
+    const field = studio.getByRole("table", { name: "Selected field agreement" });
+    const rows = field.getByRole("row");
+    assert.equal(await rows.count(), 3);
+    assert.equal(await rows.nth(1).getByRole("rowheader").innerText(), "Candidate");
+    if (broad && !adapting && !originalFile) {
+      assert.equal(await rows.nth(2).getByRole("rowheader").innerText(), "Otsu (bright objects)");
+      assert.equal(await rows.nth(2).getByRole("cell").first().innerText(), "84");
+      await checkActionVisible();
+      const scoreLayout = await field.evaluate(table => {
+        const pane = table.closest(".cs-scroll").getBoundingClientRect();
+        const preview = table.closest(".cs-inspected").querySelector(".cs-image-frame").getBoundingClientRect();
+        return { top: preview.top - pane.top, height: preview.height, bottom: pane.bottom - table.getBoundingClientRect().bottom };
+      });
+      assert.ok(scoreLayout.top >= 0 && scoreLayout.bottom >= 0 && scoreLayout.height >= 192,
+        "Fit should show both the preview and field agreement " + JSON.stringify(scoreLayout));
+      report.scoreLayout = scoreLayout;
+      await button("Show training suggestions").click();
+      await studio.getByRole("table", {name: "Training suggestions"}).waitFor();
+      assert.equal(await field.isVisible(), false);
+      await button("Show saved comparison").click();
+      await field.waitFor();
+      await checkActionVisible();
+    }
     await capture(name + "-comparison");
     await inspect(name + "-detail", (adapting || originalFile) ? "Baseline" : "Reference");
   }
@@ -316,16 +422,37 @@ async function runTrainingJourney() {
     report.stage = "verify copied examples";
     const input = await open(fields, 4);
     const inputRevisions = input.results.map(r => [r.id, r.revision_hash]).sort();
-    if (originalFile) report.inputs = input.results.map(row => {
-      assert.deepEqual(row.arrays.labels.shape, [512, 512]);
+    if (broad) assert.deepEqual(input.results.map(r => r.source_sha256).sort(), broadInputs);
+    const nativeShape = broad ? [520, 696] : [512, 512];
+    if (sameStudy) report.inputs = input.results.map(row => {
+      assert.deepEqual(row.arrays.labels.shape, nativeShape);
       assert.match(row.source_sha256, /^[0-9a-f]{64}$/);
       assert.match(row.arrays.labels.sha256, /^[0-9a-f]{64}$/);
       return { revision_hash: row.revision_hash, source_sha256: row.source_sha256,
         labels_artifact_sha256: row.arrays.labels.sha256 };
     });
-    const source = combo("Copy a frozen set");
-    await source.selectOption({ index: 1 });
-    await button("Copy to draft").click();
+    if (broad) {
+      // Inspect and assign from the actual list. Copying an existing set alone
+      // would never reveal a broken preview or disabled assignment controls.
+      for (const [index, result] of input.results.entries()) {
+        const row = studio.locator(".cs-fields tbody tr").filter({ hasText: result.revision_hash.slice(0, 7) });
+        await row.getByRole("button").click();
+        const aside = studio.locator(".cs-aside");
+        await aside.getByText(new RegExp("of " + result.object_count + " objects touch the edge")).waitFor();
+        assert.equal(await aside.getByRole("alert").count(), 0);
+        await label("Acquisition group").fill(plates.get(result.source_sha256));
+        await combo("Use for").selectOption(plates.get(result.source_sha256) === "Plate 20608" ? "validation" : "train");
+        await combo("Reference").selectOption("teacher");
+        assert.equal(await studio.getByLabel(/Labels cover each entire field/).count(), 0);
+        await button("Add complete field").click();
+        await button(`Review set (${index + 1})`).waitFor();
+        await row.getByText(plates.get(result.source_sha256), { exact: true }).waitFor();
+      }
+    } else {
+      const source = combo("Copy a frozen set");
+      await source.selectOption({ index: 1 });
+      await button("Copy to draft").click();
+    }
     await button("Review set (4)").waitFor();
     await studio.getByText("Checking source and labels…", { exact: true }).waitFor({ state: "hidden" });
     await capture("01-examples");
@@ -334,7 +461,8 @@ async function runTrainingJourney() {
     assert.equal(await detail("Reviewed fields"), "0");
     assert.equal(await detail("Machine-labelled fields"), "4");
     await label("Set name").fill("Exploratory desktop QA");
-    await label("Permission basis").fill("Private training on owner approved development images and teacher labels");
+    await label("Permission basis").fill(broad ? "Public BBBC039 training fields (CC0) and local machine labels" :
+      "Private training on owner approved development images and teacher labels");
     assert.equal(await button("Freeze 4 fields").isEnabled(), false);
     await label("I may train on all of these images and masks").check();
     await capture("02-groups");
@@ -342,9 +470,21 @@ async function runTrainingJourney() {
     await train(originalFile ? "03-original" : "03-scratch", false);
     report.stage = "save test-only candidate for adaptation";
     const keep = button("Keep model in study");
-    await label("Private model name").fill("Disposable QA parent");
+    if (broad) {
+      const savedComparisons = combo("Saved comparisons");
+      const key = await savedComparisons.inputValue();
+      assert.match(key, /^[0-9a-f]{32}$/);
+      await savedComparisons.selectOption("");
+      await keep.waitFor({ state: "detached" });
+      await savedComparisons.selectOption(key);
+      await keep.waitFor();
+      assert.equal(await button("Inspect native detail").count(), 0);
+      await capture("03b-keep-from-scores");
+    }
+    await label("Private model name").fill("");
     assert.equal(await keep.isEnabled(), false);
-    await label("I inspected the masks and want to keep this version with these settings.").check();
+    await label("Private model name").fill("Disposable QA parent");
+    assert.ok(await keep.isEnabled());
     await keep.click();
     await button(originalFile ? "New correction round" : "Fine-tune a copy").waitFor();
     assert.equal(await button("Export .locicells…").count(), 0);
@@ -361,11 +501,11 @@ async function runTrainingJourney() {
     }
     await stop();
     report.stage = "predict from independent worker and inspect original grid";
-    const original = await open(candidates, originalFile ? 4 : 2);
-    if (originalFile) assert.deepEqual(original.results.map(r => [r.id, r.revision_hash]).sort(), inputRevisions);
+    const original = await open(candidates, sameStudy ? 4 : 2, true);
+    if (sameStudy) assert.deepEqual(original.results.map(r => [r.id, r.revision_hash]).sort(), inputRevisions);
     await button("My models").click();
     const selector = combo("Private model");
-    const id = await selector.locator("option").filter({ hasText: originalFile ? /Disposable QA parent/ : /compact/i }).getAttribute("value");
+    const id = await selector.locator("option").filter({ hasText: sameStudy ? /Disposable QA parent/ : /compact/i }).getAttribute("value");
     assert.match(id, /^[0-9a-f]{32}$/);
     await selector.selectOption(id);
     assert.equal(await button("Export .locicells…").count(), 0);
@@ -377,14 +517,15 @@ async function runTrainingJourney() {
     await inspect("07-prediction", "Image");
     await button("Save masks and measurements").click();
     await studio.waitFor({ state: "hidden" });
-    const saved = await waitForSnapshot(page, s => s?.results.length === (originalFile ? 5 : 3), "new prediction");
+    const saved = await waitForSnapshot(page, s => s?.results.length === (sameStudy ? 5 : 3), "new prediction");
     const additions = saved.results.filter(row => !original.results.some(old => old.id === row.id));
     assert.equal(additions.length, 1);
     const [result] = additions;
     assert.match(result.revision_hash, /^[0-9a-f]{64}$/);
-    const record = originalFile ? await readPrediction(result.id) : null;
-    if (originalFile) {
-      assert.deepEqual(result.arrays.labels.shape, [512, 512]);
+    const record = sameStudy ? await readPrediction(result.id) : null;
+    if (sameStudy) {
+      if (broad) assert.equal(result.source_sha256, predictionField);
+      assert.deepEqual(result.arrays.labels.shape, nativeShape);
       assert.match(result.arrays.labels.sha256, /^[0-9a-f]{64}$/);
       assert.equal(record.result.revision_hash, result.revision_hash);
       assert.equal(record.total_rows, result.object_count);
@@ -392,7 +533,7 @@ async function runTrainingJourney() {
       const model = record.provenance.cell_model;
       assert.equal(model.model_id, id);
       assert.equal(model.weights_sha256, report.runs[0].weights_sha256);
-      assert.deepEqual(model.detection, { foreground_threshold: 0.75, min_area_px: 564 });
+      if (originalFile) assert.deepEqual(model.detection, { foreground_threshold: 0.75, min_area_px: 564 });
       assert.match(model.measurements_sha256, /^[0-9a-f]{64}$/);
       report.prediction = {
         model_id: id, result_id: result.id, source_sha256: result.source_sha256,
@@ -405,13 +546,13 @@ async function runTrainingJourney() {
       original.results.map(r => [r.id, r.revision_hash]).sort());
     await stop();
     report.stage = "cold reopen";
-    const reopened = await open(candidates, originalFile ? 5 : 3);
+    const reopened = await open(candidates, sameStudy ? 5 : 3, true);
     assert.deepEqual(reopened.results.map(r => [r.id, r.revision_hash]).sort(), report.revisions);
     await button("My models").click();
     await combo("Private model").selectOption(id);
     assert.equal(await combo("Private model").inputValue(), id);
-    if (originalFile) {
-      await verifyAdaptation();
+    if (sameStudy) {
+      if (originalFile) await verifyAdaptation();
       const prediction = reopened.results.find(row => row.id === result.id);
       assert.deepEqual(await readPrediction(result.id), record);
       assert.deepEqual(prediction.arrays, result.arrays);
@@ -423,6 +564,36 @@ async function runTrainingJourney() {
         assert.equal((await plainFile(file, "Prediction artifact")).size, bytes);
         assert.equal(await sha256(file), digest);
       }
+    }
+    if (broad) {
+      report.stage = "segment and measure without preview";
+      if (await button("Whole plane").isVisible()) await button("Whole plane").click();
+      assert.equal(await button("Save masks and measurements").count(), 0);
+      await capture("08-direct");
+      await button("Segment & measure").click();
+      await studio.waitFor({ state: "hidden" });
+      const after = await waitForSnapshot(page, s => s?.results.length === 6, "one direct prediction");
+      const added = after.results.filter(row => !reopened.results.some(old => old.id === row.id));
+      assert.equal(added.length, 1);
+      const direct = added[0];
+      assert.equal(direct.source_sha256, predictionField);
+      assert.deepEqual(direct.arrays, result.arrays);
+      assert.equal(direct.object_count, result.object_count);
+      assert.ok(!direct.review);
+      const measured = await readPrediction(direct.id);
+      const binding = measured.provenance.cell_model;
+      assert.match(binding.prediction_sha256, /^[0-9a-f]{64}$/);
+      assert.equal(binding.preview_sha256, undefined);
+      assert.equal(binding.model_id, id);
+      assert.equal(binding.weights_sha256, report.runs[0].weights_sha256);
+      assert.equal(binding.measurements_sha256, record.provenance.cell_model.measurements_sha256);
+      assert.deepEqual(measured.measurements, record.measurements);
+      await stop();
+      const cold = await open(candidates, 6, true);
+      assert.deepEqual(cold.results.map(r => [r.id, r.revision_hash]).sort(),
+        after.results.map(r => [r.id, r.revision_hash]).sort());
+      assert.deepEqual(await readPrediction(direct.id), measured);
+      report.direct = { result_id: direct.id, objects: direct.object_count, prediction_sha256: binding.prediction_sha256 };
     }
     await stop();
     assert.deepEqual(errors, []);

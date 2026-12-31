@@ -1,0 +1,111 @@
+{
+  "modelId": "mgx-boundaries-fine-3d",
+  "modelVersion": "BioImage.IO stupendous-trex v0",
+  "kind": "prediction",
+  "subject": "Confocal section from the PlantSeg Arabidopsis shoot apex example",
+  "attribution": "Lorenzo Cerrone and Adrian Wolny, 3D UNet Arabidopsis Apical Stem Cells. PlantSeg credits S. H. Jonsson, L. Willis and Y. Refahi for the training data (CC BY 4.0, 10.17863/CAM.7793). Loci cropped, windowed and overlaid scores.",
+  "imageLicense": "MIT",
+  "licenseNotice": "MIT License\n\nCopyright the model record authors, Lorenzo Cerrone and Adrian Wolny.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "licenseRecord": "https://zenodo.org/api/records/7768142",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7768142",
+  "sourceAssetUrl": "https://zenodo.org/api/records/7768142/files/test_input.npy/content",
+  "publicationUrl": "https://doi.org/10.7554/eLife.57613",
+  "trainingReferenceUrl": "https://doi.org/10.17863/CAM.7793",
+  "trainingLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceFiles": {
+    "test_input.npy": "f1f8ca796543958272fa0886bf95fd2b60be86fcb382bddba5795d226c10b2e7",
+    "sample_input_0.tif": "05fbcc83d103c5d6368556e288afad6b11360cb21aeddef72d14330e46f41744",
+    "rdf.yaml": "5486f732b6c451d3f8be646b57e2176db47f0bddc155b5daa5f97148b064c59b"
+  },
+  "sourceShapeZYX": [
+    100,
+    128,
+    128
+  ],
+  "sourceSpacingZYXum": null,
+  "cropOriginZYX": [
+    18,
+    32,
+    32
+  ],
+  "sourceScope": "The deposit describes 0.25 µm training voxels. Its TIFF gives no physical calibration. The acquisition and training split of this crop are unverified.",
+  "displayTransform": "Source Z 50 (zero-based). Grayscale spans 0–255 with power 0.65. Mint shows continuous boundary scores over dim grayscale.",
+  "predictionOrigin": "Loci ran MorphoGraphX plant boundaries 3D Fine on one native block. The sample lacks physical calibration. Its training overlap is unknown.",
+  "imageLabel": "Confocal section",
+  "resultLabel": "Boundary score",
+  "zeroBasedZ": 32,
+  "inputAxes": "ZYX",
+  "inputShape": [
+    64,
+    64,
+    64
+  ],
+  "inputDtype": "float32",
+  "sourcePixelArraySha256": "f6631f607bd446bef3476c4be177fc6cbfc16124df560aec2d1e92e19b72cba9",
+  "scoreArraySha256": {
+    "boundary": "ee6e7645d2162aebf68f6223a14ab8932c88a260359e8855ba6d59ffc4011b83"
+  },
+  "arrayHashBasis": "Whole native crop and score in C order, little-endian.",
+  "modelAuthors": "Nicola Trozzi, Gerrit T.S. Beemster, Brendan Lane, Mateusz Majda and Richard S. Smith",
+  "modelLicense": "CC-BY-4.0",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/stupendous-trex/files/bioimageio.yaml?version=v0",
+  "modelRdfSha256": "920ab988add80453b1c172b8526df808d1fb05e21a34a844632cc8acc790b3e4",
+  "modelWeightsUrl": "https://hypha.aicell.io/bioimage-io/artifacts/stupendous-trex/files/BoundariesFine.onnx?version=v0",
+  "modelWeightsSha256": "837c643c258940cdccdf9a571a6027f874deb8ee3db5bf3f5507b5797df2790c",
+  "modelWeightsBytes": 287420943,
+  "predictionSettings": {
+    "processing": "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts.",
+    "threshold": null,
+    "resampling": "none",
+    "device": "cpu",
+    "threads": 1
+  },
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "torch_build_sha256": "1943041ad11240ec18f123ae0f5aa98ed16a9ebf53b479bb4f0c11ea4c6f12f1",
+    "numpy": "2.4.6",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "displayPower": 0.65,
+  "scoreRgb": [
+    69,
+    204,
+    168
+  ],
+  "reproduction": "scripts/qa/zoo_mgx_verify.py. Add 50 times the windowed grayscale fraction to the boundary score times scoreRgb. Round to nearest uint8, ties to even. Lossless WebP at native size. The thumbnail repeats the overlay.",
+  "kernelSha256": {
+    "zoo_mgx.py": "483fb47607468303e6db372fbc23be4cab76f4c88149df7472cf9f1335fc0054",
+    "zoo_mgx_offsets.py": "5681785c477f8cd68936c70d0eda2fb1c24d7d1db9d4719a80e1aac74d8d2f67"
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "ac55643e637ecf495a6520447c1c92eedb14a5c212443b4ff3964f0ded13d798",
+      "dimensionsXY": [
+        64,
+        64
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "87135d3f2ed71fe93c9f338604bd9309a3f33b67172a711f26744f842ff685b4",
+      "dimensionsXY": [
+        64,
+        64
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "87135d3f2ed71fe93c9f338604bd9309a3f33b67172a711f26744f842ff685b4",
+      "dimensionsXY": [
+        64,
+        64
+      ]
+    }
+  }
+}

@@ -41,6 +41,22 @@ async function save() {
   await waitFor(() => expect(screen.getByRole("button", { name: "Run workflow" })).toBeEnabled());
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+it("distinguishes derived RGB from raw channels while editing an existing recipe", async () => {
+  setup();
+  fireEvent.change(screen.getByLabelText("Workflow input interpretation"), { target: { value: "rgb_intensity" } });
+  expect(screen.getByRole("button", { name: "Clear raw channels" })).toBeVisible();
+  const measure = screen.getByRole("button", { name: "Select Measure RGB intensity" });
+  fireEvent.click(measure);
+  expect(screen.getByText(/Clear the raw channel selection/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear raw channels" }));
+  expect(screen.queryByText(/Clear the raw channel selection/)).not.toBeInTheDocument();
+  expect(screen.getByText(/weighted RGB intensity/)).toBeVisible();
+  expect(screen.queryByRole("group", { name: "Raw measurement channels" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Select Source image" }));
+  fireEvent.change(screen.getByLabelText("Workflow input interpretation"), { target: { value: "native" } });
+  fireEvent.click(screen.getByRole("button", { name: "Select Measure raw pixels" }));
+  expect(screen.getByRole("checkbox", { name: "Channel 1" })).not.toBeChecked();
+});
 it("uses the workspace source selection for batch preflight and submission", async () => {
   const other = { ...source, id: "4".repeat(32), sha256: "e".repeat(64), name: "Second field.tif" };
   const changed = vi.fn();
@@ -114,6 +130,9 @@ describe("Visual workflow interaction and bindings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
     await waitFor(() => expect(desktopApi.reviewResult).toHaveBeenCalledWith(result.id, result.revision_hash, "reviewed"));
     await screen.findByText("12 objects, reviewed");
+    expect(screen.getByRole("button", { name: "Mark reviewed" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Select Human review" })).toHaveTextContent("Reviewed");
+    expect(screen.getByText(/Intensity measurements use the original channels/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Export reviewed result" }));
     await waitFor(() => expect(props.onExport).toHaveBeenCalledWith(result, runId));
     fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Changed chain" } });
@@ -330,6 +349,10 @@ it("retains exact population counts and keeps the full membership fingerprint in
   await waitFor(() => expect(screen.getByRole("button", { name: "Run workflow" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Run workflow" }));
   expect(await screen.findByText("3 of 12 objects match.")).toBeVisible();
+  const inspection = screen.getByRole("region", { name: "Workflow execution result" });
+  expect(inspection).toHaveTextContent("objects.csv keeps all objects");
+  expect(inspection).toHaveTextContent("selected_measurements.csv contains the matches");
+  expect(inspection).toHaveTextContent("segmentation image includes preprocessing");
   const fingerprint = screen.getByText(membership);
   expect(fingerprint).not.toBeVisible();
   fireEvent.click(screen.getByText("Technical record"));
@@ -597,12 +620,12 @@ it("counts exact mapped fields, keeps the current status and mapping, and isolat
   expect(screen.getByText("1 of 5 fields complete")).toBeInTheDocument();
   const rows = list.getAllByRole("listitem");
   expect(rows).toHaveLength(5);
-  expect(rows[0]).toHaveTextContent("Complete · 2 attempts");
-  expect(rows[1]).toHaveTextContent("Cancelled · 2 attempts");
+  expect(rows[0]).toHaveTextContent("Complete (2 attempts)");
+  expect(rows[1]).toHaveTextContent("Cancelled (2 attempts)");
   expect(rows[1]).toHaveTextContent("Raw measurement: Ch 2, Reporter → Ch 1, Reporter");
-  expect(rows[2]).toHaveTextContent("Waiting · 1 attempt");
-  expect(rows[3]).toHaveTextContent("Interrupted · 2 attempts");
-  expect(rows[4]).toHaveTextContent("Running · 1 attempt");
+  expect(rows[2]).toHaveTextContent("Waiting (1 attempt)");
+  expect(rows[3]).toHaveTextContent("Interrupted (2 attempts)");
+  expect(rows[4]).toHaveTextContent("Running (1 attempt)");
   expect(list.queryByText("Earlier attempt failed.")).not.toBeInTheDocument();
   expect(list.getAllByRole("button", { name: "Inspect mapped result" })).toHaveLength(1);
   expect(desktopApi.execute).not.toHaveBeenCalledWith("workflow_status", expect.anything());
@@ -653,7 +676,7 @@ it("refreshes durable attempts when a retry acknowledgement is lost and leaves t
   const retryButton = screen.getByRole("button", { name: "Retry failed batch" });
   fireEvent.click(retryButton);
   await screen.findByText("Lost acknowledgement");
-  expect(screen.getByText("Waiting · 3 attempts")).toBeInTheDocument();
+  expect(screen.getByText("Waiting (3 attempts)")).toBeInTheDocument();
   expect(retryButton).toBeDisabled();
   expect(desktopApi.runBatchJob).not.toHaveBeenCalled();
 });

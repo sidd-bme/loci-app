@@ -781,6 +781,64 @@ def test_three_dimensional_centroids_preserve_zyx_index_order():
     ]
 
 
+@pytest.mark.parametrize("schema", [1, 2])
+def test_listing_rechecks_the_exact_binding_once_after_reproducing_every_group(
+    tmp_path, monkeypatch, schema
+):
+    wb, result, _ = published(tmp_path, schema=schema)
+    records = [save(wb, result, rectangle(), f"Group {i}") for i in range(4)]
+    check, evaluate = research_groups._assert_current, research_groups._evaluate
+    events = []
+
+    def check_current(project, current):
+        assert current["revision_hash"] == result["revision_hash"]
+        events.append("check")
+        return check(project, current)
+
+    def evaluate_gate(*args):
+        events.append("gate")
+        return evaluate(*args)
+
+    monkeypatch.setattr(research_groups, "_assert_current", check_current)
+    monkeypatch.setattr(research_groups, "_evaluate", evaluate_gate)
+    for _ in range(2):
+        events.clear()
+        listed = dispatch_group(wb, "population_group_list", {})["groups"]
+        assert {item["id"] for item in listed} == {r["id"] for r in records}
+        assert all(item["source_available"] for item in listed)
+        assert events == ["check", *["gate"] * len(records), "check"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_source_changed_during_last_gate_affects_all_groups_in_list(tmp_path, monkeypatch, missing):
+    wb, result, path = published(tmp_path)
+    for i in range(3):
+        save(wb, result, rectangle(), f"Group {i}")
+    evaluate = research_groups._evaluate
+    count = 0
+
+    def change_after_last_gate(*args):
+        nonlocal count
+        receipt = evaluate(*args)
+        count += 1
+        if count == 3:
+            if missing:
+                path.rename(tmp_path / "moved.tif")
+            else:
+                path.write_bytes(path.read_bytes() + b"changed during gate")
+        return receipt
+
+    monkeypatch.setattr(research_groups, "_evaluate", change_after_last_gate)
+    if missing:
+        listed = dispatch_group(wb, "population_group_list", {})["groups"]
+        assert len(listed) == 3
+        assert all(not item["source_available"] for item in listed)
+    else:
+        with pytest.raises(ValueError, match="changed"):
+            dispatch_group(wb, "population_group_list", {})
+    assert count == 3
+
+
 def test_source_change_during_saved_membership_reproduction_is_rejected(tmp_path, monkeypatch):
     import loci_engine.research_groups as groups_module
 
@@ -841,7 +899,27 @@ def test_exact_group_and_gate_json_exports_keep_canonical_float_identity(tmp_pat
     workbench.close()
 
 
-def test_two_source_study_with_moved_source_preserves_intact_group_operations(tmp_path):
+def test_missing_measurement_artifact_cannot_be_treated_as_an_offline_source(tmp_path, monkeypatch):
+    wb, result, _ = published(tmp_path)
+    group = save(wb, result, rectangle([1, 2, 1, 2]))
+
+    def missing_table(*args, **kwargs):
+        raise FileNotFoundError("Missing measurement table")
+
+    monkeypatch.setattr("loci_engine.research_groups._result_objects", missing_table)
+    with pytest.raises(FileNotFoundError, match="Missing measurement table"):
+        dispatch_group(wb, "population_group_list", {})
+    with pytest.raises(FileNotFoundError, match="Missing measurement table"):
+        dispatch_group(
+            wb,
+            "population_gate_apply",
+            {**binding(result), "group_id": group["id"], "name": "Unverified"},
+        )
+    wb.close()
+
+
+@pytest.mark.parametrize("suffix", [".tif", ".ome.tiff"])
+def test_two_source_study_with_moved_source_preserves_intact_group_operations(tmp_path, suffix):
     project = ResearchProject.create(tmp_path / "groups.loci-study", "Two source groups")
     wb = Workbench(project)
     labels = np.array([[1, 0, 7], [0, 0, 0], [42, 0, 90000]], dtype=np.uint32)
@@ -859,7 +937,7 @@ def test_two_source_study_with_moved_source_preserves_intact_group_operations(tm
     for index in (1, 2):
         image = raw.copy()
         image[1, 1] = index
-        path = tmp_path / f"source-{index}.tif"
+        path = tmp_path / f"source-{index}{suffix}"
         tifffile.imwrite(path, image, metadata={"axes": "YX"})
         source = wb.import_native(str(path))
         result = project.save_result(
@@ -905,6 +983,19 @@ def test_two_source_study_with_moved_source_preserves_intact_group_operations(tm
         groups.append(group)
         paths.append(path)
 
+    # A replacement at the original path still fails verification. Only an
+    # absent source may contribute its stored rule to a different result.
+    original = paths[0].read_bytes()
+    paths[0].write_bytes(original + b"extra")
+    with pytest.raises(ValueError, match="changed"):
+        dispatch_group(wb, "population_group_list", {})
+    with pytest.raises(ValueError, match="changed"):
+        dispatch_group(
+            wb,
+            "population_gate_apply",
+            {**binding(results[1]), "group_id": groups[0]["id"], "name": "Forbidden"},
+        )
+    paths[0].write_bytes(original)
     paths[0].rename(tmp_path / "moved-source-1.tif")
 
     all_groups = dispatch_group(wb, "population_group_list", {})["groups"]
@@ -955,10 +1046,13 @@ def test_two_source_study_with_moved_source_preserves_intact_group_operations(tm
     assert applied["data"]["receipt"]["result_id"] == results[1]["id"]
     assert applied["data"]["receipt"]["labels"] == [1, 7, 42, 90000]
 
-    with pytest.raises(FileNotFoundError):
+    from loci_engine.research_project import SourceLocatorUnavailable
+
+    unavailable = FileNotFoundError if suffix == ".tif" else SourceLocatorUnavailable
+    with pytest.raises(unavailable, match="source is unavailable"):
         dispatch_group(wb, "population_group_get", {"group_id": source1_groups[0]["id"]})
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(unavailable, match="source is unavailable"):
         dispatch_group(
             wb,
             "population_group_combine",

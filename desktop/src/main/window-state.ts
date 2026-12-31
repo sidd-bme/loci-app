@@ -1,4 +1,4 @@
-import { type BrowserWindow, app, screen } from "electron";
+import { type BrowserWindow, type Display, app, screen } from "electron";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { recoverDisplayBounds } from "./image-window-layout";
@@ -17,21 +17,22 @@ export const DEFAULT_WINDOW_STATE: PersistedWindowState = {
   height: 900,
 };
 
-// Leave room for the Windows non-client frame in a half-width Snap zone on
-// a 1920 by 1080 panel at 150% scale. The renderer keeps one panel at a time.
+// Mac Split View and Windows Snap leave a divider or window frame around
+// each half. The renderer keeps a single panel alongside the image there.
 export const WORKBENCH_MINIMUM = process.platform === "win32"
   ? { minWidth: 600, minHeight: 520 }
-  : { minWidth: 1024, minHeight: 720 };
+  : process.platform === "darwin"
+    ? { minWidth: 620, minHeight: 600 }
+    : { minWidth: 1024, minHeight: 720 };
 const statePath = () => path.join(app.getPath("userData"), "window-state.json");
 
-function workAreas() {
+function workAreas({ minWidth, minHeight } = WORKBENCH_MINIMUM) {
   const displays = screen.getAllDisplays();
   if (!displays.length) return [];
   const primary = screen.getPrimaryDisplay().id;
   const areas = [...displays]
     .sort((a, b) => Number(b.id === primary) - Number(a.id === primary))
     .map(({ workArea }) => workArea);
-  const { minWidth, minHeight } = WORKBENCH_MINIMUM;
   if (areas.some(area => area.width >= minWidth && area.height >= minHeight)) return areas;
   // On a small display preserve the native minimum and keep the title bar reachable.
   return areas.map(area => ({
@@ -93,29 +94,54 @@ async function writeWindowState(state: PersistedWindowState): Promise<void> {
   await fs.rename(temporary, destination);
 }
 
-export function trackWindowState(window: BrowserWindow): void {
-  let timer: NodeJS.Timeout | undefined;
+/** Keep a live window reachable without persisting its bounds or changing focus. */
+export function keepWindowOnScreen(window: BrowserWindow, minimum: typeof WORKBENCH_MINIMUM): void {
   let recoveryPending = false;
+  let removedArea: Display["workArea"] | undefined;
   const recover = () => {
-    if (!recoveryPending || window.isDestroyed() || window.isMinimized() ||
-        window.isMaximized() || window.isFullScreen()) return;
-    const areas = workAreas();
+    if (!recoveryPending || window.isDestroyed() || window.isMinimized() || window.isFullScreen()) return;
+    const before = window.getBounds();
+    // macOS also reports a normal presentation sized to the entire Sidecar
+    // work area as maximized. It may never send an unmaximize event.
+    if (window.isMaximized() && !(removedArea && before.x === removedArea.x && before.y === removedArea.y &&
+        before.width === removedArea.width && before.height === removedArea.height)) return;
+    const areas = workAreas(minimum);
     if (!areas.length) return;
     recoveryPending = false;
-    const before = window.getBounds();
-    const next = recoverDisplayBounds(before, areas, WORKBENCH_MINIMUM);
+    removedArea = undefined;
+    const next = recoverDisplayBounds(before, areas, minimum);
     if (next !== before) {
       try { window.setBounds(next); }
       catch {
         recoveryPending = true;
-        console.error("Could not reposition the Loci workbench after the display change.");
+        console.error("Could not reposition the Loci window after the display change.");
       }
     }
+  };
+  const onDisplayRemoved = (_event: unknown, removed: Display) => {
+    removedArea = removed?.workArea;
+    onDisplayChange();
   };
   const onDisplayChange = () => {
     recoveryPending = true;
     recover();
   };
+  screen.on("display-removed", onDisplayRemoved);
+  screen.on("display-metrics-changed", onDisplayChange);
+  screen.on("display-added", recover);
+  window.on("restore", recover);
+  window.on("unmaximize", recover);
+  window.on("leave-full-screen", recover);
+  window.once("closed", () => {
+    screen.removeListener("display-removed", onDisplayRemoved);
+    screen.removeListener("display-metrics-changed", onDisplayChange);
+    screen.removeListener("display-added", recover);
+  });
+}
+
+export function trackWindowState(window: BrowserWindow): void {
+  keepWindowOnScreen(window, WORKBENCH_MINIMUM);
+  let timer: NodeJS.Timeout | undefined;
   const persist = () => {
     if (window.isDestroyed()) return;
     const bounds = window.isMaximized() || window.isFullScreen() ? window.getNormalBounds() : window.getBounds();
@@ -137,16 +163,7 @@ export function trackWindowState(window: BrowserWindow): void {
   window.on("enter-full-screen", schedule);
   window.on("leave-full-screen", schedule);
   window.on("close", persist);
-  screen.on("display-removed", onDisplayChange);
-  screen.on("display-metrics-changed", onDisplayChange);
-  screen.on("display-added", recover);
-  window.on("restore", recover);
-  window.on("unmaximize", recover);
-  window.on("leave-full-screen", recover);
   window.once("closed", () => {
     if (timer) clearTimeout(timer);
-    screen.removeListener("display-removed", onDisplayChange);
-    screen.removeListener("display-metrics-changed", onDisplayChange);
-    screen.removeListener("display-added", recover);
   });
 }

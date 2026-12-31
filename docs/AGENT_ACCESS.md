@@ -1,7 +1,5 @@
 # Policy-bound agent access
 
-This guide follows the current source. The [beta 3 downloads](RELEASE_STATUS.md) have a narrower set of grants. In beta 3, assistant access to Cellpose uses v2, and sharing a saved Cells table requires a source-based grant.
-
 ## One worker setup
 
 **Settings → Compute → Set up a new worker** has a separate permission for a local MCP client. Start with the [offline setup guide](REMOTE_WORKFLOW.md#set-up-a-new-cpu-worker). Only the researcher can select the alias, workspace, limits, queue and trusted bundle in Loci. Review the destination, changes, digests, potential charges and planned transfer before choosing **Allow assistant setup… → Confirm assistant setup**.
@@ -32,6 +30,30 @@ In **Cell models → Train**, choose **Review plan**, then **Find sessions**, se
 
 The proposal keeps the target, parent, split and memory limit fixed. A Cellpose-SAM offer fixes the original identity, layers and 256-pixel patch size. Inspecting a saved adapted prediction requires both the private weights and the original checkpoint in the policy. The epoch and update ceilings cannot increase. Changes to the inputs or plan can invalidate the proposal. Check any suggestion and use **Copy settings and stop sharing** to bring the settings back for review. The researcher still approves the exact run, any transfer, final testing and retention of the candidate. **Stop sharing** revokes this invitation. To remove other permissions, pause or revoke the underlying session too.
 
+## Ask about a saved cell
+
+Select the full image, choose **Analyze** in the assistant setup and
+include saved results for the shared source. Grant the installed checkpoint
+under **Image models**. Use `find_models` with `granted_only=true`,
+`action_guide` and `validate_action` before `inspect_action`.
+
+For DeepProfiler select DNA and include it in **Measurement channels**.
+Check that the mask was made on that channel. Include all five channels in
+**Images and display**. The assistant needs channels named DNA, RNA, ER,
+AGP and Mito. Map other acquisition names in the desktop. Pass
+`cell_painting_profile` the saved nuclear mask's `result_id` and
+`revision_hash`, `reference_label` and `channel_indices` in that role
+order (indices start at zero). The first 10 matches are returned by
+default, at most 25. `crop_overlap` marks intersecting crop windows.
+`padded_pixels` counts samples outside the field. The full feature
+vectors stay local. Similarity alone cannot identify a treatment.
+
+For Nimbus grant only the marker channel. Use `nimbus_score` with
+`result_id`, `revision_hash`, zero-based `channel` and
+`single_field_dataset=true` for a confirmed single field. Follow
+`next_offset` for more rows. Scores do not define positive cells.
+Neither operation alters the mask.
+
 ## Compare two segmentation methods with your assistant
 
 1. Open a study and select one native Z plane of a scalar fluorescence image. In **Model Zoo**, install the **BioImage.IO 2D Nuclei Boundary ONNX** model for that study. Select the channel and region you want to compare.
@@ -44,7 +66,7 @@ The chat runs in your chosen assistant. Loci executes the granted operations in 
 
 ## Review a transmitted light preview
 
-**Source builds only.** In **Analyze**, choose **Transmitted light**, preview a native plane and update any seed changes. Close the preview, then choose **Set up Agent with this preview**. Check the source, axes, region and displayed recipe. Connection and access still require the normal grant. **Approved recipe only** pins the method settings. For seed edits, keep the original source, crop, channel, Z and T. Broader delegated analysis can propose other settings within the granted scope.
+In **Analyze**, choose **Transmitted light**, preview a native plane and update any seed changes. Close the preview, then choose **Set up Agent with this preview**. Check the source, axes, region and displayed recipe. Connection and access still require the normal grant. **Approved recipe only** pins the method settings. For seed edits, keep the original source, crop, channel, Z and T. Broader delegated analysis can propose other settings within the granted scope.
 
 Ask the assistant to compare the outlines with the image and flag likely misses or splits for you to inspect. To send the transparent contour plane alongside the image, enable **Previews**, **Geometry** and **Measurements**. For vision use a crop up to 2048 pixels per side. Image-only grants do not include the contour plane. The assistant must use the granted source and axes. No preview saves a result.
 
@@ -53,7 +75,7 @@ The local `transmitted_light` recipe accepts an unprocessed level-zero 2D select
 ## Find cells in one channel and measure another
 
 1. Open a multichannel image. Select a native plane, the region to inspect and the channel that defines the cell boundaries. Install the checkpoint you intend to use through **Model Zoo**.
-2. In **Connect an assistant**, choose **Analyze**. **Cellpose checkpoint** offers **Cellpose-SAM original** (`cpsam`) and **Cellpose-SAM v2** (`cpsam_v2`). Turn on **Use installed** for one checkpoint. **Checkpoint and runtime** shows its SHA-256 and Cellpose version. Raw measurement channels start empty. Expand **Measure raw channels** and choose the acquisition channels to measure per object. Leave the list empty for geometry alone. Changing the checkpoint clears both the permission and the channel selection.
+2. In **Connect an assistant**, choose **Analyze**. In development build 99, **Cellpose checkpoint** offers **Cellpose-SAM original** (`cpsam`) and **Cellpose-SAM v2** (`cpsam_v2`). Turn on **Use installed** for one checkpoint. **Checkpoint and runtime** shows its SHA-256 and Cellpose version. Expand **Measure raw channels** and choose the acquisition channels to measure per object. Leave the list empty for geometry alone. Changing the checkpoint clears both the permission and the channel selection.
 3. Grant access. On macOS, **Open in Codex** opens the generated study workspace in the installed app when available. In Antigravity, choose **Copy workspace path** and add that folder to a new project. Run **First prompt** in the host to confirm the connection.
 4. Ask, for example, “Find the cells in this region with Cellpose. Show me the mask, then calculate the mean intensity of my measurement channel for each cell.” In Loci, open **Inspect model preview**. Review the boundaries and choose **Approve this prediction once** to let the assistant save that prediction.
 5. Open the saved result to inspect individual cells and their measurements. Correcting a label creates a revision. Review and export the revision you intend to use.
@@ -69,8 +91,6 @@ Each grant permits one checkpoint. To compare both, issue a separate grant and i
 To end the grant, open **Agent workspace → Connection and permissions**, find the access bundle, and select **Revoke access**.
 
 ## Read a saved Cells table with an assistant
-
-For a table-only connection, use the v10 preset in the current source. For beta 3, follow [Add a table to a source-based grant](#add-a-table-to-a-source-based-grant).
 
 1. In **Connect an assistant**, choose a desktop client and **Saved Cells table only**. Select a saved snapshot by its ID, date and object count. The picker starts at **None**. You can share a multi-field table without sharing any of its images or configuring a recipe.
 2. Choose an expiry and click **Grant selected access**. The connected provider may receive all rows and identifiers in this table. Other access bundles remain active independently. Revoke any broader grant you no longer want in **Agent workspace → Connection and permissions**.
@@ -91,11 +111,114 @@ The response includes the table ID and hash, total count, page offset and limit,
 
 The v10 policy has no source, recipe, model, result, review, job or export grants. Loci checks the producing inputs locally. If a parent requires separate model authority or native inspection, setup refuses that table. The session mode stays read-only. Pause or revoke the bundle in **Agent workspace**. Revocation prevents future reads through this connection. A provider may retain data already delivered.
 
-### Add a table to a source-based grant
+**Adding a table to a broader grant** still uses the v9 policy. Choose a source-based access level, click **Choose saved Cells table**, then select the snapshot. That grant must already cover every field, inference channel, measurement channel and producing result. Other tools keep their existing permissions. Selecting a table here does not restrict those tools.
 
-In beta 3 and in the current source, this option uses the v9 policy. In **Connect an assistant**, choose a desktop host and a source-based access level. Click **Choose saved Cells table**, select the snapshot by ID, date and object count, then click **Grant selected access**. The default selection is **None**. That grant must already cover every field, inference channel, measurement channel and producing result. Other tools keep their existing permissions. Selecting a table here does not restrict those tools.
+## Share one field’s counts
 
-The v9 policy's `saved_table_sha256` pins one report including its source and result revisions. Creating another table, correcting a result or reopening the study preserves this selection. Grant the new table explicitly to switch snapshots. Use **Agent workspace** to revoke the policy. If the policy file is removed during an active session, a further read is refused with a policy-file availability error.
+Open a [saved comparison](USING_LOCI.md#review-a-cell-boundary) in its study. Expand **Assistant access**, choose **Create private access** and decide whether to allow the read for one hour. Use a new folder. Creating the bundle does not connect a client or transmit any data. A connected client may share returned numbers with its provider. Use an approved client and keep the configuration private.
+
+The `loci.agent-policy/v11` configuration exposes three tools. Check both the policy fingerprint and the full `boundary_sha256` in `catalog` against the bundle and the comparison’s content fingerprint. For `validate_action` and then `inspect_action`, substitute the first 32 characters of that content fingerprint below.
+
+```json
+{
+  "operation": "boundary_counts_get",
+  "request": {"comparison_id": "0123456789abcdef0123456789abcdef"}
+}
+```
+
+The server checks the complete digest and recomputes the saved comparison. It returns the Q20 cutoff, assigned and outside totals, gene and other feature counts, and the numbers transferred, newly assigned and newly outside. This includes visible portions of edge cells. It does not check the acquisition. Cell and transcript IDs, coordinates, images, notes, source paths and all other fields are withheld. This grant has no study resources, edit, export or approval tools.
+
+Use **Agent session status → Connection and permissions** to inspect, pause, resume or revoke access. A portable copy needs a new grant. Expiry and revocation stop subsequent reads. They cannot retract values already disclosed.
+
+## Share selected instrument readings
+
+1. In **Data Analysis**, choose one reading or a comparison. Use **Keep in study** and **Save study as…** for a new study. After changing a selection, cursor or zoom, choose **Save view**.
+2. Choose **Assistant access…**. Check the well addresses or reading numbers. **Keep private** cancels. **Create access bundle…** makes a local folder for one hour of read-only access. If you saved a plate difference or assay, choose **Selected wells…** for this permission. Keep the folder private. It contains local paths and a connection configuration.
+3. Connect a trusted local MCP client using `mcp-config.json` and check the verification prompt in `README.txt`. The client may forward measurements to its provider. Zoom sets the context. The client can read **all points in the selected traces** and their numerical results, including vendor summaries. No other readings, well IDs, sample names, acquisition dates, file names or local paths are returned by these tools. Other grants or file access held by the client are separate.
+4. To compare the time course, ask for the selected wells at a recorded time. For example, “What did the reader record at 150 s? Show both well addresses, the original lines and columns, and any difference between recorded and programmed timing.” Check the answer in **Table** and the exported file.
+
+For an RDES comparison, confirm the reaction numbers and the active
+trace. Access covers only those reactions on that axis. The client can
+read the well addresses, original axis strings (`raw_x`), measured values,
+reported calls, missing or failed states and source positions. Sample names,
+targets and dyes stay private. Saving a different trace revokes the old
+grant. To share the new selection, create a new grant.
+
+For RDML the grant includes the selected trace, its own calls, exclusion
+flags and the source positions. The reaction ID, data position and point
+number start at one. The page offset and `index` start at zero. The
+assistant receives no RDES comparison calls or free-text reasons. Ask it
+to identify exclusions before quoting a number.
+
+On a plate, **Selected wells…** covers the **Well** and **Compare** addresses.
+On a multi-signal plate, check the signal number and gain or wavelength
+in the confirmation. Only the saved signal and its settings are shared.
+Group membership, omissions, summaries and differences stay private.
+A saved plate interval does not limit the shared trace. All recorded times
+for the selected wells are available. The interval bounds and calculated
+interval results stay private under both sharing choices.
+Saving a change to the interval, signal, kept wells or direction of subtraction ends
+the earlier grant, even when the two selected addresses stay the same.
+
+**Manage access** from the study window under **Agent session status → Connection and permissions**. Pause, resume or revoke the matching bundle. Reopening the drawer also checks for grants created through the CLI. A changed saved view or relinked revision ends its grant. An unsaved preview leaves access tied to the saved view. A study copy keeps the history. Manage the original permission in the original study. Revoking stops further reads, so consider what the recipient might already have retained.
+
+### Share one plate comparison
+
+After choosing a subtraction order, save the view. Choose
+**Assistant access…** and review the options. **Group comparison…** shares one
+recorded round or endpoint, including the original readings for every
+well in both groups. Check the time, signal, group sizes and omissions
+before creating the bundle. Unsaved changes stay local. Saving a different
+round, signal or group selection ends access.
+
+For example, ask “At 150 s, which wells contribute to each mean? Show the
+difference with and without C3. Cite the original positions and tell me
+what evidence is unavailable.” Check the answer in **Groups**. This grant
+cannot read other times, raw traces, sample labels or linked spectra. A
+well count alone cannot tell you how many independent samples were used.
+
+### Share one plate assay
+
+Save an endpoint assay. In **Data Analysis** choose
+**Assistant access… → Assay results…**. Check the signal, assigned well count,
+omissions, units, background and weighting. The assistant can page through
+**all assigned wells, including omitted readings**, even if the table is
+filtered. It sees well addresses, source positions, roles, levels, readings,
+responses, the selected fit, predictions, residuals and estimates. Codes,
+specimen links and summaries, other signals, unassigned wells and group
+comparisons stay private. Neither of the other grants includes assay results.
+
+Ask “Which controls fall outside the fitted span? Cite the wells and source
+positions. Identify omissions, missing readings and overflow separately.”
+Check the answer in **Results**. A client may forward measurements to its
+provider. Pause or revoke in **Agent session status → Connection and permissions**.
+Saving a changed view ends access. Revocation cannot recall previous answers.
+
+### Client contract
+
+For `loci.agent-policy/v14`, match the verification prompt to the policy hash
+and exact `catalog.policy.instrument_view` including `"scope": "plate-assay"`.
+Call `validate_action` then `inspect_action` with operation `plate_assay_get`
+and this pin as `request`. Only `offset` and `limit` may be added. Offsets
+start at zero in assigned plate order. Read 1–24 wells per page (default 12).
+Follow `measurements.paging.next_offset` until null. The fit and counts cover
+the full saved analysis. Keep `omitted` separate from the source `state` and
+estimate `status`. A null estimate may reflect exclusion, missing or overflowing
+input, a blank, an unavailable fit or an out-of-range response. Zero remains
+numeric. The level unit labels assignments and estimates. Signal units and
+biological replicate counts are unspecified.
+
+The `loci.agent-policy/v13` group bundle accepts only the complete
+`catalog.policy.instrument_view`, including `scope` set to `plate-groups`.
+Verify the policy hash and the saved view, call `validate_action` then
+`inspect_action` with `instrument_comparison_get` and that exact request.
+It has no paging or other queries. The result matches
+[`instrument comparison`](CLI.md#let-a-local-assistant-inspect-only-the-saved-selection).
+All three instrument grants expire within one hour and allow only local reads.
+
+The `loci.agent-policy/v12` bundle grants no source, recipe, write, export or remote permissions. Compare the SHA-256 of `agent-policy.json` and the full `instrument_view` in the verification prompt with `catalog.policy`. Call `validate_action` with `operation` set to `instrument_comparison_get` and the three fields from `instrument_view` as `request`. This verifies the source bytes, run, revision and view without returning measurements. Use the same arguments with `inspect_action` to receive a page.
+
+`request.offset` is a zero-based point index. `limit` is 1–100, default 50, per series. Follow `measurements.paging.next_offset` until null. Series can have different lengths and wavelength grids. Match by recorded time or wavelength. The cursor and zoom use the primary series. A single endpoint has no trace. In a summary-only file, use the reported fields. Lines and columns start at one. Keep missing, omitted, overflow, censored values and zero distinct. A reported ratio may differ from a ratio recalculated from rounded values. Verify both at the original rows.
 
 ## Detached agent workspace
 
@@ -356,8 +479,14 @@ verification hashes in its [table contract](#read-a-saved-cells-table-with-an-as
 | `provenance` | recipe, processing, runtime, and execution provenance |
 | `agent_metadata` | policy hash, project ID, granted-operation summary, local worker capability summary, source handles/fingerprints, recipe grants, resource limits, and extra record metadata |
 
-For source-based grants, `catalog` lists static tool names and descriptions.
-With `agent_metadata`, it also returns policy and project identity and a
+For source-based grants, a tool name alone does not imply permission.
+With `agent_metadata`, MCP discovery and `catalog` label shared tools
+outside the grant as “Not granted in this session.” Skip those tools.
+Use `catalog.policy.operations` to check the grant. Validate the specific
+action and source before running it. Without this disclosure, descriptions
+stay static and the operation list stays private.
+
+With `agent_metadata`, `catalog` also returns policy and project identity and a
 `local_capabilities` summary from the same worker query as `loci capabilities --json`.
 Each item reports a capability ID, whether its modules were found, and any
 execution requirement. Discovery leaves model weights, runtime compatibility,
@@ -393,7 +522,11 @@ registers just the three tools in the [saved Cells table workflow](#read-a-saved
 | `result_view` | Render one supplied, policy-verifiable result revision |
 | `export_result` | Export one exact reviewed revision to one authorized filename |
 
-There is no tool for file browsing, import, relink, policy creation or editing, arbitrary project listing, shell execution or unrestricted network egress. Legacy policies require local human review before export. V4 permits a separately authorized agent assessment as described below; existing policies are never widened automatically.
+There is no tool for file browsing, import, relink, policy creation or editing,
+human impersonation, arbitrary project listing, shell execution, dynamic sampling,
+or unrestricted network egress. Policies v1–v3 require a researcher review before
+export. An explicit v4 delegation can authorize agent review, with the declared
+client and policy recorded as the actor and authority; see below.
 
 ### Recipe guidance and analysis context
 
@@ -451,6 +584,11 @@ writing heartbeat or activity records for each poll. The worker watcher and
 recovery paths reconcile stopped jobs; the normal lifecycle heartbeat continues
 without waiting on a busy publication writer. This keeps status available during
 atomic result publication without relaxing expiry or revocation.
+The `owned_worker_active` field reports whether this MCP server still owns a live
+worker for that exact job. Wait for both a terminal job state and `false` before
+starting the next operation: durable result publication can precede worker exit,
+and the worker continues to occupy the concurrency allowance until it exits.
+This field does not promise capacity if other jobs are active.
 
 Jobs persist in the study database. Reusing a request key with the same
 normalized request returns the same job; reusing it with different parameters
@@ -554,6 +692,29 @@ native operations. Method manifests and agent requests cannot issue execution
 approval. See [controlled methods](CONTROLLED_METHODS.md) and
 [annotation agreement](ANNOTATION_EVALUATION.md) for request and evidence contracts.
 
+For an authorized instance comparison, inspect `annotation_evaluation_get`
+with the agreement's exact `result_id` and `revision_hash`. Use
+`table="changed_matches"` and the intended zero-based `threshold_index`.
+Ranked rows retain both original labels. Subtract intersection from union
+for a pair's differing pixel count. The local desktop can display the
+pair map. The assistant receives no map or additional image access.
+
+To [check the effect on an intensity measurement](RESEARCHER_WALKTHROUGH.md#did-the-measurement-change-if-every-object-still-matched),
+use a session that permits reading both results and their measurements,
+geometry, provenance and session metadata. A sample request follows.
+
+> For these two masks, which matched object changed most in mean raw
+> intensity on the same channel? Use IoU ≥ 0.50. Give me both object IDs,
+> both areas and both means. Flag incomplete coverage. Leave the study
+> unchanged.
+
+Check the threshold in the summary. Read every page of `matches` and
+of each parent's `result`. Verify the returned IDs and revisions against
+the summary on every page. Join by the two original label IDs, never by
+row order. Check the same source, crop, raw channel and measurement basis.
+Stop if any binding or value is missing. Rank by the absolute difference
+of unrounded means. Report the direction from A to B and any ties.
+The largest footprint change may involve a different pair.
 
 The action contract now distinguishes `inspection`, `preview-task` and
 `publication-task`, with the native operation, output type, required scope,
@@ -735,11 +896,6 @@ the tissue output. Preview and token adoption recheck it, as do retained tissue
 inspection and correction paths. Missing, malformed or stale grants fail closed.
 Policies v1–v5 retain their existing broader source-region semantics.
 
-For every durable job, wait until `job_status` reports a terminal state and
-`owned_worker_active=false` before issuing another operation under concurrency 1.
-A result may publish before its worker exits; that interval still consumes the
-owned worker slot. A capacity refusal is retryable after the worker exits.
-
 `spatial_density_preview` aggregates exact distance results into donor-level
 endpoints and returns a bounded summary plus a retained preview token.
 `spatial_density_save` takes that token; it does not accept an echoed report.
@@ -868,10 +1024,14 @@ export root; traversal, replacement and overwrite remain forbidden. An
 agent-reviewed export requires both review and export authority. `analysis_context`
 reports the mode and permitted names without disclosing the private root path.
 
+These additions have source and stdio regression coverage. Actual supported
+client and packaged-app qualification must be recorded against the tested tree;
+the shared protocol alone does not establish Codex/Claude/Gemini equivalence.
+
 ## SDK clients
 
-The client contract is handshake-based MCP stdio. The source protocol tests
-exercise version `2025-11-25` with the locked Python MCP SDK `2.2.0`.
+The existing packaged client contract is handshake-based MCP stdio, exercised
+with protocol version `2025-11-25` and the locked Python MCP SDK `2.2.0`.
 The guide/context additions retain that client flow; they do not claim support
 for every newer specification revision. Packaging receipts record the actual
 negotiated protocol and tested worker identity. Use the generated access-bundle
@@ -985,7 +1145,7 @@ It grants no remote transfer, model import, provisioning or human review.
 
 Interactive bundles also contain `plugin/plugin.json`, `plugin/mcp.json`,
 `plugin/skills/loci-analysis/SKILL.md` and
-a generated local marketplace manifest. Resources are embedded in the engine for
+`marketplace.json` inside the hidden `.agents` directory’s `plugins` subfolder. Resources are embedded in the engine for
 frozen packaging. All bundle directories use `0700` and files `0600` on POSIX.
 The portable plugin's stdio command points to the exact worker command and the
 original bundle's policy; a cached plugin copy still depends on that policy.
@@ -1022,10 +1182,9 @@ behavior only; they do not establish biological accuracy or researcher usability
 Existing `loci.agent-policy/v1` files and tool catalogs retain their local
 capabilities. An opt-in `loci.agent-policy/v2` adds the exact `remote_grants`
 field; an absent or empty grant confers no remote operation. This remains a narrow
-experimental capability. Qualification must identify the exact public source,
-packaged worker, client and scheduler environment tested. See
-[release status](RELEASE_STATUS.md) for published artifacts and remaining gates;
-source support does not qualify another site, scheduler or scientific method.
+experimental capability. Its reviewed source, tested packaged worker and live
+synthetic PBS run are identified in [release status](RELEASE_STATUS.md); that
+evidence does not qualify other sites, schedulers or scientific methods.
 
 A person first saves and tests a batch profile and stages one `run_recipe`
 task and one registered immutable source through the normal remote workflow.
@@ -1078,9 +1237,19 @@ and compressed-output bytes each cannot exceed the smaller of 512 MiB and one
 quarter of local policy RAM; decoded ZIP member bytes also fit that quarter.
 These bounds intentionally keep the initial bridge within the small-result path.
 
-All five MCP tools accept **only** `{"grant_key": "approved-classical-run"}`:
+The assistant sees only the remote tools included in at least one grant.
+Each call still requires a matching grant key. A policy with only remote
+permissions can start in **Inspect only**. Open the study, choose **Agent
+session status** and select **Ask for approval** for that policy before asking
+the assistant to submit. Confirm the target, queue, CPU reservation, image,
+crop, channels and foreground rule. Submission uses the staged input. Review
+the download and the attachment separately. An attached result still needs
+scientific review.
+
+All five remote tools take only `{"grant_key": "approved-classical-run"}`
+as their argument. The possible tools are
 `remote_submit`, `remote_status`, `remote_cancel`, `remote_retrieve`, and
-`remote_attach`. Submission resumes the exact scheduler retry identity.
+`remote_attach`. A submission retry uses the same scheduler job identity.
 Retrieval and attachment start a fixed disposable CLI child and return a bounded
 work state immediately; poll `remote_status` until that operation succeeds.
 Calls share local concurrency capacity with recipe jobs and active scheduler
@@ -1140,8 +1309,7 @@ count requires `measurements`; resolved segmentation method and threshold
 Attached results start unreviewed. A person reviews the exact local revision in
 Loci or the human CLI; the agent can then export that exact reviewed revision
 only to its existing authorized filename. Synthetic SDK/worker composition tests
-exercise the bounded contract. A scheduler qualification additionally needs an
-explicitly authorized run, returned native arrays/measurements and unreviewed
-export denial on the exact candidate worker. These checks do not establish
-biological accuracy, natural-language agent planning performance, independent
-researcher usability or publication readiness.
+check the bounded contract. A separate live packaged-worker receipt covers one
+authored five-object PBS run, returned native arrays/measurements and unreviewed
+export denial. Neither establishes biological accuracy, natural-language agent
+planning performance, independent researcher usability or publication readiness.

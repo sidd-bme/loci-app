@@ -65,15 +65,22 @@ export function checkContrastRequest(operation: string, request: unknown) {
   if ("design" in request) checkDesign(request.design);
 }
 
-export type ContrastExportBinding = Pick<ContrastResult, "table_id" | "report_hash" | "comparison_sha256">;
+// The original three-key request always publishes the canonical comparison JSON.
+export type ContrastExportBinding = Pick<ContrastResult, "table_id" | "report_hash" | "comparison_sha256"> & { format?: "svg" };
 export type ContrastExportReceipt = ContrastExportBinding & { basename: string; sha256: string };
 
 export function checkContrastExportBinding(value: unknown): asserts value is ContrastExportBinding {
+  if (record(value) && Object.hasOwn(value, "format")) {
+    const { format, ...binding } = value;
+    requireValid(format === "svg");
+    checkContrastRequest(contrastPrefix + "get", binding);
+    return;
+  }
   checkContrastRequest(contrastPrefix + "get", value);
 }
 
 export function checkContrastExportReceipt(value: unknown, binding: ContrastExportBinding, basename: string): ContrastExportReceipt {
-  requireValid(exact(value, ["table_id", "report_hash", "comparison_sha256", "basename", "sha256"]) &&
+  requireValid(exact(value, [...Object.keys(binding), "basename", "sha256"]) &&
     Object.entries(binding).every(([key, expected]) => value[key] === expected) &&
     value.basename === basename && hash(value.sha256));
   return {...binding, basename, sha256: value.sha256};
@@ -103,7 +110,7 @@ export function checkContrastResult(v: unknown, plot: ObservationPlotResponse, e
       p.reference_replicate === q.reference_replicate && p.comparison_replicate === q.comparison_replicate)));
   requireValid(Array.isArray(v.pairs) && v.pairs.length === d.pairs.length && record(v.summary));
   const summary = v.summary;
-  let complete = 0;
+  const differences: number[] = [];
   for (const [i, pair] of v.pairs.entries()) {
     requireValid(record(pair));
     for (const side of ["reference", "comparison"] as const) {
@@ -127,11 +134,15 @@ export function checkContrastResult(v: unknown, plot: ObservationPlotResponse, e
     requireValid(nullableFinite(pair.difference) && (pair.difference !== null) === hasMeans);
     if (typeof pair.reference_mean === "number" && typeof pair.comparison_mean === "number") {
       requireValid(pair.difference === pair.comparison_mean - pair.reference_mean);
-      complete++;
+      differences.push(pair.difference);
     }
   }
-  requireValid(summary.declared_pairs === d.pairs.length && summary.complete_pairs === complete &&
-    nullableFinite(summary.mean_difference) && (summary.mean_difference !== null) === (complete > 0));
+  // The engine owns the exact mean. A mark outside the complete pairs' range
+  // cannot represent that mean, even when a naive JS sum would overflow.
+  requireValid(summary.declared_pairs === d.pairs.length && summary.complete_pairs === differences.length &&
+    (differences.length === 0 ? summary.mean_difference === null :
+      typeof summary.mean_difference === "number" && summary.mean_difference >= Math.min(...differences) &&
+      summary.mean_difference <= Math.max(...differences)));
   for (const side of ["reference", "comparison"] as const) {
     const images = plot.images.filter(img => img.condition === d[`${side}_condition`]);
     const ids = new Set(images.map(img => img.biological_replicate).filter((id): id is string => typeof id === "string"));

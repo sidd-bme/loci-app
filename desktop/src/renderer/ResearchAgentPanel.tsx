@@ -1,13 +1,17 @@
+import { paintingChannels } from "../shared/painting-channels";
 import { researcherScopeLabel, sourceChannelLabel } from "./research-scope-labels";
 import type { ReactNode } from "react";
 import { NUCLEI_MODEL_INSTALL } from "../shared/nuclei-model-install";
 import { CELLPOSE_ZOO_FAMILY, type CellposeZooVariant } from "../shared/cellpose-zoo-family";
 import { isCellposeProfileId } from "../shared/contracts";
+import { AgentZooGrant } from "./AgentZooGrant";
+import { PUMA_MODEL, pumaSourceIssue, type SelectedImageModel } from "./AgentPumaGrant";
 import { AgentCellposeGrant, useInstalledAgentCellpose } from "./AgentCellposeGrant";
 import { AgentSavedTableGrant } from "./AgentSavedTableGrant";
 import { AgentConnectionReceipt } from "./AgentConnectionReceipt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AgentZooModel,
   ResearchAgentAccessReceipt,
   ResearchAgentAccessRequest,
   ResearchTableAccessRequest,
@@ -20,6 +24,7 @@ import type {
   ResearchRecipe,
   ResearchSelection,
   ResearchSource,
+  ResearchChannelDeclaration,
   ResearchSnapshot,
 } from "../shared/research-contracts";
 import "./ResearchAgentPanel.css";
@@ -48,6 +53,7 @@ type ScopeCheck = { fingerprint: string; execute: ResearchDesktopApi["execute"] 
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
+const PUMA_ACTIONS = ["tissue_model_profiles", "tissue_model_status", "tissue_model_preview", "tissue_model_run"];
 const DISCLOSURES: Array<{
   id: ResearchAgentDisclosure;
   title: string;
@@ -122,13 +128,17 @@ function exactReceipt(
   volumeViews?: VolumeViewGrant,
   cellposeGranted = false,
   tableDigest = "",
+  tissueModel?: ResearchAgentAccessRequest["tissue_model"],
 ): ResearchAgentAccessReceipt {
   const receipt = value as ResearchAgentAccessReceipt;
   const baseSchema = delegation ? "loci.agent-policy/v4" : interactive ? "loci.agent-policy/v3" : "loci.agent-policy/v1";
-  const expectedSchema = tableDigest ? "loci.agent-policy/v9" : cellposeGranted ? "loci.agent-policy/v8" : volumeViews ? "loci.agent-policy/v7" : permissionMode ? "loci.agent-policy/v5" : baseSchema;
+  const expectedSchema = tableDigest ? "loci.agent-policy/v9" : cellposeGranted ? "loci.agent-policy/v8"
+    : volumeViews ? "loci.agent-policy/v7" : tissueModel ? "loci.agent-policy/v6"
+    : permissionMode ? "loci.agent-policy/v5" : baseSchema;
   if (
     !receipt ||
     receipt.schema !== expectedSchema ||
+    !same(receipt.tissue_model, tissueModel) ||
     receipt.saved_table_sha256 !== (tableDigest || undefined) ||
     (permissionMode && receipt.permission_mode !== permissionMode) ||
     ((interactive || delegation || volumeViews) && receipt.plugin_filename !== "plugin/plugin.json") ||
@@ -194,6 +204,7 @@ export function ResearchAgentPanel({
   api,
   source,
   studySources,
+  declaredChannels,
   operations,
   agentSessions,
   selection,
@@ -207,6 +218,7 @@ export function ResearchAgentPanel({
   nucleiModelReady = false,
   onChooseNucleiModel,
   onChooseCellposeModel,
+  onChooseZooModel,
   modelLibraryOpen = false,
   imageTools,
   configurationValid = true,
@@ -214,6 +226,7 @@ export function ResearchAgentPanel({
   api: ResearchDesktopApi;
   source: ResearchSource;
   studySources?: ResearchSource[];
+  declaredChannels?: readonly ResearchChannelDeclaration[];
   operations?: ResearchSnapshot["operations"];
   agentSessions?: ResearchAgentSessionsSnapshot;
   selection: ResearchSelection;
@@ -227,10 +240,14 @@ export function ResearchAgentPanel({
   onOpenWorkspace?: () => void;
   nucleiModelReady?: boolean;
   onChooseNucleiModel?: () => void;
+  onChooseZooModel?: (profile: AgentZooModel["id"]) => void;
   onChooseCellposeModel?: (profile: CellposeZooVariant) => void;
   modelLibraryOpen?: boolean;
   imageTools?: (fileOnly: boolean) => ReactNode;
 }): React.JSX.Element {
+  const [zooModels, setZooModels] = useState<SelectedImageModel[]>([]);
+  const puma = zooModels.find(m => m.id === PUMA_MODEL.id)?.tissue;
+  const otherZooModels = zooModels.filter(m => m.id !== PUMA_MODEL.id);
   const [allowPreview, setAllowPreview] = useState(false);
   const [preset, setPreset] = useState("custom");
   const [permissionMode, setPermissionMode] = useState<"default" | ResearchAgentPermissionMode>("default");
@@ -297,8 +314,19 @@ export function ResearchAgentPanel({
   const tableDigest = canChooseTable ? selectedDigest : "";
   const modelActions = ["model_list", "model_preview", "model_run"];
   const cellposeActions = ["cellpose_model_status", "cellpose_preview", "cellpose_adopt"];
+  const canOfferZoo = client !== "web" && actionMode === "analyze" && resultScope === "granted-sources";
+  const canOfferPuma = canOfferZoo && operations?.tissue_model_profiles?.agent_execution === "read" &&
+    operations.tissue_model_status?.agent_execution === "read" && operations.task_preview_get?.agent_execution === "read" &&
+    operations.tissue_model_preview?.agent_execution === "task" && operations.tissue_model_run?.agent_execution === "task";
+  const availableZoo = canOfferZoo
+    ? [...new Map(actionChoices.flatMap(([, item]) => item.agent_models ?? []).map(m => [m.id, m])).values()]
+      .filter(m => m.id !== PUMA_MODEL.id)
+    : [];
+  if (canOfferPuma) availableZoo.push(PUMA_MODEL);
   const actions = actionMode === "none" ? [] : actionChoices.filter(([name, item]) =>
     (actionMode === "analyze" || item.agent_execution === "read") && (grantModel || !modelActions.includes(name)) &&
+    (PUMA_ACTIONS.includes(name) ? canOfferPuma && puma
+      : !item.agent_models || item.agent_models.some(binding => otherZooModels.some(m => same(m, binding)))) &&
     (grantCellpose || !cellposeActions.includes(name)) && (name !== tableAction || Boolean(tableDigest)))
     .map(([name]) => name).sort();
   const creationGeneration = useRef(0);
@@ -310,7 +338,7 @@ export function ResearchAgentPanel({
   }, [recipe]);
   const transmitted = agentRecipe.segmentation?.method === "transmitted_light" ? agentRecipe.segmentation : null;
   const hasReferences = Boolean(agentRecipe.references && Object.keys(agentRecipe.references).length);
-  const validationFingerprint = JSON.stringify([source.id, source.sha256, selection, agentRecipe]);
+  const validationFingerprint = JSON.stringify([source.id, source.sha256, source.metadata.selected_series, selection, agentRecipe]);
   const canCheckScope = !tableOnly && configurationValid && client !== "web" && !hasReferences && Boolean(api.createAgentAccess);
   const currentCheck = canCheckScope && scopeCheck?.fingerprint === validationFingerprint && scopeCheck.execute === api.execute
     ? scopeCheck : null;
@@ -322,7 +350,7 @@ export function ResearchAgentPanel({
     displayChannels, handoffNameText, experiment, thresholdRange, sizeRange,
     allowReview, resultScope, expiryHours, client, permissionMode,
     allowVolumeRead, allowVolumeWrite, allowVolumeImage, volumeFields,
-    sourceMode, actionMode, actions, exportMode, sourceMode === "study" ? scopedSources.map(item => [item.id, item.sha256]) : [],
+    zooModels, sourceMode, actionMode, actions, exportMode, sourceMode === "study" ? scopedSources.map(item => [item.id, item.sha256]) : [],
   ]);
   const currentGrant = useRef(grantFingerprint);
   currentGrant.current = grantFingerprint;
@@ -331,6 +359,10 @@ export function ResearchAgentPanel({
     creationGeneration.current += 1;
     setReceipt(null);
   }, [grantFingerprint]);
+  useEffect(() => { setZooModels([]); }, [validationFingerprint, client, actionMode, resultScope, sourceMode]);
+  useEffect(() => {
+    if (!canOfferPuma || modelLibraryOpen) setZooModels(old => old.filter(m => m.id !== PUMA_MODEL.id));
+  }, [canOfferPuma, modelLibraryOpen]);
   useEffect(() => { setSelectedDigest(""); }, [validationFingerprint, client, actionMode, resultScope, sourceMode, tableAvailable]);
   useEffect(() => { setAllowNucleiModel(false); }, [source.id, source.sha256, nucleiModelReady, actionMode]);
   useEffect(() => {
@@ -412,11 +444,32 @@ export function ResearchAgentPanel({
     + (Array.isArray(transmitted?.remove_seeds) ? transmitted.remove_seeds.length : 0);
   const incompatibleSeedScope = seedCount > 0 && !actions.includes("run_recipe")
     && (sourceMode === "study" || (imageScope && displayChannels.some(c => c !== selection.c)));
+  const permissionsValid = limitsValid && exportValid && operationValid && interactiveValid && delegationValid && volumeValid;
+  const pumaIssue = !canOfferPuma ? "PUMA access is unavailable."
+    : !allowPreview || !allowRun || permissionMode === "inspect_only" ? "Allow previews and analysis jobs to share PUMA."
+    : memory === null || memory < 2048 ? "Set the memory limit to at least 2048 MiB for PUMA."
+    : pumaSourceIssue(source, selection);
+  const zooMemory = zooModels.some(m => m.id === "dynacell-ipsc-nucleus" || m.id === "mindgrab") ? 4096
+    : zooModels.some(m => ["plantseg-ovules-ds1x", "scratch-unet-v3-seed42", "trailmap-axon-210409", "enteric-hu-v4-1"].includes(m.id) || m.id.startsWith("micro-sam-vit-l-")) ? 2048 : 1024;
+  const painting = zooModels.some(m => m.declaration === "cell-painting");
+  const paintingIssue = painting ? paintingChannels(source, declaredChannels).issue : null;
+  const zooUnavailable = !zooModels.length ? null
+    : paintingIssue ? paintingIssue
+    : painting && !agentRecipe.measurement_channels?.includes(selection.c)
+    ? "Include DNA in Measurement channels to share the nuclear masks."
+    : painting && volumeChannels.length !== 5
+    ? "Include all five Cell Painting channels under Images and display, or remove DeepProfiler."
+    : zooModels.some(m => m.declaration && m.declaration !== "cell-painting") && imageScope && displayChannels.some(c => c !== selection.c)
+    ? "Share only the selected channel when confirming a specimen."
+    : puma && pumaIssue ? pumaIssue
+    : !otherZooModels.every(m => availableZoo.some(option => same(m, option))) ? "The model list changed. Choose the model again."
+    : !allowRun || permissionMode === "inspect_only" ? "Allow analysis jobs to share image models."
+    : memory === null || memory < zooMemory ? `Set the memory limit to at least ${zooMemory} MiB for these models.`
+    : null;
   const canCreate = tableOnly ? Boolean(
     tableDigest && api.createAgentAccess && limitsValid && !busy && !localBusy,
   ) : Boolean(
-    validation && !incompatibleSeedScope &&
-    limitsValid && exportValid && operationValid && interactiveValid && delegationValid && volumeValid &&
+    validation && !zooUnavailable && !incompatibleSeedScope && permissionsValid &&
     (!grantModel || !modelUnavailable) && (!allowCellpose || (grantCellpose && !cellposeUnavailable)) && !busy && !localBusy,
   );
 
@@ -462,6 +515,7 @@ export function ResearchAgentPanel({
 
   const applyPreset = (value: string) => {
     setSelectedDigest("");
+    setZooModels([]);
     setPreset(value);
     setAdvanced(value === "custom");
     if (value === "custom") return;
@@ -506,6 +560,8 @@ export function ResearchAgentPanel({
         const request: ResearchAgentAccessRequest = {
           ...(client === "antigravity" || client === "codex" ? { client } : {}),
           ...(tableDigest ? { saved_table_sha256: tableDigest } : {}),
+          ...(otherZooModels.length ? { zoo_models: otherZooModels } : {}),
+          ...(puma ? { tissue_model: { ...puma, working_bytes: limits.memory_bytes } } : {}),
           ...(grantModel ? { allow_nuclei_model: true } : {}),
           ...(grantCellpose ? { allow_cellpose_model: true, cellpose_profile_id: cellposeProfile, cellpose_measurement_channels: cellposeChannels } : {}),
           ...(grantCellposeSetup ? { allow_cellpose_setup_request: true } : {}),
@@ -538,6 +594,8 @@ export function ResearchAgentPanel({
         };
         const value = await api.createAgentAccess!(request);
         if (value?.schema === "loci.agent-policy/v10") throw new Error("The grant did not match the source scope.");
+        if (value !== null && !same(value.zoo_models, request.zoo_models))
+          throw new Error("The shared models did not match your selection.");
         if (value !== null && value.nuclei_model_sha256 !== (grantModel ? NUCLEI_MODEL_INSTALL.packageSha256 : undefined))
           throw new Error("The model identity in the new grant did not match the selected package.");
         if (value !== null && (value.cellpose_model_sha256 !== (grantCellpose ? CELLPOSE_ZOO_FAMILY[cellposeProfile].sha256 : undefined) ||
@@ -564,6 +622,7 @@ export function ResearchAgentPanel({
           volumeViews,
           grantCellpose,
           tableDigest,
+          request.tissue_model,
         );
       }, "Could not create bounded local agent access.");
       if (output && generation === creationGeneration.current && currentGrant.current === authorizedGrant) {
@@ -576,6 +635,19 @@ export function ResearchAgentPanel({
     }
   };
 
+  const changes = [
+    allowPreview && "previews",
+    allowRun && "analysis jobs",
+    allowTaskRecords && "plans and assessments",
+    allowWorkflowGraph && "reusable workflows",
+    allowDisplay && "display settings",
+    allowVolumeWrite && "3D views",
+    allowHandoff && "image handoffs",
+    allowReview && "result decisions",
+    allowExport && "exports",
+    grantCellposeSetup && "model setup requests",
+  ].filter(Boolean);
+  const shared = DISCLOSURES.filter(item => disclosures.includes(item.id)).map(item => item.title);
   const resourceLimits = (
     <section className="research-agent-card" aria-label="Agent resource limits">
       <h3>Resource limits</h3>
@@ -584,7 +656,9 @@ export function ResearchAgentPanel({
         <label>Memory MiB<input aria-label="Agent memory MiB" type="number" min="64" max="8192" step="1" value={memoryMiB} onChange={(event) => setMemoryMiB(event.target.value)} /></label>
         <label>Concurrency<input aria-label="Agent concurrency" type="number" min="1" max="64" step="1" value={concurrency} onChange={(event) => setConcurrency(event.target.value)} /></label>
       </div>
-      {!limitsValid && <p role="alert">Use integer limits: 1–86,400 CPU seconds, 64–8,192 MiB, and concurrency 1–64.</p>}
+      {!limitsValid && <p role="alert">{!tableOnly && memory !== null && memory * MIB < agentRecipe.working_bytes
+        ? `This recipe needs at least ${Math.ceil(agentRecipe.working_bytes / MIB).toLocaleString()} MiB per task.`
+        : "Use integer limits of 1–86,400 CPU seconds, 64–8,192 MiB, and 1–64 concurrent tasks."}</p>}
     </section>
   );
   const expiryControl = (
@@ -595,7 +669,6 @@ export function ResearchAgentPanel({
   const GrantSettings = receipt ? "details" : "div";
   return (
     <div className="research-panel research-agent">
-      <h2>Connect an assistant</h2>
       <label>Assistant client <select aria-label="Assistant client" value={client} onChange={(event) => setClient(event.target.value)}>
         <option value="codex">Codex</option><option value="antigravity">Antigravity</option>
         <option value="claude">Claude Desktop</option><option value="web">Web chat (file handoff)</option>
@@ -627,15 +700,36 @@ export function ResearchAgentPanel({
         {expiryControl}
         <details className="research-agent-custom"><summary>Resource limits{!limitsValid && " (check values)"}</summary>{resourceLimits}</details>
       </> : <>
-      <label>Session permission mode<select aria-label="Session permission mode" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value as "default" | ResearchAgentPermissionMode)}>
-        <option value="default">Automatic</option>
+      <label>Session permissions<select aria-label="Session permission mode" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value as "default" | ResearchAgentPermissionMode)}>
+        <option value="default">By access level</option>
         <option value="ask_approval">Confirm changes in Loci</option>
         <option value="full_access">Allow granted changes</option>
         <option value="inspect_only">Read only</option>
       </select></label>
-      {preset !== "custom" && <p className="research-agent-preset-summary">{preset === "inspect" ? "Read images, measurements and review history within the region shown." : preset === "analyze" ? "Share a plan, run analyses and inspect differences in this region. You review the results." : `Share a plan across all ${scopedSources.length} current sources. The assistant can analyze, review and export results.`} Your connected provider may receive these images and records.</p>}
+      {delegated && expiryControl}
+      {preset === "custom" ? <div className="research-agent-scope-note">
+        {changes.length === 0 && !shared.length && !allowVolumeRead && !actions.length
+          ? <p>Source and recipe checks only. Choose Inspect to share images and measurements.</p>
+          : <>
+            {shared.length > 0 && <p>Your assistant provider may receive {shared.join(", ")}.</p>}
+            {changes.length > 0 && <p>Selected permissions include {changes.join(", ")}.</p>}
+          </>}
+      </div> : <p className="research-agent-scope-note">{preset === "inspect"
+        ? "Read images, measurements and history in this region."
+        : preset === "analyze"
+          ? "Share a plan, analyze this region and adjust its display."
+          : `Analyze all ${scopedSources.length} current sources, record decisions and export results.`
+      } Your assistant provider may receive these images and records.</p>}
+      {changes.length > 0 && (permissionMode === "inspect_only"
+        ? <p role="note">Read-only mode blocks analysis jobs and changes to images and results.</p>
+        : permissionMode === "default" && (allowPreview || allowRun || allowDisplay || allowVolumeWrite || allowHandoff || allowReview || allowExport) &&
+          <p className="research-agent-permission-note">Changes within this grant can run without confirmation. Select Confirm changes in Loci to approve each request.</p>)}
 
       {canChooseTable && <AgentSavedTableGrant key={validationFingerprint + client + sourceMode + actionMode} api={api} digest={tableDigest} onSelect={setSelectedDigest} />}
+      {availableZoo.length > 0 && <AgentZooGrant key={validationFingerprint + client + sourceMode}
+        api={api} source={source} selection={selection} study={sourceMode === "study"} browsing={modelLibraryOpen}
+        busy={busy || localBusy} available={availableZoo} selected={zooModels} pumaIssue={pumaIssue} onChange={setZooModels} onBrowse={onChooseZooModel} />}
+      {zooUnavailable && <p role="alert">{zooUnavailable}</p>}
       {canOfferModel && (nucleiModelReady ? <>
         <label className="research-check"><input type="checkbox" checked={allowNucleiModel} onChange={event => setAllowNucleiModel(event.target.checked)} />
           Use installed nuclei ONNX model</label>
@@ -663,22 +757,18 @@ export function ResearchAgentPanel({
       {grantCellpose && !cellposeUnavailable && <p>Cellpose uses {sourceChannelLabel(source, selection.c)} on Z {selection.z + 1}, T {selection.t + 1} of {source.name}. Inspect the outlines before saving.</p>}
       <section className="research-agent-card" aria-label="Exact agent source and scope">
         <h3>Source and scope</h3>
-        {transmitted && <p>Transmitted light · {transmitted.modality === "brightfield" ? "Brightfield" : "Phase contrast"} · {String(transmitted.polarity)} interiors · {String(transmitted.diameter_px)} px · {seedCount} seed {seedCount === 1 ? "edit" : "edits"}</p>}
+        {transmitted && <p>Transmitted light ({transmitted.modality === "brightfield" ? "brightfield" : "phase contrast"}) with {String(transmitted.polarity)} interiors, {String(transmitted.diameter_px)} px diameter and {seedCount} seed {seedCount === 1 ? "edit" : "edits"}</p>}
         {incompatibleSeedScope && <p role="alert">For this seed correction, select just the original source region and channel.</p>}
         <dl className="research-kv">
-          <div><dt>Display name</dt><dd>{source.name}</dd></div>
+          <div><dt>{sourceMode === "study" ? "Active image" : "Image"}</dt><dd>{source.name}</dd></div>
           <div><dt>Crop and axes</dt><dd>{sourceMode === "study" ? `All pixels, channels, Z planes and timepoints in ${scopedSources.length} current sources` : researcherScopeLabel(source, selection)}</dd></div>
+          {puma && <div><dt>PUMA output (H&amp;E)</dt><dd>{researcherScopeLabel(source, puma.output_selection)}</dd></div>}
+          {imageScope && sourceMode !== "study" && <div><dt>Display channels</dt><dd>
+            {displayChannels.length ? displayChannels.map(channel => sourceChannelLabel(source, channel)).join(", ") : "Choose at least one"}
+          </dd></div>}
           <div><dt>Measurement channels</dt><dd>{sourceMode === "study" ? "All acquisition channels" : agentRecipe.input_transform === "rgb_intensity" ? "RGB-derived intensity" : agentRecipe.measurement_channels.map((channel) => sourceChannelLabel(source, channel)).join(", ")}</dd></div>
         </dl>
         {sourceMode === "study" && <details><summary>Included sources ({scopedSources.length})</summary><ul>{scopedSources.map(item => <li key={item.id}>{item.name}</li>)}</ul><p>Sources added later require a new grant.</p></details>}
-        <details><summary>Technical record</summary><dl className="research-kv">
-          <div><dt>Memory limit</dt><dd>{Number(memoryMiB).toLocaleString()} MiB per task</dd></div>
-          <div><dt>API coordinates (zero-based)</dt><dd>{scopeSummary(selection)}</dd></div>
-          <div><dt>Coordinate basis</dt><dd>X/Y are zero-based pixel offsets; API intervals are half-open. C/Z/T above are one-based.</dd></div>
-          <div><dt>Source ID</dt><dd>{source.id}</dd></div>
-          <div><dt>Source SHA-256</dt><dd>{source.sha256}</dd></div>
-        </dl></details>
-        <details><summary>Displayed recipe settings</summary><pre>{JSON.stringify(agentRecipe, null, 2)}</pre></details>
         {hasReferences && <p role="alert">Agent recipes currently reject flat-field and dark-field references. Remove those bindings from this recipe before validation.</p>}
         {canCheckScope && !currentCheck && <p role="status">Checking source and recipe…</p>}
         {currentCheck?.error && <div>
@@ -686,12 +776,27 @@ export function ResearchAgentPanel({
           <button type="button" disabled={busy || localBusy}
             onClick={() => setScopeCheckAttempt(attempt => attempt + 1)}>Retry scope check</button>
         </div>}
-        {validation && <div className="research-summary" aria-label="Exact recipe validation">
-          <strong>Scope and settings checked</strong><br />
-          {validation.estimated_working_bytes.toLocaleString()} estimated bytes, {validation.resolved_device}
-          <details><summary>Technical record</summary><p>Recipe SHA-256 <code>{validation.recipe_sha256}</code></p>
-            <p>Method validation: {validation.scientific_validation}</p></details>
-        </div>}
+        <div className="research-agent-check" aria-label={validation ? "Exact recipe validation" : undefined}>
+          {validation && <span>Scope and settings checked</span>}
+          <details>
+            <summary>Technical record</summary>
+            <dl className="research-kv">
+              <div><dt>Memory limit</dt><dd>{Number(memoryMiB).toLocaleString()} MiB per task</dd></div>
+              <div><dt>API coordinates (zero-based)</dt><dd>{scopeSummary(selection)}</dd></div>
+              <div><dt>Coordinate basis</dt><dd>X/Y use zero-based pixel offsets. API intervals exclude their upper endpoint. C/Z/T above start at 1.</dd></div>
+              <div><dt>Source ID</dt><dd>{source.id}</dd></div>
+              <div><dt>Source SHA-256</dt><dd>{source.sha256}</dd></div>
+              {validation && <>
+                <div><dt>Estimate</dt><dd>{validation.estimated_working_bytes.toLocaleString()} bytes, {validation.resolved_device}</dd></div>
+                <div><dt>Recipe SHA-256</dt><dd>{validation.recipe_sha256}</dd></div>
+                <div><dt>Method validation</dt><dd>{validation.scientific_validation}</dd></div>
+              </>}
+            </dl>
+            <h3>Displayed recipe settings</h3>
+            <pre>{JSON.stringify(agentRecipe, null, 2)}</pre>
+            <p><strong>Resulting tool scope:</strong> catalog and recipe_guide (static), {anticipatedOperations.join(", ")}</p>
+          </details>
+        </div>
       </section>
 
       <details className="research-agent-custom" open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)} onChange={() => setPreset("custom")}><summary>Customize permissions</summary>
@@ -709,7 +814,6 @@ export function ResearchAgentPanel({
         {allowTaskRecords && <p>Let the external agent record editable plans and evidence-linked assessments. This does not run jobs or review results.</p>}
         {allowTaskRecords && (resultScope !== "granted-sources" || !DISCLOSURES.every(item => disclosures.includes(item.id))) && <p role="alert">Plans and assessments require source-scoped results and every response disclosure below.</p>}
         <label className="research-check"><input type="checkbox" checked={allowExport} disabled={!allowRun && !delegated} onChange={(event) => setAllowExport(event.target.checked)} /> Allow exact reviewed-result export</label>
-        <p><strong>Resulting tool scope:</strong> catalog and recipe_guide (static), {anticipatedOperations.join(", ")}</p>
         {allowPreview && !disclosures.includes("previews") && <p role="alert">Preview execution also requires the previews response disclosure.</p>}
       </section>
 
@@ -733,7 +837,6 @@ export function ResearchAgentPanel({
         <label className="research-check"><input type="checkbox" checked={allowReview} onChange={(event) => setAllowReview(event.target.checked)} /> Allow the assistant to approve or exclude result revisions</label>
         {allowReview && <p>Decisions are labelled Reviewed by agent. The assistant records its reason and coverage; your later decision keeps the earlier history.</p>}
         {delegated && <>
-          {expiryControl}
           <p>Client identity is declared as {client}; Loci does not authenticate the model behind the connection.</p>
           {!delegationValid && <p role="alert">Shared research actions require access to any method in the granted sources, all response disclosures, and run permission for analysis or corrections. Review access requires analysis context disclosure.</p>}
         </>}
@@ -843,16 +946,15 @@ export function ResearchAgentPanel({
 
       {resourceLimits}
       </details>
+      {!permissionsValid && !advanced && <p role="alert">Open Customize permissions to check the selected limits and permissions.</p>}
       </>}
       <button className="research-primary" aria-label={tableOnly ? "Grant selected access to saved Cells table" : `Grant selected access to ${source.name}`}
         disabled={!canCreate} onClick={() => void create()}>
         Grant selected access
       </button>
-      {preset === "custom" && disclosures.length > 0 && <p>Your assistant provider may receive the selected disclosures.</p>}
       {!api.createAgentAccess && <p role="alert">This desktop build does not provide the native policy-bundle creator.</p>}
-      <details><summary>Access and review</summary><p>Choose a new access-bundle folder in the next dialog.
-        {tableOnly ? " Revoke access in Agent workspace. Existing grants stay active until revoked or expired." :
-          <> Exports require review of the exact result revision. {allowReview ? "This grant permits agent review." : "Review stays with the researcher."} The built-in recipe runs locally on CPU.</>}</p></details>
+      <details className="research-agent-access-help"><summary>Where access is saved</summary><p>Choose a new folder for the access bundle. You can revoke access in the Agent workspace.
+        {!tableOnly && allowExport && <> Exports require review of the exact result revision. {allowReview ? "This grant permits agent review." : "Review stays with the researcher."}</>}</p></details>
       </GrantSettings>}
 
       {!tableOnly && imageTools?.(false)}

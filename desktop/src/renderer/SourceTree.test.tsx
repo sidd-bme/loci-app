@@ -42,11 +42,31 @@ it("retains the full accessible filename when the flat list abbreviates it visua
   setup([{ ...image("first"), name, metadata: { dimensions: { t: 1, c: 1, z: 1, y: 32, x: 32 } } }]);
   const row = screen.getByRole("button", { name });
   expect(row).toHaveAccessibleDescription("Channels 1, Z planes 1");
-  expect(row.querySelector(".source-browser__dimensions")?.textContent).toBe("1C");
+  // With just one single-channel image, this belongs in its description.
+  expect(row.querySelector(".source-browser__dimensions")).toBeNull();
   expect(row).toHaveAttribute("title", name);
   expect(row).toHaveAttribute("data-help-caption", "32 × 32 px, 1 C");
   expect(row.querySelector("[title]")).toBeNull();
   expect(row).toHaveAttribute("data-source-id", "first");
+});
+
+it("keeps the selected field visible and searchable even when several scenes have the same long filename", () => {
+  const file = "ztacktimeposition16bit.czi";
+  const items = [2, 3].map(n => ({
+    ...image("scene" + n, "Survey/" + file), name: file + " (series " + n + ")",
+    metadata: { format: "CZI", selected_series: n - 1, series_count: 3 },
+  }));
+  setup(items);
+  for (const item of items) {
+    const row = screen.getByRole("treeitem", { name: item.name });
+    expect(row).toHaveAttribute("title", "Survey/" + item.name);
+    expect(row.querySelector(".workbench-filename-suffix")).toHaveTextContent(item.name.slice(file.length).trim());
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Flat list" }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "series 3" } });
+  expect(screen.queryByRole("button", { name: items[0].name })).toBeNull();
+  expect(screen.getByRole("button", { name: items[1].name })).toHaveAttribute("title", "Survey/" + items[1].name);
+  expect(items[0].browser_location?.relative_path).toBe("Survey/" + file);
 });
 
 it("distinguishes stacks from series in the working list without treating RGB samples as channels", () => {
@@ -55,10 +75,10 @@ it("distinguishes stacks from series in the working list without treating RGB sa
     { ...image("movie"), metadata: { axes: "TYXS", shape: [45, 35, 30, 3], sample_semantics: "RGB" } },
   ]);
   const stack = screen.getByRole("button", { name: "stack.tif" });
-  expect(stack).toHaveTextContent("2C · 3Z · 6T");
+  expect(stack).toHaveTextContent("2C, 3Z, 6T");
   expect(stack).toHaveAccessibleDescription("Channels 2, Z planes 3, Time frames 6");
   const movie = screen.getByRole("button", { name: "movie.tif" });
-  expect(movie).toHaveTextContent("RGB · 45T");
+  expect(movie).toHaveTextContent("RGB, 45T");
   expect(movie).toHaveAccessibleDescription("3 RGB components, Time frames 45");
 });
 

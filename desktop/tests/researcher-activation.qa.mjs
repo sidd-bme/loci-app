@@ -9,8 +9,8 @@ import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron } from 'playwright';
-import { closeSettings, openSettings } from './settings-qa-helpers.mjs';
-import { selectWorkbenchTool, setSelectionField, waitForSnapshot } from './workbench-qa-helpers.mjs';
+import { closeSettings, openSettings, selectSettingsTheme } from './settings-qa-helpers.mjs';
+import { selectMeasurement, selectWorkbenchTool, setSelectionField, waitForSnapshot } from './workbench-qa-helpers.mjs';
 
 const exec = promisify(execFile), repo = path.resolve(import.meta.dirname, '../..');
 const bundle = process.env.LOCI_PACKAGED_APP, python = process.env.LOCI_QA_PYTHON;
@@ -36,7 +36,7 @@ const receipt = { schema: 'loci.researcher-activation-packaged-qa/v1', status: '
   scientific_scope: 'Generated known-grid sources; engineering interaction checks only, no biological validation',
   authority: ['Reuses the existing shared-researcher-agent generated-fixture oracle; no duplicate executor/oracle implementation.', 'Existing core journeys remain authority for wider scientific behavior.'],
   not_exercised: ['Manual researcher usability', 'Model provisioning/execution', 'Native volume footer (lead native pass)', 'All scientific executor oracles'] };
-let app, page, failure;
+let app, page, failure, child, exited;
 const snapshot = () => page.evaluate(() => window.lociResearch.getSnapshot());
 const inspect = (operation, request = {}) => page.evaluate(({ operation, request }) => window.lociResearch.execute(operation, request), { operation, request });
 async function wait(read, accept, label, timeout = 30000) {
@@ -57,7 +57,7 @@ async function appearance(theme, large = false) {
   const settings = await openSettings(app, page);
   const { dialog } = settings;
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  await dialog.getByLabel('Application theme', { exact: true }).selectOption(theme);
+  await selectSettingsTheme(dialog, theme);
   await dialog.getByRole('radiogroup', { name: 'Interface text size', exact: true }).getByRole('radio', { name: large ? 'Large' : 'Standard', exact: true }).click();
   await dialog.getByRole('radiogroup', { name: 'Motion', exact: true }).getByRole('radio', { name: 'Reduce motion', exact: true }).click();
   await closeSettings(settings, 'Close settings');
@@ -77,7 +77,7 @@ async function footerVisible() {
 }
 async function templateDownload(sheet, csv, name) {
   const table = sheet.getByRole('region', { name: 'Sample sheet before and after', exact: true }); await table.waitFor(); const beforeTable = await table.innerText();
-  assert.equal(await sheet.getByRole('button', { name: 'Apply to 1 images', exact: true }).isEnabled(), true);
+  assert.equal(await sheet.getByRole('button', { name: 'Apply to 1 image', exact: true }).isEnabled(), true);
   const downloaded = path.join(output, `${name}-template.csv`);
   await app.evaluate(({ BrowserWindow }, target) => {
     globalThis.__lociActivationDownload = null;
@@ -93,7 +93,7 @@ async function templateDownload(sheet, csv, name) {
   const download = await wait(() => app.evaluate(() => globalThis.__lociActivationDownload), Boolean, 'actual Electron CSV download completion'); assert.equal(download.state, 'completed');
   assert.equal(await fs.readFile(downloaded, 'utf8'), (await inspect('sample_sheet_template')).csv_text);
   assert.equal(await sheet.getByLabel('Sample sheet CSV', { exact: true }).inputValue(), csv); assert.equal(await table.innerText(), beforeTable);
-  await wait(() => sheet.getByRole('button', { name: 'Apply to 1 images', exact: true }).isEnabled(), Boolean, 'unchanged preview after template download');
+  await wait(() => sheet.getByRole('button', { name: 'Apply to 1 image', exact: true }).isEnabled(), Boolean, 'unchanged preview after template download');
   receipt.checks.push({ name: `template-download-preserves-${name}-csv-and-preview`, csv_sha256: createHash('sha256').update(csv).digest('hex'), template_sha256: await hash(downloaded), download });
 }
 const imageState = () => page.locator('[data-viewer-source]').first().evaluate(element => ({ source: element.getAttribute('data-viewer-source'), camera: JSON.parse(element.getAttribute('data-camera')) }));
@@ -122,6 +122,10 @@ try {
   const saved = (await operation('workflow_save', { workflow_id: randomBytes(16).toString('hex'), expected_revision: 0, definition })).workflow;
   assert.equal(saved.data.definition_sha256, validated.definition_sha256); receipt.saved_workflow = saved;
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${path.join(output, 'user-data')}`], timeout: 120000 });
+  // Playwright detaches its process handle when a window closes early.
+  // Keep this launch's own child and exit event for the final receipt.
+  child = app.process();
+  exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
   page = await app.firstWindow(); page.setDefaultTimeout(30000);
   page.on('pageerror', error => receipt.renderer_errors.push(error.message));
   page.on('request', request => { if (/^https?:/u.test(request.url())) receipt.network_requests.push(request.url()); });
@@ -147,13 +151,13 @@ try {
   await page.getByLabel('Segmentation model', { exact: true }).selectOption('classical');
   await page.getByLabel('Segmentation method', { exact: true }).selectOption('components');
   await page.getByLabel('Threshold', { exact: true }).fill('50'); await page.getByLabel('Minimum object measure', { exact: true }).fill('1');
-  await selectWorkbenchTool(page, 'Quantify'); await page.getByRole('button', { name: 'Recipe', exact: true }).click();
+  await selectWorkbenchTool(page, 'Quantify'); await selectMeasurement(page, "Recipe & marker gates");
   await page.getByRole('button', { name: 'Add explicit gate', exact: true }).click();
   let gate = page.getByLabel('Gate 1 threshold', { exact: true }); await gate.fill('-7.25'); await gate.fill('');
   assert.equal(await gate.inputValue(), '');
   const beforeBlocked = await snapshot();
   await selectWorkbenchTool(page, 'Analyze'); assert.equal(await page.getByRole('button', { name: 'Run recipe', exact: true }).isEnabled(), false);
-  await selectWorkbenchTool(page, 'Study'); assert.equal(await page.getByRole('button', { name: 'Save validated recipe', exact: true }).isEnabled(), false);
+  await selectWorkbenchTool(page, 'Study'); assert.equal(await page.getByRole('button', { name: 'Save recipe', exact: true }).isEnabled(), false);
   await selectWorkbenchTool(page, 'Workflow');
   for (const name of ['Save workflow', 'Use current recipe', 'Check workflow', 'Run workflow']) assert.equal(await workflow().getByRole('button', { name, exact: true }).isEnabled(), false, name);
   assert.deepEqual((await snapshot()).jobs, beforeBlocked.jobs); assert.deepEqual((await snapshot()).recipes, beforeBlocked.recipes);
@@ -260,16 +264,16 @@ try {
   if (page && !page.isClosed()) try { await shot('failure'); } catch (capture) { receipt.capture_failure = String(capture); }
 } finally {
   if (app) try {
-    const child = app.process(), exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
-    const closed = app.waitForEvent('close', { timeout: 30000 }); await app.evaluate(({ app }) => app.quit()); await closed;
+    if (!child) throw new Error('Could not capture the launched Electron process');
+    if (child.exitCode === null && !child.signalCode) {
+      await Promise.all([app.waitForEvent('close', { timeout: 30000 }), app.evaluate(({ app }) => app.quit())]);
+    }
     let timer; try { receipt.process_exit = await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Owned Electron process did not exit')), 10000); })]); } finally { clearTimeout(timer); }
     assert.equal(receipt.process_exit.code, 0); assert.equal(receipt.process_exit.signal, null);
   } catch (error) {
     receipt.status = 'failed'; receipt.cleanup_failure = error.stack ?? String(error); failure ??= error;
-    const child = app.process();
-    if (child.exitCode === null && !child.signalCode) {
+    if (child && child.exitCode === null && !child.signalCode) {
       receipt.forced_cleanup = 'SIGTERM to this harness-owned Electron child after graceful cleanup failed';
-      const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
       child.kill('SIGTERM'); let timer;
       try { receipt.forced_exit = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve({ timeout: true }), 10000); })]); } finally { clearTimeout(timer); }
     }

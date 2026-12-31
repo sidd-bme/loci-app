@@ -395,7 +395,7 @@ def _selection(workbench, source_id, selection):
     exact_keys(selection, SELECTION_KEYS | {"z_stop"}, "source selection")
     if not set(selection) >= SELECTION_KEYS:
         raise ValueError("Workflow source selection must be fully explicit")
-    resolved = workbench.selection(source_id, selection)
+    resolved = workbench.quantitative_selection(source_id, selection)
     if canonical_json(resolved) != canonical_json(selection):
         raise ValueError("Workflow selection changed during resolution")
     return resolved

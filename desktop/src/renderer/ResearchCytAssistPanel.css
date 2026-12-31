@@ -142,28 +142,6 @@
   white-space: nowrap;
 }
 
-.cytassist-colorbar {
-  height: 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: linear-gradient(
-    90deg,
-    rgb(68, 1, 84) 0%,
-    rgb(59, 82, 139) 25%,
-    rgb(33, 145, 140) 50%,
-    rgb(94, 201, 98) 75%,
-    rgb(253, 231, 37) 100%
-  );
-}
-
-.cytassist-colorbar-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--type-xs);
-  color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .cytassist-legend-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -296,3 +274,57 @@
 .cytassist-slider-row input[type="range"] {
   flex: 1 1 auto;
 }
+
+[data-cytassist-region-summary] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cytassist-members {
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.cytassist-members > * + * { margin-top: 5px; }
+.cytassist-members summary { cursor: pointer; padding-block: 4px; }
+.cytassist-members .cytassist-member {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--type-xs);
+  white-space: normal;
+  text-align: left;
+}
+
+.cytassist-member span:first-child { overflow-wrap: anywhere; }
+.cytassist-member span:last-child { flex-shrink: 0; }
+.cytassist-members button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--graphite-800);
+}
+.cytassist-copy-summary { white-space: pre-line; user-select: text; line-height: 1.5; }
+
+.cytassist-card[data-cytassist-region-card] .cytassist-field { margin-block: 0; }
+.cytassist-totals, .cytassist-groups { display: grid; gap: 6px; }
+.cytassist-totals {
+  grid-template-columns: 1fr 1fr auto;
+  margin: 6px 0;
+}
+.cytassist-totals small {
+  display: block;
+  font-weight: 400;
+  margin-top: 2px;
+}
+.cytassist-totals dt, .cytassist-totals small, .cytassist-groups button span + span {
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+}
+.cytassist-totals dd { margin: 0; font-size: var(--type-lg); font-weight: 560; }
+.cytassist-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cytassist-groups button { display: grid; gap: 2px; min-width: 0; white-space: normal; }
+
+.mol-entry { margin: 8px 10px 0; }

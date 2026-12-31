@@ -13,6 +13,7 @@ from test_agent_review import DISCLOSURES, decision, setup
 from test_research_agent_setup import access_request
 from test_research_mcp import stdio_parameters
 
+from loci_engine import agent_zoo
 from loci_engine.agent_actions import authorize_action
 from loci_engine.agent_cellpose import CELLPOSE_ACTIONS
 from loci_engine.agent_policy import load_policy, write_policy
@@ -22,6 +23,7 @@ from loci_engine.research_jobs import run_job, submit_job
 from loci_engine.research_mcp import PolicyAgent
 from loci_engine.research_models import MODEL_OPERATIONS
 from loci_engine.research_operations import TASK_OPERATIONS
+from loci_engine.research_tissue_integration import OPERATIONS as TISSUE_OPERATIONS
 
 
 def actions_agent(tmp_path, actions=None):
@@ -181,7 +183,12 @@ def test_whole_study_grant_pins_only_the_explicit_source_snapshot(tmp_path):
                 "allow_review": True,
             },
             actions=sorted(
-                ACTION_NAMES - MODEL_OPERATIONS - CELLPOSE_ACTIONS - {"experiment_observations_get"}
+                ACTION_NAMES
+                - MODEL_OPERATIONS
+                - CELLPOSE_ACTIONS
+                - TISSUE_OPERATIONS
+                - agent_zoo.ACTIONS
+                - {"experiment_observations_get"}
             ),
             source_scope={"mode": "study-sources", "sources": bindings},
         ),
@@ -190,7 +197,8 @@ def test_whole_study_grant_pins_only_the_explicit_source_snapshot(tmp_path):
     policy = load_policy(directory / "agent-policy.json")
     assert receipt["sources"] == bindings
     assert not policy.model_packages
-    assert not (set(policy.actions) & (MODEL_OPERATIONS | CELLPOSE_ACTIONS))
+    assert not TISSUE_OPERATIONS.intersection(policy.actions)
+    assert not (set(policy.actions) & (MODEL_OPERATIONS | CELLPOSE_ACTIONS | agent_zoo.ACTIONS))
     assert set(policy.sources) == {first["id"], second["id"]}
     assert policy.sources[first["id"]].t == (0, 1)
     assert policy.sources[first["id"]].c == (0, 1)

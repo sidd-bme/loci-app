@@ -11,9 +11,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 const source = { id: "a".repeat(32), sha256: "b".repeat(64), name: "Synthetic field", size_bytes: 1024, metadata: {} };
 const tasks: ResearchBatchTask[] = [{ operation: "run_recipe", source: { id: source.id, sha256: source.sha256 },
   request: { source_id: source.id, selection: { x: 0, y: 0, width: 12, height: 12, c: 0, t: 0, z: 0, level: 0 }, recipe: {} } }];
-const profile = { alias: "cluster-demo", revision: 1, runtime_ready: true, readiness_checked_at: "2026-10-17T00:00:00Z",
+const profile = { alias: "vanda", revision: 1, runtime_ready: true, readiness_checked_at: "2026-10-17T00:00:00Z",
   resources: { cpus: 2, memory_mb: 4096, wall_minutes: 30, gpus: 0 } };
-const run = { alias: "cluster-demo", request_key: "d".repeat(32), state: "submitted", remote_state: "queued", automatic: true,
+const run = { alias: "vanda", request_key: "d".repeat(32), state: "submitted", remote_state: "queued", automatic: true,
   cancel_requested: false, updated_at: "2026-10-17T00:00:00Z", task_ids: ["1".repeat(32)], source_ids: [source.id], status_detail: null, attachment: null };
 function api(execute: ResearchDesktopApi["execute"]): ResearchDesktopApi {
   return { execute, createStudy: vi.fn(), openStudy: vi.fn(), addSources: vi.fn(), getSnapshot: vi.fn(),
@@ -54,16 +54,38 @@ it("keeps full redacted failure status collapsed until the native disclosure is 
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });
 
-it("keeps active and preparing rows concise without failure disclosures", async () => {
-  const execute = vi.fn(async (operation: string) => operation === "remote_profile_list" ? { profiles: [] } : { runs: [{ ...run, status_detail: "scheduler diagnostic" }] });
+it("does not assume the scheduler rejected an automatic reservation after a lost reply", () => {
+  const staged = { ...run, state: "staged", remote_state: "reserved", remote_job_id: null };
+  expect(computeState(staged)).toBe("Checking submission");
+  expect(computeState({ ...staged, remote_state: "unknown" })).toBe("Checking submission");
+  expect(computeState({ ...staged, automatic: false })).toBe("Staged");
+});
+
+it("identifies a direct worker process separately from scheduler jobs", async () => {
+  const execute = vi.fn(async (operation: string) => operation === "remote_profile_list" ? { profiles: [] }
+    : { runs: [{ ...run, scheduler: "direct", remote_job_id: "12891" }] });
   const bridge = api(execute);
   function Harness() {
     const compute = useResearchCompute({ ...base, api: bridge });
-    return <ResearchComputeJobs compute={{ ...compute, preparation: { alias: "cluster-demo", taskCount: 2 } }} onResult={vi.fn()} onError={vi.fn()} />;
+    return <ResearchComputeJobs compute={compute} onResult={vi.fn()} onError={vi.fn()} />;
+  }
+  render(<Harness />);
+  expect((await screen.findByText("12891")).parentElement).toHaveTextContent("Remote PID 12891");
+  expect(screen.queryByText(/Scheduler job/)).toBeNull();
+});
+
+it("keeps active and preparing rows concise without failure disclosures", async () => {
+  const execute = vi.fn(async (operation: string) => operation === "remote_profile_list" ? { profiles: [] } : { runs: [{ ...run, remote_job_id: "7268.fixture", status_detail: "scheduler diagnostic" }] });
+  const bridge = api(execute);
+  function Harness() {
+    const compute = useResearchCompute({ ...base, api: bridge });
+    return <ResearchComputeJobs compute={{ ...compute, preparation: { alias: "vanda", taskCount: 2, message: "Checking resources…" } }} onResult={vi.fn()} onError={vi.fn()} />;
   }
   render(<Harness />);
   expect(await screen.findByText("Submitted", { exact: true })).toBeVisible();
   expect(screen.getByText("Preparing remote run", { exact: true })).toBeVisible();
+  expect(screen.getByText("7268.fixture")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Checking resources…");
   expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   expect(screen.queryByText("Failure details", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText("scheduler diagnostic")).not.toBeInTheDocument();
@@ -92,16 +114,16 @@ it("refreshes the open study after saved resources and readiness change without 
       <ComputeSettings api={bridge} /></>;
   }
   render(<Harness />);
-  await screen.findByRole("option", { name: "cluster-demo, 2 CPU" });
+  await screen.findByRole("option", { name: "vanda, 2 CPU" });
   expect(screen.getByLabelText("Run on")).toHaveDisplayValue("This computer");
-  fireEvent.change(screen.getByLabelText("Run on"), { target: { value: "cluster-demo" } });
+  fireEvent.change(screen.getByLabelText("Run on"), { target: { value: "vanda" } });
   fireEvent.change(screen.getByLabelText("Remote model rights basis"), { target: { value: "written-commercial-clearance" } });
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
   fireEvent.change(screen.getByLabelText("Resource preset"), { target: { value: "gpu" } });
   fireEvent.click(screen.getByRole("button", { name: "Save resources" }));
-  await screen.findByRole("option", { name: "cluster-demo, 1 GPU" });
+  await screen.findByRole("option", { name: "vanda, 1 GPU" });
   expect(screen.getByText(/CUDA required/)).toBeVisible();
-  expect(compute.alias).toBe("cluster-demo");
+  expect(compute.alias).toBe("vanda");
   expect(compute.rights).toBe("written-commercial-clearance");
   expect(compute.runs).toEqual([run]);
   expect(compute.selected).toMatchObject({ revision: 9, runtime_ready: false });
@@ -115,7 +137,7 @@ it("refreshes the open study after saved resources and readiness change without 
   await waitFor(() => expect(compute.selected).toMatchObject({ revision: 10, runtime_ready: true, readiness_checked_at: "2026-10-19T01:00:00Z" }));
   await act(async () => { await compute.target!.start(learned); });
   expect(computeTargets).toHaveBeenCalledWith("use", { id: saved.id, revision: 10 });
-  expect(compute.alias).toBe("cluster-demo");
+  expect(compute.alias).toBe("vanda");
   expect(compute.rights).toBe("written-commercial-clearance");
   expect(compute.runs).toEqual([run]);
 });
@@ -152,12 +174,14 @@ it("shows preparation while the start request is blocked, then shows the saved s
   }
   render(<Harness />);
   await waitFor(() => expect(compute.profiles).toHaveLength(1));
-  act(() => compute.setAlias("cluster-demo"));
+  act(() => compute.setAlias("vanda"));
   let pending!: Promise<void>;
   act(() => { pending = compute.target!.start(tasks); });
   await waitFor(() => expect(finishStart).toBeTypeOf("function"));
   expect(screen.getByRole("status")).toHaveTextContent("Preparing remote run");
-  expect(screen.getByText("cluster-demo, 1 analysis task")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Transferring input and requesting a job on vanda");
+  expect(screen.queryByText(/Scheduler job/)).not.toBeInTheDocument();
+  expect(screen.getByText("vanda, 1 analysis task")).toBeVisible();
   expect(screen.queryByText("Running")).not.toBeInTheDocument();
   // The worker is busy transferring; no extra status RPC is queued to poll it.
   expect(execute.mock.calls.filter(([operation]) => operation === "remote_run_list")).toHaveLength(1);
@@ -186,7 +210,7 @@ it("binds an application target to the open study before planning and refuses a 
   const bridge = { ...api(execute), computeTargets };
   const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
   await waitFor(() => expect(result.current.profiles).toHaveLength(1));
-  act(() => result.current.setAlias("cluster-demo"));
+  act(() => result.current.setAlias("vanda"));
   order.length = 0;
   await act(async () => { await result.current.target!.start(tasks); });
   expect(order.indexOf("use")).toBeLessThan(order.indexOf("remote_analysis_plan"));
@@ -195,6 +219,23 @@ it("binds an application target to the open study before planning and refuses a 
   await act(async () => { await expect(result.current.target!.start(tasks)).rejects.toThrow("Compute target changed"); });
   expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
   expect(execute).not.toHaveBeenCalledWith("remote_analysis_plan", expect.anything());
+});
+
+it("keeps setup reachable without a one-option target selector and hides unsupported setup", async () => {
+  const execute = vi.fn(async (operation: string) => operation === "remote_profile_list" ? { profiles: [] } : { runs: [] });
+  const bridge = api(execute);
+  const setup = vi.fn();
+  function Harness({ supported }: { supported: boolean }) {
+    const compute = useResearchCompute({ ...base, api: bridge });
+    return <ResearchComputeControl compute={compute} sources={[source]} learned={false} supported={supported} busy={false} onSetup={setup} />;
+  }
+  const { rerender } = render(<Harness supported />);
+  await waitFor(() => expect(execute.mock.calls.some(([op]) => op === "remote_profile_list")).toBe(true));
+  expect(screen.queryByLabelText("Run on")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Compute setup" }));
+  expect(setup).toHaveBeenCalledOnce();
+  rerender(<Harness supported={false} />);
+  expect(screen.queryByRole("button", { name: "Compute setup" })).toBeNull();
 });
 
 it("starts only after the explicit run action and pins the full native task", async () => {
@@ -207,13 +248,13 @@ it("starts only after the explicit run action and pins the full native task", as
   const bridge = api(execute);
   const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
   await waitFor(() => expect(result.current.profiles).toHaveLength(1));
-  act(() => result.current.setAlias("cluster-demo"));
+  act(() => result.current.setAlias("vanda"));
   render(<ResearchComputeControl compute={result.current} sources={[source]} learned={false} busy={false} onSetup={vi.fn()} />);
-  expect(screen.getByText(/Run sends Synthetic field in full/)).toHaveTextContent("retrieves and attaches");
+  expect(screen.getByText(/Run sends Synthetic field in full/)).toHaveTextContent("(1 KiB) to vanda. Loci analyzes the selected region, then retrieves and attaches");
   expect(execute).not.toHaveBeenCalledWith("remote_analysis_start", expect.anything());
   await act(async () => { await result.current.target!.start(tasks); });
   const call = execute.mock.calls.find(([operation]) => operation === "remote_analysis_start") as unknown as [string, Record<string, unknown>];
-  expect(call[1]).toEqual({ analysis: { project_id: base.projectId, alias: "cluster-demo", request_key: expect.stringMatching(/^[a-f0-9]{32}$/),
+  expect(call[1]).toEqual({ analysis: { project_id: base.projectId, alias: "vanda", request_key: expect.stringMatching(/^[a-f0-9]{32}$/),
     tasks, device: "cpu", rights_basis: null, allow_cpu_fallback: false }, plan_sha256: "f".repeat(64),
     transfer_authorized: true, retrieval_authorized: true, attachment_authorized: true });
 });
@@ -232,11 +273,11 @@ it("refuses classical work when a selected target changes to GPU resources and p
   const bridge = { ...api(execute), computeTargets };
   const { result } = renderHook(() => useResearchCompute({ ...base, api: bridge }));
   await waitFor(() => expect(result.current.profiles).toHaveLength(1));
-  act(() => result.current.setAlias("cluster-demo"));
+  act(() => result.current.setAlias("vanda"));
   gpus = 1;
   await act(async () => { await result.current.refresh(); });
   render(<ResearchComputeControl compute={result.current} sources={[source]} learned={false} busy={false} onSetup={vi.fn()} />);
-  expect(screen.getByRole("option", { name: "cluster-demo, 1 GPU" })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "vanda, 1 GPU" })).toBeDisabled();
   execute.mockClear(); computeTargets.mockClear();
   await act(async () => { await expect(result.current.target!.start(tasks)).rejects.toThrow("Choose CPU resources for a classical analysis."); });
   expect(execute).not.toHaveBeenCalled();
@@ -290,7 +331,7 @@ it("does not start a plan after its study has changed", async () => {
   const bridge = api(execute);
   const { result, rerender } = renderHook(({ scope }) => useResearchCompute({ ...base, api: bridge, scope }), { initialProps: { scope: 0 } });
   await waitFor(() => expect(result.current.profiles).toHaveLength(1));
-  act(() => result.current.setAlias("cluster-demo"));
+  act(() => result.current.setAlias("vanda"));
   let pending!: Promise<void>;
   act(() => { pending = result.current.target!.start(tasks); });
   const rejected = expect(pending).rejects.toThrow("study changed");
@@ -360,14 +401,14 @@ it("discloses the sequential per-field resource request before authorizing one e
   await flush();
   act(() => result.current.setAlias(profile.alias));
   render(<ResearchComputeControl compute={result.current} sources={[source, otherSource]} learned busy={false} onSetup={vi.fn()} />);
-  expect(screen.getByText(/Run sends 2 source files in full/)).toHaveTextContent("to cluster-demo");
+  expect(screen.getByText(/Run sends 2 source files in full/)).toHaveTextContent("to vanda");
   expect(screen.getByText(/One scheduler job per field/).parentElement).toHaveTextContent("2 jobs run sequentially");
-  expect(screen.getByText(/Each job requests 2 CPUs, 1 GPU/)).toHaveTextContent(/4.?096 MiB host RAM, 30 min limit, CUDA required/);
+  expect(screen.getByText(/Each job requests 2 CPUs, 1 GPU/)).toHaveTextContent(/4 GiB host RAM, 30 min limit, CUDA required/);
   expect(execute).not.toHaveBeenCalledWith("remote_analysis_plan", expect.anything());
   const learned = fieldTasks.map(task => ({ ...task, operation: "cellpose_run" as const }));
   await act(async () => { await result.current.target!.start(learned); });
   const analysis = execute.mock.calls.find(([op]) => op === "remote_analysis_plan")![1];
-  expect(analysis).toEqual({ project_id: base.projectId, alias: "cluster-demo", request_key: expect.stringMatching(/^[a-f0-9]{32}$/),
+  expect(analysis).toEqual({ project_id: base.projectId, alias: "vanda", request_key: expect.stringMatching(/^[a-f0-9]{32}$/),
     tasks: learned, fieldwise: true, device: "cuda", rights_basis: "noncommercial-research", allow_cpu_fallback: false });
   expect(execute.mock.calls.filter(([op]) => op === "remote_analysis_start")).toEqual([["remote_analysis_start",
     { analysis, ...plan, transfer_authorized: true, retrieval_authorized: true, attachment_authorized: true }]]);
@@ -422,7 +463,7 @@ it("loads on first activation, retries failed reads and preserves the selection 
   expect(execute).not.toHaveBeenCalled();
   rerender({ suspended: false, scope: 0 });
   await flush();
-  expect(result.current.target?.alias).toBe("cluster-demo");
+  expect(result.current.target?.alias).toBe("vanda");
   expect(load).toHaveBeenCalledTimes(3);
   rerender({ suspended: false, scope: 1 });
   await flush();
@@ -483,7 +524,7 @@ it("shows ordered field outcomes, retries the disconnected field and cancels onl
   render(<Harness />);
   await flush();
   expect(screen.getAllByText(/^Field \d of 4/).map(item => item.textContent)).toEqual(
-    [1, 2, 3, 4].map(i => `Field ${i} of 4 · Image ${i}.tif`));
+    [1, 2, 3, 4].map(i => `Field ${i} of 4, Image ${i}.tif`));
   expect(screen.getByText("Waiting for earlier fields")).toBeVisible();
   expect(screen.getByText("2 of 4 finished")).toBeVisible();
   expect(screen.getByText("Failure details")).toBeVisible();
@@ -500,7 +541,7 @@ it("shows ordered field outcomes, retries the disconnected field and cancels onl
   expect(execute).toHaveBeenCalledWith("remote_analysis_cancel", {
     project_id: base.projectId, alias: profile.alias, request_key: fourth.request_key });
   expect(screen.getByText("3 of 4 finished")).toBeVisible();
-  expect(screen.getByText("1 completed · 1 failed · 1 cancelled")).toBeVisible();
+  expect(screen.getByText("1 completed, 1 failed, 1 cancelled")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Cancel field 4/ })).not.toBeInTheDocument();
   expect(onError).not.toHaveBeenCalled();
 });
@@ -687,7 +728,7 @@ it("preserves an unconfirmed start on failed checks and adopts any saved job bef
   const dismiss = screen.getByRole("button", { name: "Dismiss if unsaved" });
   fireEvent.click(dismiss);
   await flush();
-  expect(screen.getByText(/Start on cluster-demo is unconfirmed/)).toBeVisible();
+  expect(screen.getByText(/Start on vanda is unconfirmed/)).toBeVisible();
   expect(screen.getByText(/Worker offline/)).toBeVisible();
   offline = false;
   fireEvent.click(dismiss);

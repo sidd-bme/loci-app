@@ -9,6 +9,23 @@ describe("bounded trusted statistics request", () => {
     expect(statisticsFigurePixels(180, 110)).toEqual([4252, 2598]);
     expect(checkedStatisticsFigureRequest(statisticsRequest())).toEqual(statisticsRequest());
   });
+  it("accepts log scatter views and rejects unbound scales or invalid fractions", () => {
+    const request = { ...statisticsRequest(), schema_version: "loci.statistics-figure-request/v2", chart: "scatter",
+      axes: { x: "log10", y: "linear" }, domain: { mode: "view", x: [1 - 1e-7, 1], y: [0, .9] } };
+    expect(checkedStatisticsFigureRequest(request)).toEqual(request);
+    const full = { ...request, domain: { mode: "full" }, axes: { x: "log10", y: "log10" } };
+    expect(checkedStatisticsFigureRequest(full)).toEqual(full);
+    for (const patch of [
+      { chart: "histogram" }, { chart: ["scatter"] }, { axes: undefined }, { axes: { x: "log10" } },
+      { axes: { ...request.axes, z: "linear" } }, { axes: { ...request.axes, y: "log2" } },
+      { axes: { ...request.axes, x: "linear" } }, { schema_version: "loci.statistics-figure-request/v1" },
+      { domain: { ...request.domain, mode: "current" } }, { domain: { ...request.domain, mode: "full" } },
+      ...[[0, 0], [0, 9e-8], [-.1, .7], [1, 0], [0, 1.01], [NaN, 1], [false, 1], [0, Infinity], [0]].map(
+        x => ({ domain: { ...request.domain, x } })),
+    ]) expect(() => checkedStatisticsFigureRequest({ ...request, ...patch })).toThrow();
+    expect(() => checkedStatisticsFigureRequest({ ...statisticsRequest(), axes: request.axes })).toThrow();
+    expect(() => checkedStatisticsFigureRequest({ ...statisticsRequest(), domain: request.domain })).toThrow();
+  });
   it("accepts equal finite extreme and subnormal domains without padding", () => {
     for (const n of [Number.MIN_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE]) {
       expect(checkedStatisticsFigureRequest({ ...statisticsRequest(), domain: { mode: "current", x: [n, n], y: [0, 1] } })).toBeTruthy();

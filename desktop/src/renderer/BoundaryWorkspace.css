@@ -1,0 +1,163 @@
+.field-document { display: contents; }
+.field-grid {
+  flex: 1; display: grid; grid-template-columns: minmax(0,1fr) clamp(330px,33%,422px);
+  grid-template-rows: minmax(0,1fr); min-height: 344px;
+}
+.field-grid.section-map { grid-template-columns: minmax(0,1fr) clamp(260px,28%,360px); min-height: 260px; }
+.field-grid[data-saved=true] { min-height: 260px; }
+.field-grid[data-saved=false] {
+  grid-template-areas: "image review" "paint review";
+  grid-template-rows: minmax(0,1fr) auto;
+}
+.field-grid[data-saved=false] .field-stage { grid-area: image; }
+.field-grid[data-saved=false] .field-inspector { grid-area: review; }
+.field-paint { grid-area: paint; min-width: 0; font-size: var(--type-sm); }
+.field-stage { display: flex; flex-direction: column; min-width: 0; background: var(--graphite-925); }
+.field-stage, .field-inspector, .field-table { font-size: var(--type-sm); }
+.field-viewport {
+  flex: 1; min-height: 0; display: flex; overflow: auto; background: #060807;
+  container-type: size; overscroll-behavior: contain;
+}
+.field-frame { flex: 1; min-height: 0; position: relative; container-type: size; }
+.field-frame .field-viewport { position: absolute; inset: 0; container-type: normal; }
+.field-image, .map-image { flex: none; margin: auto; position: relative; }
+.field-image { aspect-ratio: 1; width: calc(min(100cqw, 100cqh) * var(--field-zoom)); }
+.field-image canvas, .map-image canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.field-image canvas { touch-action: none; }
+.field-image canvas:focus-visible { outline: 2px solid var(--mineral-bright); outline-offset: -2px; }
+.field-image canvas:not([data-tool=Inspect]) { cursor: none; }
+.field-scale {
+  position: absolute; padding-bottom: 1px;
+  --extent: calc(min(100cqw, 100cqh) * var(--field-zoom));
+  bottom: calc(12px + max(0px, (100cqh - var(--extent)) / 2));
+  left: calc(12px + max(0px, (100cqw - var(--extent)) / 2));
+  border-bottom: 3px solid white; color: white; text-shadow: 0 1px 3px black, 0 1px 6px black;
+  font-size: var(--type-xs); pointer-events: none; white-space: nowrap;
+}
+.field-brush, .section-target {
+  position: absolute; color: #81ffeb; filter: drop-shadow(0 0 2px black);
+  pointer-events: none; transform: translate(-50%, -50%);
+}
+.field-brush { aspect-ratio: 1; border-radius: 50%; border: 1px solid white; box-sizing: border-box; }
+.field-tools, .field-footer, .mol-file-busy, .field-instruction, .field-context,
+.field-evidence > span, .field-impact, .field-metrics, .field-inspector .field-key {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+}
+.field-tools, .field-footer, .field-instruction, .mol-file-busy { padding: 8px 12px; }
+.field-footer, .field-context, .field-metrics { justify-content: space-between; }
+.field-tools select, .field-context select { max-width: 100%; }
+.field-stage > .field-tools select { width: min(222px, 44%); }
+.field-stage .field-tools > .mol-spots { margin-left: auto; }
+.field-footer, .field-instruction, .field-tools > span, .field-key, .field-metrics > span,
+.field-inspector > p, .field-inspector details, .section-choice > :is(p,span) { color: var(--ink-secondary); }
+.field-footer { font-size: var(--type-xs); }
+.field-paint, .field-inspector > details { border-top: 1px solid var(--line); }
+.field-instruction { min-height: 22px; padding-top: 0; }
+.field-instruction .mol-spots, .field-inspector .mol-spots { white-space: normal; }
+.field-inspector { border-inline-start: 1px solid var(--line); gap: 12px; }
+.field-inspector details p { margin-block: 6px; }
+.field-inspector summary { font-weight: 500; }
+.field-inspector details { padding-top: 10px; }
+.field-inspector summary { cursor: pointer; }
+.field-inspector .mol-picker, .section-choice, .field-evidence { display: grid; min-width: 0; gap: 6px; width: 100%; }
+.field-inspector .mol-picker label { display: grid; gap: 4px; }
+.field-inspector .mol-picker input { width: 100%; box-sizing: border-box; }
+.field-inspector .mol-picker [role=listbox] { top: calc(100% - 22px); }
+.field-inspector .mol-picker [role=option] { display: grid; }
+.field-inspector .field-key { gap: 6px 12px; font-size: var(--type-xs); }
+.field-evidence { background: var(--graphite-850); padding: 10px; border-radius: 6px; box-sizing: border-box; }
+.field-evidence > span { overflow-wrap: anywhere; color: var(--mineral-bright); }
+.field-evidence > p, .field-inspector strong, .field-table, .field-inspector small {
+  user-select: text; overflow-wrap: anywhere;
+}
+.field-feature { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; }
+.field-count { display: grid; text-align: end; gap: 4px; }
+.field-count strong { font-size: var(--type-xl); }
+.field-metrics > strong, .field-impact > small { width: 100%; }
+.field-impact { justify-content: space-between; }
+.field-inspector .field-results {
+  flex-shrink: 1; min-height: 92px; max-height: 34vh;
+  overflow: auto; scroll-padding-top: 32px; overscroll-behavior: contain;
+}
+.molecular .field-grid button, .field-segments, .field-zoom { display: inline-flex; align-items: center; gap: 5px; }
+.molecular .field-grid button { justify-content: center; min-height: 30px; }
+.field-segments { flex-wrap: wrap; gap: 3px; }
+.field-inspector > .field-segments button { flex: auto; }
+.molecular .field-grid button.field-primary {
+  color: var(--ink); border-color: var(--mineral); background-color: var(--mineral-wash);
+  font-weight: 600; min-height: 34px;
+}
+.molecular .field-grid .field-results button, .molecular .field-grid .field-table button {
+  display: flex; width: 100%; background: transparent; text-align: start; justify-content: space-between;
+  border: 0; border-radius: 0; border-bottom: 1px solid var(--line);
+  padding: 6px; overflow-wrap: anywhere;
+}
+.molecular .field-grid .field-table button { padding: 0; border: none; }
+.molecular .field-grid .field-results .field-point {
+  display: grid; grid-template-columns: 1fr auto; gap: 4px;
+}
+.field-point :is(span:nth-child(3), small) { grid-column: 1/-1; }
+.molecular .field-grid button[aria-pressed=true], .field-grid tr[data-active=true] {
+  color: var(--mineral-bright); background-color: var(--mineral-wash); font-weight: 550;
+}
+.molecular .field-grid tr[data-active=true] button { color: inherit; background: none; }
+.molecular .field-grid button:not(:disabled,[aria-pressed=true]):hover { background-color: var(--graphite-700); }
+.field-table { width: 100%; border-collapse: collapse; text-align: end; line-height: 1.35; }
+.field-table :is(td,th) { font-weight: 450; border-bottom: 1px solid var(--line); padding: 5px 4px; }
+.field-table thead th { position: sticky; top: 0; background: var(--graphite-925); color: var(--ink-secondary); }
+.field-table :is(td,th):first-child { text-align: start; }
+.field-table th button { min-width: 0; flex-wrap: wrap; }
+.field-table td { font-variant-numeric: tabular-nums; }
+.section-search { position: relative; display: grid; align-items: center; }
+.section-search svg { pointer-events: none; position: absolute; left: 9px; color: var(--ink-secondary); }
+.molecular .section-search input[type=search] { padding-inline-start: 30px; }
+.section-choice { gap: 12px; margin-top: 4px; }
+.section-choice strong { font-size: var(--type-xl); }
+.mol-file-busy { background: var(--mineral-wash); font-size: var(--type-sm); }
+@media (max-width: 830px) {
+  .field-grid { grid-template-columns: minmax(0,1fr) minmax(266px,43%); min-height: 368px; }
+  .field-grid.section-map { grid-template-columns: minmax(0,1fr) minmax(220px,38%); }
+  .field-inspector { padding: 10px; gap: 8px; }
+  .field-tools, .field-footer, .field-instruction { padding: 6px 8px; gap: 4px 6px; }
+  .field-stage > .field-tools select { width: auto; }
+  .molecular .field-grid button { padding-inline: 6px; }
+  .field-table :is(td,th) { padding: 4px 2px; }
+  .field-table thead th { font-size: var(--type-xs); }
+  .field-inspector .mol-picker [role=listbox] { min-width: 185px; }
+}
+/* Keep the brush controls beside the field when stacked tools would
+   consume most of the image. Keep the inspector independently scrollable. */
+@media (max-width: 660px), (max-width: 900px) and (max-height: 550px) {
+  .field-grid[data-saved=false] {
+    grid-template-areas: "image paint" "image review";
+    grid-template-rows: auto minmax(0,1fr);
+    min-height: 280px;
+  }
+  .field-paint { border: 0; border-inline-start: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 660px) {
+  .field-stage > .field-tools .mol-spots { margin-left: 0; }
+  .field-instruction { font-size: var(--type-xs); }
+}
+
+.study-fields {
+  flex: 0 1 auto; padding: 18px; overflow: auto; min-height: 84px;
+  max-height: 44vh; background: var(--graphite-900); border-bottom: 1px solid var(--line);
+}
+.study-fields:last-child {
+  margin: min(8vh,64px) auto; width: min(100% - 48px,640px); max-height: none;
+  background: transparent; border-bottom: 0;
+}
+.study-fields .field-results { margin-top: 14px; }
+.molecular .study-fields .field-results button {
+  display: flex; align-items: center; width: 100%; gap: 12px; flex-wrap: wrap;
+  background: transparent; text-align: start; padding: 10px; border: 0; border-block-end: 1px solid var(--line);
+}
+.molecular .study-fields .field-results button:hover { background: var(--graphite-700); }
+.molecular .study-fields .field-results button[aria-pressed=true] { background: var(--mineral-wash); color: var(--mineral-bright); }
+.study-fields button small { margin-inline-start: auto; }
+.field-saved { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.field-saved details[open] > :is(p,small) { display: block; margin-block: 8px; }
+.field-save-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.field-save-actions button { flex-grow: 1; }
+.mol-actions { flex-wrap: wrap; }

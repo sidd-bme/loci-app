@@ -17,6 +17,7 @@ from n2v2_reference import (
     field,
     max_blur_pool,
     metrics,
+    predict_with_context,
     read_inputs,
 )
 
@@ -81,3 +82,29 @@ def test_full_field_against_recorded_official_wrapper():
     assert report["n"] == 65536
     assert report["absolute_error_bins"]["0.05"] == 3
     assert report["abs_quantiles"]["100"] == 10562.46484375
+
+
+@pytest.mark.parametrize("before_yx", [(0, 0), (0, 1)])
+def test_context_tiles_preserve_pooling_phase_and_real_neighbor_pixels(before_yx):
+    # A stride-four mean/nearest-neighbor model preserves the distinct pooling origin
+    # across all four tile seams. Compare it to evaluating the intact reflected frame.
+    y, x = np.indices((512, 510))
+    source = (y * 510 + x).astype(np.float32)
+    start = (128, 124)
+
+    def predict(tile):
+        h, w = tile.shape
+        return (
+            tile.reshape(h // 4, 4, w // 4, 4)
+            .mean(axis=(1, 3))
+            .repeat(4, axis=0)
+            .repeat(4, axis=1)
+        )
+
+    padded = np.pad(source, ((0, 0), (before_yx[1], 2 - before_yx[1])), mode="reflect")
+    output = predict(padded)
+    top, left = (pos + extra for pos, extra in zip(start, before_yx, strict=True))
+    expected = output[top : top + 256, left : left + 256]
+    np.testing.assert_array_equal(
+        predict_with_context(source, start, before_yx, predict), expected
+    )

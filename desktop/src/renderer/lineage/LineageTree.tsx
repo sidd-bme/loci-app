@@ -506,12 +506,12 @@ function describeSelection(
     const role = describeNodeRole(node);
     const daughters =
       node.children.length === 2
-        ? " · 2 daughters"
+        ? ", 2 daughters"
         : node.children.length === 1
-          ? " · 1 child"
+          ? ", 1 child"
           : "";
     parts.push(
-      `Node ${node.index + 1} (${role}) · Family ${node.familyIndex + 1} · t ${formatElapsed(node.seconds)} · frame ${node.frame + 1} (u${node.upstreamTime}) · gen ${node.generation + 1}${daughters}`,
+      `Node ${node.index + 1} (${role}) in family ${node.familyIndex + 1} at t ${formatElapsed(node.seconds)}, frame ${node.frame + 1} (u${node.upstreamTime}), generation ${node.generation + 1}${daughters}`,
     );
   }
 
@@ -529,9 +529,9 @@ function describeSelection(
     } else if (edgeHasUncertainProbability(edge)) {
       tags.push("Probability below 0.99");
     }
-    const tagStr = tags.length > 0 ? ` · ${tags.join(" · ")}` : "";
+    const tagStr = tags.length > 0 ? ` (${tags.join(", ")})` : "";
     parts.push(
-      `Link ${edge.index + 1} (${edge.from + 1} → ${edge.to + 1}) · Δ${formatElapsed(edge.durationSeconds)}${tagStr} · link ${formatProbability(edge.linkProbability)} · marginal ${formatProbability(edge.marginalProbability)}`,
+      `Link ${edge.index + 1} (${edge.from + 1} → ${edge.to + 1}), Δ${formatElapsed(edge.durationSeconds)}${tagStr}, link ${formatProbability(edge.linkProbability)}, marginal ${formatProbability(edge.marginalProbability)}`,
     );
   }
 
@@ -539,7 +539,7 @@ function describeSelection(
     const timeLabel =
       layout.timeSource === "explicit-elapsed-seconds" ? "explicit elapsed time" : "uniform interval";
     parts.push(
-      `${layout.families.length} ${layout.families.length === 1 ? "family" : "families"} · ${layout.nodes.length} ${layout.nodes.length === 1 ? "node" : "nodes"} · ${layout.edges.length} ${layout.edges.length === 1 ? "link" : "links"} · ${layout.divisions.length} ${layout.divisions.length === 1 ? "division" : "divisions"} · ${timeLabel}`,
+      `${layout.families.length} ${layout.families.length === 1 ? "family" : "families"}, ${layout.nodes.length} ${layout.nodes.length === 1 ? "node" : "nodes"}, ${layout.edges.length} ${layout.edges.length === 1 ? "link" : "links"}, ${layout.divisions.length} ${layout.divisions.length === 1 ? "division" : "divisions"} (${timeLabel})`,
     );
   }
 

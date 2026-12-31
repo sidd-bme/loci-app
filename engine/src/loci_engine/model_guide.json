@@ -75,8 +75,11 @@
     "task": "segment",
     "execution": "local",
     "selection": {
+      "family_name": "μSAM for light and electron microscopy",
+      "default_variant": "micro-sam-vit-b-lm",
       "modalities": [
         "2D light microscopy",
+        "2D electron microscopy",
         "Box prompt"
       ],
       "artifact_bytes": 375023499,
@@ -89,27 +92,108 @@
       "variants": [
         {
           "id": "micro-sam-vit-t-lm",
-          "name": "µSAM Tiny",
+          "name": "µSAM LM Tiny",
           "checkpoint": "vit_t.pt",
           "architecture": "ViT-T",
+          "artifact_id": "vit_t_lm",
+          "modality": "light microscopy",
+          "intended_use": "Outline one object using a box drawn on a light microscopy image.",
+          "publisher": "BioImage.IO faithful-chicken 1.1 (v3)",
+          "weights_license": "CC-BY-4.0",
           "artifact_bytes": 40677198,
           "sha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a"
         },
         {
           "id": "micro-sam-vit-b-lm",
-          "name": "µSAM Base",
+          "name": "µSAM LM Base",
           "checkpoint": "vit_b.pt",
           "architecture": "ViT-B",
+          "artifact_id": "vit_b_lm",
+          "modality": "light microscopy",
+          "intended_use": "Outline one object using a box drawn on a light microscopy image.",
+          "publisher": "BioImage.IO diplomatic-bug 1.2 (v3)",
+          "weights_license": "CC-BY-4.0",
           "artifact_bytes": 375023499,
           "sha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
         },
         {
           "id": "micro-sam-vit-l-lm",
-          "name": "µSAM Large",
+          "name": "µSAM LM Large",
           "checkpoint": "vit_l.pt",
           "architecture": "ViT-L",
+          "artifact_id": "vit_l_lm",
+          "modality": "light microscopy",
+          "intended_use": "Outline one object using a box drawn on a light microscopy image.",
+          "publisher": "BioImage.IO idealistic-rat 1.2 (v3)",
+          "weights_license": "CC-BY-4.0",
           "artifact_bytes": 1249494635,
           "sha256": "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0"
+        },
+        {
+          "id": "micro-sam-vit-t-em-organelles",
+          "name": "µSAM EM organelles Tiny",
+          "checkpoint": "vit_t.pt",
+          "architecture": "ViT-T",
+          "artifact_id": "vit_t_em_organelles",
+          "modality": "electron microscopy",
+          "intended_use": "Draw a box around one mitochondrion or nucleus in an electron microscopy section.",
+          "publisher": "BioImage.IO greedy-whale 1 (v3)",
+          "weights_license": "CC-BY-4.0",
+          "code_license": "MIT (micro-sam, TinyViT) and Apache-2.0 (MobileSAM, Meta SAM)",
+          "training_data": "The authors list MitoEM and MitoLab for mitochondria and Platynereis for nuclei. Review the underlying dataset terms separately.",
+          "redistribution": "The U2-OS FIB-SEM example is adapted from Belevich and Jokitalo under CC BY 4.0. Obtain weights separately from BioImage.IO.",
+          "limitations": [
+            "Use one box on one section. The mask can be empty or follow a neighbouring structure.",
+            "The authors report limited or worse performance on neurites and endoplasmic reticulum. Check scale and prompt placement on your own data.",
+            "Different checkpoints share the same filename and byte count. Use the exact publisher record for the selected size and microscopy type."
+          ],
+          "verification": "On one U2-OS FIB-SEM section, all 1,555,200 mask pixels matched an independent CPU replay of this checkpoint. The saved mask reopened without weights. The box came from a published annotation. Check boundaries on your own data. Tested in the Apple silicon source worker. Packaged inference is unverified.",
+          "artifact_bytes": 40677198,
+          "sha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258"
+        },
+        {
+          "id": "micro-sam-vit-b-em-organelles",
+          "name": "µSAM EM organelles Base",
+          "checkpoint": "vit_b.pt",
+          "architecture": "ViT-B",
+          "artifact_id": "vit_b_em_organelles",
+          "modality": "electron microscopy",
+          "intended_use": "Draw a box around one mitochondrion or nucleus in an electron microscopy section.",
+          "publisher": "BioImage.IO noisy-ox 1.2 (v3)",
+          "weights_license": "CC-BY-4.0",
+          "code_license": "MIT (micro-sam) and Apache-2.0 (Meta SAM)",
+          "training_data": "The authors list MitoEM and MitoLab for mitochondria and Platynereis for nuclei. Review the underlying dataset terms separately.",
+          "redistribution": "The U2-OS FIB-SEM example is adapted from Belevich and Jokitalo under CC BY 4.0. Obtain weights separately from BioImage.IO.",
+          "limitations": [
+            "Use one box on one section. The mask can be empty or follow a neighbouring structure.",
+            "The authors report limited or worse performance on neurites and endoplasmic reticulum. Check scale and prompt placement on your own data.",
+            "Different checkpoints share the same filename and byte count. Use the exact publisher record for the selected size and microscopy type."
+          ],
+          "verification": "On one U2-OS FIB-SEM section, all 1,555,200 mask pixels matched an independent CPU replay of this checkpoint. The saved mask reopened without weights. The box came from a published annotation. Check boundaries on your own data. Tested in the Apple silicon source worker. Packaged inference is unverified.",
+          "artifact_bytes": 375023499,
+          "sha256": "0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac"
+        },
+        {
+          "id": "micro-sam-vit-l-em-organelles",
+          "name": "µSAM EM organelles Large",
+          "checkpoint": "vit_l.pt",
+          "architecture": "ViT-L",
+          "artifact_id": "vit_l_em_organelles",
+          "modality": "electron microscopy",
+          "intended_use": "Draw a box around one mitochondrion or nucleus in an electron microscopy section.",
+          "publisher": "BioImage.IO humorous-crab 1.2 (v3)",
+          "weights_license": "CC-BY-4.0",
+          "code_license": "MIT (micro-sam) and Apache-2.0 (Meta SAM)",
+          "training_data": "The authors list MitoEM and MitoLab for mitochondria and Platynereis for nuclei. Review the underlying dataset terms separately.",
+          "redistribution": "The U2-OS FIB-SEM example is adapted from Belevich and Jokitalo under CC BY 4.0. Obtain weights separately from BioImage.IO.",
+          "limitations": [
+            "Use one box on one section. The mask can be empty or follow a neighbouring structure.",
+            "The authors report limited or worse performance on neurites and endoplasmic reticulum. Check scale and prompt placement on your own data.",
+            "Different checkpoints share the same filename and byte count. Use the exact publisher record for the selected size and microscopy type."
+          ],
+          "verification": "On one U2-OS FIB-SEM section, all 1,555,200 mask pixels matched an independent CPU replay of this checkpoint. The saved mask reopened without weights. The box came from a published annotation. Check boundaries on your own data. Tested in the Apple silicon source worker. Packaged inference is unverified.",
+          "artifact_bytes": 1249494635,
+          "sha256": "90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8"
         }
       ]
     },
@@ -364,7 +448,7 @@
     "code_license": "See the BioImage.IO model record and decoder notices.",
     "weights_license": "CC BY 4.0 (Constantin Pape)",
     "training_data": "LIVECell phase-contrast collection (Edlund et al.). The training images have separate noncommercial terms.",
-    "redistribution": "Loci downloads the checkpoint on request. The illustrated independent field is from EVICAN under CC BY 4.0.",
+    "redistribution": "Loci downloads the checkpoint on request. Paul and Wang provided the illustrated Incucyte field under CC BY 4.0.",
     "commercial_use": "Review the checkpoint and underlying data terms for the intended use.",
     "limitations": [
       "On one held-out A172 field, 43 of 97 annotated cells in the central crop matched a prediction at IoU ≥ 0.5. In a higher-magnification EVICAN crop, no predicted instance matched any of eight annotated cells at that threshold.",
@@ -522,6 +606,7 @@
     "name": "Mesmer for multiplex tissue",
     "task": "segment",
     "execution": "external",
+    "local_alternative": "instanseg-fluorescence",
     "selection": {
       "modalities": [
         "multiplex immunofluorescence",
@@ -808,6 +893,7 @@
     "name": "Noise2Void 2 for SEM",
     "task": "restore",
     "execution": "external",
+    "local_alternative": "n2v2-sem-torch",
     "selection": {
       "modalities": [
         "Electron microscopy",
@@ -924,6 +1010,60 @@
           "defaults": {
             "prob_thresh": 0.5239999999999999
           }
+        },
+        {
+          "id": "spotiflow-synth-3d",
+          "name": "Synthetic 3D",
+          "checkpoint": "synth_3d.zip",
+          "architecture": "Spotiflow 3D",
+          "intended_use": "Find spot candidates in a calibrated stack and compare detectors on the same voxels.",
+          "training_data": "Simulated 3D fluorescence spots with optical aberrations.",
+          "artifact_bytes": 263107693,
+          "sha256": "2468125c8c1a8bb6f6364f439d50ff08e24a15e6fa4c0c2cf43b26667393038b",
+          "weights_sha256": "846d1ef438f872d50f160ad6cfb8be5b99f3f837600c52843a1391ca4eae7d4c",
+          "dimensions": "3D",
+          "input": "One native uint8, uint16 or float32 channel. Choose 2–128 planes and 32–256 pixels per side. The block must fit 2,097,152 voxels after padding each side to a multiple of 32.",
+          "output_summary": "Fractional ZYX centers, scores and raw intensity at the nearest voxel.",
+          "workspace": "Analyze → Detected points → Z stack",
+          "limitations": [
+            "Both yeast examples have finer XY sampling than the model reference. Check the detections on your acquisition.",
+            "Scores are uncalibrated. Overlapping rings in the projection can be on different Z planes."
+          ],
+          "reference_spacing_zyx_um": [
+            0.2,
+            0.2,
+            0.2
+          ],
+          "defaults": {
+            "prob_thresh": 0.3
+          }
+        },
+        {
+          "id": "spotiflow-smfish-3d",
+          "name": "smFISH 3D",
+          "checkpoint": "smfish_3d.zip",
+          "architecture": "Spotiflow 3D",
+          "intended_use": "Find spot candidates in a calibrated stack and compare detectors on the same voxels.",
+          "training_data": "The authors report fine-tuning on Platynereis dumerilii smFISH subvolumes.",
+          "artifact_bytes": 263106200,
+          "sha256": "a6c79f767eaddff7e4c85ba370b370ffdb752829ea0a06d7ca71e5556b554775",
+          "weights_sha256": "1fdfd62c89a007094870782c27da163052ed72952a72d29f12e6730514d3ad6d",
+          "dimensions": "3D",
+          "input": "One native uint8, uint16 or float32 channel. Choose 2–128 planes and 32–256 pixels per side. The block must fit 2,097,152 voxels after padding each side to a multiple of 32.",
+          "output_summary": "Fractional ZYX centers, scores and raw intensity at the nearest voxel.",
+          "workspace": "Analyze → Detected points → Z stack",
+          "limitations": [
+            "Both yeast examples have finer XY sampling than the model reference. Check the detections on your acquisition.",
+            "Scores are uncalibrated. Overlapping rings in the projection can be on different Z planes."
+          ],
+          "reference_spacing_zyx_um": [
+            0.48,
+            0.13,
+            0.13
+          ],
+          "defaults": {
+            "prob_thresh": 0.4
+          }
         }
       ]
     },
@@ -952,6 +1092,3033 @@
       "A center has no measured area or boundary. Detector probability describes model confidence."
     ],
     "publication": "10.1038/s41592-025-02662-x",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-stem-2d",
+    "name": "PlantSeg stem 2D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "2D"
+      ],
+      "artifact_bytes": 5468711,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 2D",
+    "input": "Select one original uint8, uint16, float32 channel, 512 × 512 YX. Reference spacing 0.25 × 0.25 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Cell wall scores on the source grid.",
+    "output": "Cell wall scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal Arabidopsis shoot apex",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-ovules-2d",
+    "name": "PlantSeg ovules 2D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "2D"
+      ],
+      "artifact_bytes": 21792615,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 2D",
+    "input": "Select one original uint8, uint16, float32 channel, 512 × 512 YX. Reference spacing 0.15 × 0.15 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Cell wall scores on the source grid.",
+    "output": "Cell wall scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal Arabidopsis ovule walls",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-ovule-nuclei-3d",
+    "name": "PlantSeg ovule nuclei",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 16345705,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 100 × 100 × 100 ZYX. Reference spacing 0.35 × 0.1 × 0.1 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Nuclear foreground scores on the source grid.",
+    "output": "Nuclear foreground scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal Arabidopsis ovule nuclei",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Match the published input by standardizing this field to zero mean and unit SD. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-ovules-ds2-3d",
+    "name": "PlantSeg ovule walls",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 16345889,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 100 × 128 × 128 ZYX. Reference spacing 0.235 × 0.15 × 0.15 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Cell wall scores on the source grid.",
+    "output": "Cell wall scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal Arabidopsis ovule walls at half lateral resolution",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-stem-3d",
+    "name": "PlantSeg stem 3D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 16337652,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 100 × 128 × 128 ZYX. Reference spacing 0.25 × 0.25 × 0.25 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Cell wall scores on the source grid.",
+    "output": "Cell wall scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal Arabidopsis shoot apex",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "plantseg-lateral-root-3d",
+    "name": "PlantSeg lateral root",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Light sheet",
+        "3D"
+      ],
+      "artifact_bytes": 16337652,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Light sheet, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 100 × 128 × 128 ZYX. Reference spacing 0.25 × 0.1625 × 0.1625 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Cell wall scores on the source grid.",
+    "output": "Cell wall scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Light-sheet Arabidopsis lateral root primordia",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.7554/eLife.57613",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "gonuclear-plant-3d",
+    "name": "GoNuclear",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Arabidopsis",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 4103265,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Arabidopsis, Confocal, 3D",
+    "input": "Select one original uint8 channel, 96 × 96 × 96 ZYX. Reference spacing 0.25 × 0.25 × 0.25 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Separate nuclear foreground and boundary scores on the source grid.",
+    "output": "Separate nuclear foreground and boundary scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "TO-PRO-3 labelled Arabidopsis ovule nuclei",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Standardize the uint8 volume (population SD + 1e-10). Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.1242/dev.202800",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mouse-embryo-fixed-3d",
+    "name": "Fixed mouse embryo",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Mouse",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 4103265,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Mouse, Confocal, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 32 × 128 × 128 ZYX. Reference spacing 1 × 0.2 × 0.2 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Separate nuclear foreground and boundary scores on the source grid.",
+    "output": "Separate nuclear foreground and boundary scores on the source grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Confocal nuclei in fixed mouse embryos",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores describe pixels or voxels. They do not give a cell count. Check spacing and edge effects.",
+      "Cast to float32 without normalizing. Single native block, no resampling. Sigmoid scores are uncalibrated and can be affected by borders."
+    ],
+    "publication": "10.15252/embj.2022113280",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "gelgenie-universal-v1",
+    "name": "GelGenie Universal",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electrophoresis",
+        "Gel",
+        "Bands"
+      ],
+      "artifact_bytes": 57594684,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electrophoresis, Gel, Bands",
+    "input": "Select one original uint8, uint16, float32 channel, 32–4096 px per side, up to 8,388,608 pixels. Choose dark bands for a light background.",
+    "dimensions": "2D",
+    "output_summary": "Band candidates, a band score map and measurements on the original pixels.",
+    "output": "Band candidates, a band score map and measurements on the original pixels.",
+    "workspace": "Analyze → Image models",
+    "action": "Find bands",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "Apache-2.0",
+    "training_data": "GelGenie training collection.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Faint or overlapping bands may be missed or joined. Raw sums include background.",
+      "Native scalar YX, bright bands on dark (invert dark bands explicitly). uint8 / 255, uint16 clipped to plane percentiles 0.1 and 99.9 and scaled to [0,1], float32 already in [0,1]. Centre zero-pad to multiples of 32, then crop. Band logit > background logit, 8-connected components, no size filter. Band softmax is uncalibrated."
+    ],
+    "publication": "10.1038/s41467-025-59189-0",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "gelgenie-finetuned-v1",
+    "name": "GelGenie Fine-tuned",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electrophoresis",
+        "Gel",
+        "Bands"
+      ],
+      "artifact_bytes": 57603174,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electrophoresis, Gel, Bands",
+    "input": "Select one original uint8, uint16, float32 channel, 32–4096 px per side, up to 8,388,608 pixels. Choose dark bands for a light background.",
+    "dimensions": "2D",
+    "output_summary": "Band candidates, a band score map and measurements on the original pixels.",
+    "output": "Band candidates, a band score map and measurements on the original pixels.",
+    "workspace": "Analyze → Image models",
+    "action": "Find bands",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "Apache-2.0",
+    "training_data": "GelGenie collection with additional gels from Siyuan Stella Wang.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Wells and gel edges can appear as extra bands.",
+      "Native scalar YX, bright bands on dark (invert dark bands explicitly). uint8 / 255, uint16 clipped to plane percentiles 0.1 and 99.9 and scaled to [0,1], float32 already in [0,1]. Centre zero-pad to multiples of 32, then crop. Band logit > background logit, 8-connected components, no size filter. Band softmax is uncalibrated."
+    ],
+    "publication": "10.1038/s41467-025-59189-0",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-multiresunet-cells",
+    "name": "MultiResUNet for bacterial cells",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "DeepBacs"
+      ],
+      "artifact_bytes": 29277153,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, DeepBacs",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "output": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "workspace": "Analyze → Image models",
+    "action": "Find bacterial cells",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "DeepBacs. The supplied test patch matches a B. subtilis training field. Upstream species descriptions differ.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A weak boundary can join adjacent objects. The published reference patch overlaps the training collection.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-multiresunet-nuclei",
+    "name": "MultiResUNet for nuclei",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Nuclei"
+      ],
+      "artifact_bytes": 29277153,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Nuclei",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "output": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "workspace": "Analyze → Image models",
+    "action": "Find nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Fluorescence nuclei (2018 Data Science Bowl subset)",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A weak boundary can join adjacent objects. The published reference patch overlaps the training collection.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-multiresunet-mitochondria",
+    "name": "MultiResUNet for mitochondria",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "EM",
+        "Mitochondria",
+        "Lucchi++"
+      ],
+      "artifact_bytes": 29276961,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "EM, Mitochondria, Lucchi++",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "A pixel score map without object counts.",
+    "output": "A pixel score map without object counts.",
+    "workspace": "Analyze → Image models",
+    "action": "Map mitochondria",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Electron microscopy of mitochondria (Lucchi++)",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores can change with preparation and pixel size. They do not define individual organelles.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Semantic mitochondrial probability only."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-resunetpp-cells",
+    "name": "ResUNet++ for bacterial cells",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "DeepBacs"
+      ],
+      "artifact_bytes": 16001927,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, DeepBacs",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "output": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "workspace": "Analyze → Image models",
+    "action": "Find bacterial cells",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "DeepBacs. The supplied test patch matches a B. subtilis training field. Upstream species descriptions differ.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A weak boundary can join adjacent objects. The published reference patch overlaps the training collection.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-resunetpp-nuclei",
+    "name": "ResUNet++ for nuclei",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Nuclei"
+      ],
+      "artifact_bytes": 16001927,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Nuclei",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "output": "Foreground and boundary scores, watershed candidates and original intensities per object.",
+    "workspace": "Analyze → Image models",
+    "action": "Find nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Fluorescence nuclei (2018 Data Science Bowl subset)",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A weak boundary can join adjacent objects. The published reference patch overlaps the training collection.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Foreground and boundary (inferred BC order). Loci candidate labels use 4-connected seeds above foreground Otsu and below boundary Otsu, watershed on negative foreground above half its Otsu threshold."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "biapy-resunetpp-mitochondria",
+    "name": "ResUNet++ for mitochondria",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "EM",
+        "Mitochondria",
+        "Lucchi++"
+      ],
+      "artifact_bytes": 16001863,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "EM, Mitochondria, Lucchi++",
+    "input": "Select one original uint8, uint16, float32 channel, 256–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "A pixel score map without object counts.",
+    "output": "A pixel score map without object counts.",
+    "workspace": "Analyze → Image models",
+    "action": "Map mitochondria",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Electron microscopy of mitochondria (Lucchi++)",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Scores can change with preparation and pixel size. They do not define individual organelles.",
+      "One scalar YX plane, 256–1024 px per axis. Per 256×256 patch, float32 (x − mean) / (population SD + 1e−6), then independent sigmoid scores. Larger fields use the mean of overlapping native predictions (stride ≤128 px). Semantic mitochondrial probability only."
+    ],
+    "publication": "10.1038/s41592-025-02699-y",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "n2v2-sem-torch",
+    "name": "N2V2 for SEM",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "SEM",
+        "Electron microscopy"
+      ],
+      "artifact_bytes": 1327179,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "SEM, Electron microscopy",
+    "input": "Select one original uint8, uint16, float32 channel, 64–4096 px per side, up to 8,388,608 pixels.",
+    "dimensions": "2D",
+    "output_summary": "An unclipped intensity estimate and the original image on the same grid.",
+    "output": "An unclipped intensity estimate and the original image on the same grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "0.3.2",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "Scanning electron microscopy, Buchholz et al. SEM example acquisition",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A different noise pattern can erase fine structures or leave artefacts. Measure the original channel.",
+      "BCYX 1×1, (input - 39210.71484375) / (18725.439094219335 + 1e-06), float32 CPU depth-2 U-Net, max-blur pool, deep skip only, bilinear upsampling, linear head, (prediction - (-2.093981062038787)) / (5.2403287095964724e-05 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping."
+    ],
+    "publication": "10.1007/978-3-031-25069-9_33",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "n2v-sem-torch",
+    "name": "Noise2Void for SEM",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "SEM",
+        "Electron microscopy"
+      ],
+      "artifact_bytes": 1364043,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "SEM, Electron microscopy",
+    "input": "Select one original uint8, uint16, float32 channel, 64–4096 px per side, up to 8,388,608 pixels.",
+    "dimensions": "2D",
+    "output_summary": "An unclipped intensity estimate and the original image on the same grid.",
+    "output": "An unclipped intensity estimate and the original image on the same grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "0.3.2",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "Scanning electron microscopy, Buchholz et al. SEM example acquisition",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A different noise pattern can erase fine structures or leave artefacts. Measure the original channel.",
+      "BCYX 1×1, (input - 39282.9453125) / (18714.581073582434 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-2.0990555522427847)) / (5.2434271171486124e-05 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping."
+    ],
+    "publication": "10.1109/CVPR.2019.00223",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "n2v-hagen-torch",
+    "name": "Noise2Void for actin",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Microscopy"
+      ],
+      "artifact_bytes": 1364043,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Microscopy",
+    "input": "Select one original uint8, uint16, float32 channel, 64–4096 px per side, up to 8,388,608 pixels.",
+    "dimensions": "2D",
+    "output_summary": "An unclipped intensity estimate and the original image on the same grid.",
+    "output": "An unclipped intensity estimate and the original image on the same grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "0.3.2",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "Laser-scanning confocal fluorescence, bovine pulmonary artery endothelial actin",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A different noise pattern can erase fine structures or leave artefacts. Measure the original channel.",
+      "BCYX 1×1, (input - 1765.3782958984375) / (1391.9791777338453 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-1.2682505046549897)) / (0.0007174015503088253 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping."
+    ],
+    "publication": "10.1109/CVPR.2019.00223",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "n2v-mouse-nuclei-torch",
+    "name": "Noise2Void for mouse nuclei",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Microscopy"
+      ],
+      "artifact_bytes": 1364043,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Microscopy",
+    "input": "Select one original uint8, uint16, float32 channel, 64–4096 px per side, up to 8,388,608 pixels.",
+    "dimensions": "2D",
+    "output_summary": "An unclipped intensity estimate and the original image on the same grid.",
+    "output": "An unclipped intensity estimate and the original image on the same grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "0.3.2",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "Mouse skull nuclei, DenoiSeg n20 benchmark with added noise",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A different noise pattern can erase fine structures or leave artefacts. Measure the original channel.",
+      "BCYX 1×1, (input - 23.687191009521484) / (42.734581023644054 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-0.554286245186999)) / (0.023399252269853094 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping."
+    ],
+    "publication": "10.1109/CVPR.2019.00223",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "structn2v-convallaria-torch",
+    "name": "StructN2V for Convallaria",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Microscopy"
+      ],
+      "artifact_bytes": 1364043,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Microscopy",
+    "input": "Select one original uint8, uint16, float32 channel, 64–4096 px per side, up to 8,388,608 pixels.",
+    "dimensions": "2D",
+    "output_summary": "An unclipped intensity estimate and the original image on the same grid.",
+    "output": "An unclipped intensity estimate and the original image on the same grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "0.3.2",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "Convallaria majalis fluorescence, horizontal structured noise, 11-pixel mask",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A different noise pattern can erase fine structures or leave artefacts. Measure the original channel.",
+      "BCYX 1×1, (input - 548.4512329101562) / (99.52068485256653 + 1e-06), float32 CPU depth-2 U-Net, max pool, both skips, bilinear upsampling, linear head, (prediction - (-5.510926981779962)) / (0.010047162263284996 + 1e-06). Float32 YX, full axes up to 256 px, otherwise 192 px cores with 32 px context, no blending. Field mode reflects bottom and right to multiples of four before cropping."
+    ],
+    "publication": "10.1109/ISBI45749.2020.9098336",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "nafnet-nuclei",
+    "name": "NAFNet for nuclei",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Denoising",
+        "nuclei"
+      ],
+      "artifact_bytes": 29754022,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Denoising, nuclei",
+    "input": "Select one original uint8, uint16, float32 channel, 16–512 px per side in steps of 16.",
+    "dimensions": "2D",
+    "output_summary": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "output": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "The estimate matched the publisher’s example within numerical tolerance. This does not establish recovery of faint structures.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-NC-4.0 (provisional, private research only)",
+    "training_data": "AI4Life microscopy denoising challenge. Widefield and confocal fluorescence microscopy of nuclei.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Private noncommercial evaluation only. The authors have not confirmed distribution rights.",
+    "limitations": [
+      "Denoising can invent or erase detail. Compare with the original and measure only the original signal.",
+      "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional."
+    ],
+    "publication": "10.1109/ISBI61048.2026.11515733",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "nafnet-planaria",
+    "name": "NAFNet for Planaria",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Denoising",
+        "Planaria"
+      ],
+      "artifact_bytes": 29754086,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Denoising, Planaria",
+    "input": "Select one original uint8, uint16, float32 channel, 16–512 px per side in steps of 16.",
+    "dimensions": "2D",
+    "output_summary": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "output": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "The estimate matched the publisher’s example within numerical tolerance. This does not establish recovery of faint structures.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-NC-4.0 (provisional, private research only)",
+    "training_data": "AI4Life microscopy denoising challenge. One spinning-disk fluorescence plane from CARE Schmidtea mediterranea stacks.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Private noncommercial evaluation only. The authors have not confirmed distribution rights.",
+    "limitations": [
+      "Denoising can invent or erase detail. Compare with the original and measure only the original signal.",
+      "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional."
+    ],
+    "publication": "10.1109/ISBI61048.2026.11515733",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "nafnet-poisson-gaussian",
+    "name": "NAFNet for Poisson–Gaussian noise",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Denoising",
+        "Poisson–Gaussian noise"
+      ],
+      "artifact_bytes": 29754022,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Denoising, Poisson–Gaussian noise",
+    "input": "Select one original uint8, uint16, float32 channel, 16–512 px per side in steps of 16.",
+    "dimensions": "2D",
+    "output_summary": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "output": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "The estimate matched the publisher’s example within numerical tolerance. This does not establish recovery of faint structures.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-NC-4.0 (provisional, private research only)",
+    "training_data": "AI4Life microscopy denoising challenge. Confocal, two-photon and widefield fluorescence with Poisson-Gaussian noise.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Private noncommercial evaluation only. The authors have not confirmed distribution rights.",
+    "limitations": [
+      "Denoising can invent or erase detail. Compare with the original and measure only the original signal.",
+      "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional."
+    ],
+    "publication": "10.1109/ISBI61048.2026.11515733",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "nafnet-tribolium",
+    "name": "NAFNet for Tribolium",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Denoising",
+        "Tribolium"
+      ],
+      "artifact_bytes": 29754086,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Denoising, Tribolium",
+    "input": "Select one original uint8, uint16, float32 channel, 16–512 px per side in steps of 16.",
+    "dimensions": "2D",
+    "output_summary": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "output": "A single-plane estimate clipped to the input range, alongside the original intensities.",
+    "workspace": "Analyze → Image models",
+    "action": "Denoise",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "The estimate matched the publisher’s example within numerical tolerance. This does not establish recovery of faint structures.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-NC-4.0 (provisional, private research only)",
+    "training_data": "AI4Life microscopy denoising challenge. One multiphoton fluorescence plane from CARE Tribolium castaneum stacks.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Private noncommercial evaluation only. The authors have not confirmed distribution rights.",
+    "limitations": [
+      "Denoising can invent or erase detail. Compare with the original and measure only the original signal.",
+      "Single scalar YX plane, 16–512 pixels per axis in steps of 16. Float32 BCYX on CPU, whole-plane min–max scaling with denominator floor 1e-6, 36 NAF blocks with global channel attention, clip to [0, 1] and restore the input range. No tiling or resizing. The estimate can add or erase detail. Measure intensities on the source. The authors mark the package licence provisional."
+    ],
+    "publication": "10.1109/ISBI61048.2026.11515733",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "dncnn-gray-blind",
+    "name": "DnCNN for Gaussian noise",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Gaussian noise",
+        "2D"
+      ],
+      "artifact_bytes": 2684422,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Gaussian noise, 2D",
+    "input": "Select one original uint8, uint16, float32 channel, 256 × 256 YX.",
+    "dimensions": "2D",
+    "output_summary": "An intensity estimate for the selected patch. Keep the source for measurements.",
+    "output": "An intensity estimate for the selected patch. Keep the source for measurements.",
+    "workspace": "Analyze → Image models",
+    "action": "Estimate signal",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Matched the publisher’s example. Gaussian smoothing was closer to the averaged reference on all three fluorescence crops tested in Loci.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Natural images with synthetic Gaussian noise. The publisher demonstrated this checkpoint on fluorescence.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Shot noise and structured artifacts can remain. Check small or dim features against the original.",
+      "One native 256 × 256 scalar plane with span above 1e-6. Subtract the minimum, divide by span + 1e-6, subtract the predicted noise on CPU, clip to [0, 1] and map to the source range. Trained on natural images. Shot noise or patterns may remain. Check for lost or invented detail and measure on the source."
+    ],
+    "publication": "10.1109/TIP.2017.2662206",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "axon-bf-rat",
+    "name": "AxonDeepSeg rat nerve",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Peripheral nerve",
+        "Brightfield",
+        "Myelin",
+        "2D"
+      ],
+      "artifact_bytes": 78425560,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Peripheral nerve, Brightfield, Myelin, 2D",
+    "input": "Choose a 512 × 512 px uint8 grayscale field at 0.1 µm/px on both axes. Use osmium tetroxide-stained rat peripheral nerve in brightfield.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "rat-osmium-brightfield"
+    },
+    "output_summary": "Two independent scores from 0 to 1. Axon and sheath scores can overlap.",
+    "output": "Two independent scores from 0 to 1. Axon and sheath scores can overlap.",
+    "workspace": "Analyze → Image models",
+    "action": "Map axons and myelin",
+    "version": "71e238da22ba",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Checked both scores against the publisher network on a rat nerve field from the training collection.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Osmium-stained rat peripheral nerves. The example comes from a training animal during early regeneration.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Splits in myelin can mimic axons. Healthy nerves used a different zoom in the paper. These maps cannot give fibre counts or sheath thickness.",
+      "One native 512 × 512 grayscale field at 0.1 µm per pixel. Treat the selection as a separate image. Subtract its mean and divide by its population SD. No resampling or stitching. Independent uncalibrated axon and myelin scores only. Check cut edges, thin sheaths and myelin splits that can mimic axons. Healthy nerves may be oversegmented at this scale. No counts or morphometry."
+    ],
+    "publication": "10.1038/s41598-022-10066-6",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "phase-pancreatic-unet",
+    "name": "Pancreatic phase contrast U-Net",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Pancreatic stem cells",
+        "Phase contrast"
+      ],
+      "artifact_bytes": 2014784,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Pancreatic stem cells, Phase contrast",
+    "input": "Use one full 720 × 576 px uint8 phase contrast image of pancreatic stem cells grown on polystyrene. Use the native field without cropping or resizing. Reference spacing 1.6 × 1.6 µm in YX order.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "pancreatic-phase-contrast"
+    },
+    "output_summary": "A foreground score map and the fraction of pixels above 0.50 in the full field.",
+    "output": "A foreground score map and the fraction of pixels above 0.50 in the full field.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell foreground",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Thresholding above 0.5 matched every pixel of the publisher’s example mask. Accuracy on new images is unknown.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-2-Clause",
+    "training_data": "PhC-C2DL-PSC sequence 01 from the Cell Tracking Challenge.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Faint processes and touching cells can merge. This model cannot separate or count individual cells.",
+      "Full 720 × 576 px uint8 grayscale field. Scale each field by its minimum and maximum. Native uncalibrated foreground sigmoid scores before binarization. Check faint edges, touching cells and grid artifacts. No instances, nuclei or counts."
+    ],
+    "publication": "10.5281/zenodo.8186255",
+    "publication_status": "Zenodo model package record"
+  },
+  {
+    "id": "scsplit-htlif24",
+    "name": "scSplit microtubules and centromeres",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Signal separation",
+        "HeLa",
+        "microtubules and centromeres",
+        "2D"
+      ],
+      "artifact_bytes": 29470213,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Signal separation, HeLa, microtubules and centromeres, 2D",
+    "input": "Fixed HeLa cells, 500 ms spinning disk, microtubules and centromeres imaged together. Choose one native 512 × 512 px uint16 or float32 mixture. Use unscaled detector values from 0 to 65535 with a peak above 255 and a nonconstant signal.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "hela-microtubules-centromeres"
+    },
+    "output_summary": "Two signed estimates on separate training scales. Negative values are retained.",
+    "output": "Two signed estimates on separate training scales. Negative values are retained.",
+    "workspace": "Analyze → Image models",
+    "action": "Estimate components",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared both estimates with the authors’ code and acquired reference channels. Some signal appeared in the wrong component.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "HT-LIF24. Fixed HeLa cells, 500 ms spinning disk, microtubules and centromeres imaged together.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Signal can leak between estimates or disappear. Check single-label controls. Measure intensity and colocalization on acquired channels.",
+      "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 1383.904296875) / 1700.3511962890625. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates."
+    ],
+    "publication": "10.52202/085713-2160",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "scsplit-htt24",
+    "name": "scSplit Golgi and SOX2",
+    "task": "restore",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Signal separation",
+        "Ferret",
+        "Golgi and SOX2",
+        "2D"
+      ],
+      "artifact_bytes": 29469061,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Signal separation, Ferret, Golgi and SOX2, 2D",
+    "input": "Fixed E37 ferret brain sections, confocal GRASP65 and SOX2 imaged together. Choose one native 512 × 512 px uint16 or float32 mixture. Use unscaled detector values from 0 to 65535 with a peak above 255 and a nonconstant signal.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "ferret-grasp65-sox2"
+    },
+    "output_summary": "Two signed estimates on separate training scales. Negative values are retained.",
+    "output": "Two signed estimates on separate training scales. Negative values are retained.",
+    "workspace": "Analyze → Image models",
+    "action": "Estimate components",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared both estimates with the authors’ code and acquired reference channels. Some signal appeared in the wrong component.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "HT-T24. Fixed E37 ferret brain sections, confocal GRASP65 and SOX2 imaged together.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Signal can leak between estimates or disappear. Check single-label controls. Measure intensity and colocalization on acquired channels.",
+      "One native 512 × 512 scalar mixture of the stated pair. Use original detector values in [0, 65535] with peak above 255. Input (x − 706.9647216796875) / 254.0391387939453. Field-level mixture estimates with publisher dropout and noise (seed 0). Signed predictions use separate training intensity scales. Check against single-label controls. Signals can leak, disappear or be invented. Do not quantify intensity or colocalization from these estimates."
+    ],
+    "publication": "10.52202/085713-2160",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "cochlea-ihc",
+    "name": "CochleaNet inner hair cells",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cochlea",
+        "Light sheet",
+        "VGlut3",
+        "3D"
+      ],
+      "artifact_bytes": 85445721,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cochlea, Light sheet, VGlut3, 3D",
+    "input": "Select one original uint16, float32 channel, 64 × 256 × 256 ZYX. Reference spacing 0.38 × 0.38 × 0.38 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Foreground score and normalized distances to the cell center and boundary.",
+    "output": "Foreground score and normalized distances to the cell center and boundary.",
+    "workspace": "Analyze → Image models",
+    "action": "Map inner hair cells",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "VGlut3 light-sheet fluorescence in cleared mouse and gerbil cochleae. The example is the model package’s reference block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Interpret distances only inside cells. They have no physical units. The model does not separate or count cells.",
+      "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts."
+    ],
+    "publication": "10.1016/j.ymthe.2026.10.025",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cochlea-sgn",
+    "name": "CochleaNet spiral ganglion neurons",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cochlea",
+        "Light sheet",
+        "parvalbumin",
+        "3D"
+      ],
+      "artifact_bytes": 85445721,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cochlea, Light sheet, parvalbumin, 3D",
+    "input": "Select one original uint16, float32 channel, 64 × 256 × 256 ZYX. Reference spacing 0.38 × 0.38 × 0.38 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Foreground score and normalized distances to the cell center and boundary.",
+    "output": "Foreground score and normalized distances to the cell center and boundary.",
+    "workspace": "Analyze → Image models",
+    "action": "Map spiral ganglion somata",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Parvalbumin light-sheet fluorescence of neuronal somata in cleared mouse cochleae. The example is the model package’s reference block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Interpret distances only inside cells. They have no physical units. The model does not separate or count cells.",
+      "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts."
+    ],
+    "publication": "10.1016/j.ymthe.2026.10.025",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cochlea-ihc-lowres",
+    "name": "CochleaNet inner hair cells — lower resolution",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cochlea",
+        "Light sheet",
+        "Myosin VIIa, calretinin or VGlut3",
+        "3D"
+      ],
+      "artifact_bytes": 85445721,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cochlea, Light sheet, Myosin VIIa, calretinin or VGlut3, 3D",
+    "input": "Select one original uint16, float32 channel, 32 × 256 × 256 ZYX. Reference spacing 3 × 1.888 × 1.888 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Foreground score and normalized distances to the cell center and boundary.",
+    "output": "Foreground score and normalized distances to the cell center and boundary.",
+    "workspace": "Analyze → Image models",
+    "action": "Map inner hair cells",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Myosin VIIa, calretinin or VGlut3 light-sheet fluorescence in cleared cochleae. The example is the model package’s reference block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Interpret distances only inside cells. They have no physical units. The model does not separate or count cells.",
+      "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 8 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts."
+    ],
+    "publication": "10.1016/j.ymthe.2026.10.025",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cochlea-sgn-lowres",
+    "name": "CochleaNet spiral ganglion neurons — lower resolution",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cochlea",
+        "Light sheet",
+        "parvalbumin",
+        "3D"
+      ],
+      "artifact_bytes": 85445721,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cochlea, Light sheet, parvalbumin, 3D",
+    "input": "Select one original uint16, float32 channel, 32 × 128 × 128 ZYX. Reference spacing 3 × 1.888 × 1.888 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Foreground score and normalized distances to the cell center and boundary.",
+    "output": "Foreground score and normalized distances to the cell center and boundary.",
+    "workspace": "Analyze → Image models",
+    "action": "Map spiral ganglion somata",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Parvalbumin light-sheet fluorescence in cleared mouse and marmoset cochleae. The example is the model package’s reference block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Interpret distances only inside cells. They have no physical units. The model does not separate or count cells.",
+      "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 8 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts."
+    ],
+    "publication": "10.1016/j.ymthe.2026.10.025",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cochlea-ribbon",
+    "name": "CochleaNet ribbon response",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cochlea",
+        "Light sheet",
+        "CtBP2",
+        "3D"
+      ],
+      "artifact_bytes": 85445401,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cochlea, Light sheet, CtBP2, 3D",
+    "input": "Select one original uint16, float32 channel, 64 × 256 × 256 ZYX. Reference spacing 0.38 × 0.38 × 0.38 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "A signed response map. Values can be negative or exceed one.",
+    "output": "A signed response map. Values can be negative or exceed one.",
+    "workspace": "Analyze → Image models",
+    "action": "Map ribbon response",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "CtBP2 light-sheet fluorescence in cleared mouse cochleae. The example is the model package’s reference block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "CtBP2 also labels nuclei. Peaks can merge and do not establish synapse pairs or counts.",
+      "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 16 × 64 × 64 ZYX voxel halo. Signed ribbon heatmap. Peaks can merge. No detections, coordinates or counts."
+    ],
+    "publication": "10.1016/j.ymthe.2026.10.025",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "em-mito-2d",
+    "name": "EM mitochondria 2D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electron microscopy",
+        "mitochondria",
+        "Drosophila",
+        "2D"
+      ],
+      "artifact_bytes": 115784347,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electron microscopy, mitochondria, Drosophila, 2D",
+    "input": "Select one original uint8 channel, 512 × 512 YX. Reference spacing 0.0046 × 0.0046 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Mitochondrial foreground and boundary scores on the original grid.",
+    "output": "Mitochondrial foreground and boundary scores on the original grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map mitochondria",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Larval fly ventral nerve cord (ssTEM, CC BY-NC-SA 3.0). The example uses adult FIB-SEM.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Training data carry a noncommercial restriction. Check intended use separately.",
+    "limitations": [
+      "The example differs in age, imaging method and spacing. Transfer is unverified.",
+      "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts."
+    ],
+    "publication": "10.5281/zenodo.6406804",
+    "publication_status": "Zenodo model package record"
+  },
+  {
+    "id": "em-mito-3d",
+    "name": "MitoEM mitochondria 3D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electron microscopy",
+        "mitochondria",
+        "Cortex",
+        "3D"
+      ],
+      "artifact_bytes": 341691611,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electron microscopy, mitochondria, Cortex, 3D",
+    "input": "Select one original uint8, float32 channel, 32 × 256 × 256 ZYX. Reference spacing 0.03 × 0.008 × 0.008 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Mitochondrial foreground and boundary scores on the original grid.",
+    "output": "Mitochondrial foreground and boundary scores on the original grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map mitochondria",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "MitoEM human and rat cortex. The specimen and training overlap of the example are unknown.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Dark structures can mimic mitochondria. Thin connections can disappear.",
+      "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts."
+    ],
+    "publication": "10.1007/978-3-030-59722-1_7",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "em-platynereis-cells-3d",
+    "name": "Platynereis cell boundaries",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electron microscopy",
+        "cell boundaries",
+        "Platynereis",
+        "3D"
+      ],
+      "artifact_bytes": 85446349,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electron microscopy, cell boundaries, Platynereis, 3D",
+    "input": "Select one original uint8 channel, 32 × 256 × 256 ZYX. Reference spacing 0.025 × 0.02 × 0.02 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "A boundary score at each voxel.",
+    "output": "A boundary score at each voxel.",
+    "workspace": "Analyze → Image models",
+    "action": "Map cell boundaries",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Platynereis dumerilii larva. The example matches a training block.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Cell and nuclear models use different sampling. Check boundaries against the original sections.",
+      "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts."
+    ],
+    "publication": "10.1016/j.cell.2021.07.017",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "em-platynereis-nuclei-3d",
+    "name": "Platynereis nuclei",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Electron microscopy",
+        "nuclei",
+        "Platynereis",
+        "3D"
+      ],
+      "artifact_bytes": 85446477,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Electron microscopy, nuclei, Platynereis, 3D",
+    "input": "Select one original uint8 channel, 32 × 256 × 256 ZYX. Reference spacing 0.1 × 0.08 × 0.08 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "Nuclear foreground and boundary scores on the original grid.",
+    "output": "Nuclear foreground and boundary scores on the original grid.",
+    "workspace": "Analyze → Image models",
+    "action": "Map nuclei",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Platynereis dumerilii larva. Training overlap is unknown.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Cell and nuclear models use different sampling. Check boundaries against the original sections.",
+      "Standardize one native scalar block by its mean and population SD. Keep the original grid. Sigmoid scores are uncalibrated. Check borders, touching structures and changes in sampling or contrast. No instances or counts."
+    ],
+    "publication": "10.1016/j.cell.2021.07.017",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mgx-boundaries-2d",
+    "name": "MorphoGraphX plant boundaries 2D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "MorphoGraphX",
+        "Cell walls",
+        "Plants",
+        "2D"
+      ],
+      "artifact_bytes": 207630119,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "MorphoGraphX, Cell walls, Plants, 2D",
+    "input": "Select one original uint8, uint16, float32 channel, 256 × 256 YX.",
+    "dimensions": "2D",
+    "output_summary": "A continuous boundary score. It does not define individual cells.",
+    "output": "A continuous boundary score. It does not define individual cells.",
+    "workspace": "Analyze → Image models",
+    "action": "Map walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Plant cell boundaries under multiple imaging conditions, with contrast inversion.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Dark background can score as highly as a cell wall. Check curves and faint edges.",
+      "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). Dark background can also receive high scores. No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts."
+    ],
+    "publication": "10.7554/eLife.72601",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mgx-boundaries-fine-3d",
+    "name": "MorphoGraphX plant boundaries 3D Fine",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "MorphoGraphX",
+        "Cell walls",
+        "Plants",
+        "3D"
+      ],
+      "artifact_bytes": 287420943,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "MorphoGraphX, Cell walls, Plants, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 64 × 64 × 64 ZYX. Reference spacing 0.2557 × 0.2339 × 0.2339 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "A continuous boundary score. It does not define individual cells.",
+    "output": "A continuous boundary score. It does not define individual cells.",
+    "workspace": "Analyze → Image models",
+    "action": "Map walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Plant cell walls in confocal stacks. The exact correspondence between training images and publications is uncertain.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Check sampling in all three axes. Block edges and thick walls can distort boundaries.",
+      "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts."
+    ],
+    "publication": "10.7554/eLife.72601",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mgx-boundaries-3d",
+    "name": "MorphoGraphX plant boundaries 3D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "MorphoGraphX",
+        "Cell walls",
+        "Plants",
+        "3D"
+      ],
+      "artifact_bytes": 287421172,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "MorphoGraphX, Cell walls, Plants, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 64 × 64 × 64 ZYX. Reference spacing 0.5113 × 0.4678 × 0.4678 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "A continuous boundary score. It does not define individual cells.",
+    "output": "A continuous boundary score. It does not define individual cells.",
+    "workspace": "Analyze → Image models",
+    "action": "Map walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Plant cell walls in confocal stacks. The exact correspondence between training images and publications is uncertain.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Check sampling in all three axes. Block edges and thick walls can distort boundaries.",
+      "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). No resampling. Review faint walls and the outer 16 samples on each side. Uncalibrated boundary scores only. No instances or counts."
+    ],
+    "publication": "10.7554/eLife.72601",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mgx-boundaries-light-3d",
+    "name": "MorphoGraphX plant boundaries 3D Light",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "MorphoGraphX",
+        "Cell walls",
+        "Plants",
+        "3D"
+      ],
+      "artifact_bytes": 18329766,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "MorphoGraphX, Cell walls, Plants, 3D",
+    "input": "Select one original uint8, uint16, float32 channel, 64 × 64 × 64 ZYX. Reference spacing 0.5113 × 0.4678 × 0.4678 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "A continuous boundary score. It does not define individual cells.",
+    "output": "A continuous boundary score. It does not define individual cells.",
+    "workspace": "Analyze → Image models",
+    "action": "Map walls",
+    "version": "v0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed the published example on CPU. Agreement on the example does not establish accuracy on new data.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC BY 4.0 on the current record. Original licence unrecorded.",
+    "training_data": "Plant cell walls in confocal stacks. The exact correspondence between training images and publications is uncertain.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "The original licence was unrecorded. Check sampling in all three axes. Block edges and thick walls can distort boundaries.",
+      "One native scalar block. Subtract the mean and divide by (population SD + 1e-6). Light re-centers this result and divides by its sample SD floored at 0.1. The publisher lists CC BY 4.0 but records a gap in the original model licence. No resampling. Review faint walls and the outer 8 samples on each side. Uncalibrated boundary scores only. No instances or counts."
+    ],
+    "publication": "10.7554/eLife.72601",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "scratch-unet-v3-seed42",
+    "name": "Scratch U-Net",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Brightfield",
+        "Scratch assay",
+        "Gap"
+      ],
+      "artifact_bytes": 621187865,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Brightfield, Scratch assay, Gap",
+    "input": "Use a full 2452 × 2056 px brightfield field with one grayscale uint8 channel. Do not crop, resize or invert it.",
+    "dimensions": "2D",
+    "output_summary": "A gap score map and the fraction of pixels above 0.50 and 0.65. Compare fields at the same magnification.",
+    "output": "A gap score map and the fraction of pixels above 0.50 and 0.65. Compare fields at the same magnification.",
+    "workspace": "Analyze → Image models",
+    "action": "Map the gap",
+    "version": "v3.0.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Checked against an independent CPU implementation on four fields. Two fields differed from published totals by 12–88 pixels.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "EA.hy926 and SKOV-3 monolayers. The v3 archive includes five runs. Loci uses seed 42.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Use a full brightfield field. A low score cannot establish closure or cell migration.",
+      "Full 2452 × 2056 px grayscale uint8 field. Repeat as three channels, OpenCV linear resize to 640 × 537, black pad 51 rows above and 52 below, then float32 / 255. Seed 42 only. Remove padding from sigmoid scores and restore the native grid by nearest neighbour. Uncalibrated gap scores. Review small or missing gaps against the source. No closure estimate."
+    ],
+    "publication": "10.5281/zenodo.23453791",
+    "publication_status": "Zenodo model package record"
+  },
+  {
+    "id": "root-foundation-mobilesam",
+    "name": "Root Foundation Model",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Plant roots",
+        "Rhizotron",
+        "RGB"
+      ],
+      "artifact_bytes": 40747868,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Plant roots, Rhizotron, RGB",
+    "input": "Use a full native uint8 RGB rhizotron or minirhizotron image of roots in soil, 256–1024 px per side. Do not crop or resize.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "rhizotron-roots"
+    },
+    "output_summary": "A root foreground score for each pixel in the full field.",
+    "output": "A root foreground score for each pixel in the full field.",
+    "workspace": "Analyze → Image models",
+    "action": "Map roots",
+    "version": "1.0.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with the publisher network on a PRMI papaya field. The model trained on PRMI.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "The MobileSAM all-in checkpoint used nine datasets, including the PRMI crops shown here.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Soil can resemble roots. Thin roots may disappear or merge. The score does not measure length or growth.",
+      "One native uint8 RGB field, 256–1024 px per axis. Center on black at 1024 × 1024, divide by 255 and normalize RGB with ImageNet means and standard deviations. Prompt-free MobileSAM, first mask logits bilinearly upsampled to 1024 × 1024, crop to source and apply sigmoid. Uncalibrated root foreground scores. Review soil artifacts, missed fine roots and merged roots. No count or length."
+    ],
+    "publication": "10.64898/2026.05.14.725129",
+    "publication_status": "bioRxiv preprint (not peer-reviewed)"
+  },
+  {
+    "id": "enteric-hu-v4-1",
+    "name": "GAT enteric neurons (Hu)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Gut",
+        "Enteric neurons",
+        "Hu",
+        "Fluorescence",
+        "2D"
+      ],
+      "artifact_bytes": 92479474,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Gut, Enteric neurons, Hu, Fluorescence, 2D",
+    "input": "Choose the Hu fluorescence channel of a gut wholemount (uint8, uint16, float32), 128–1024 px per side. Preserve the original sampling.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "enteric-hu"
+    },
+    "output_summary": "Candidate masks, area, position and intensity from the original Hu channel.",
+    "output": "Candidate masks, area, position and intensity from the original Hu channel.",
+    "workspace": "Analyze → Image models",
+    "action": "Outline Hu-positive somata",
+    "version": "v4.1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with the published network output and replayed on a mouse gut field. Training overlap is unknown.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause (model RDF), CC-BY-4.0 (Zenodo deposit)",
+    "training_data": "Hu wholemount fields from several labs. Training scales were 0.568 µm/px for mouse and rat, 0.9 µm/px for human.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Crowded cells can merge. Cropping changes normalization and may change counts. The model does not assign subtypes.",
+      "Use one declared Hu plane at native scale. Training somata averaged 701 px² (mouse and rat 0.568 µm/px, human 0.9 µm/px). Entire field 1–99.8 percentile scaling, 96-ray StarDist, score > 0.6110141482639674 and overlap 0.3. Review splits, merges and cropped cells. No subtype assignment."
+    ],
+    "publication": "10.1242/jcs.261950",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "trailmap-axon-210409",
+    "name": "TRAILMAP",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Axons",
+        "Light-sheet",
+        "Mouse brain",
+        "3D"
+      ],
+      "artifact_bytes": 229205928,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Axons, Light-sheet, Mouse brain, 3D",
+    "input": "Select one original uint16 channel, 72 × 72 × 72 ZYX. Reference spacing 3 × 4.063 × 4.063 µm in ZYX order.",
+    "dimensions": "3D",
+    "output_summary": "An axon score at each voxel. Inspect crossings and faint fibres alongside the source.",
+    "output": "An axon score at each voxel. Inspect crossings and faint fibres alongside the source.",
+    "workspace": "Analyze → Image models",
+    "action": "Map axons",
+    "version": "f8c8ed37a3dfb81260a1d026ef0c7bcc5f1e05ff",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Checked against a separate numerical implementation on two public volumes. Direct TensorFlow parity remains unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "The study used sparse annotations of serotonergic projections. The later AXON checkpoint has a separate identity.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Other bright structures can score highly. A crossing does not establish a connection.",
+      "One native 72 × 72 × 72 ZYX block of bright-on-dark uint16 fluorescence. Divide by 65535, repeat edges by 14 voxels. Eight 64³ tiles each predict 36³. Tiles with maximum ≤0.01 score zero. Review uncalibrated axon scores near edges, crossings and faint fibres. No axon counts, density or connectivity."
+    ],
+    "publication": "10.1073/pnas.1918465117",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cocomasld-psr-collagen",
+    "name": "CoCoMASLD collagen",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Liver",
+        "Picrosirius red",
+        "Histology",
+        "PSR"
+      ],
+      "artifact_bytes": 6366648,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Liver, Picrosirius red, Histology, PSR",
+    "input": "Choose a calibrated native 512 × 512 px uint8 RGB tile. Confirm a Picrosirius red liver section scanned at 40× from the acquisition records. Reference spacing 0.23 × 0.23 µm in YX order.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "liver-psr-40x"
+    },
+    "output_summary": "Collagen score for each pixel before slide masking and blending.",
+    "output": "Collagen score for each pixel before slide masking and blending.",
+    "workspace": "Analyze → Image models",
+    "action": "Map collagen",
+    "version": "342b81daf9eb",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with a separate CPU implementation on a public slide. Direct TensorFlow parity is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT (repository)",
+    "training_data": "CoCoMASLD liver histology. Overlap with the public example slide is unknown.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Stain differences can inflate scores. Tile scores cannot establish a collagen area fraction or fibrosis stage.",
+      "One calibrated 512 × 512 native uint8 RGB tile at 40×. Divide by 255 without resampling. Uncalibrated collagen sigmoid score before slide masking and blending. Staining changes can cause over-segmentation. No area fraction."
+    ],
+    "publication": "10.1097/HEP.0000000000001811",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "cocomasld-psr-tissue",
+    "name": "CoCoMASLD tissue",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Liver",
+        "Picrosirius red",
+        "Histology",
+        "PSR"
+      ],
+      "artifact_bytes": 6366648,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Liver, Picrosirius red, Histology, PSR",
+    "input": "Choose a calibrated native 512 × 512 px uint8 RGB tile. Confirm a Picrosirius red liver section scanned at 40× from the acquisition records. Reference spacing 0.23 × 0.23 µm in YX order.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_specimen": "liver-psr-40x"
+    },
+    "output_summary": "Tissue score for each pixel before slide masking and blending.",
+    "output": "Tissue score for each pixel before slide masking and blending.",
+    "workspace": "Analyze → Image models",
+    "action": "Map tissue",
+    "version": "342b81daf9eb",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with a separate CPU implementation on a public slide. Direct TensorFlow parity is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT (repository)",
+    "training_data": "CoCoMASLD liver histology. Overlap with the public example slide is unknown.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Gaps can receive high tissue scores. Tile scores cannot establish a collagen area fraction or fibrosis stage.",
+      "One calibrated 512 × 512 native uint8 RGB tile at 40×. Divide by 255 without resampling. Uncalibrated tissue sigmoid score before slide masking and blending. Check tissue voids and edges. No closing or filling. No area fraction."
+    ],
+    "publication": "10.1097/HEP.0000000000001811",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "subcell-3d",
+    "name": "SubCellSeg 3D",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Protein",
+        "Organelles",
+        "Confocal",
+        "3D"
+      ],
+      "artifact_bytes": 66716405,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Protein, Organelles, Confocal, 3D",
+    "input": "Choose one tagged fluorescence channel (uint8, uint16, float32) with calibrated, regular ZYX spacing. Use a native 32 × 128 × 128 ZYX block. Reference spacing 0.29 × 0.108 × 0.108 µm in ZYX order.",
+    "dimensions": "3D",
+    "declaration": {
+      "declared_specimen": "tagged-fluorescence"
+    },
+    "output_summary": "A 3D foreground score on the native grid. It does not identify the protein or count objects.",
+    "output": "A 3D foreground score on the native grid. It does not identify the protein or count objects.",
+    "workspace": "Analyze → Image models",
+    "action": "Map tagged structure",
+    "version": "weights-v1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with a separate CPU implementation on three blocks. This checks the scores, not the biology.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause project · no separate weight licence stated",
+    "training_data": "Thirteen structures in Allen Cell human iPS cell images, with computational reference masks.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Check faint and hollow structures across adjacent sections. The zebrafish example is outside the training domain.",
+      "One tagged fluorescence channel. Standardize one native 32 × 128 × 128 ZYX block by its population SD. No resampling. Uncalibrated sigmoid foreground score only. Check sampling, borders, diffuse signal and shell versus filled regions. The model does not identify the tag or count objects."
+    ],
+    "publication": "10.64898/2026.11.10.765799",
+    "publication_status": "bioRxiv preprint (not peer-reviewed)"
+  },
+  {
+    "id": "deepd3-8f-mixed",
+    "name": "DeepD3 8F (mixed)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 2461672,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, mixed pixel sizes.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepd3-16f-mixed",
+    "name": "DeepD3 16F (mixed)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 8969496,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, mixed pixel sizes.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepd3-32f-mixed",
+    "name": "DeepD3 32F (mixed)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 34978216,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, mixed pixel sizes.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Trained at mixed pixel sizes. Check native XY spacing before use. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepd3-8f-94nm",
+    "name": "DeepD3 8F (94 nm)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 2461672,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels. Reference spacing 0.094 × 0.094 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, resized to 94 nm per pixel for training.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepd3-16f-94nm",
+    "name": "DeepD3 16F (94 nm)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 8969496,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels. Reference spacing 0.094 × 0.094 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, resized to 94 nm per pixel for training.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepd3-32f-94nm",
+    "name": "DeepD3 32F (94 nm)",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Neurons",
+        "Two-photon",
+        "Confocal"
+      ],
+      "artifact_bytes": 34978216,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Neurons, Two-photon, Confocal",
+    "input": "Select one original uint8, uint16, float32 channel, 128–2048 px per side, up to 1,048,576 pixels. Reference spacing 0.094 × 0.094 µm in YX order.",
+    "dimensions": "2D",
+    "output_summary": "Separate dendrite and spine score maps on one optical section.",
+    "output": "Separate dendrite and spine score maps on one optical section.",
+    "workspace": "Analyze → Image models",
+    "action": "Map dendrites",
+    "version": "0.1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Hippocampal pyramidal neurons, resized to 94 nm per pixel for training.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "These maps describe a single section. A spine may span multiple planes.",
+      "Requires 0.094 µm/px on both axes. Single bright-on-dark YX plane, 128–2048 px per axis, ≤1,048,576 pixels. Plane min–max to [−1, 1], reflect bottom/right to multiples of 32, crop back without resampling. Separate uncalibrated dendrite and spine sigmoid scores. No cleaning or counting."
+    ],
+    "publication": "10.1371/journal.pcbi.1011774",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "mitosegnet",
+    "name": "MitoSegNet",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Fluorescence",
+        "Mitochondria",
+        "C. elegans"
+      ],
+      "artifact_bytes": 372759392,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Fluorescence, Mitochondria, C. elegans",
+    "input": "Select one original uint8 channel, 128–1024 px per side.",
+    "dimensions": "2D",
+    "output_summary": "A foreground score at each pixel. Check branch points against the source.",
+    "output": "A foreground score at each pixel. Check branch points against the source.",
+    "workspace": "Analyze → Image models",
+    "action": "Map mitochondria",
+    "version": "v1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared on public fluorescence images against a separate numerical implementation. Biological accuracy is unverified.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "12 maximum-intensity projections of mitoGFP in adult C. elegans muscle.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "A projection can superimpose separate branches. Treat connectivity and transfer to other samples with care.",
+      "One uint8 fluorescence YX plane, 128–1024 px per axis. Float32 ÷ 255, 656×656 native tiles with mirrored borders and midpoint seams. Uncalibrated mitochondrial foreground sigmoid scores only. Review scale, contrast, crossings and edges before interpreting connectivity."
+    ],
+    "publication": "10.1016/j.isci.2020.101601",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "trackastra-general-2d",
+    "name": "Trackastra",
+    "task": "track",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Time lapse",
+        "Cell tracking",
+        "2D"
+      ],
+      "artifact_bytes": 39869788,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference links checked",
+      "variants": []
+    },
+    "target": "Time lapse, Cell tracking, 2D",
+    "input": "Select a saved 2D tracking result linked to measured frame masks.",
+    "output_summary": "Consecutive link differences and competing matches. The saved tracks stay unchanged.",
+    "output": "Consecutive link differences and competing matches. The saved tracks stay unchanged.",
+    "workspace": "Analyze → Tracking",
+    "action": "Compare links",
+    "version": "v0.3.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared with Trackastra on 16 yeast frames. This field occurs in the training configuration.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "A 16-frame yeast sequence reproduced the original link comparison. Training overlap limits interpretation."
+    },
+    "code_license": "BSD-3-Clause (Trackastra)",
+    "weights_license": "Private evaluation. No separate weight licence in ZIP. Training rights unresolved.",
+    "training_data": "The general_2d training configuration includes the yeast example field.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "This comparison uses consecutive 2D frames without divisions. Disagreement does not identify the correct track.",
+      "Compare consecutive links without divisions. Keep the original track and masks."
+    ],
+    "publication": "10.1007/978-3-031-73116-7_27",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "stardist-2d-versatile-he",
+    "name": "StarDist versatile H&E",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "H&E",
+        "Brightfield",
+        "Histology",
+        "Nuclei"
+      ],
+      "artifact_bytes": 5294730,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Experimental · Reference checked",
+      "variants": []
+    },
+    "target": "H&E, Brightfield, Histology, Nuclei",
+    "input": "Declare H&E from acquisition records. Use one native uint8 RGB or opaque RGBA plane, 128–1024 px per side, with 0.2–0.5 µm/px on each axis and a spacing ratio up to 1.05.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_stain": "hematoxylin-eosin"
+    },
+    "output_summary": "Nuclear masks, areas and centroids on the original RGB field. No cell types or diagnoses.",
+    "output": "Nuclear masks, areas and centroids on the original RGB field. No cell types or diagnoses.",
+    "workspace": "Analyze → Image models",
+    "action": "Find nuclei",
+    "version": "0.1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Experimental. Compared CPU predictions with the publisher implementation on 12 PUMA training fields. Check missed and merged nuclei on your own images.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "BSD-3-Clause",
+    "training_data": "MoNuSeg and TNBC. Commercial use of this training lineage is unresolved.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Irregular nuclei may be missed. Loci approximates polygon overlap on the pixel grid.",
+      "Native resolution, joint RGB 1–99.8 percentiles and 32-ray polygons with global overlap suppression. Coarser sampling can miss many nuclei. MoNuSeg training data have noncommercial terms."
+    ],
+    "publication": "10.1007/978-3-030-00934-2_30",
+    "publication_status": "Peer-reviewed conference paper"
+  },
+  {
+    "id": "instanseg-brightfield-nuclei",
+    "name": "InstanSeg brightfield nuclei",
+    "task": "segment",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "H&E",
+        "Brightfield",
+        "Histology",
+        "Nuclei"
+      ],
+      "artifact_bytes": 15054316,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Experimental · Reference checked",
+      "variants": []
+    },
+    "target": "H&E, Brightfield, Histology, Nuclei",
+    "input": "Declare H&E from acquisition records. Use one native uint8 RGB or opaque RGBA plane, 128–1024 px per side, with 0.2–0.5 µm/px on each axis and a spacing ratio up to 1.05. The working grid needs at least 64 pixels per side.",
+    "dimensions": "2D",
+    "declaration": {
+      "declared_stain": "hematoxylin-eosin"
+    },
+    "output_summary": "Nuclear masks, areas and centroids on the original RGB field. No cell types or diagnoses.",
+    "output": "Nuclear masks, areas and centroids on the original RGB field. No cell types or diagnoses.",
+    "workspace": "Analyze → Image models",
+    "action": "Find nuclei",
+    "version": "0.1.1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Experimental. Compared CPU predictions with the publisher implementation on 12 PUMA training fields. Check missed and merged nuclei on your own images.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Saved the prediction on an example, reopened the study and checked the numerical arrays against the source and reference."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "Apache-2.0",
+    "training_data": "The model lists TNBC extension, LyNSeC, NuInsSeg, IHC TMA and CoNSeP.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Closely spaced nuclei can merge. Field edges and resampling can change the outlines.",
+      "0.5 µm/px working grid, 0.1–99.9 percentiles per RGB sample, embedding and seed maps with global overlap merging. Native nuclear labels only."
+    ],
+    "publication": "10.48550/arXiv.2408.15954",
+    "publication_status": "arXiv preprint"
+  },
+  {
+    "id": "nimbus-v1",
+    "name": "Nimbus V1",
+    "task": "score",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Multiplex imaging",
+        "Marker expression",
+        "Whole cells",
+        "2D"
+      ],
+      "artifact_bytes": 142552114,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Multiplex imaging, Marker expression, Whole cells, 2D",
+    "input": "Use one complete 2D field, 64–1024 px per side in multiples of 32. Select a nonnegative uint8, uint16 or float32 marker channel and a saved whole-cell mask with up to 1,024 IDs.",
+    "dimensions": "2D",
+    "output_summary": "A score from 0 to 1 beside each cell’s original ID, mean detector value and area in pixels.",
+    "output": "A score from 0 to 1 beside each cell’s original ID, mean detector value and area in pixels.",
+    "workspace": "Analyze → Image models",
+    "action": "Score a marker",
+    "version": "V1",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Compared 101 cell scores on two public mouse liver fields with an independent calculation of release 0.0.5. Each field was normalized separately.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Scored cells from saved masks in two mouse liver fields. Copy the score table to keep it after closing the image."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "MIT",
+    "training_data": "Pan-M uses labels derived from cell clusters in multiplexed images across four tissue types.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Unresolved rights. For private evaluation only.",
+    "limitations": [
+      "Scores depend on cell boundaries and the chosen field. They do not establish expression or cell type.",
+      "Normalize by the 0.999 quantile of positive pixels, run half-resolution release TTA (four repeats of 270° and two flips), then average unthresholded scores over each original cell."
+    ],
+    "publication": "10.1038/s41592-025-02826-9",
+    "publication_status": "Peer-reviewed journal article"
+  },
+  {
+    "id": "deepprofiler-cell-painting-v1",
+    "name": "DeepProfiler Cell Painting",
+    "task": "score",
+    "execution": "local",
+    "selection": {
+      "modalities": [
+        "Cell Painting",
+        "Morphology",
+        "Fluorescence",
+        "2D"
+      ],
+      "artifact_bytes": 19236600,
+      "artifact_kind": "model file or archive",
+      "setup": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+      "local_baseline": "cpu",
+      "working_memory": null,
+      "evidence": "reference-tensor-verified-unvalidated",
+      "evidence_label": "Reference example checked",
+      "variants": []
+    },
+    "target": "Cell Painting, Morphology, Fluorescence, 2D",
+    "input": "Use one complete 128–2048 px field with five aligned uint8 or uint16 channels (DNA, RNA, ER, AGP, Mito) and 2–256 saved nuclei on DNA.",
+    "dimensions": "2D",
+    "output_summary": "Cells ranked by cosine similarity, with centres, crop padding and overlap. The desktop also provides 672 features per cell. Agents receive the ranked matches only.",
+    "output": "Cells ranked by cosine similarity, with centres, crop padding and overlap. The desktop also provides 672 features per cell. Agents receive the ranked matches only.",
+    "workspace": "Analyze → Image models",
+    "action": "Compare cells",
+    "version": "1.0",
+    "runtime_requirement": "Loci CPU runtime. Download the selected model once in the Model Zoo.",
+    "verification": "Replayed 45 nuclear centres on a public JUMP field against an independent numerical implementation. Single-cell rankings are exploratory.",
+    "workflowCoverage": {
+      "macosArm64": "Local CPU inference. Installed desktop qualification is pending.",
+      "windowsX64": "Local CPU workflow on NTFS. Full installed inference and offline reopen remain unverified.",
+      "linux": "Requires the pinned CPU runtime. A packaged Linux run is unverified.",
+      "testedUse": "Computed 44 profiles from a saved JUMP mask. Copy the features or similarities to keep them after closing the image."
+    },
+    "code_license": "Apache-2.0 (Loci implementation)",
+    "weights_license": "CC-BY-4.0",
+    "training_data": "Cell Painting CNN V1 was trained on five-channel Cell Painting images to distinguish perturbations.",
+    "redistribution": "Weights remain with the publisher. Loci downloads the selected file directly.",
+    "commercial_use": "Check the weight licence and training data terms for your use.",
+    "limitations": [
+      "Profiles include nearby cells and edge padding. Similarity does not establish a shared treatment or cell type.",
+      "Bilinear 128 × 128 crops around supplied centers. Preserve neighbors, zero outside the field, min-max scale each crop channel. Raw signed block6a_activation features for morphology comparison only. Inspect edge crops, acquisition and batch effects."
+    ],
+    "publication": "10.1038/s41467-024-45999-1",
     "publication_status": "Peer-reviewed journal article"
   }
 ]

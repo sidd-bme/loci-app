@@ -1,0 +1,141 @@
+{
+  "kind": "prediction",
+  "modelId": "deepprofiler-cell-painting-v1",
+  "modelVersion": "DeepProfiler Cell Painting CNN V1",
+  "subject": "Cells from a JUMP Cell Painting control well",
+  "imageLicense": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.1038/s41592-024-02399-z",
+  "publicationUrl": "https://doi.org/10.1038/s41592-024-02241-6",
+  "attribution": "JUMP Cell Painting Consortium, CPJUMP1 pilot. U2OS cells in a DMSO control well from the Cell Painting Gallery.",
+  "predictionOrigin": "Loci compared 44 nuclear objects across the complete five-channel field. The gold ring marks the reference. Mint rings mark its three closest profiles by cosine similarity. Their crops overlap, so some pixels contribute to both profiles.",
+  "displayTransform": "Detail from the original field. DNA is blue, AGP teal and Mito orange. Rings mark centres, not cell boundaries. RNA and ER contributed to the profiles but are hidden here.",
+  "field": "cpg0000-jump-pilot/source_4/2020_11_04_CPJUMP1/BR00117011/A02/1",
+  "sourceAxes": "CYX",
+  "sourceSha256": "2933275d98779a3b3204c41172d0341d1b5a005af22da725365b515da2d68c45",
+  "modelCheckpointSha256": "87b756f579336d606fd3d387b04bd2d422f9d410e5635a5d6b2cda7615833e73",
+  "modelPublicationUrl": "https://doi.org/10.1038/s41467-024-45999-1",
+  "modelLicense": "CC BY 4.0",
+  "modelRecord": "https://zenodo.org/records/7114558",
+  "featuresSha256": "8b913d6fed8451faa590be9159cb1f9179983efcf72f181bf614b7dd8c2d81c3",
+  "segmentation": {
+    "channel": 0,
+    "method": "components",
+    "threshold": 3704,
+    "min_size": 80
+  },
+  "shown": {
+    "cropXYWH": [
+      0,
+      171,
+      304,
+      304
+    ],
+    "ringRadiusPx": 27,
+    "referenceAndSimilar": [
+      {
+        "label": 26,
+        "center_yx": [
+          354.7655860349127,
+          83.98420615128845
+        ]
+      },
+      {
+        "label": 28,
+        "center_yx": [
+          379.6369804919423,
+          147.82188295165395
+        ],
+        "cosine": 0.9777958770729582
+      },
+      {
+        "label": 24,
+        "center_yx": [
+          260.75385802469134,
+          87.52391975308642
+        ],
+        "cosine": 0.9725885577943415
+      },
+      {
+        "label": 27,
+        "center_yx": [
+          369.9070796460177,
+          207.71150442477875
+        ],
+        "cosine": 0.9633419417776355
+      }
+    ]
+  },
+  "channels": [
+    "DNA",
+    "RNA",
+    "ER",
+    "AGP",
+    "Mito"
+  ],
+  "windowMin": [
+    850,
+    980,
+    735,
+    1080,
+    1485
+  ],
+  "windowMax": [
+    10700,
+    14500,
+    4900,
+    4850,
+    3900
+  ],
+  "displayPower": 0.88,
+  "paletteRGB": [
+    [
+      65,
+      40,
+      230
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      8,
+      200,
+      145
+    ],
+    [
+      255,
+      70,
+      5
+    ]
+  ],
+  "files": {
+    "original.webp": {
+      "dimensionsXY": [
+        304,
+        304
+      ],
+      "sha256": "71cdf71fa5f74088994bc73096dda423da1842df11d97a1dc1e7dcdeed9455dc"
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        304,
+        304
+      ],
+      "sha256": "b61b4d8fc064b1eaa69ebc919010df1fbe7527ffc3939a58d55f67e9ab1d1237"
+    },
+    "thumbnail.webp": {
+      "dimensionsXY": [
+        304,
+        304
+      ],
+      "sha256": "b61b4d8fc064b1eaa69ebc919010df1fbe7527ffc3939a58d55f67e9ab1d1237"
+    }
+  }
+}

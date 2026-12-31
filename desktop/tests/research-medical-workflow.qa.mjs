@@ -108,7 +108,7 @@ export async function qualifyMedicalWorkflow({ app, page, runRoot, screenshot, n
     };
   }, destination);
   await click("Info");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
   await click("Mark reviewed");
   await wait(snapshot, (value) => value.results.some((item) => item.id === result.id && item.review?.disposition === "reviewed"), "review exact medical revision");
   await selectResultSection(page, "Export");

@@ -22,6 +22,7 @@
   white-space: nowrap;
   transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
+.compact-channel-visible { font-variant-numeric: tabular-nums; color: var(--ink); }
 .compact-channel-controls > summary:hover {
   background: var(--surface-4);
   color: var(--ink);
@@ -31,7 +32,7 @@
 .compact-channel-controls > summary::-webkit-details-marker { display: none; }
 .compact-channel-controls:not([open]) > summary > svg:last-child { transform: rotate(-90deg); }
 .compact-channel-controls::after { content: ""; display: block; clear: both; }
-.compact-channel-controls:not([open]) > .compact-channel-body { display: none; }
+details.compact-channel-controls:not([open]) > .compact-channel-body { display: none; }
 .compact-channel-body { min-width: 0; }
 .compact-channel-chips {
   display: flex;
@@ -39,7 +40,6 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scroll-padding-inline: var(--space-1);
-  scrollbar-width: thin;
   padding: 1px;
 }
 .compact-channel-chip {
@@ -52,6 +52,9 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   transition: border-color var(--motion-fast) var(--motion-ease);
+}
+@container channels (min-width: 500px) {
+  .compact-channel-chips:not(:has(> :nth-child(5))) > .compact-channel-chip { flex-shrink: 1; }
 }
 .compact-channel-chip:hover { border-color: var(--border-control); }
 .compact-channel-chip[data-open="true"] { border-color: var(--accent); background: var(--accent-wash); }

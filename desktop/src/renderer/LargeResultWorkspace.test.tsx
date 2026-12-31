@@ -89,6 +89,7 @@ it("pages objects without a pooled summary and binds removal to the selected rev
   await waitFor(() => expect(execute).toHaveBeenCalledWith("result", { result_id: "r1", offset: 200, limit: 200 }));
   expect(screen.queryByText("Quantitative summary")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Export result" })).toBeDisabled();
+  expect(screen.getByText("Unreviewed")).toBeVisible();
   const fingerprint = screen.getByText(result.revision_hash);
   expect(fingerprint).not.toBeVisible();
   fireEvent.click(screen.getByText("Technical record"));
@@ -233,7 +234,7 @@ it("does not focus a stale located pixel after a later table selection", async (
   fireEvent.click(history);
   fireEvent.click(await screen.findByRole("button", { name: "Results" }));
   fireEvent.click(await screen.findByRole("combobox", { name: "Results tool" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Review & export" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Details & export" }));
   await screen.findByRole("region", { name: "Large result objects" });
   fireEvent.click(await screen.findByRole("button", { name: "#19" }));
   fireEvent.click(screen.getByRole("button", { name: "Inspect object pixels" }));

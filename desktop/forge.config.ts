@@ -508,6 +508,26 @@ const config: ForgeConfig = {
           target: "preload",
         },
         {
+          entry: "src/presentation-preload.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
+          entry: "src/instrument-preload.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
+          entry: "src/cytometry-preload.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
+          entry: "src/molecular-preload.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
           entry: "src/study-navigator-preload.ts",
           config: "vite.preload.config.ts",
           target: "preload",

@@ -1,8 +1,11 @@
 # External-label adoption
 
-This guide describes the implemented external-label adoption route. See
-[release status](RELEASE_STATUS.md) for published artifacts and remaining gates.
-Qualification requires checks on the exact source and packaged app being released.
+Status: the original YX profile was technically qualified with synthetic macOS
+arm64 fixtures on 10 October 2026. Exact-grid ZYX support passed engineering
+acceptance on 9 November 2026 using synthetic and public biological inputs in
+development build 38. This does not establish biological accuracy or a release.
+Exact tested identities and limitations are recorded in
+[release status](RELEASE_STATUS.md).
 
 ## Profiles and researcher journey
 
@@ -99,10 +102,7 @@ working arrays before expensive decoding/measurement. Respect the existing
 100,000-object limit and result/export artifact limits. Do not infer granted
 assistant access from successful import: the existing MCP policy remains intact.
 
-## Required verification
-
-The following checks are required for changes to this workflow. This list does
-not record a passing run of the current public candidate.
+## Acceptance evidence
 
 - Independent expected labels and numerical measurements for sparse IDs,
   calibrated and pixel grids, raw selected-channel intensity, disconnected IDs

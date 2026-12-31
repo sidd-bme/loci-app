@@ -23,9 +23,83 @@ describe("Shared agent workspace surface", () => {
     expect(screen.getByRole("heading", { name: "Agent workspace" })).toBeVisible();
     expect(screen.getByText("Shared study")).toBeVisible();
     expect(screen.getByText("No active agent")).toBeVisible();
+    expect(screen.queryByText("Configure access")).toBeNull();
+    expect(screen.queryByText("Open an image to connect an assistant.")).toBeNull();
     fireEvent.click(within(screen.getByRole("region", { name: "No agent plan" })).getByRole("button", { name: "Connect an assistant" }));
     expect(configure).toHaveBeenCalledOnce();
     expect(control).not.toHaveBeenCalled();
+  });
+
+  it("does not point at an unavailable image-specific connection editor", () => {
+    const value = snapshot(); delete value.agent_sessions;
+    render(<AgentWorkspaceSurface {...base} snapshot={value} host="docked" />);
+    expect(screen.getByText("Open an image to connect an assistant.")).toBeVisible();
+    expect(screen.queryByText("Connect an assistant")).toBeNull();
+    expect(screen.queryByText("Configure access")).toBeNull();
+  });
+
+  it("shows a declared client once without repeating the protocol as its name", () => {
+    const value = snapshot(), sessions = value.agent_sessions!;
+    sessions.status = "connected_idle";
+    sessions.connected_count = 1;
+    sessions.pending_approval_count = 0;
+    sessions.approvals = [];
+    sessions.sessions = [{ ...sessions.sessions[0], state: "connected_idle", current_operation: null, client_id: "mcp" }];
+    const show = () => <AgentWorkspaceSurface {...base} snapshot={value} host="docked" />;
+    const { rerender } = render(show());
+    expect(screen.getByText("MCP connected and idle")).toBeVisible();
+    expect(screen.queryByTitle("mcp (declared client)")).toBeNull();
+    sessions.sessions[0].client_id = "Codex";
+    rerender(show());
+    expect(screen.getByTitle("Codex (declared client)")).toHaveTextContent("Codex");
+  });
+
+  it("keeps setup help until the first action, then gives Overview to recent work", () => {
+    const value = snapshot();
+    const sessions = value.agent_sessions!;
+    const client = { ...sessions.sessions[0], state: "connected_idle" as const, current_operation: null };
+    sessions.status = "configuration_ready";
+    sessions.sessions = [];
+    sessions.connected_count = sessions.pending_approval_count = 0;
+    sessions.approvals = [];
+    sessions.events = wire.events.filter(event => event.kind === "access_bundle_created");
+    sessions.policies[0].operations = ["agent_task_write", "result_view"];
+    const show = () => <AgentWorkspaceSurface {...base} snapshot={value} host="detached" />;
+    const { rerender } = render(show());
+    expect(screen.getByText(/Open your saved setup/)).toBeVisible();
+    sessions.status = "connected_idle";
+    sessions.connected_count = 1;
+    sessions.sessions = [client];
+    sessions.events = wire.events.filter(event => !event.operation);
+    rerender(show());
+    expect(screen.getByText(/Ask your connected assistant to share a plan/)).toBeVisible();
+
+    sessions.events = [{ ...wire.events[0], kind: "operation_inspected", operation: "result_view",
+      approval_id: null, summary: "Inspected result_view." }, ...sessions.events];
+    rerender(show());
+    expect(screen.getByRole("heading", { name: "Recent work" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "No agent plan" })).toBeNull();
+    expect(screen.getByText("Result image")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Plan & evidence" }));
+    expect(screen.getByRole("heading", { name: "No agent plan yet" })).toBeVisible();
+    expect(screen.getByText(/Ask your connected assistant to share a plan/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(screen.queryByRole("heading", { name: "No agent plan yet" })).toBeNull();
+    expect(screen.getByText("Result image")).toBeVisible();
+  });
+
+  it("keeps access setup reachable with historical work and no remaining grant", () => {
+    const value = snapshot();
+    value.agent_sessions = { ...wire, status: "none", sessions: [], policies: [], connected_count: 0,
+      pending_approval_count: 0, approvals: [], events: [{ ...wire.events[0], kind: "operation_submitted",
+        operation: "specialist_predict", summary: "Submitted specialist_predict.", approval_id: null }] };
+    const configure = vi.fn();
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onConfigureAccess={configure} />);
+    expect(screen.queryByRole("region", { name: "No agent plan" })).toBeNull();
+    expect(screen.getByText("Submitted")).toBeVisible();
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    fireEvent.click(screen.getByRole("button", { name: "Configure access" }));
+    expect(configure).toHaveBeenCalledOnce();
   });
 
   it("identifies a saved table grant and keeps its mode read only while allowing revocation", () => {
@@ -44,6 +118,66 @@ describe("Shared agent workspace surface", () => {
     expect(screen.getByRole("button", { name: "Revoke access" })).toBeEnabled();
   });
 
+  it("shows the granted wells and expiry without offering elevated access", () => {
+    const value = snapshot();
+    const sessions = value.agent_sessions!;
+    sessions.policies = [{ ...sessions.policies[0], schema: "loci.agent-policy/v12", source_ids: [],
+      instrument_view: { sha256: "b".repeat(64), view_sha256: "c".repeat(64), revision: 7 },
+      instrument_selection: { reading: 14, compare: 2, plate_size: 96 },
+      expires_at: "2026-01-01T01:02:03+00:00", permission_mode: "inspect_only",
+      actions: ["instrument_comparison_get"], operations: ["inspect_action", "validate_action"],
+      disclosures: ["measurements"] }];
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    expect(screen.getByText("B3 and A3")).toBeVisible();
+    const policy = screen.getByLabelText(`Agent policy ${sessions.policies[0].bundle_name}`);
+    expect(within(policy).getByText("Expires")).toBeVisible();
+    fireEvent.click(screen.getByText("Granted scope"));
+    expect(screen.getByText("Revision 7")).toBeVisible();
+    expect(screen.getByText("c".repeat(64))).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Agent permission mode" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke access" })).toBeEnabled();
+  });
+
+  it("identifies group-only access without offering the full time series or elevated access", () => {
+    const value = snapshot(), sessions = value.agent_sessions!;
+    sessions.policies = [{ ...sessions.policies[0], schema: "loci.agent-policy/v13", source_ids: [],
+      instrument_view: { sha256: "b".repeat(64), view_sha256: "c".repeat(64), revision: 7, scope: "plate-groups" },
+      instrument_selection: { reference_group: "2", round: 2, wells: 5, omitted: 1 },
+      expires_at: "2026-01-01T01:02:03+00:00", permission_mode: "inspect_only",
+      actions: ["instrument_comparison_get"], operations: ["inspect_action", "validate_action"],
+      disclosures: ["measurements"] }];
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    expect(screen.getByText("Group 1 − Group 2, round 2, 5 wells (1 omitted)")).toBeVisible();
+    fireEvent.click(screen.getByText("Granted scope"));
+    expect(screen.getByText(/Each group well, including omissions/)).toBeVisible();
+    expect(screen.queryByText(/All points/)).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Agent permission mode" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke access" })).toBeEnabled();
+  });
+
+  it("identifies a read-only assay and its activity without exposing the specimen layout", () => {
+    const value = snapshot(), sessions = value.agent_sessions!;
+    sessions.policies = [{ ...sessions.policies[0], schema: "loci.agent-policy/v14", source_ids: [],
+      instrument_view: { sha256: "b".repeat(64), view_sha256: "c".repeat(64), revision: 7, scope: "plate-assay" },
+      instrument_selection: { assay: true, signal: 6, wells: 48, omitted: 3, unit: "nM", weighting: "level",
+        background: "mean", settings: { excitation_nm: 485, emission_nm: 525, gain: 70, direction: "TOP" } },
+      expires_at: "2026-01-01T01:02:03+00:00", permission_mode: "inspect_only",
+      actions: ["plate_assay_get"], operations: ["inspect_action", "validate_action"], disclosures: ["measurements"] }];
+    sessions.events = [{ ...wire.events[0], kind: "operation_inspected", operation: "plate_assay_get",
+      approval_id: null, summary: "Prepared saved plate assay page." }];
+    render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
+    expect(screen.getByText("Plate assay results")).toBeVisible();
+    fireEvent.click(screen.getByText("Connection and permissions"));
+    expect(screen.getByText(/Plate assay, signal 6 .*Gain 70.*48 assigned wells .*3 omitted.*nM/)).toBeVisible();
+    fireEvent.click(screen.getByText("Granted scope"));
+    expect(screen.getByText(/Assigned wells including omitted readings/)).toBeVisible();
+    expect(screen.getByText("Revision 7")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Agent permission mode" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke access" })).toBeEnabled();
+  });
+
   it("shows the live client and its error when a newer client disconnected", () => {
     const value = snapshot();
     const sessions = value.agent_sessions!;
@@ -57,16 +191,21 @@ describe("Shared agent workspace surface", () => {
     expect(screen.queryByText("Old issue")).toBeNull();
   });
 
-  it("shows expiry without offering to resume the ended grant", () => {
+  it.each([
+    ["Access expired", "Expired"],
+    ["Saved instrument view changed", "View changed"],
+    ["Access stays with the original study. Create a new grant for this copy.", "Original study only"],
+    ["Unrecognized text", "Revoked"],
+  ])("shows %s without offering to resume the ended grant", (reason, label) => {
     const value = snapshot();
     const sessions = value.agent_sessions!;
-    sessions.policies = [{ ...sessions.policies[0], revoked: true, revoke_reason: "Access expired", state: "disconnected" }];
+    sessions.policies = [{ ...sessions.policies[0], revoked: true, revoke_reason: reason, state: "disconnected" }];
     sessions.status = "disconnected";
     sessions.sessions = []; sessions.approvals = [];
     sessions.connected_count = sessions.pending_approval_count = 0;
     render(<AgentWorkspaceSurface {...base} snapshot={value} onControl={vi.fn()} />);
     fireEvent.click(screen.getByText("Connection and permissions"));
-    expect(screen.getByText("Expired")).toBeVisible();
+    expect(screen.getByText(label)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Resume access" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Agent permission mode" })).toBeNull();
   });

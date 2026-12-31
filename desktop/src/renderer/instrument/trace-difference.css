@@ -1,0 +1,40 @@
+.instrument .trace-host[data-difference] { min-height: 258px; }
+.trace-plot .difference-strip path {
+  stroke: var(--ink);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+.trace-plot .difference-strip circle { stroke: var(--ink); stroke-width: 1.7; }
+.trace-plot .difference-strip .axis-zero { stroke: var(--ink-muted); stroke-dasharray: 3 3; }
+.trace-plot .difference-label { fill: var(--ink); font-weight: 550; }
+.instrument .trace-readout .selected-difference {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-strong);
+  display: flex;
+  gap: 4px 10px;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.selected-difference > bdi, .difference-range button bdi {
+  color: var(--ink);
+  font-weight: 550;
+  font-size: var(--type-md);
+  overflow-wrap: anywhere;
+}
+.difference-range { display: grid; gap: 4px; font-size: var(--type-sm); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.difference-range > div { display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 4px; align-items: center; }
+.difference-range h3 { color: var(--ink); }
+.difference-range button {
+  flex-wrap: wrap;
+  min-height: 28px;
+  padding: 3px 8px;
+  color: var(--ink-secondary);
+  font-weight: 400;
+}
+.difference-range button:focus-visible { outline: 2px solid var(--mineral); outline-offset: 1px; }
+.difference-range .difference-copy { margin-left: auto; background: transparent; border-color: transparent; color: var(--mineral-bright); }
+.trace-tip.trace-tip-pair { display: grid; gap: 2px; white-space: normal; overflow-wrap: anywhere; }
+.trace-tip.trace-tip-pair span { margin: 0; color: var(--ink); }
+.trace-tip.trace-tip-pair span:nth-child(2) { color: var(--compare); }

@@ -1,87 +1,111 @@
 # Statistics & objects
 
-Choose a saved segmentation result, then **Results → Statistics & objects**. The image
-stays visible beside a wider workspace with measurements, labelled charts and a
-paged object table. **Focus statistics** makes room for both charts; **Show image**
-returns to the linked image. A raw source without a selected result points to
-**Image & channels → Histogram & levels** for its pixel-value distribution. This is descriptive exploration within one exact result;
-objects are not biological replicates and the explorer does not test hypotheses.
+Select a measured result and open **Results → Statistics & objects**. Choose
+**Focus statistics** for more space or **Show image** to work beside the
+specimen. **Object table** jumps to the rows. With only an image open, choose a
+saved revision, **Segment & measure** or **Histogram & levels** to inspect a
+raw channel.
 
-Choose X and Y metrics from measurements actually stored in that result. Area or
-volume retains its recorded unit. Pixel/voxel counts and raw intensity statistics
-are distinct quantities; intensity does not imply marker identity or concentration.
-Missing or non-finite measurements remain missing, never zero. Physical units
-require trustworthy source calibration; a TIFF resolution tag alone can be
-ambiguous and must not be treated as microscopic calibration without evidence.
+The population is the set of measured objects in one exact revision. These
+descriptive summaries do not test a hypothesis. Objects in one field do not
+count as independent biological replicates.
 
-Add numeric ranges and apply them together. Bounds are inclusive; missing values
-for a filter metric are excluded and counted. Histogram bins use left-closed,
-right-open intervals except the final closed bin; clicking a bin narrows the
-current ranges to its exact membership. Sorting uses label IDs to break metric
-ties and puts missing values last. The table contains 25 objects per page.
-**Go to object label** selects an exact positive integer label and reveals its
-page in the current filtered order. An absent label or a label outside the current
-ranges leaves selection and filters unchanged and explains the issue. **Previous
-object**, **Next object** and table arrow keys traverse that order across pages;
-Home and End select the current page's first and last objects. Selection does not
-move the image; use **Locate selected object** to move to the selected object.
-Histogram counts and summaries use the full filtered population. Scatterplots
-show at most 500 points, deterministically spaced in label order; any sampling is
-explicit and is not a representative statistical sample.
+## Find a measurement in the image
 
-**Zoom**, **Pan** and **Reset view** change only the chart display domain. They
-do not change filters, counts, summaries, membership or histogram bin edges.
-Use **Enlarge** for a chart in an in-window dialog; Escape closes it and restores
-focus. With the chart focused, +/− zoom, arrows pan and Home resets. With a scatter
-point focused, arrows move between displayed points and Enter selects. Histogram
-bins can be set to 8, 16, 32 or 64; this recomputes the histogram without changing
-population membership. Tool switches and focus/enlargement preserve query, page,
-selection and chart view. New metrics or filters reset display domains, and a new
-result/revision resets the workspace query.
+1. Choose recorded measurements for **X axis** and **Y axis**. For example,
+   compare area with the mean of a measured channel. Confirm calibration before
+   using physical units. A TIFF resolution tag alone can be ambiguous.
+   Raw intensity alone cannot establish marker identity or concentration.
+2. Select a point, table row or object in the image. A ring marks a selected
+   point if it is present in the plotted sample and visible at this zoom.
+   Choose **Locate** to move to a pixel or voxel owned by the label. This also
+   works for concave objects whose centroid falls outside the label.
+3. To look up a label, enter its positive integer ID in **Go to object label**.
+   An absent or filtered label leaves the selection and ranges unchanged.
+   **Show selected object's page** reveals a selection on another page.
+   **Edit** opens label correction where available. A saved correction creates
+   a new revision.
 
-Select an object from the table, plot or image. Selection is bound to the source
-hash, result and immutable revision. An object can remain selected outside the
-current ranges; the inspector says so. **Locate selected object** finds an actual
-pixel/voxel owned by that label, since a concave object's centroid may lie outside
-it. A new result/revision resets the query and selection. Correction remains a
-separate workflow that creates a new revision.
+The table shows 25 objects per page. Ties sort by label ID and missing values
+come last. **Previous object**, **Next object** and the table arrow keys cross
+page boundaries. Home and End select the first and last rows on the page.
+Selecting a plot point keeps the plot in view.
 
-Under **Source & query details**, the downloadable query receipt preserves the normalized query, exact population
-membership hash, result/source identities and counts. It is a reproducibility
-receipt, not a full measurement-table export. Use **Review & export** for the
-existing result-export workflow.
+## Filter or change the view
+
+- Use **Add range** and **Apply filter** for inclusive bounds. Missing values
+  stay missing and are counted separately. While editing a range, apply it or
+  use **Reset draft** or Escape before choosing a bin, downloading a receipt
+  or exporting a figure.
+- Select a histogram bar to narrow the ranges to its exact membership. The
+  lower edge is included. The upper edge belongs to the next bin except in
+  the final bin. Select 8, 16, 32 or 64 bins to change the distribution view.
+- Summaries and histogram counts use the full filtered population. The
+  relationship plot shows up to 500 pairs spaced in label order. This
+  deterministic sample can miss rare objects. The chart reports sampling
+  and missing pairs.
+- **Zoom**, **Pan** and **Enlarge** preserve counts, filters and bin edges.
+  With the chart focused, + and − zoom, arrows pan and Home resets. With a
+  point focused, arrows move among displayed points and Enter selects.
+  Escape closes the enlarged chart and returns focus.
+- Under **Axes, gates & groups** choose **Linear** or **log10** for either
+  relationship axis. A pair with a nonpositive value on any log axis is
+  omitted once from the plot. The raw measurements remain available.
+  Select a point to read its exact X and Y coordinates below the plot. Each
+  number selects as a unit for copying into a gate. On a log axis use the
+  transformed number shown there. A rounded hover label can change which
+  boundary objects are included.
+- Rectangle and polygon gates evaluate every eligible object in the revision,
+  independently of the plotted sample and numeric filters. A drag to the edge
+  includes points drawn on it. Typed limits retain the exact numbers you
+  enter. The outline marks the active object. The highlighted set stays
+  visible when you enlarge the plot. See
+  [gates and named groups](EXPLORATION_AND_GROUPS.md).
+
+Tool switches preserve the query, page, selection and chart view. Changing
+metrics or filters resets the zoom. Changing result revision starts a fresh
+query and selection.
+
+## Save a table or a query
+
+**Export data** opens **Details & export → Export**. Choose all objects or
+saved groups for a [data package](SCIENTIFIC_DATA_EXPORT.md). Filters and
+zoom do not limit CSV rows. For a record of the current query, use **Source &
+query details → Download query receipt**. It includes the normalized query,
+source and result identities, membership hash and counts.
 
 ## Publication figures
 
-**Export figure** saves a new `.loci-figure` directory containing
-`figure.svg`, a physically sized **600-DPI** `figure.png`, and `manifest.json`.
-Choose the distribution or relationship chart, full data range or current chart
-view, and single-column (85 × 65 mm), double-column (180 × 110 mm), or custom size.
-Dimensions are bounded to 40–300 mm with a 16-million-pixel raster limit; some
-large combinations exceed that allocation. The monochrome figure has labelled
-axes and recorded units, without an invented title or caption.
+1. Open **Export figure**. Choose **Distribution** or **Relationship**.
+2. Set **Range** to **Full data range** or **Current chart view**. Both
+   preserve the relationship axis scales. The current view clips the
+   original histogram bins or scatter sample without rebinning. A constant
+   measurement stays centred at its measured value.
+3. Choose **Single column** (85 × 65 mm), **Double column** (180 × 110 mm)
+   or **Custom size**. Each custom edge must be 40–300 mm. The rendered area
+   must fit within 16 million pixels.
+4. Choose **Export SVG + PNG…** and a new destination. The `.loci-figure`
+   folder contains an editable monochrome `figure.svg`, a 600 dpi
+   `figure.png` and `manifest.json`.
 
-A current view clips the canonical bins or scatter sample; it does not rebin or
-recalculate population membership. Scatter sampling remains the same disclosed
-500-point display sample, with its complete accounting in provenance. Constant
-measurements stay centred at their measured value, without fabricated ranges.
+Linear figures retain the v1 format. For a log relationship the v2 manifest
+records raw pairs, both scales, the full transformed bounds and the effective
+view. If the full minimum on a log axis is nonpositive, the smallest positive
+value among surviving plotted pairs supplies the lower limit. The manifest
+identifies those axes, records the visible label IDs and counts nonpositive
+pairs separately from pairs outside the view. No offset is added to zero.
 
-The trusted engine requeries the exact source, result revision and normalized
-query before and after the destination picker, and again before publication.
-The manifest preserves query/membership hashes, counts, missing values, sampling,
-metric descriptors, stored T/C/Z and region scope, result geometry/calibration,
-physical and raster dimensions, font/runtime identities and artifact hashes.
-Missing legacy scope is marked as not recorded. A changed source/query, unsupported
-font glyph, existing destination, or unsafe output path fails without silently
-substituting data or overwriting another export. The complete bundle publishes
-atomically.
+The engine rechecks the source, revision and query before and after the
+destination picker and again before publication. The manifest preserves
+query and membership hashes, counts, missing values, sampling, metric
+descriptors, T/C/Z and region scope, geometry, calibration, dimensions,
+font and runtime identities and artifact hashes. Missing legacy scope is
+marked as unrecorded.
 
-SVG uses editable text and needs a compatible font when opened elsewhere; the
-font identity and portability limit are recorded. PNG fixes the rendered glyphs.
-The statistics figure exporter stages the files together. Choose a new folder
-on fixed local NTFS on Windows x64 or a filesystem that supports atomic folder
-publication on macOS or Linux. Local artifact checks do not establish
-scientific, biological or clinical validity.
+Use a new folder on fixed local NTFS on Windows x64 or a filesystem supporting
+atomic folder publication on macOS or Linux. A changed source, unsupported
+glyph or occupied destination stops publication. Use the PNG for fixed
+glyphs. Editing the SVG elsewhere requires a compatible font.
 
 ## Engine and CLI contract
 
@@ -90,10 +114,14 @@ require `result_id` and exact `revision_hash`; source identity is verified. The
 query reads ordinary and tiled result measurements without decoding source images
 or label arrays. It supports up to 100,000 objects, 32 measurement channels,
 eight filters, 200 table rows per response, 2,000 plot points and 64 bins.
+The `scatter_log10` field returns per-axis limits and values in the same
+order as `scatter.points`, using the engine’s gate transform. A nonpositive
+or missing measurement has no log coordinate (`null`). Raw pairs and
+summaries keep their original units.
 Unsupported measurements, incompatible units, duplicate labels, invalid bounds
 and stale identities fail closed.
 
-A query request can be saved as JSON and passed through the existing CLI:
+Save a query request as JSON for use in the CLI.
 
 ```json
 {
@@ -119,13 +147,12 @@ pagination. Locate reads bounded label blocks to return `point_index` in YX/ZYX.
 
 ## Evidence boundaries
 
-Regression checks for this workflow cover ordinary/tiled results, paging beyond 200
+The numerical regression suite checks ordinary/tiled results, paging beyond 200
 objects, sparse IDs, histogram endpoints, missing values, units, immutable source
-bindings and owned-pixel location. The
-[real-image check harness](../scripts/qa/population-real-images.py) requires
-separately supplied, appropriately licensed images and annotation masks. Its
-direct-pixel arithmetic checks and annotation agreement are separate endpoints;
-neither validates general biological accuracy, diagnoses, whole-cell boundaries
-or other imaging domains. Datasets and prior local results are not bundled here.
-Record actual outcomes against the exact candidate source/app identities. See
-[release status](RELEASE_STATUS.md) for published artifacts and remaining gates.
+bindings and owned-pixel location. The reproducible
+[real-image check](../scripts/qa/population-real-images.py) uses licensed BBBC039
+fields and independent direct-pixel calculations. Annotation agreement with
+manual nucleus masks is a separate endpoint; it does not validate general
+biological accuracy, diagnoses, whole-cell boundaries or other imaging domains.
+Current check outcomes and exact app identities belong in
+[release status](RELEASE_STATUS.md).

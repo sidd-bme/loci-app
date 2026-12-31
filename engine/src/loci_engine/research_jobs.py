@@ -7,6 +7,7 @@ import os
 import stat
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -212,9 +213,27 @@ def submit_job(
     operation: str = "run_recipe",
     *,
     owner: dict[str, Any] | None = None,
+    policy_agent=None,
 ) -> dict[str, Any]:
     if operation not in TASK_OPERATIONS:
         raise ValueError("Unknown local task operation")
+    # An owner string alone is not model access. Bind a submitted job to the
+    # same normalized request the disposable worker will check again.
+    if policy_agent is not None:
+        from .agent_actions import authorize_action
+        from .agent_zoo import TASKS
+
+        if operation not in TASKS or owner is None or owner != policy_agent.job_owner:
+            raise PermissionError("The agent does not own this model job.")
+        normalized = authorize_action(policy_agent, workbench, operation, request, mode="task")
+        return public_job(
+            workbench.project.submit(
+                operation,
+                {"source_id": normalized["source_id"], "task_request": normalized},
+                key,
+                owner=owner,
+            )
+        )
     if operation.startswith("training_"):
         from .training_runs import preflight_job
 
@@ -289,6 +308,28 @@ def submit_job(
 
         if owner is not None:
             raise PermissionError("µSAM requires an explicit manual box prompt")
+        resolve(workbench, request, preview=operation == "microsam_preview")
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation == "spotiflow3d_run":
+        from .spotiflow3d_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("Spotiflow 3D requires manual model selection")
+        resolve(workbench, request)
+        return public_job(
+            workbench.project.submit(
+                operation, {"source_id": request["source_id"], "task_request": request}, key
+            )
+        )
+    if operation == "specialist_predict":
+        from .specialist_workbench import resolve
+
+        if owner is not None:
+            raise PermissionError("The assistant needs an exact model and channel grant")
         resolve(workbench, request)
         return public_job(
             workbench.project.submit(
@@ -373,6 +414,7 @@ def submit_job(
             raise ValueError("Task request must be an object")
         if operation in {
             "correct_result",
+            "remeasure_labels",
             "perinuclear_run",
             "spatial_distance_run",
             "morphometrics_run",
@@ -573,7 +615,13 @@ def run_job(
                 prior_guard()
             require_session_authority(project, **job["owner"])
 
-        publication_guard = guard_owned_job
+        from .agent_zoo import TASKS, require_owned_job
+
+        if job["operation"] in TASKS:
+            require_owned_job(job, prior_guard)
+            publication_guard = replace(prior_guard, recheck=guard_owned_job)
+        else:
+            publication_guard = guard_owned_job
         publication_guard()
     if job["state"] != "queued":
         if job["state"] == "succeeded" and job["operation"] == "workflow_run":
@@ -635,8 +683,13 @@ def run_job(
         if preview:
             from .research_task_preview import complete_preview
 
+            # Send native µSAM bits only to the caller that ran the manual job.
+            # Keep them out of the shared thumbnail cache and subsequent reads.
+            mask = output.pop("mask_yx_lsb") if job["operation"] == "microsam_preview" else None
             completed = complete_preview(project, job_id, output, check=publication_guard)
             output = completed["output"]
+            if mask is not None and job.get("owner") is None:
+                output = {**output, "mask_yx_lsb": mask}
         return {**output, "job": public_job(project.job(job_id))}
     except BaseException as exc:
         current = project.job(job_id)

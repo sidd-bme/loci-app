@@ -29,6 +29,35 @@ function complete() {
   fireEvent.change(screen.getByLabelText("Spatial boundary coverage"), { target: { value: "Full supplied boundary; crop limitations recorded" } });
 }
 describe("Tissue distance workflow", () => {
+  it("names imported masks and catches a different plane before submitting, while allowing other channels", () => {
+    const view = panel();
+    const named = results.map((r, i) => ({
+      ...r, kind: "external-labels",
+      label_import: { file_name: ["objects.tif", "compartment.tif", "boundary.tif"][i] } as ResearchResult["label_import"],
+      selection: { t: 0, z: i === 2 ? 9 : 8, c: i, x: 0, y: 0, width: 12, height: 10, level: 0 },
+    }));
+    const show = () => view.rerender(<ResearchSpatialPanel {...view.props} snapshot={{ ...view.props.snapshot, results: named }} />);
+    show();
+    complete();
+    expect(within(screen.getByLabelText("Spatial boundary")).getByRole("option", { name: /boundary.tif.*Z 10, T 1/u })).toBeInTheDocument();
+    const run = screen.getByRole("button", { name: "Measure tissue distances" });
+    expect(screen.getByRole("alert")).toHaveTextContent(/same Z plane/u);
+    expect(run).toBeDisabled();
+    named[2].selection.z = 8;
+    show();
+    expect(run).toBeEnabled();
+    named[2].selection.x = 1;
+    show();
+    expect(run).toBeDisabled();
+    expect(view.execute).not.toHaveBeenCalled();
+  });
+  it("explains the missing physical scale when only pixel masks are available", () => {
+    const view = panel();
+    const pixel = results.map(r => ({ ...r, geometry: { axes: "YX", unit: "pixel" } }));
+    view.rerender(<ResearchSpatialPanel {...view.props} snapshot={{ ...view.props.snapshot, results: pixel }} />);
+    expect(screen.getByText(/have no physical pixel size/u)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Measure tissue distances" })).toBeDisabled();
+  });
   it("retains incomplete input and submits exact revisions only when all definitions are present", async () => {
     const view = panel(); const run = screen.getByRole("button", { name: "Measure tissue distances" });
     expect(run).toBeDisabled(); complete();
@@ -88,16 +117,35 @@ describe("Saved tissue distance summary", () => {
     expect(screen.getByRole("columnheader", { name: "Area (µm²)" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Density (objects/µm²)" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Tissue distance table" })).toHaveAttribute("tabindex", "0");
-    expect(screen.getByRole("cell", { name: "0.0200000" })).toHaveAttribute("title", "0.02");
+    expect(screen.getByRole("cell", { name: "0.02" })).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent("Remeasure before combining");
     expect(screen.getByText("Undefined: no sampled area")).toBeVisible();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("reveals unrounded area and density without a mouse, keeping the interval exact", () => {
+    const area = 3417.5256789012345;
+    const density = 2 / area;
+    render(<SpatialSummary value={{ ...record, rules: {distance_evaluation: "round once"},
+      bands: [{ ...record.bands[0], upper: 100.123456789, area, density }] }} result={spatialResult} />);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByRole("rowheader")).toHaveTextContent("[0, 100.123456789)");
+    const values = screen.getAllByLabelText(/show exact value/);
+    expect(values).toHaveLength(2);
+    const group = values[0].closest("details")!.getAttribute("name");
+    expect(group).toBeTruthy();
+    expect(values[1].closest("details")!.getAttribute("name")).toBe(group);
+    fireEvent.click(values[0]);
+    expect(screen.getByText(String(area))).toBeVisible();
+    fireEvent.click(values[1]);
+    expect(screen.getByText(String(density))).toBeVisible();
   });
 
   it("shows zero density for sampled area with no counted objects, distinct from missing area", () => {
     render(<SpatialSummary value={{ ...record, bands: [{ ...record.bands[0], object_count: 0, density: 0 }, record.bands[1]] }} result={spatialResult} />);
     expect(screen.getByText("0 counted in bands")).toBeVisible();
     expect(screen.getByText("5 excluded from bands")).toBeVisible();
-    expect(screen.getByRole("cell", { name: "0.00000" })).toBeVisible();
+    expect(within(screen.getByRole("row", { name: /0, 100/ })).getAllByRole("cell")[2]).toHaveTextContent(/^0$/);
     expect(screen.getByText("Undefined: no sampled area")).toBeVisible();
   });
 

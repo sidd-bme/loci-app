@@ -44,15 +44,18 @@ function camera(value: unknown): { x: number; y: number; scale: number } {
 function channels(
   value: unknown,
   source: ResearchSource,
-  clone = true,
+  planeChannel: number | null,
 ): ImageWindowPresentation["channels"] {
   const d = imageViewDimensions(source);
-  const channelCount = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "") ? 1 : d.c;
+  const rgb = ["RGB", "RGBA"].includes(source.metadata.sample_semantics ?? "");
+  const channelCount = rgb ? 1 : d.c;
   if (!Array.isArray(value) || value.length < 1 || value.length > channelCount) throw new Error("Invalid image channels.");
   const indices = new Set<number>();
   for (const candidate of value) {
     const channel = record(candidate);
-    if (!integer(channel.channel, 0, channelCount - 1) || indices.has(channel.channel) || !finite(channel.gamma) || channel.gamma <= 0 ||
+    // A colour image has one tone curve per selected logical C, even when C is nonzero.
+    if (!integer(channel.channel, 0, d.c - 1) || (rgb && channel.channel !== planeChannel) ||
+      indices.has(channel.channel) || !finite(channel.gamma) || channel.gamma <= 0 ||
       typeof channel.visible !== "boolean" || !color(channel.color) ||
       (channel.low !== undefined && !finite(channel.low)) || (channel.high !== undefined && !finite(channel.high)) ||
       (finite(channel.low) && finite(channel.high) && channel.high <= channel.low) ||
@@ -60,7 +63,7 @@ function channels(
       throw new Error("Invalid channel display range, color or mapping.");
     indices.add(channel.channel);
   }
-  return (clone ? structuredClone(value) : value) as ImageWindowPresentation["channels"];
+  return value as ImageWindowPresentation["channels"];
 }
 function volumeDisplay(value: unknown): NonNullable<ImageWindowPresentation["volumeDisplay"]> {
   const p = record(value);
@@ -90,7 +93,8 @@ export function validateImagePresentation(value: unknown, source: ResearchSource
   if (!["plane", "max", "mean"].includes(p.projection as string)) throw new Error("Unknown projection.");
   if (!["navigate", "point", "line", "polygon", "freehand", "rectangle", "transect"].includes(p.tool as string)) throw new Error("Unknown annotation tool.");
   if (typeof p.showScaleBar !== "boolean" || typeof p.showNavigator !== "boolean") throw new Error("Invalid viewer preferences.");
-  channels(p.channels, source, false);
+  const singlePlane = p.mode === "plane" && p.projection === "plane" && selection.z_stop === undefined;
+  channels(p.channels, source, singlePlane ? selection.c : null);
   points(p.draft, source);
   if (p.camera !== null) camera(p.camera);
   if (!Array.isArray(p.annotations) || p.annotations.length > 4096) throw new Error("Too many annotations for a detached view.");
@@ -108,7 +112,7 @@ export function validateImagePresentation(value: unknown, source: ResearchSource
 
 export function validateImageInteraction(value: unknown, source: ResearchSource): ImageWindowInteraction {
   const p = record(value);
-  if (p.kind === "volume-display") return { kind: "volume-display", channels: channels(p.channels, source), ...volumeDisplay(p) };
+  if (p.kind === "volume-display") return { kind: "volume-display", channels: structuredClone(channels(p.channels, source, null)), ...volumeDisplay(p) };
   if (p.kind === "draft") {
     const plane = record(p.plane);
     const d = imageViewDimensions(source);

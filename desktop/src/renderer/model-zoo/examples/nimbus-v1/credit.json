@@ -1,0 +1,83 @@
+{
+  "kind": "prediction",
+  "modelId": "nimbus-v1",
+  "modelVersion": "Nimbus V1",
+  "subject": "77 outlined cells in one mouse liver multiplex fluorescence field",
+  "imageLicense": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.15370205",
+  "publicationUrl": "https://doi.org/10.1093/gigascience/giaf069",
+  "attribution": "Shi et al., CellBinDB v3. The original field and manual whole-cell outlines come from the mouse liver mIF collection.",
+  "predictionOrigin": "Loci ran Nimbus V1 on this field alone. Scores describe the supplied outlines. The marker identity and acquisition magnification are unknown.",
+  "displayTransform": "Measured light is grayscale (8–213). Cell interiors run from indigo (0.50) through teal (0.70) to gold (0.90). These are continuous scores, not cell types.",
+  "field": "X98655X5-x10240_y15360_w256_h256",
+  "sourceAxes": "YX",
+  "sourceSha256": "f9dc634d9aa0777b6bc2562a70a3919eca3778822df57a757af9be0fb39c4b04",
+  "labelsSha256": "82a6e0087b84d513dc2ef587fe812938a1110f6c42c87ccd07ae83e05796967d",
+  "modelPublicationUrl": "https://doi.org/10.1038/s41592-025-02826-9",
+  "modelCheckpointSha256": "0651a3852fbafc03be415a1ec80ef947cc1913a081cf0bc649301ade887a82a9",
+  "modelLicense": "MIT",
+  "modelRecord": "https://huggingface.co/JLrumberger/Nimbus-Inference/tree/3affc9e774d68408701e44ed6136b1e13503c639",
+  "normalization": {
+    "scope": "single-field",
+    "positivePixelQuantile": 0.999,
+    "value": 213
+  },
+  "cellIdsInclusive": [
+    2,
+    78
+  ],
+  "scoresFloat64LESha256": "8fed806892ece059ef4855eab7aa6c6189d54c7c7db786000d34487f6467c3f1",
+  "scoreRampRGB": [
+    [
+      42,
+      28,
+      102
+    ],
+    [
+      59,
+      78,
+      170
+    ],
+    [
+      17,
+      147,
+      163
+    ],
+    [
+      89,
+      208,
+      153
+    ],
+    [
+      255,
+      230,
+      96
+    ]
+  ],
+  "interiorAlpha": 0.8,
+  "webp": "1.6.0",
+  "files": {
+    "original.webp": {
+      "dimensionsXY": [
+        256,
+        256
+      ],
+      "sha256": "6d973eb673526472567250ef5527c6c2aee05295802105066237fed6f4370f37"
+    },
+    "overlay.webp": {
+      "dimensionsXY": [
+        256,
+        256
+      ],
+      "sha256": "cd61f07affac5885ce1b99b0b362c4608321e6aa16142e2cec595b3fe3229c58"
+    },
+    "thumbnail.webp": {
+      "dimensionsXY": [
+        256,
+        256
+      ],
+      "sha256": "cd61f07affac5885ce1b99b0b362c4608321e6aa16142e2cec595b3fe3229c58"
+    }
+  }
+}

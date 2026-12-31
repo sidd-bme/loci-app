@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { selectResultSection, fileMenuAction, selectWorkbenchTool, sourceRowByName } from "./workbench-qa-helpers.mjs";
+import { selectMeasurement, correctionDraftPointCount, selectResultSection, fileMenuAction, setRawMeasurements, selectWorkbenchTool, sourceRowByName } from "./workbench-qa-helpers.mjs";
 
 // All mutations below use visible controls in the actual packaged application.
 // Read-only snapshots and result inspection provide numerical assertions against
@@ -152,13 +152,18 @@ export async function qualifyExtendedWorkflows({
   await display.click();
   await page.getByRole("button",{name:"Solo",exact:true}).click();
   assert.equal(await segmentation.inputValue(),"1");
-  const measurement=page.getByLabel("Measurement channel",{exact:true});
-  await measurement.selectOption("1");
+  await setRawMeasurements(page, [1]);
   assert.equal(await segmentation.inputValue(),"1");
   assert.equal(await display.getAttribute("aria-expanded"),"true");
-  await measurement.selectOption("0");
+  await setRawMeasurements(page, [0]);
   assert.equal(await segmentation.inputValue(),"1");
-  await page.getByText("Raw source channel, T 2, Z 3",{exact:true}).waitFor();
+  // Soloing the nuclear display hides the selected reporter, but segmentation
+  // must still identify the raw input and its exact plane to the researcher.
+  const scope = page.getByText("Hidden in view. Raw source channel, T 2, Z 3", { exact: true });
+  await scope.waitFor();
+  const scopeId = await scope.getAttribute("id");
+  assert.ok(scopeId);
+  assert.equal(await segmentation.getAttribute("aria-describedby"), scopeId);
   await page.getByLabel("Threshold",{exact:true}).fill("50");
   await screenshot(page,"extended-segmentation-input-independent");
   const segmentationProbe=await newResult(()=>tab("Run recipe"));
@@ -177,6 +182,7 @@ export async function qualifyExtendedWorkflows({
   await tab("Analyze");
   await page.getByLabel("Segmentation input",{exact:true}).selectOption("0");
   await tab("Quantify");
+  await selectMeasurement(page, "Edit channel identities");
   await page.getByLabel("Channel 1 name", { exact: true }).fill("Declared nuclei");
   await page.getByLabel("Channel 1 declaration", { exact: true }).fill("Synthetic QA channel declaration");
   await page.getByLabel("Channel 2 name", { exact: true }).fill("Declared reporter");
@@ -249,7 +255,7 @@ export async function qualifyExtendedWorkflows({
   await page.getByLabel("T", { exact: true }).fill("0");
   await page.getByLabel("Z", { exact: true }).fill("2");
   await tab("Quantify");
-  await tab("Colocalisation");
+  await selectMeasurement(page, "Colocalisation");
   await page.getByLabel("First colocalisation channel").selectOption("0");
   await page.getByLabel("Second colocalisation channel").selectOption("1");
   await page.getByLabel("First colocalisation threshold").fill("50");
@@ -258,7 +264,7 @@ export async function qualifyExtendedWorkflows({
   const coloc = await newResult(() => tab("Run and adopt colocalisation"), "colocalisation");
   const colocRecord = await inspect(coloc.id);
   assert.ok(JSON.stringify(colocRecord.provenance).includes("Exact proportional synthetic channels"));
-  await tab("Puncta");
+  await selectMeasurement(page, "Puncta");
   const punctaSource = (await snapshot()).sources.find((item) => item.id === frames[0].source_id);
   const punctaCalibration = punctaSource.metadata.levels.find((item) => item.index === 0).calibration;
   assert.equal(punctaCalibration.unit, "µm", "The multiplex fixture uses micrometre source calibration.");
@@ -275,7 +281,7 @@ export async function qualifyExtendedWorkflows({
   assert.ok(puncta.object_count > 0);
   await screenshot(page, "extended-puncta");
 
-  await tab("Compartments");
+  await selectMeasurement(page, "Cell compartments");
   await page.getByLabel("Nuclei result").selectOption(puncta.id);
   await page.getByLabel("Cells result").selectOption(frames[0].id);
   await page.getByLabel("Association controls and assumptions").fill(
@@ -299,7 +305,6 @@ export async function qualifyExtendedWorkflows({
   await tab("Correction");
   await page.getByLabel("Correction tool").selectOption("roi");
   await page.getByLabel("ROI ID").fill("qa-roi");
-  await page.getByText("Loading the selected exact plane…").waitFor({ state: "hidden" });
   const frame = frames[0];
   const overlayCanvas = page.locator(
     `.image-viewport[data-viewer-source="${frame.source_id}"][data-result-overlay="${frame.id}:${frame.revision_hash}"][data-prepared="true"] canvas`,
@@ -309,7 +314,8 @@ export async function qualifyExtendedWorkflows({
   const targetSurface = isOverlay ? overlayCanvas : standaloneImage;
   await targetSurface.waitFor({ state: "visible" });
   const correction = page.locator(".research-correction");
-  await correction.getByText(/\b0 drawn points$/).waitFor();
+  assert.equal(await correctionDraftPointCount(page), 0);
+  assert.equal(await correction.getByRole("button", { name: "Add measured ROI" }).isDisabled(), true);
   const bounds = await targetSurface.boundingBox();
   assert.ok(bounds, "Interactive result surface must be measurable for ROI drawing");
   const vertices = [[0.4, 0.4], [0.6, 0.4], [0.5, 0.6]];
@@ -317,7 +323,7 @@ export async function qualifyExtendedWorkflows({
     const point = { x: bounds.x + bounds.width * x, y: bounds.y + bounds.height * y };
     if (isOverlay) assert.equal(await page.evaluate(({x, y}) => document.elementFromPoint(x, y)?.tagName, point), "CANVAS");
     await page.mouse.click(point.x, point.y);
-    await correction.getByText(new RegExp(`\\b${i + 1} drawn points$`)).waitFor();
+    await correction.getByText(new RegExp(`\\b${i + 1} drawn ${i === 0 ? "point" : "points"}$`)).waitFor();
   }
   if (!isOverlay) {
     await page.getByLabel("Polygon preview in voxel coordinates").waitFor({ state: "visible" });
@@ -333,7 +339,7 @@ export async function qualifyExtendedWorkflows({
   assert.equal(roi.parent_id, frames[0].id);
   assert.equal(roiRecord.provenance.annotations[0].id, "qa-roi");
   await tab("Info");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
   await tab("Mark reviewed");
   await wait(snapshot, (state) => state.results.some((item) =>
     item.id === roi.id && item.review?.disposition === "reviewed"), "review ROI revision");

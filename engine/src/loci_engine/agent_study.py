@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import agent_zoo_native
 from .agent_policy import AgentPolicy
 from .research_project import checked_id
 from .workbench import Workbench
@@ -36,11 +37,21 @@ def _require_private_model(policy, provenance):
 
 
 def authorize_result(
-    policy: AgentPolicy, workbench: Workbench, result_id: str, *, verify_scientific_arrays=True
+    policy: AgentPolicy,
+    workbench: Workbench,
+    result_id: str,
+    *,
+    verify_scientific_arrays=True,
+    _verified_graph=None,
 ) -> dict[str, Any]:
     if policy.table_only:
         raise PermissionError("A Cells table grant cannot authorize a result")
-    return _check_result_graph(policy, workbench, result_id, verify_scientific_arrays)
+    records = _check_result_graph(policy, workbench, result_id, verify_scientific_arrays)
+    # Runtime checks can inspect these exact records after the entire field
+    # has passed. No caller-supplied data can seed the authorization walk.
+    if _verified_graph is not None and verify_scientific_arrays:
+        _verified_graph.update(records)
+    return records[result_id]
 
 
 def verify_table_parent(policy: AgentPolicy, workbench: Workbench, binding: dict) -> None:
@@ -127,26 +138,24 @@ def _check_result_graph(
                 raise PermissionError("Saved table source changed")
             pin_source(record)
         provenance = record["provenance"]
-        if (
-            record.get("kind") == "embryo-boundary-probability-3d"
-            or "embryo_boundary" in provenance
-        ):
-            raise PermissionError("Embryo probabilities require native study inspection")
-        if record.get("kind") == "care-planaria-restoration-3d" or "care_planaria" in provenance:
-            raise PermissionError("CARE restoration requires native study inspection")
-        if record.get("kind") == "microsam-box-2d" or "microsam" in provenance:
-            raise PermissionError("µSAM predictions require native study inspection")
-        if record.get("kind") == "plantseg-cells-3d" or "plantseg" in provenance:
-            raise PermissionError("PlantSeg predictions require native study inspection")
-        if record.get("kind") == "tapenade-nuclei-3d" or "tapenade" in provenance:
-            raise PermissionError("Tapenade predictions require native study inspection")
-        if (
-            record.get("kind") in {"instanseg-nuclei-2d", "instanseg-cells-2d"}
-            or "instanseg" in provenance
-        ):
-            raise PermissionError("InstanSeg predictions require native study inspection")
-        if record.get("kind") == "stardist-nuclei-2d" or "stardist2d" in provenance:
-            raise PermissionError("StarDist 2D predictions require native study inspection")
+        image_model = "specialist" in provenance or record["kind"].startswith("specialist-")
+        if image_model:
+            from .agent_zoo import retained
+
+            retained(policy, record)
+        if agent_zoo_native.model_result(record):
+            from .agent_zoo import require_profile
+
+            operation = agent_zoo_native.result_operation(record)
+            if not operation or operation not in policy.actions:
+                subject = (
+                    "CARE restoration" if operation == "care_planaria_restore" else "This model"
+                )
+                raise PermissionError(
+                    f"{subject} requires native study inspection or an explicit grant"
+                )
+            model_id = agent_zoo_native.require_retained_scope(policy, workbench, record)
+            require_profile(policy, model_id, operation)
         if "channel_roles" in provenance.get("workflow", {}):
             raise PermissionError("Mapped workflow results require native inspection")
         if "cell_model" in provenance:
@@ -203,7 +212,9 @@ def _check_result_graph(
             # Cellpose's separately granted raw channels were checked with the
             # retained inference plane, before opening any scientific arrays.
             grant = source_scope(
-                record["source_id"], selection, [] if "cellpose_preview" in provenance else channels
+                record["source_id"],
+                selection,
+                [] if "cellpose_preview" in provenance or image_model else channels,
             )
         fingerprint, input_channels = grant
         if record["source_sha256"] != fingerprint:
@@ -253,11 +264,17 @@ def _check_result_graph(
         if record.get("parent_id") is not None:
             visit(record["parent_id"])
         results[identity] = record
+        if "instanseg_pair" in provenance:
+            # Paired layers are siblings. Validate both grants, the reciprocal
+            # bindings and their arrays, without treating the pair as ancestry.
+            for peer in provenance["instanseg_pair"].values():
+                if peer not in results:
+                    visit(peer)
         _validate_result_crossrefs(record, sources, results)
         visiting.remove(identity)
         return record
 
-    selected = visit(result_id)
+    visit(result_id)
     if pinned_results.keys() - results.keys():
         raise PermissionError("Saved table parent revision is absent")
     # Resolve every dependency/source grant before reading any retained pixels.
@@ -267,4 +284,4 @@ def _check_result_graph(
         workbench.project.validate_result_arrays(
             record, check=policy.recheck, working_bytes=policy.memory_bytes
         )
-    return selected
+    return results

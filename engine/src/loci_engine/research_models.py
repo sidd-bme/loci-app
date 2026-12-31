@@ -787,7 +787,7 @@ def _compute(
     display_channel, display_settings = _display_request(request.get("display"))
     working_bytes = integer(request.get("working_bytes"), "working_bytes", 1024**2, 8 * 1024**3)
     first_channel = mapping[0]["source_channel"]
-    base = workbench.selection(source_id, {**request["selection"], "c": first_channel})
+    base = workbench.quantitative_selection(source_id, {**request["selection"], "c": first_channel})
     base_selection = {key: item for key, item in base.items() if key != "c"}
     required_channels = sorted(
         {item["source_channel"] for item in mapping} | set(measurement_channels) | {display_channel}

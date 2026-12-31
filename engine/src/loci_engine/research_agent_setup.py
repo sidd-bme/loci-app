@@ -10,7 +10,7 @@ import shlex
 import shutil
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -23,16 +23,23 @@ from .agent_plugin import (
 )
 from .agent_policy import (
     _RUNTIME_KEYS,
+    BOUNDARY_ACTION,
     DISCLOSURES,
+    INSTRUMENT_ACTION,
     PERMISSION_MODES,
+    PLATE_ASSAY_ACTION,
+    boundary_grants,
+    instrument_grants,
     load_policy,
+    plate_assay_grants,
     table_only_grants,
     write_policy,
 )
-from .agent_sessions import register_policy
+from .agent_sessions import _discard_revoked_policy, register_policy
 from .export import _fsync_directory, _rename_noreplace
 from .quantitative import exact_keys, finite_number
 from .research_process import research_command
+from .research_project import checked_text
 from .windows_paths import local_io_path, validate_windows_path
 from .workbench import Workbench, runtime_record
 
@@ -59,6 +66,33 @@ def _nuclei_model_pins(workbench: Workbench) -> tuple[dict[str, str], dict[str, 
         )
     (runtime,) = grants["runtimes"]
     return package, {key: runtime[key] for key in _RUNTIME_KEYS}
+
+
+def _puma_pins(
+    workbench: Workbench, request: dict[str, Any], validated: dict[str, Any]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Check the displayed request against the selected grant, never enlarge its crop."""
+    from . import research_tissue_integration as tissue
+
+    value = request["tissue_model"]
+    if type(value) is not dict or value.get("source_id") != validated["source_id"]:
+        raise ValueError("Choose PUMA for the selected image only.")
+    accepted = tissue.preflight(workbench, "tissue_model_status", value)
+    if accepted["context_selection"] != validated["selection"]:
+        raise ValueError("Select the complete native plane for PUMA normalization.")
+    if accepted["working_bytes"] != request["limits"]["memory_bytes"]:
+        raise ValueError("Use the displayed agent memory limit for PUMA.")
+    if tissue.runtime_metadata_status()["status"] != "metadata-matches-unverified":
+        raise ValueError("The required PUMA CPU runtime is unavailable.")
+    status = tissue.store.inspect_store(tissue.model_root(), check=lambda: None, verify=True)
+    model = tissue.puma_profile()["model"]
+    if (
+        not status["files_verified"]
+        or status["weights_sha256"] != model["sha256"]
+        or status["conversion_receipt_sha256"] != model["conversion_receipt_sha256"]
+    ):
+        raise ValueError("Set up the verified PUMA files in Model Zoo before sharing.")
+    return {"id": model["artifact_id"], "sha256": model["sha256"]}, tissue.policy_runtime()
 
 
 def _whole_source_grants(workbench, scope, selected_source):
@@ -227,6 +261,8 @@ def _source_access(workbench, request, export_root):
         "volume_views",
         "client",
         "allow_nuclei_model",
+        "tissue_model",
+        "zoo_models",
         "allow_cellpose_model",
         "cellpose_profile_id",
         "allow_cellpose_setup_request",
@@ -315,13 +351,38 @@ def _source_access(workbench, request, export_root):
         )
     if not isinstance(actions, list) or any(not isinstance(item, str) for item in actions):
         raise ValueError("Research actions must be an explicit list")
-    if actions or allow_nuclei_model or allow_cellpose_model:
+    from . import agent_zoo
+
+    zoo_packages, zoo_actions = agent_zoo.validate_grants(
+        request.get("zoo_models", []), memory=memory, study="source_scope" in request
+    )
+    share_puma = "tissue_model" in request
+    if actions or allow_nuclei_model or allow_cellpose_model or zoo_packages or share_puma:
         from .agent_cellpose import CELLPOSE_ACTIONS
         from .research_action_registry import ACTION_NAMES, TASK_ACTIONS
         from .research_models import MODEL_OPERATIONS
+        from .research_tissue_integration import OPERATIONS as tissue_operations
 
         if len(set(actions)) != len(actions) or not set(actions) <= ACTION_NAMES:
             raise ValueError("Choose unique supported research actions")
+        if share_puma:
+            if "source_scope" in request:
+                raise ValueError("Confirm H&E for one selected image before sharing PUMA.")
+            if len(zoo_packages) >= agent_zoo.MAX_MODELS:
+                raise ValueError("Remove another image model before sharing PUMA.")
+            required_actions = tissue_operations | {"tissue_model_profiles", "task_preview_get"}
+            if (
+                not request["allow_preview"]
+                or not request["allow_run"]
+                or request.get("permission_mode") == "inspect_only"
+                or not required_actions <= set(actions)
+            ):
+                raise ValueError("PUMA requires explicit preview, inspection and run permissions.")
+        elif set(actions) & tissue_operations:
+            raise ValueError("Select the installed PUMA model before granting tissue actions.")
+        if (set(actions) & agent_zoo.ACTIONS) - zoo_actions:
+            raise ValueError("Select an installed model before granting that action.")
+        actions = sorted(set(actions) | zoo_actions)
         if allow_nuclei_model:
             actions = [*actions, *sorted(MODEL_OPERATIONS - set(actions))]
         elif set(actions) & MODEL_OPERATIONS:
@@ -486,6 +547,47 @@ def _source_access(workbench, request, export_root):
         specification["runtimes"].append(cellpose_pins[1])
     if nuclei_pins:
         specification["runtimes"].append(nuclei_pins[1])
+    if share_puma:
+        if specification["sources"][0]["c"] != [0]:
+            raise ValueError("Share only the selected RGB plane for PUMA.")
+        package, cpu_runtime = _puma_pins(workbench, request, validated)
+        specification["model_packages"].append(package)
+        specification["runtimes"].append(cpu_runtime)
+        specification["tissue_outputs"] = [
+            {
+                key: request["tissue_model"][key]
+                for key in ("source_id", "source_sha256", "output_selection")
+            }
+        ]
+    if zoo_packages:
+        from .agent_volume_models import grant_runtimes
+
+        scope = specification["sources"][0]
+        for model in request["zoo_models"]:
+            if model["id"] == agent_zoo.PAINTING:
+                if scope["c"] != list(range(5)):
+                    raise ValueError("Share all five channels for Cell Painting.")
+                order = agent_zoo.painting_grant(
+                    workbench,
+                    source,
+                    tuple(scope["crop"][k] for k in ("x", "y", "width", "height")),
+                    tuple(scope["t"]),
+                    tuple(scope["z"]),
+                    tuple(scope["level"]),
+                )
+                if selection["c"] != order[0]:
+                    raise ValueError("Select the DNA channel to share a nuclear mask.")
+                if order[0] not in scope["measurement_channels"]:
+                    raise ValueError(
+                        "Include the DNA channel in measurement channels before sharing its masks."
+                    )
+            elif model.get("declaration") and len(scope["c"]) != 1:
+                raise ValueError("Share only the selected channel when confirming a specimen.")
+        specification["model_packages"].extend(zoo_packages)
+        specification["runtimes"].append(agent_zoo.runtime())
+        specification["runtimes"].extend(
+            grant_runtimes(workbench.project, validated, request["zoo_models"])
+        )
     if interactive is not None:
         specification["remote_grants"] = []
         specification["experimental_recipes"] = (
@@ -562,6 +664,33 @@ def _source_access(workbench, request, export_root):
         specification["operations"] = sorted(set(operations))
     include_plugin = interactive is not None or delegation is not None or "volume_views" in request
     return specification, validated, nuclei_pins, cellpose_pins, include_plugin
+
+
+def _comparison_access(request, export_root, *, instrument):
+    pin = "instrument_view" if instrument else "boundary_sha256"
+    if (
+        set(request) != {"preset", "client", pin, "expires_at", "limits"}
+        or request["client"] != "other"
+        or export_root is not None
+    ):
+        raise ValueError("Choose one expiring comparison grant without additional access")
+    result_scope, grants = {
+        "instrument-view-only": ("instrument-view", instrument_grants),
+        "plate-groups-only": ("plate-groups", instrument_grants),
+        "plate-assay-only": ("plate-assay", plate_assay_grants),
+        "boundary-counts-only": ("boundary-counts", boundary_grants),
+    }[request["preset"]]
+    return {
+        **grants(),
+        pin: request[pin],
+        "limits": request["limits"],
+        "delegation": {
+            "id": uuid.uuid4().hex,
+            "client_id": "other",
+            "expires_at": request["expires_at"],
+            "result_scope": result_scope,
+        },
+    }
 
 
 def _table_access(request, export_root):
@@ -649,8 +778,19 @@ def create_agent_access(
     export_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """No network access, model import, human review or execution is performed."""
-    table_only = isinstance(request, dict) and "preset" in request
-    if table_only:
+    preset = request.get("preset") if isinstance(request, dict) else None
+    boundary_only = preset == "boundary-counts-only"
+    groups_only = preset == "plate-groups-only"
+    assay_only = preset == "plate-assay-only"
+    instrument_only = groups_only or assay_only or preset == "instrument-view-only"
+    table_only = (
+        isinstance(request, dict) and "preset" in request and not (boundary_only or instrument_only)
+    )
+    if boundary_only or instrument_only:
+        specification = _comparison_access(request, export_root, instrument=instrument_only)
+        validated = nuclei_pins = cellpose_pins = None
+        include_plugin = False
+    elif table_only:
         specification = _table_access(request, export_root)
         validated = nuclei_pins = cellpose_pins = None
         include_plugin = True
@@ -658,12 +798,14 @@ def create_agent_access(
         specification, validated, nuclei_pins, cellpose_pins, include_plugin = _source_access(
             workbench, request, export_root
         )
+    zoo_grants = request.get("zoo_models", [])
     client = request.get("client")
     delegation = request.get("delegation")
     disclosures = specification["disclosures"]
     allow_setup = request.get("allow_cellpose_setup_request", False)
     table_digest = specification["saved_table_sha256"] if table_only else None
     target = Path(destination).expanduser()
+    checked_text(target.name, "Bundle name", 128)
     if os.name == "nt":
         validate_windows_path(target)
     if not target.is_absolute() or os.path.lexists(local_io_path(target)):
@@ -702,7 +844,34 @@ def create_agent_access(
             engine = Path(__file__).resolve().parents[2]
             stdio.update(cwd=str(engine), env={"PYTHONPATH": str(engine / "src")})
         cellpose_workflow = ""
-        if cellpose_pins or allow_setup:
+        if zoo_grants:
+            cellpose_workflow += (
+                "\nModel Zoo: "
+                + ", ".join(g["id"] for g in zoo_grants)
+                + ". Match the ID in analysis_context.zoo. For a matching zoo_requests draft, "
+                "pass that exact request to validate_action then submit_action with operation "
+                "specialist_predict to save a new result. Otherwise read action_guide first. "
+                "Use only the granted field and the specimen declared in Loci. "
+                "Use stable request keys. Inspect saved results and distinguish raw samples "
+                "from predictions. No permission to download weights.\n"
+            )
+        if "tissue_outputs" in specification:
+            from .research_tissue_integration import model_root
+
+            stdio.setdefault("env", {})["LOCI_MODEL_HOME"] = str(model_root())
+            example = json.dumps(request["tissue_model"], sort_keys=True, separators=(",", ":"))
+            cellpose_workflow += (
+                "\nPUMA tissue nnU-Net (fold 4)\n\n"
+                "Check analysis_context.tissue_outputs and tissue_model_profiles first. "
+                "The researcher declared H&E for this plane. Normalization uses the full plane. "
+                "Use this exact request with inspect_action for tissue_model_status and "
+                f"submit_action for tissue_model_preview.\n{example}\n"
+                "Follow job_status, then use inspect_action with task_preview_get and job_id. "
+                "Inspect the overlay before submitting tissue_model_run with only preview_id "
+                "and preview_hash. Use stable request keys. Saving a prediction leaves review "
+                "pending. Do not download or install models.\n"
+            )
+        elif cellpose_pins or allow_setup or zoo_grants:
             from .cellpose_backend import MODEL_HOME_ENV, _default_model_home
 
             stdio.setdefault("env", {})[MODEL_HOME_ENV] = str(_default_model_home().resolve())
@@ -790,7 +959,72 @@ def create_agent_access(
             "ChatGPT web and claude.ai do not read this local STDIO configuration. "
             "This bundle does not create a hosted connector or expose a network server.\n\n"
         )
-        if table_only:
+        if instrument_only:
+            pin = specification["instrument_view"]
+            operation = PLATE_ASSAY_ACTION if assay_only else INSTRUMENT_ACTION
+            example = json.dumps(pin, sort_keys=True, separators=(",", ":"))
+            prompt = (
+                f"Use only loci-research. Check catalog policy.sha256 {receipt['policy_sha256']} "
+                f"and policy.instrument_view {example}. Stop if either differs. "
+                f"Call validate_action with operation {operation} and request {example}. "
+                "Report whether the files match. Do not open local files."
+            )
+            if assay_only:
+                guidance = (
+                    "One saved endpoint assay. Use inspect_action with the same operation and "
+                    "request. Page assigned wells with offset from zero and limit 1–24 (default "
+                    "12). Follow measurements.paging.next_offset until null. Cite well, line, "
+                    "column and signal. Distinguish values from responses and estimates. Report "
+                    "omissions, missing and overflow separately. Null is never zero. The fit "
+                    "uses retained standards across all pages. Do not extrapolate or infer "
+                    "specimen identities, independent replicates or a validated range."
+                )
+            elif groups_only:
+                guidance = (
+                    "One saved plate comparison at one round or endpoint. Use inspect_action with "
+                    "the same operation and exact request. No paging or selection changes. Cite "
+                    "each well, including omissions, with line and column. Compare the two means "
+                    "in the specified order before and after omissions. Do not subtract rounded "
+                    "means. Omission affects only the kept result. Missing and overflow differ "
+                    "from zero. Count wells only. Biological replicate counts are unknown. "
+                    "State which traces and spectra are unavailable."
+                )
+            else:
+                guidance = (
+                    "Read-only access to the saved selection. Use inspect_action with the same "
+                    "operation and request. Page with offset from zero and limit from 1 to 100 "
+                    "per trace. Zoom and cursor are context. Match recorded coordinates across "
+                    "traces. Cite well or reading and source row. For RDML cite react_id, "
+                    "data_index and point_index instead. These source positions start at one. "
+                    "Include exclusion flags. Distinguish missing, unavailable, failed and "
+                    "overflow from zero. Keep reported and recalculated values separate."
+                )
+            instructions += (
+                guidance
+                + " Revoke in the original study’s Agent workspace. Keep this bundle private.\n\n"
+                + prompt
+                + "\n"
+            )
+            host_receipt["verification_prompt"] = prompt
+        elif boundary_only:
+            pin = specification["boundary_sha256"]
+            prompt = (
+                f"Use only loci-research. Check catalog policy.sha256 {receipt['policy_sha256']} "
+                f"and policy.boundary_sha256 {pin}. Stop if either differs. "
+                f"Call validate_action with operation {BOUNDARY_ACTION} and "
+                f'request {{"comparison_id":"{pin[:32]}"}}. '
+                "Report whether the saved comparison is available. Do not read local files."
+            )
+            instructions += (
+                "Read-only access to one saved comparison's Q20 field totals and movements. "
+                "Use inspect_action with the same request after validation. These are saved "
+                "measurements. The original acquisition is not verified by this tool. "
+                "Revoke access in Agent workspace. Keep all setup files private.\n\n"
+                + prompt
+                + "\n"
+            )
+            host_receipt["verification_prompt"] = prompt
+        elif table_only:
             prompt = table_verification_prompt(
                 "loci-research", receipt["policy_sha256"], table_digest
             )
@@ -926,11 +1160,49 @@ def create_agent_access(
                 raise ValueError("An authorized source changed before grant publication")
         if nuclei_pins and _nuclei_model_pins(workbench) != nuclei_pins:
             raise ValueError("The verified nuclei model or CPU runtime changed before publication")
+        if "tissue_outputs" in specification:
+            package, cpu_runtime = _puma_pins(workbench, request, validated)
+            if (
+                package not in specification["model_packages"]
+                or cpu_runtime not in specification["runtimes"]
+                or str(model_root()) != stdio["env"]["LOCI_MODEL_HOME"]
+            ):
+                raise ValueError("The PUMA installation or CPU runtime changed before publication.")
+        if zoo_grants:
+            from .agent_volume_models import grant_runtimes
+            from .agent_zoo import validate_grants
+
+            validate_grants(
+                zoo_grants,
+                memory=specification["limits"]["memory_bytes"],
+                study="source_scope" in request,
+            )
+            if any(
+                pin not in specification["runtimes"]
+                for pin in grant_runtimes(workbench.project, validated, zoo_grants)
+            ):
+                raise ValueError("Volume model inputs or runtime changed before publication")
         if cellpose_pins:
             from .research_cellpose import installed_cellpose_pins
 
             if installed_cellpose_pins(checkpoint.profile_id) != cellpose_pins:
                 raise ValueError("Cellpose checkpoint or CPU runtime changed before publication")
+        if instrument_only:
+            from .agent_instrument import verified
+
+            selection, saved = verified(workbench.project, specification["instrument_view"])
+            if groups_only:
+                from .instrument_observations import plate_comparison
+
+                plate_comparison(selection, saved)
+            if assay_only:
+                from .instrument_observations import assay_page
+
+                assay_page(selection, saved)
+        if boundary_only:
+            from .boundary_study import load as load_comparison
+
+            load_comparison(workbench.project, specification["boundary_sha256"])
         if table_only:
             # The report is the only input grant. Check every field, including
             # off-page parents and live source bytes, before publishing the bundle.
@@ -940,18 +1212,35 @@ def create_agent_access(
                 bundle_directories, key=lambda path: len(path.parts), reverse=True
             ):
                 _fsync_directory(directory)
-    published_policy = load_policy(target / "agent-policy.json")
-    if published_policy.content_sha256 != receipt["policy_sha256"]:
-        raise ValueError("The agent access policy changed during publication")
-    register_policy(
-        workbench.project,
-        published_policy,
-        permission_mode=specification.get("permission_mode"),
-        bundle_name=target.name,
-    )
+    policy_path = target / "agent-policy.json"
+    try:
+        published_policy = load_policy(policy_path)
+        if published_policy.content_sha256 != receipt["policy_sha256"]:
+            raise ValueError("The agent access policy changed during publication")
+        register_policy(
+            workbench.project,
+            published_policy,
+            permission_mode=specification.get("permission_mode"),
+            bundle_name=target.name,
+            **({"verified_files": selection.signatures} if instrument_only else {}),
+        )
+    except Exception:
+        # Remove only our exact grant, never a replacement or an unrelated file.
+        with suppress(Exception):
+            _discard_revoked_policy(policy_path, receipt["policy_sha256"], workbench.project)
+        raise
     return {
         **receipt,
         **({"saved_table_sha256": specification["saved_table_sha256"]} if table_workflow else {}),
+        **({"boundary_sha256": specification["boundary_sha256"]} if boundary_only else {}),
+        **(
+            {
+                "instrument_view": specification["instrument_view"],
+                "expires_at": specification["delegation"]["expires_at"],
+            }
+            if instrument_only
+            else {}
+        ),
         **(
             {key: validated[key] for key in ("recipe_sha256", "source_id", "selection")}
             if validated
@@ -967,6 +1256,8 @@ def create_agent_access(
             else {}
         ),
         **({"nuclei_model_sha256": nuclei_pins[0]["sha256"]} if nuclei_pins else {}),
+        **({"tissue_model": request["tissue_model"]} if "tissue_outputs" in specification else {}),
+        **({"zoo_models": zoo_grants} if zoo_grants else {}),
         **(
             {
                 "cellpose_model_sha256": cellpose_pins[0]["sha256"],

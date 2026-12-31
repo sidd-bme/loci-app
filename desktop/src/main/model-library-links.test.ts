@@ -12,13 +12,47 @@ import {
 describe("main-process fixed-ID model library link dispatcher", () => {
   it("opens each registered fixed-ID link with its exact pinned HTTPS URL", async () => {
     const keys = Object.keys(MODEL_LIBRARY_OFFICIAL_LINKS) as ModelLibraryLinkId[];
-    expect(keys).toHaveLength(88);
+    expect(keys).toHaveLength(235);
+    expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
+      "specialist-deepprofiler-cell-painting-v1": "https://zenodo.org/records/7114558",
+      "cell-painting-paper": "https://doi.org/10.1038/s41467-024-45999-1",
+      "jump-pilot-gallery": "https://doi.org/10.1038/s41592-024-02399-z",
+      "jump-pilot-study": "https://doi.org/10.1038/s41592-024-02241-6",
+      "specialist-nimbus-v1": "https://huggingface.co/JLrumberger/Nimbus-Inference/tree/3affc9e774d68408701e44ed6136b1e13503c639",
+      "nimbus-paper": "https://doi.org/10.1038/s41592-025-02826-9",
+      "cellbindb-fields": "https://doi.org/10.5281/zenodo.15370205",
+      "cellbindb-paper": "https://doi.org/10.1093/gigascience/giaf069",
+      "morphographx-paper": "https://doi.org/10.7554/eLife.72601",
+      "dncnn-paper": "https://doi.org/10.1109/TIP.2017.2662206",
+      "vnc-model": "https://doi.org/10.5281/zenodo.6406804",
+      "platynereis-paper": "https://doi.org/10.1016/j.cell.2021.07.017",
+      "axon-bf-paper": "https://doi.org/10.1038/s41598-022-10066-6",
+      "specialist-axon-bf-rat": "https://github.com/axondeepseg/default-BF-model/blob/71e238da22bab07a8480827aca7a6cde2c9ad133/model_seg_rat_axon-myelin_bf/model_seg_rat_axon-myelin_bf.json",
+      "scsplit-paper": "https://doi.org/10.52202/085713-2160",
+      "specialist-scsplit-htlif24": "https://bioimage.io/#/artifacts/amiable-otter/v0",
+      "specialist-scsplit-htt24": "https://bioimage.io/#/artifacts/faithful-swan/v0",
+      "cochleanet-paper": "https://doi.org/10.1016/j.ymthe.2026.10.025",
+      "specialist-cochlea-ribbon": "https://bioimage.io/#/artifacts/loyal-ant/v0",
+      "nafnet-paper": "https://doi.org/10.1109/ISBI61048.2026.11515733",
+      "phase-pancreatic-model": "https://doi.org/10.5281/zenodo.8186255",
+      "enteric-paper": "https://doi.org/10.1242/jcs.261950",
+      "subcell-paper": "https://doi.org/10.64898/2026.11.10.765799",
+      "scratch-model": "https://doi.org/10.5281/zenodo.23453791",
+      "trailmap-paper": "https://doi.org/10.1073/pnas.1918465117",
+      "trailmap-volume": "https://doi.org/10.25584/2308772",
+    });
+    expect(new Set(Object.values(MODEL_LIBRARY_OFFICIAL_LINKS)).size).toBe(keys.length);
     expect(MODEL_LIBRARY_OFFICIAL_LINKS["stardist-2d-paper-dsb2018-zip"]).toBe(
       "https://github.com/stardist/stardist-models/releases/download/v0.1/python_2D_paper_dsb2018.zip",
     );
     expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({
       "micro-sam-tiny-card": "https://bioimage.io/#/artifacts/faithful-chicken/v3",
       "micro-sam-large-card": "https://bioimage.io/#/artifacts/idealistic-rat/v3",
+      "micro-sam-em-tiny-card": "https://bioimage.io/#/artifacts/greedy-whale/v3",
+      "micro-sam-em-base-card": "https://bioimage.io/#/artifacts/noisy-ox/v3",
+      "micro-sam-em-large-card": "https://bioimage.io/#/artifacts/humorous-crab/v3",
+      "micro-sam-em-example": "https://doi.org/10.5281/zenodo.10043461",
+      "micro-sam-em-training": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/doc/datasets/em_organelles_v2.md",
       "micro-sam-v202-registry": "https://github.com/computational-cell-analytics/micro-sam/blob/d201e917384daeb70790886eea0a121a6a9c5b25/micro_sam/v1/util.py",
     });
     expect(MODEL_LIBRARY_OFFICIAL_LINKS).toMatchObject({

@@ -1,11 +1,11 @@
 import { probabilityValue } from "./probability";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, Check, Redo2, Undo2 } from "lucide-react";
 import type { ResearchDesktopApi } from "../../shared/research-contracts";
 import type { OrganoidGraph, OrganoidNode } from "../../shared/organoidtracker";
 import type { LineageEdit, LineageReview } from "../../shared/lineage-review";
-import { layoutLineages } from "./layout";
+import { layoutLineages, MAX_LINEAGE_NODES, type LineageLayoutEdge } from "./layout";
 import { LineageTree } from "./LineageTree";
 import { ReviewClock, useReviewClock } from "./ReviewClock";
 import "./ReviewWorkspace.css";
@@ -21,11 +21,59 @@ type Props = {
   onClearFocus?: () => void;
   onClose: () => void;
 };
-type Pick = { node: number } | { edge: readonly [number, number] };
+// Review edges are ordered by parent and child. Their array indices change on edits.
+const pairKey = (from: number, to: number) => from * MAX_LINEAGE_NODES + to;
+type Pick = { node: number | null; cursor: number | null; resumeFrom?: number };
 type Mode = "link" | "reroute" | "division";
 type Change = { mode: Mode; slots: (number | null)[]; original: [number, number] | null };
 const labels = { link: "New link", reroute: "Reroute", division: "Set division" };
 const linkName = (from: number, to: number) => `#${from + 1} → #${to + 1}`;
+
+// Follow only the edit being undone or redone. The worker's pre-edit stacks
+// identify the original command, even after several undo/redo cycles.
+function afterHistory(pick: Pick, review: LineageReview, undo: boolean, all: boolean): Pick {
+  const index = undo ? review.active.at(-1) : review.redo[0];
+  const edit = index === undefined ? undefined : review.events[index]?.edit;
+  if (edit?.op === "reroute") {
+    const original = pairKey(edit.from, edit.to);
+    const changed = pairKey(edit.new_from, edit.new_to);
+    if (pick.node === null && pick.cursor === (undo ? changed : original)) {
+      return { node: null, cursor: undo ? original : changed, resumeFrom: original };
+    }
+  }
+  if (edit?.op === "link" || edit?.op === "break") {
+    const key = pairKey(edit.from, edit.to);
+    if (pick.cursor === key && (pick.node === null || pick.node === edit.from)) {
+      const removed = (edit.op === "link") === undo;
+      return { node: removed && all ? edit.from : null, cursor: key };
+    }
+  }
+  return pick;
+}
+
+function matches(edge: LineageLayoutEdge, filter: string, accepted: ReadonlySet<number>) {
+  switch (filter) {
+    case "unreviewed": return !accepted.has(edge.index);
+    case "branches": return edge.isDivision;
+    case "gaps": return edge.isGap;
+    case "low": return edge.marginalProbability !== null && edge.marginalProbability < 0.99;
+    case "missing": return edge.marginalProbability === null;
+    default: return true;
+  }
+}
+
+function reviewQueue(links: readonly LineageLayoutEdge[], picked: Pick) {
+  const position = picked.node === null && picked.cursor !== null ?
+    links.findIndex(e => pairKey(e.from, e.to) === picked.cursor) : -1;
+  if (position >= 0) return {
+    position, edge: links[position], previous: links[position - 1], next: links[position + 1],
+  };
+  // A removed or reviewed pair can still locate its neighbors without becoming an edit target.
+  const anchor = picked.resumeFrom ?? picked.cursor;
+  const previous = anchor === null ? undefined : links.findLast(e => pairKey(e.from, e.to) < anchor);
+  const next = anchor === null ? links[0] : links.find(e => pairKey(e.from, e.to) >= anchor);
+  return { position, edge: undefined, previous, next };
+}
 
 function describe(edit: LineageEdit) {
   switch (edit.op) {
@@ -92,12 +140,19 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
   const [issue, setIssue] = useState("");
   const [notice, setNotice] = useState("");
   const [change, setChange] = useState<Change | null>(null);
-  const [picked, setPicked] = useState<Pick>(() => ({ edge: [graph.edges[start]?.[0] ?? 0, graph.edges[start]?.[1] ?? 1] }));
+  const [picked, setPicked] = useState<Pick>(() => {
+    const first = graph.edges[start];
+    return { node: null, cursor: first ? pairKey(first[0], first[1]) : null };
+  });
   const [find, setFind] = useState("");
   const [filter, setFilter] = useState("all");
   const [stale, setStale] = useState(false);
   const token = useRef(0);
   const inFlight = useRef(false);
+  const located = useRef<number | null>(null);
+  const queue = useRef<HTMLDivElement>(null);
+  const filterInput = useRef<HTMLSelectElement>(null);
+  const resumeQueue = useRef(false);
   const clock = useReviewClock();
   const reload = useCallback(async () => {
     const id = ++token.current;
@@ -122,10 +177,10 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
     if (!review) return null;
     try {
       const layout = layoutLineages({ ...graph, edges: review.edges }, graph.elapsed_s);
-      const byPair = new Map(layout.edges.map(e => [e.from * 50_000 + e.to, e.index]));
+      const byPair = new Map(layout.edges.map(e => [pairKey(e.from, e.to), e.index]));
       const accepted = new Set<number>();
       for (const [a,b] of review.accepted) {
-        const id = byPair.get(a * 50_000 + b);
+        const id = byPair.get(pairKey(a, b));
         if (id === undefined) throw new Error("A reviewed link is missing.");
         accepted.add(id);
       }
@@ -134,19 +189,29 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
   }, [review, graph]);
   const filtered = useMemo(() => {
     if (!state?.layout) return [];
-    return state.layout.edges.filter(e => {
-      if (filter === "unreviewed") return !state.accepted.has(e.index);
-      if (filter === "branches") return e.isDivision;
-      if (filter === "gaps") return e.isGap;
-      if (filter === "low") return e.marginalProbability !== null && e.marginalProbability < 0.99;
-      if (filter === "missing") return e.marginalProbability === null;
-      return true;
-    });
+    return state.layout.edges.filter(e => matches(e, filter, state.accepted));
   }, [filter, state]);
+  const { position, edge, next, previous } = useMemo(() => reviewQueue(filtered, picked), [filtered, picked]);
+  const selectedNode = filter === "all" || filtered.length ? picked.node : null;
+  const primary = edge?.from ?? selectedNode;
+  useEffect(() => {
+    if (located.current === null || located.current === primary || located.current === edge?.to) return;
+    located.current = null;
+    onClearFocus?.();
+  }, [primary, edge, onClearFocus]);
+  // Restore keyboard navigation in the same commit that removes the action.
+  useLayoutEffect(() => {
+    if (pending || !resumeQueue.current) return;
+    resumeQueue.current = false;
+    // Only recover focus if the action disappeared or was disabled during the write.
+    if (document.activeElement === document.body || document.activeElement?.matches(":disabled"))
+      (filtered.length ? queue.current : filterInput.current)?.focus();
+  }, [pending, review, filtered]);
   async function commit(edit: LineageEdit) {
     if (!review || disabled || inFlight.current) return;
     const id = ++token.current;
     inFlight.current = true;
+    resumeQueue.current = !!document.activeElement?.matches(".lineage-selection button, .lineage-change button");
     clock.pause();
     setPending(true); setIssue(""); setNotice("");
     try {
@@ -155,10 +220,16 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
       const result = await api.appendLineageEdit!(binding, expected, action);
       if (token.current !== id) return;
       setReview(result); setChange(null); clock.reset();
-      if (edit.op === "link" || edit.op === "accept") setPicked({ edge: [edit.from, edit.to] });
-      if (edit.op === "break") setPicked({ node: edit.from });
-      if (edit.op === "division") setPicked({ node: edit.parent });
-      if (edit.op === "reroute") setPicked({ edge: [edit.new_from, edit.new_to] });
+      if (edit.op === "undo" || edit.op === "redo")
+        setPicked(previous => afterHistory(previous, review, edit.op === "undo", filter === "all"));
+      if (edit.op === "link") setPicked({ node: null, cursor: pairKey(edit.from, edit.to),
+        resumeFrom: picked.cursor ?? undefined });
+      if (edit.op === "reroute") setPicked({ node: null, cursor: pairKey(edit.new_from, edit.new_to),
+        resumeFrom: pairKey(edit.from, edit.to) });
+      if (edit.op === "break" || edit.op === "division") {
+        const parent = edit.op === "division" ? edit.parent : edit.from;
+        setPicked({ node: filter === "all" ? parent : null, cursor: picked.cursor });
+      }
       setNotice(`Saved revision ${result.revision}. ${describe(edit)}.`);
     } catch (error) {
       if (token.current === id) {
@@ -200,28 +271,34 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
     {(state?.error || issue) && <p role="alert">{state?.error || issue}</p>}
   </section>;
   const { layout, accepted, byPair } = state;
-  const index = "edge" in picked ? byPair.get(picked.edge[0] * 50_000 + picked.edge[1]) : undefined;
-  const primary = "node" in picked ? picked.node : picked.edge[0];
-  const node = layout.nodes[primary];
-  const edge = index === undefined ? undefined : layout.edges[index];
-  const position = filtered.findIndex(e => e.index === index);
-  const next = filtered[position + 1], previous = filtered[position - 1];
+  const node = primary === null ? null : layout.nodes[primary];
+  const locate = (n: number) => {
+    if (!canNavigate || disabled) return;
+    located.current = n;
+    onPlane(layout.nodes[n].frame, graph.nodes[n]);
+  };
   const go = (n: number) => {
     if (disabled) return;
-    setPicked({ node: n });
-    if (canNavigate) onPlane(layout.nodes[n].frame, graph.nodes[n]);
+    if (!filtered.length) setFilter("all");
+    setPicked({ node: n, cursor: picked.cursor });
+    locate(n);
   };
   const selectEdge = (i: number) => {
     if (disabled) return;
     const e = layout.edges[i];
-    setPicked({ edge: [e.from, e.to] });
-    if (canNavigate) onPlane(layout.nodes[e.from].frame, graph.nodes[e.from]);
+    if (!matches(e, filter, accepted)) setFilter("all");
+    setPicked({ node: null, cursor: pairKey(e.from, e.to) });
+    locate(e.from);
   };
-  const tree = <LineageTree layout={layout} acceptedEdges={accepted} selectedNode={edge ? null : primary}
-    selectedEdge={index ?? null} onSelectNode={go} onSelectEdge={selectEdge} />;
-  const locate = (n: number) => {
-    if (canNavigate) onPlane(layout.nodes[n].frame, graph.nodes[n]);
+  const step = (target: LineageLayoutEdge | undefined) => {
+    if (disabled || !target) return;
+    // Keep arrow navigation available when the focused button reaches its limit.
+    if ((target === filtered[0] || target === filtered.at(-1)) && queue.current?.contains(document.activeElement))
+      queue.current.focus({ preventScroll: true });
+    selectEdge(target.index);
   };
+  const tree = <LineageTree layout={layout} acceptedEdges={accepted} selectedNode={selectedNode}
+    selectedEdge={edge?.index ?? null} onSelectNode={go} onSelectEdge={selectEdge} />;
   const navId = Number(find);
   const draft = plannedEdit(change);
   const problem = (() => {
@@ -235,7 +312,7 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
         !(willReplace && layout.nodes[id].parentIndex === parent) && old?.[1] !== id))
       return "This child already has a parent. Break or reroute that link first.";
     if (willReplace && targets.every(id => startNode.children.includes(id) &&
-        accepted.has(byPair.get(parent * 50_000 + id)!))) return "Both daughters are already reviewed.";
+        accepted.has(byPair.get(pairKey(parent, id))!))) return "Both daughters are already reviewed.";
     if (!willReplace && startNode.children.length >= 2 && old?.[0] !== parent) return "This node already has two daughters.";
     if (old && old[0] === parent && old[1] === targets[0]) return "Choose a different parent or child.";
     return "";
@@ -246,8 +323,14 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
       original: mode === "reroute" && edge ? [edge.from, edge.to] : null });
   };
   const canEdit = !disabled && review.events.length < 10_000;
-  const selected = edge ? [edge.from, edge.to] : [primary];
+  const selected = edge ? [edge.from, edge.to] : primary === null ? [] : [primary];
   const ids = (n: number) => `#${n + 1} at frame ${layout.nodes[n].frame + 1}`;
+  const count = `${filtered.length} matching ${filtered.length === 1 ? "link" : "links"}`;
+  const progress = edge ? `Link ${position + 1} of ${filtered.length}` :
+    !layout.edges.length ? "No links. Select a node to create one." :
+    !filtered.length && filter === "unreviewed" ? "All links reviewed." :
+    !filtered.length ? "No links match. Choose another filter." :
+    node ? count : `${count}. Choose ${previous && next ? "Previous or Next" : next ? "Next" : "Previous"}.`;
   return <section className="lineage-review" aria-label="Review links" aria-busy={pending}>
     {host ? createPortal(tree, host) : <div className="lineage-embedded">{tree}</div>}
     <div className="lineage-head"><h4>Review links</h4><span>Revision {review.revision}</span></div>
@@ -271,7 +354,11 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
     <fieldset className="lineage-navigate" disabled={disabled}>
       <legend>Find a link</legend>
       <div className="lineage-actions">
-        <select aria-label="Links to review" value={filter} onChange={e => setFilter(e.target.value)}>
+        <select ref={filterInput} aria-label="Links to review" value={filter} disabled={!!change} onChange={e => {
+          const value = e.target.value;
+          setFilter(value);
+          if (!edge || !matches(edge, value, accepted)) setPicked({ node: null, cursor: null });
+        }}>
           <option value="all">All links</option>
           <option value="unreviewed">Unreviewed</option>
           <option value="branches">Daughters</option>
@@ -279,11 +366,24 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
           <option value="low">Marginal below 0.99</option>
           <option value="missing">No marginal value</option>
         </select>
-        <button type="button" aria-label="Previous review link" disabled={!previous} onClick={() => selectEdge(previous.index)}><ArrowLeft /></button>
-        <button type="button" aria-label="Next review link" disabled={!next} onClick={() => selectEdge(next.index)}><ArrowRight /></button>
+        <div className="lineage-actions lineage-steps" role="group" aria-label="Review link navigation"
+          ref={queue} tabIndex={-1} aria-keyshortcuts="ArrowLeft ArrowRight Home End" onKeyDown={event => {
+            if (disabled || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+                event.nativeEvent.isComposing) return;
+            const { key } = event;
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            step(key === "ArrowLeft" ? previous : key === "ArrowRight" ? next : key === "Home" ? filtered[0] : filtered.at(-1));
+          }}>
+          <button type="button" aria-label="Previous review link" aria-keyshortcuts="ArrowLeft" title="Previous link (←)"
+            disabled={!previous} onClick={() => step(previous)}><ArrowLeft /></button>
+          <button type="button" aria-label="Next review link" aria-keyshortcuts="ArrowRight" title="Next link (→)"
+            disabled={!next} onClick={() => step(next)}><ArrowRight /></button>
+        </div>
       </div>
-      <p>{position >= 0 ? `Link ${position + 1} of ${filtered.length}` : `${filtered.length} matching links`}
-        {filter === "low" && ". This threshold prioritizes inspection and does not establish an error."}</p>
+      <p role="status" aria-atomic="true">{progress}</p>
+      {filter === "low" && <p>This threshold prioritizes inspection and does not establish an error.</p>}
       <form className="lineage-actions" onSubmit={e => {
         e.preventDefault();
         if (Number.isInteger(navId) && navId >= 1 && navId <= graph.nodes.length) go(navId - 1);
@@ -293,15 +393,20 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
         <button type="submit" disabled={!Number.isInteger(navId) || navId < 1 || navId > graph.nodes.length}>Find node</button>
       </form>
     </fieldset>
-    <div className="lineage-selection">
+    {node && primary !== null && <div className="lineage-selection">
       <h4>{edge ? linkName(edge.from, edge.to) : `Node #${primary + 1}`}</h4>
       <p>Family {node.familyIndex + 1}, generation {node.generation + 1}
         {edge && `, ${edge.durationSeconds} s${edge.isGap ? ` across ${edge.frameDelta} frames` : ""}`}</p>
-      {selected.map(n => <button type="button" key={n} className="lineage-location" disabled={!canNavigate || disabled}
-        onClick={() => locate(n)} aria-label={`Show node ${n + 1} on image`}>
-        <strong>{ids(n)}</strong><span>{layout.nodes[n].seconds} s</span>
-        <span>XYZ {graph.nodes[n].slice(1).join(", ")} px</span>
-      </button>)}
+      {selected.map(n => {
+        const label = edge ? `${n === edge.from ? "Parent" : "Child"} ${ids(n)}` : ids(n);
+        const time = `${layout.nodes[n].seconds} s`;
+        const xyz = `XYZ ${graph.nodes[n].slice(1).join(", ")} px`;
+        return <button type="button" key={n} className="lineage-location" disabled={!canNavigate || disabled}
+          onClick={() => locate(n)} aria-label={`Show node ${n + 1} on image`} aria-description={`${label}, ${time}, ${xyz}`}>
+          <strong>{label}</strong><span>{time}</span>
+          <span>{xyz}</span>
+        </button>;
+      })}
       {!canNavigate && <p>Return to the source plane to locate nodes.</p>}
       {edge && <div className="lineage-probability" role="group" aria-label="Reported probabilities">
         <span>Link {probabilityValue(edge.linkProbability, "Link probability")}</span>
@@ -321,8 +426,8 @@ export function ReviewWorkspace({ graph, api, host, busy, canNavigate, start, on
         {(["link", "reroute", "division"] as const).map(mode => (mode !== "reroute" || edge) &&
           <button key={mode} type="button" disabled={!canEdit} onClick={() => begin(mode)}>{labels[mode]}…</button>)}
       </div>}
-    </div>
-    {change && <fieldset className="lineage-change" disabled={!canEdit}>
+    </div>}
+    {change && primary !== null && <fieldset className="lineage-change" disabled={!canEdit}>
       <legend>{labels[change.mode]}</legend>
       {change.original && <p>Replaces {linkName(...change.original)} in one edit.</p>}
       <p>Pick a node in the tree or enter its number above, then assign it here.</p>

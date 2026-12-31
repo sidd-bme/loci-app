@@ -1,0 +1,37 @@
+.population-explorer .notebook-column {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.notebook-column summary { cursor: pointer; padding-block: 6px; }
+.notebook-column p { margin: 6px 0; }
+.notebook-column details { font-size: var(--type-sm); color: var(--ink-secondary); }
+.notebook-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.notebook-value > span {
+  display: inline-block;
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  border: 1px solid var(--ink-secondary);
+}
+.notebook-map { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-block: 8px; }
+.notebook-map > div { flex: 1 1 16ch; min-width: 0; }
+.notebook-scale { display: flex; align-items: center; gap: 6px; font-size: var(--type-sm); margin-top: 8px; }
+.notebook-scale > span:nth-child(2) { height: 0.75em; min-width: 4ch; flex: 1; border-radius: 2px; }
+.notebook-map svg {
+  background: #121411;
+  width: min(100%, 320px);
+  max-height: 280px;
+  flex: 1 1 240px;
+  min-width: 0;
+  border-radius: var(--radius-control);
+}
+.notebook-map circle { pointer-events: all; cursor: pointer; }
+.notebook-map circle[aria-disabled="true"] { cursor: default; }
+.notebook-map circle:is([aria-pressed="true"], :focus-visible, :hover) {
+  outline: none;
+  stroke: white;
+  stroke-width: 2;
+  r: 6px;
+}

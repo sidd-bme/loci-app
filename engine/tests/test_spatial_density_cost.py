@@ -97,6 +97,54 @@ def test_save_reuses_only_pure_comparisons_and_next_read_reprojects(density, mon
     assert projections == Counter({r["id"]: 2 for r in results})
 
 
+def test_warm_reader_cannot_supply_the_export_guard(density, monkeypatch):
+    wb, request, results, _ = density
+    opaque = dispatcher.execute(wb.project, "spatial_density_preview", request)
+    token = {key: opaque[key] for key in ("preview_id", "preview_hash")}
+    saved = dispatcher.execute(wb.project, "spatial_density_save", token)
+    report_id = saved["report_id"]
+    dispatcher.load(wb.project, report_id)
+    seen = Counter()
+    verify = dispatcher._verify_arrays
+
+    def observe(project, records, check):
+        seen.update(row["id"] for row in records if "spatial" in row["provenance"])
+        return verify(project, records, check)
+
+    monkeypatch.setattr(dispatcher, "_verify_arrays", observe)
+    assert dispatcher.load(wb.project, report_id) == saved["report"]
+    assert not seen
+    dispatcher.plan(wb.project, report_id)
+    assert seen == Counter(row["id"] for row in results)
+
+
+def test_export_uses_one_checked_report_per_publication_boundary(density, monkeypatch, tmp_path):
+    wb, request, _, _ = density
+    token = dispatcher.execute(wb.project, "spatial_density_preview", request)
+    saved = dispatcher.execute(
+        wb.project, "spatial_density_save", {k: token[k] for k in ("preview_id", "preview_hash")}
+    )
+    identity = saved["report_id"]
+    plan = dispatcher.plan(wb.project, identity)
+    calls = []
+    load = dispatcher.load
+    verify = dispatcher._verify_files
+
+    def read(*args, **kwargs):
+        assert kwargs["verify_sources"] and kwargs.get("verify_arrays", True)
+        calls.append("inputs")
+        return load(*args, **kwargs)
+
+    def staged(*args):
+        verify(*args)
+        calls.append("files")
+
+    monkeypatch.setattr(dispatcher, "load", read)
+    monkeypatch.setattr(dispatcher, "_verify_files", staged)
+    dispatcher.publish(wb.project, identity, plan, tmp_path / "checked-rows")
+    assert calls == ["inputs", "files", "inputs", "files", "inputs"]
+
+
 @pytest.mark.parametrize("tamper", ["record", "array"])
 def test_export_rechecks_originals_after_staging(density, monkeypatch, tmp_path, tamper):
     wb, request, results, _ = density

@@ -83,7 +83,7 @@ function DraftCoordinates({ dimensions, points, limit, disabled, onPoints }: {
     </div>
     {notice && <p role="alert">{notice}</p>}
     <p role="status">{points.length} placed{points.length > 0 &&
-      ` · Last point X ${scientificNumber(points.at(-1)!.x).exact}, Y ${scientificNumber(points.at(-1)!.y).exact}`}</p>
+      `. Last point X ${scientificNumber(points.at(-1)!.x).exact}, Y ${scientificNumber(points.at(-1)!.y).exact}`}</p>
   </details>;
 }
 
@@ -183,11 +183,12 @@ export function serializeTransectsCsv(
 }
 
 export function SourceAnnotationPanel({ api, source, selection, tool, onTool, points, onPoints,
-  onAnnotations, onError, measurementMode = "general", draftControl, projectId, onRestoreDraft, coordinatePlacement = true,
+  onAnnotations, onRegionAdded, onError, measurementMode = "general", draftControl, projectId, onRestoreDraft, coordinatePlacement = true,
 }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection;
   tool: AnnotationTool; onTool: (tool: AnnotationTool) => void;
   points: ImagePoint[]; onPoints: (points: ImagePoint[]) => void;
+  onRegionAdded?: (id: string, revision: number) => void;
   onAnnotations: (annotations: ImageAnnotation[]) => void; onError: (message: string) => void;
   measurementMode?: "general" | "epidermis";
   draftControl?: AnnotationDraftControl;
@@ -347,6 +348,13 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
       await reconcileCheckpoint(result, action === "add");
       if (generation.current === token) {
         adopt(result);
+        if (onRegionAdded && action === "add" && (annotationKind === "rectangle" || annotationKind === "polygon")) {
+          const prior = new Set(receipt.annotations.map(item => item.id));
+          const added = result.annotations.filter(item => !prior.has(item.id));
+          if (added.length === 1 && added[0].kind === annotationKind && result.revision === receipt.revision + 1) {
+            onRegionAdded(added[0].id, result.revision);
+          }
+        }
         const draftUnchanged = liveDraft.current.scope === submittedScope && liveDraft.current.points === submittedPoints;
         if (action === "add" && draftUnchanged) {
           if (!draftsManaged) onPointsRef.current([]);
@@ -457,7 +465,7 @@ export function SourceAnnotationPanel({ api, source, selection, tool, onTool, po
         const label = `${ANNOTATION_TOOLS.find(([value]) => value === draft.tool)?.[1]}, Z ${draft.z + 1}, T ${draft.t + 1}`;
         const alreadyEditing = draftControl?.activeKeys.has(annotationDraftKey(draft)) ?? false;
         return <li key={id}>
-          <span>{label}{alreadyEditing && " · Editing"}</span>
+          <span>{label}{alreadyEditing && " (editing)"}</span>
           <div className="research-actions">
             <button type="button" aria-label={`Restore ${label}`} disabled={alreadyEditing || busy || checkpointBusy ||
               (draftControl?.activeKeys.size ?? 0) >= MAX_ANNOTATION_DRAFTS}

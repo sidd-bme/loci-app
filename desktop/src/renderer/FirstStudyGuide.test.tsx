@@ -1,34 +1,46 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FirstStudyGuide } from "./FirstStudyGuide";
 
 afterEach(cleanup);
-it("opens the practice guide and navigates normal tools without executing or configuring them", () => {
+it("opens the practice guide at the next step without executing or configuring analysis", () => {
   const onNavigate = vi.fn();
-  render(<FirstStudyGuide onNavigate={onNavigate} hasResult={false} />);
-  expect(screen.getByText("Practice: inspect, measure and export").parentElement).toHaveAttribute("open");
-  fireEvent.click(screen.getByRole("button", { name: "Inspect image" }));
+  const ui = render(<FirstStudyGuide tab="Display" onNavigate={onNavigate} hasResult={false} />);
+  const heading = screen.getByText("Measure three rectangles");
+  expect(heading.parentElement).toHaveAttribute("open");
+  expect(screen.getByText(/synthetic image/)).toHaveTextContent("0.5 µm");
+  expect(screen.queryByRole("button", { name: "Inspect objects" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Export table" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Segment & measure" }));
-  fireEvent.click(screen.getByRole("button", { name: "Inspect objects" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review & export" }));
-  expect(onNavigate.mock.calls).toEqual([["Display"], ["Analyze"]]);
-  expect(screen.getByRole("button", { name: "Inspect objects" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Review & export" })).toBeDisabled();
+  ui.rerender(<FirstStudyGuide tab="Analyze" onNavigate={onNavigate} hasResult={false} />);
+  expect(heading).toHaveFocus();
+  expect(screen.getByText("Above threshold")).toBeVisible();
+  expect(screen.getByText("50")).toBeVisible();
+  expect(screen.getByText("1")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Segment & measure" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Inspect image" }));
+  expect(onNavigate.mock.calls).toEqual([["Analyze"], ["Display"]]);
 });
-it("exposes result navigation only when available and discloses authored expected values", () => {
+it("folds the practice guide after measuring and separates expected values from the current result", () => {
   const onNavigate = vi.fn();
-  render(<FirstStudyGuide onNavigate={onNavigate} hasResult />);
+  const ui = render(<FirstStudyGuide tab="Analyze" onNavigate={onNavigate} hasResult={false} />);
+  ui.rerender(<FirstStudyGuide tab="Analyze" onNavigate={onNavigate} hasResult />);
+  const heading = screen.getByText("Expected example results");
+  expect(heading.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(heading);
+  const table = screen.getByRole("table", { name: "Expected values for the three synthetic rectangles" });
+  expect(within(table).getAllByRole("row").map(row =>
+    [...row.querySelectorAll("th, td")].map(cell => cell.textContent))).toEqual([
+    ["Label", "Pixels", "Area (µm²)", "Mean"], ["1", "320", "80", "100"],
+    ["2", "768", "192", "150"], ["3", "512", "128", "200"],
+  ]);
+  expect(screen.getByText(/provisional/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Inspect objects" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review & export" }));
+  expect(heading.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(heading);
+  fireEvent.click(screen.getByRole("button", { name: "Export table" }));
   expect(onNavigate.mock.calls).toEqual([["Population"], ["Info"]]);
-  const results = screen.getByText(/With the settings above, expect 3 objects/);
-  expect(results).not.toBeVisible();
-  fireEvent.click(screen.getByText("Expected example results"));
-  expect(results).toBeVisible();
-  expect(results).toHaveTextContent("320, 768 and 512 pixels; areas 80, 192 and 128 µm²");
-  expect(results).toHaveTextContent("100, 150 and 200");
-  expect(screen.getByText(/Three authored rectangles, not cells/)).toBeVisible();
-  expect(screen.getByText(/Every correction needs its own human review/)).toBeVisible();
+  expect(heading.parentElement).not.toHaveAttribute("open");
 });

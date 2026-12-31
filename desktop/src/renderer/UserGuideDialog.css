@@ -859,7 +859,7 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
   padding: 0 2px;
 }
 
-/* Focus, selection, and scrollbars */
+/* Focus and selection */
 .user-guide-dialog :is(button, a, .manual-article):focus-visible {
   outline: 2px solid var(--mineral-bright);
   outline-offset: 2px;
@@ -873,12 +873,6 @@ html:has(.user-guide-dialog[open]) :is(body, #root) {
 .user-guide-dialog ::selection {
   background: var(--mineral-wash);
   color: var(--ink);
-}
-
-.manual-sidebar,
-.manual-article {
-  scrollbar-color: var(--line-strong) transparent;
-  scrollbar-width: thin;
 }
 
 /* Responsive drawer backdrop */

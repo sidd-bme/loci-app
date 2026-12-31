@@ -75,6 +75,45 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-elevated);
 }
+.volume-inspector-tools .raw-volume-rendering-detail {
+  padding-inline: var(--space-3);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.volume-inspector-tools .raw-volume-rendering-detail > summary {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding-block: 10px;
+  font-weight: 600;
+  font-size: var(--type-md);
+  border: none;
+  background: none;
+  color: var(--ink);
+}
+.volume-inspector-tools .raw-volume-rendering-detail > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline: 2px;
+  border: solid var(--ink-secondary);
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.volume-inspector-tools .raw-volume-rendering-detail[open] > summary::before { transform: rotate(45deg); }
+.volume-inspector-tools .raw-volume-settings-panel {
+  position: static;
+  width: 100%;
+  max-height: none;
+  padding: 4px 0 12px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  box-shadow: none;
+  background: none;
+}
+.volume-inspector-tools .raw-volume-settings-panel label { color: var(--ink-secondary); font-size: var(--type-sm); align-items: center; }
+.volume-inspector-tools .raw-volume-advanced-controls label { display: flex; gap: 6px; }
+.volume-inspector-tools .raw-volume-settings-panel input { accent-color: var(--accent); }
 .raw-volume-settings-panel fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .raw-volume-settings-panel legend { margin-bottom: var(--space-2); padding: 0; font-size: var(--type-sm); font-weight: 600; }
 .raw-volume-advanced-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
@@ -115,16 +154,23 @@
   align-items: stretch;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
 }
-.raw-volume-channel { flex: 1 0 7rem; min-width: 0; max-width: 100%; }
-.raw-volume-channel + .raw-volume-channel { border-inline-start: 1px solid var(--line); }
-.raw-volume-channel > summary {
+.raw-volume-tab {
+  display: flex;
+  align-items: center;
+  flex: 1 0 7rem;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline-start: 2px;
+}
+.raw-volume-channel, .raw-volume-unloaded { flex: 1; min-width: 0; }
+.raw-volume-channels > * + * { border-inline-start: 1px solid var(--line); }
+.raw-volume-channel > summary, .raw-volume .raw-volume-unloaded {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: max(34px, var(--control-height));
-  padding: 2px 10px;
+  padding: 2px 8px 2px 4px;
   box-sizing: border-box;
   cursor: pointer;
   list-style: none;
@@ -132,9 +178,22 @@
   font-size: var(--type-sm);
 }
 .raw-volume-channel > summary:focus-visible { outline-offset: -2px; }
-.raw-volume-channel > summary:hover { background: var(--surface-hover); }
-.raw-volume-channel[open] > summary { color: var(--ink); background: var(--accent-wash); box-shadow: inset 0 2px var(--accent); }
-.raw-volume-channel > summary > input { flex: none; margin: 0; width: 14px; height: 14px; }
+.raw-volume-tab:hover { background: var(--surface-hover); }
+.raw-volume .raw-volume-tab:has(input:disabled) > .raw-volume-unloaded { cursor: default; color: var(--ink-muted); }
+.raw-volume-tab:has(.raw-volume-channel[open]) { background: var(--accent-wash); }
+.raw-volume-channel[open] > summary { color: var(--ink); }
+.raw-volume-tab > .raw-volume-visibility {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  min-height: 30px;
+  margin: 0;
+  border-radius: var(--radius-control);
+}
+.raw-volume-visibility:has(:enabled) { cursor: pointer; }
+.raw-volume-visibility:hover:has(:enabled) { background: var(--surface-hover); }
+.raw-volume-visibility > input { margin: 0; width: 14px; height: 14px; }
 .raw-volume-channel-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .raw-volume-channel summary small { max-width: 46%; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-size: var(--type-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .raw-volume-channel summary svg { flex: none; width: 14px; height: 14px; }
@@ -152,7 +211,6 @@
   align-items: start;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   background: var(--surface-2);
   font-variant-numeric: tabular-nums;
 }
@@ -201,7 +259,6 @@
   max-height: 34%;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .raw-volume-review:has(section) { min-height: min(6.5rem, 16%); }
 .raw-volume-review > p:not(.raw-volume-export-status) { margin: 0; padding: 4px 10px; color: var(--ink-secondary); font-size: var(--type-xs); line-height: 1.4; }
@@ -243,7 +300,7 @@
   .raw-volume-histogram :is(.histogram-range, .histogram-actions, .display-histogram > small) { grid-column: 2; }
 }
 @container raw-volume (max-width: 880px) {
-  .raw-volume-channels:has(.raw-volume-channel:nth-child(3)) summary small { display: none; }
+  .raw-volume-channels:has(.raw-volume-tab:nth-child(3)) summary small { display: none; }
 }
 @container raw-volume (max-width: 560px) {
   .raw-volume-channel summary small { display: none; }
@@ -367,9 +424,8 @@
 .mpr-pane-sagittal { --plane-color: #92abc9; }
 .mpr-pane-header { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; gap: 2px 4px; min-height: var(--control-height); padding: 2px 4px; background: var(--graphite-900); border-bottom: 1px solid var(--line); }
 .mpr-pane-header strong { font-size: var(--type-sm); font-weight: 500; white-space: nowrap; }
-.mpr-plane-mark { width: 3px; height: 12px; border-radius: 2px; background: var(--plane-color); }
+.mpr-plane-mark { width: 7px; height: 7px; margin-inline: 2px; border-radius: 50%; background: var(--plane-color); }
 .raw-volume .mpr-pane-header > span { flex: 0 0 auto; }
-.raw-volume .mpr-pane-header > .mpr-plane-mark { width: 3px; }
 .mpr-plane-position { margin-left: auto; font-size: var(--type-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .mpr-pane-header .mpr-swap { margin-inline-start: auto; }
 .mpr-pane-header .mpr-expand, .mpr-pane-header .mpr-swap {

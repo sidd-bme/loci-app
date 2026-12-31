@@ -1,0 +1,20 @@
+.research-temporal .particle-motion {
+  margin-block: 12px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.particle-motion figure { margin: 12px 0; }
+.particle-motion .motion-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; margin-block: 8px; }
+.motion-chart svg { display: block; width: 100%; }
+.motion-chart > div { display: flex; justify-content: space-between; gap: 4px; }
+.motion-chart > div:first-child { flex-direction: column; align-items: end; justify-content: end; }
+.motion-chart > div:first-child data { margin-block-end: auto; }
+.motion-chart > div:last-child { grid-column: 2; flex-wrap: wrap; }
+.particle-motion .research-result-table { margin-block: 8px; scroll-padding-block-start: 3.5em; scrollbar-gutter: stable; }
+.particle-motion .research-result-table :is(th, td) { padding-inline: 4px; white-space: normal; }
+.particle-motion .research-result-table th { overflow-wrap: normal; }
+.particle-motion data { white-space: nowrap; }
+.particle-motion small { display: block; color: var(--ink-secondary); font-size: inherit; }
+.particle-motion td button { min-width: 32px; justify-content: center; }
+.particle-motion button[aria-pressed="true"] { background: var(--accent-wash); font-weight: 600; }

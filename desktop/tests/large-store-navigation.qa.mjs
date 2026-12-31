@@ -96,7 +96,18 @@ try {
   await page.evaluate(() => {
     const ids = new WeakMap();
     let next = 1;
-    const s = window.__largeStore = { index: 0 };
+    const s = window.__largeStore = { index: 0, opening: {} };
+    // Measure user-visible stages without wrapping IPC or bypassing source checks.
+    const observe = new MutationObserver(() => {
+      if (s.when === undefined) return;
+      const elapsed = performance.now() - s.when;
+      if (document.querySelector("#research-image-list [data-source-id]")) s.opening.listed_ms ??= elapsed;
+      const view = document.querySelector(".image-viewport[data-viewer-source]");
+      if (view) s.opening.viewport_ms ??= elapsed;
+      if (view?.dataset.prepared === "true") s.opening.prepared_ms ??= elapsed;
+      if (s.opening.prepared_ms !== undefined && s.opening.listed_ms !== undefined) observe.disconnect();
+    });
+    observe.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-prepared", "data-viewer-source"] });
     const original = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
       const result = original.call(this, image, ...rest);
@@ -172,6 +183,7 @@ try {
       }
       const key = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
       return {
+        ...(label === "open" ? s.opening : {}),
         first_draw_ms: s.first, settled_ms, camera: JSON.parse(v.dataset.camera),
         difference, level: Number(v.dataset.autoLevel), bytes: Number(v.dataset.cacheBytes),
         image_count: s.seen.size, reused_from_previous: [...s.seen].filter(id => s.previous?.has(id)).length,
@@ -183,8 +195,15 @@ try {
     report.actions.push({ label, ...result });
     return result;
   }
-  const overview = await act("open", () => open.click());
+  const fit = await act("open", () => open.click());
+  // On a high-DPI laptop the full field may merit level zero even at Fit.
+  // Visit an actual coarser pyramid level before returning to native detail.
+  let overview = fit;
+  for (let i = 1; overview.level === 0 && i <= 6; i++) {
+    overview = await act("overview-" + i, () => viewer.getByRole("button", { name: "Zoom out", exact: true }).click());
+  }
   assert.ok(overview.level > 0);
+  if (fit !== overview) assert.ok(overview.bytes > fit.bytes, "Coarser tiles must actually load");
   const snapshot = await page.evaluate(() => window.lociResearch.getSnapshot());
   assert.equal(snapshot.sources.length, 1);
   const source = snapshot.sources[0];
@@ -192,8 +211,9 @@ try {
   assert.equal(await viewer.getAttribute("data-viewer-source"), source.id);
   report.dimensions = source.metadata.dimensions;
   await page.screenshot({ path: path.join(output, "overview.png") });
-  const native = await act("native", () => viewer.getByRole("button", { name: "1:1", exact: true }).click(), { level: 0, requireBytesAbove: overview.bytes });
-  if (windows) assert.ok(Math.abs(native.camera.scale * report.device_pixel_ratio - 1) < 1e-9,
+  const native = await act("native", () => viewer.getByRole("button", { name: "1:1", exact: true }).click(), { level: 0, requireBytesAbove: fit.bytes });
+  if (!windows) report.device_pixel_ratio = await page.evaluate(() => devicePixelRatio);
+  assert.ok(Math.abs(native.camera.scale * report.device_pixel_ratio - 1) < 1e-9,
     "The 1:1 view must show one source pixel per physical pixel");
   await page.screenshot({ path: path.join(output, "native.png") });
   const bounds = await image.boundingBox();
@@ -215,10 +235,10 @@ try {
     assert.equal(back.canvas_sha256, native.canvas_sha256, "Bytes changed on returning to the same native view");
     assert.ok(back.reused_from_previous > 0);
   }
-  const refit = await act("fit", () => viewer.getByRole("button", { name: "Fit image", exact: true }).click(), { level: overview.level });
+  const refit = await act("fit", () => viewer.getByRole("button", { name: "Fit image", exact: true }).click(), { level: fit.level });
   await page.screenshot({ path: path.join(output, "refit.png") });
-  assert.deepEqual(refit.camera, overview.camera);
-  assert.equal(refit.canvas_sha256, overview.canvas_sha256, "Cached detail changed the fitted image");
+  assert.deepEqual(refit.camera, fit.camera);
+  assert.equal(refit.canvas_sha256, fit.canvas_sha256, "Cached detail changed the fitted image");
   const repeat = await act("return", () => viewer.getByRole("button", { name: "1:1", exact: true }).click(), { level: 0 });
   assert.equal(repeat.canvas_sha256, native.canvas_sha256);
   assert.deepEqual(report.page_errors, []);

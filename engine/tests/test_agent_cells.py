@@ -379,6 +379,7 @@ def test_table_only_generated_host_and_stdio(study, tmp_path):
                             "inspect_source",
                             "analysis_context",
                             "recipe_guide",
+                            "find_models",
                             "source_image",
                         )
                     )
@@ -403,6 +404,8 @@ def test_table_only_generated_host_and_stdio(study, tmp_path):
                 names = {"catalog", "validate_action", "inspect_action"}
                 assert {item.name for item in (await session.list_tools()).tools} == names
                 assert not (await session.list_resources()).resources
+                denied = await session.call_tool("find_models", {"query": "mindgrab"})
+                assert denied.is_error and denied.structured_content is None
                 catalog = (await session.call_tool("catalog", {})).structured_content
                 assert {tool["name"] for tool in catalog["tools"]} == names
                 assert "local_capabilities" not in catalog

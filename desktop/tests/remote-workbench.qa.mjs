@@ -98,14 +98,14 @@ try {
   await page.getByRole("main", { name: "Research workspace" })
     .waitFor({ state: "visible", timeout: 60_000 });
   await selectWorkbenchTool(page, "Remote");
-  await page.getByText("Saved remote state loaded.", { exact: true })
+  await page.getByLabel("Saved remote run")
     .waitFor({ state: "visible", timeout: 60_000 });
 
   const profileReceipt = page.getByLabel("Saved remote profile receipt");
   await profileReceipt.waitFor({ state: "visible" });
-  await page.getByText("Saved requested resources: 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
+  await page.getByText("Connection requests 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
     .waitFor({ state: "visible" });
-  await page.getByText("Run requested resources: 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
+  await page.getByText("Run requested 1 CPU, 4096 MiB, 0 GPU, 5 min", { exact: true })
     .waitFor({ state: "visible" });
   const runtime = page.getByLabel("Attached result runtime");
   await runtime.waitFor({ state: "visible", timeout: 60_000 });
@@ -114,6 +114,7 @@ try {
   assert.match((await runtime.textContent()) ?? "", /Fallbacknone/);
   assert.equal(await page.getByLabel("Saved remote run").inputValue(), requestKey);
   assert.ok(await page.getByText(`job ${jobId}`, { exact: true }).isVisible());
+  await page.getByText("Request details", { exact: true }).click();
   assert.ok(await page.getByText(requestSha, { exact: true }).isVisible());
 
   const before = await page.evaluate(() => window.lociResearch.getSnapshot());

@@ -367,7 +367,7 @@ try {
   await desktopRecipe.waitFor({ state: "visible" });
   assert.equal(await desktopRecipe.isEnabled(), true, "An original recipe run in the desktop must expose CLI replay");
   await analysisDetails.click();
-  assert.equal(await page.getByRole("group",{name:"Result sections",exact:true}).getByRole("button",{name:"Review",exact:true}).getAttribute("aria-pressed"),"true");
+  assert.equal(await page.getByRole("group",{name:"Result sections",exact:true}).getByRole("button",{name:"Details",exact:true}).getAttribute("aria-pressed"),"true");
   assert.equal(await page.getByRole("region",{name:"Export scientific data",exact:true}).count(),0);
   assert.equal(await summary.locator("details.research-preview-rows").evaluate(element=>element.open),false);
   await screenshot(page,"quantitative-summary-review-first");
@@ -407,7 +407,7 @@ try {
 
   // An exact result must be reviewed through the displayed UI before export.
   await selectTool(page, "Info");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed" }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed" }).click();
   await noUiError(page, "reviewing 3D result");
   await selectResultSection(page, "Export"); await page.getByRole("button", { name: "Export result" }).click();
   await assertFileExists(path.join(exportPath, "manifest.json"));
@@ -461,31 +461,47 @@ try {
   await noUiError(page, "adopting tissue regions");
   await screenshot(page, "tissue-regions");
 
-  // Saved recipes are validated against their source.  Batch only includes the
-  // compatible source and still requires a displayed preview before the run.
+  // Preview is optional. It must describe this image and leave the study unchanged.
   await (await sourceRow(page, fixture.volume)).click();
   await selectTool(page, "Study");
   await page
     .getByLabel("Study recipe name")
     .fill("Synthetic anisotropic recipe");
-  await page.getByRole("button", { name: "Save validated recipe" }).click();
-  await visible(page, page.getByRole("button", { name: "Restore saved recipe Synthetic anisotropic recipe", exact: true }), "saved reusable recipe");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  const presets = page.getByRole("combobox", { name: "Load saved recipe", exact: true });
+  await visible(page, presets, "saved reusable recipe");
+  await presets.selectOption({ label: "Synthetic anisotropic recipe" });
   await noUiError(page, "saving recipe");
   const batchCheckbox = page.getByLabel("Include anisotropic_tczyx_two_objects.ome.tiff in batch");
   await batchCheckbox.scrollIntoViewIfNeeded();
   const checkboxBounds = await batchCheckbox.boundingBox();
   assert.ok(checkboxBounds && checkboxBounds.width >= 14 && checkboxBounds.height >= 14,
-    "A long source name must not collapse its batch checkbox at the minimum window size");
+    "A long source name must not collapse its batch checkbox");
   await batchCheckbox.check();
-  await page
-    .getByRole("button", { name: "Preview", exact: true })
-    .first()
-    .click();
+  const batchImage = batchCheckbox.locator("xpath=ancestor::div[contains(@class, 'batch-source-picker__image')]");
+  const beforePreview = await page.evaluate(() => window.lociResearch.getSnapshot());
+  await batchImage.getByRole("button", { name: "Preview", exact: true }).click();
+  const previewValue = batchImage.getByRole("status", { name: `Preview for ${path.basename(fixture.volume)}`, exact: true });
+  await visible(page, previewValue, "batch object count");
+  const countText = await previewValue.innerText();
+  assert.match(countText, /^\d+ objects?$/);
+  const afterPreview = await page.evaluate(() => window.lociResearch.getSnapshot());
+  assert.deepEqual(afterPreview.results.map(entry => entry.revision_hash), beforePreview.results.map(entry => entry.revision_hash));
   await noUiError(page, "batch preview");
   await page
-    .getByRole("button", { name: "Run selected sources sequentially" })
+    .getByRole("button", { name: "Run batch" })
     .click();
-  await visible(page, page.getByText(/succeeded|completed/), "batch completion", 120_000);
+  const latest = page.getByRole("group", { name: "Latest batch" });
+  const completed = latest.locator('[data-state="succeeded"]').filter({ hasText: path.basename(fixture.volume) });
+  await visible(page, completed.getByRole("button", { name: "Open result" }), "batch completion", 120_000);
+  assert.equal(await completed.getByText(countText, { exact: true }).count(), 1);
+  await page.getByRole("button", { name: "Stop batch", exact: true }).waitFor({ state: "hidden" });
+  const afterRun = await page.evaluate(() => window.lociResearch.getSnapshot());
+  const job = afterRun.jobs.filter(item => item.request_key?.startsWith("loci-batch:")).at(-1);
+  assert.equal(job?.state, "succeeded");
+  const batchResult = afterRun.results.find(item => item.id === job.result_ids[0]);
+  assert.equal(batchResult.source_id, afterRun.sources.find(input => input.name === path.basename(fixture.volume)).id);
+  assert.equal(batchResult.object_count, Number.parseInt(countText, 10), "The saved result must match this image’s preview");
   await screenshot(page, "study-batch");
 
   const medical = await qualifyMedicalWorkflow({ app, page, runRoot, noUiError, screenshot });

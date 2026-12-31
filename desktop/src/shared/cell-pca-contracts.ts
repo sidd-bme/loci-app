@@ -187,6 +187,21 @@ export function checkedPca(
       return { target, key, field: field.source_name, x: row.pc1, y: row.pc2 };
     });
   }
+  const rawBalance = object(raw.field_balance) ? raw.field_balance : null;
+  const fieldBalance =
+    rawBalance &&
+    count(rawBalance.min_field_complete_objects) &&
+    count(rawBalance.max_field_complete_objects) &&
+    finite(rawBalance.dominant_field_share)
+      ? {
+          minComplete: rawBalance.min_field_complete_objects,
+          maxComplete: rawBalance.max_field_complete_objects,
+          imbalanceRatio: finite(rawBalance.field_count_imbalance_ratio)
+            ? rawBalance.field_count_imbalance_ratio
+            : null,
+          dominantShare: rawBalance.dominant_field_share,
+        }
+      : null;
   return {
     id: raw.analysis_sha256.slice(0, 32),
     digest: raw.analysis_sha256,
@@ -207,6 +222,7 @@ export function checkedPca(
     total: page.total,
     runtime: `NumPy ${raw.runtime.numpy}, ${raw.runtime.solver}`,
     offset,
+    fieldBalance,
     points: points(raw.points, Math.min(240, complete)),
     rows: points(raw.rows, Math.max(0, Math.min(25, complete - offset))),
   };

@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { _electron as electron } from "playwright";
-import { escapeSettings, openSettings } from "./settings-qa-helpers.mjs";
-import { selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
+import { escapeSettings, openSettings, selectSettingsTheme } from "./settings-qa-helpers.mjs";
+import { setRawMeasurements, selectWorkbenchTool } from "./workbench-qa-helpers.mjs";
 
 const desktopRoot = path.resolve(import.meta.dirname, "..");
 const projectRoot = path.resolve(desktopRoot, "..");
@@ -134,7 +134,7 @@ async function qualifyFocusPanel(tool, key) {
   const stage = page.locator("#research-image-stage");
   const retainedStage = await stage.elementHandle();
   const content = tool === "Analyze" ? page.getByLabel("Threshold", { exact: true })
-    : page.getByRole("region", { name: "Review result", exact: true });
+    : page.getByRole("region", { name: "Result details", exact: true });
   const retainedContent = await content.elementHandle();
   const imageState = () => page.evaluate(() => ({
     viewers: Array.from(document.querySelectorAll("[data-viewer-source]")).map(element => ({
@@ -226,7 +226,7 @@ try {
     await page.getByLabel("Object foreground", { exact: true }).selectOption("bright");
     await page.getByLabel("Minimum object measure", { exact: true }).fill(String(publicInput.minimum_measure));
     await page.getByLabel("Exclude border objects", { exact: true }).uncheck();
-    await page.getByLabel("Measurement channel", { exact: true }).selectOption("0");
+    await setRawMeasurements(page, [0]);
   }
   await page.getByLabel("Threshold", { exact: true }).fill(String(publicInput?.threshold ?? 50));
   await page.getByRole("button", { name: "Run recipe", exact: true }).click();
@@ -273,9 +273,7 @@ try {
           await page.emulateMedia({ reducedMotion: motion });
           const surface = await openSettings(app, page);
           const settings = surface.dialog;
-          await settings
-            .getByRole("combobox", { name: "Application theme" })
-            .selectOption(theme);
+          await selectSettingsTheme(settings, theme);
           await settings
             .getByRole("radio", {
               name: textSize === "large" ? /^Large/ : /^Standard/,

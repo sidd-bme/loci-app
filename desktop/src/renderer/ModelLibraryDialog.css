@@ -309,8 +309,6 @@ html:has(.model-library-backdrop) :is(body, #root) {
   display: grid;
   gap: 16px;
   align-content: start;
-  scrollbar-color: var(--line-strong) transparent;
-  scrollbar-width: thin;
 }
 
 .model-zoo-status {
@@ -416,6 +414,49 @@ html:has(.model-library-backdrop) :is(body, #root) {
   height: 100%;
   object-fit: cover;
   user-select: none;
+}
+
+.model-zoo-reveal,
+.model-zoo-reveal__source {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.model-zoo-reveal {
+  opacity: 0;
+}
+
+.model-zoo-reveal img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.model-zoo-reveal__source {
+  clip-path: inset(0 100% 0 0);
+}
+
+/* One short comparison on deliberate hover or keyboard focus. */
+@media (prefers-reduced-motion: no-preference) {
+  .model-zoo-reveal[data-ready="true"] {
+    animation: zoo-reveal-pair 2.2s 160ms both;
+  }
+
+  .model-zoo-reveal[data-ready="true"] .model-zoo-reveal__source {
+    animation: zoo-reveal-source 2.2s var(--motion-ease) 160ms both;
+  }
+}
+
+@keyframes zoo-reveal-pair {
+  0%, 100% { opacity: 0; }
+  5%, 94% { opacity: 1; }
+}
+
+@keyframes zoo-reveal-source {
+  0%, 5%, 94%, 100% { clip-path: inset(0 100% 0 0); }
+  26%, 74% { clip-path: inset(0 52% 0 0); }
 }
 
 .model-zoo-card__media-empty {

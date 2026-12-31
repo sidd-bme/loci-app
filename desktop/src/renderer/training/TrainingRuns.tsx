@@ -5,7 +5,7 @@ import { PlanDetails } from "./TrainingSetup";
 import { TrainingCurve } from "./TrainingCurve";
 
 export type RunProps = { desk: Desk; active: boolean; runId: string; setRunId: (id: string) => void };
-type RemoteAction = "refresh" | "cancel" | "cleanup" | "retrieve";
+type RemoteAction = "refresh" | "cancel" | "cleanup" | "retrieve" | "archive";
 const inFlight = (state?: string) => state === "queued" || state === "running";
 const duration = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
@@ -19,7 +19,7 @@ export function RunPicker({ desk, runId, setRunId }: Omit<RunProps, "active">) {
     <select value={runId} onChange={e => setRunId(e.currentTarget.value)} disabled={!!desk.pending}>
       {!runs.some(r => r.id === runId) && <option value={runId}>{runId ? "Preparing run…" : "Choose a run"}</option>}
       {[...runs].reverse().map(r => <option key={r.id} value={r.id}>
-        {names.get(r.dataset_id)} · {modelNames[r.architecture]} · {r.target ?? "local"} · {when(r.created_at)} · {r.id.slice(0, 6)}
+        {names.get(r.dataset_id)}, {modelNames[r.architecture]} ({r.target ?? "local"}), {when(r.created_at)} ({r.id.slice(0, 6)})
       </option>)}
     </select>
   </label>;
@@ -99,14 +99,14 @@ function RunHistory({ run, desk }: { run: Run; desk: Desk }) {
   const stopped = run.remote?.state === "failed";
   const launch = !result && run.plan.target && run.job?.state === "running" &&
     launchStages.get(run.job.launch_stage ?? "");
-  const p = stopped || launch ? null : run.remote?.progress ?? run.progress;
+  const p = stopped || launch || run.remote?.state === "archived" ? null : run.remote?.progress ?? run.progress;
   const curve = result?.curve ?? (run.curve.length ? run.curve : p?.last ? [p.last] : []);
   const selected = result?.model.epoch ?? p?.best_epoch;
   const state = result ? "Complete" : launch ? "Sending to " + run.plan.target?.alias : stopped && run.remote?.cancel_requested ? "Stopped after cancellation request" :
     run.remote?.state ?? run.job?.state ?? "Preparing";
   return <>
     <div className="cs-title">
-      <h3>{state.charAt(0).toUpperCase() + state.slice(1)}{p && !result && " · " + p.stage}</h3>
+      <h3>{state.charAt(0).toUpperCase() + state.slice(1)}{p && !result && " (" + p.stage + ")"}</h3>
       {result && <button className="cs-primary" onClick={() => desk.openComparison(run.id)}>Compare results</button>}
     </div>
     {launch && <div className="cs-actions" role="status" aria-atomic="true">
@@ -126,7 +126,7 @@ function RunHistory({ run, desk }: { run: Run; desk: Desk }) {
       {result.stopped === "early_stopping" && " Training stopped early."} Compare object masks and counts before keeping this version.</p>
       <Info values={[
         ["Optimization steps", result.steps], ["Weights", bytes(result.model.bytes)],
-        ["Device", result.runtime.accelerator ?? "CPU"], ["Runtime", result.runtime.platform+" · Torch "+result.runtime.torch],
+        ["Device", result.runtime.accelerator ?? "CPU"], ["Runtime", result.runtime.platform+", Torch "+result.runtime.torch],
         ["Weights SHA-256", result.model.sha256],
       ]} /></>}
     {p && <Info values={[
@@ -138,22 +138,26 @@ function RunHistory({ run, desk }: { run: Run; desk: Desk }) {
 }
 
 function RunActions({ run, desk, reload }: { run: Run; desk: Desk; reload: () => void }) {
-  const [confirm, setConfirm] = useState<"resume" | "cleanup" | "cancel">();
+  const [confirm, setConfirm] = useState<"resume" | "cleanup" | "cancel" | "archive">();
   const { remote, receipt, plan, job } = run;
   const busy = !!desk.pending;
   const running = inFlight(job?.state);
   const localEpoch = run.checkpoint_epoch;
   const canResume = !receipt && !running && (!remote || ["preparing", "submitting", "failed"].includes(remote.state));
+  const canArchive = !receipt && !running && remote?.job_id === null &&
+    (remote.state === "preparing" || remote.state === "unknown");
   function act(action: RemoteAction) {
-    if (!remote || (action === "cancel" || action === "cleanup") && confirm !== action) return;
+    if (!remote || (action === "cancel" || action === "cleanup" || action === "archive") && confirm !== action) return;
+    if (action === "archive" && !canArchive) return;
     setConfirm(undefined);
     const message = {
+      archive: "Keeping the launch record in this study",
       refresh: "Checking the job and retrieving finished weights",
       retrieve: "Retrieving archived weights",
       cancel: "Requesting scheduler cancellation",
       cleanup: "Removing verified remote run files",
     }[action];
-    desk.run(message + (plan.target ? " · " + plan.target.alias : "") + "…",
+    desk.run(message + (action !== "archive" && plan.target ? " on " + plan.target.alias : "") + "…",
       () => request(desk.api, "remote", { run_id: run.id, request_sha256: remote.request_sha256,
         job_id: remote.job_id, action }),
       () => { reload(); desk.refresh(); });
@@ -172,9 +176,14 @@ function RunActions({ run, desk, reload }: { run: Run; desk: Desk; reload: () =>
         ...(remote.has_checkpoint && remote.checkpoint_epoch ? [["Checkpoint", "Epoch " + remote.checkpoint_epoch] as [string,string]] : []),
         ["Last checked",when(remote.checked_at)], ["Input size",bytes(remote.bytes)],
       ]} />
-      {remote.state === "unknown" && <p className="cs-advisory">No confirmed state. Reconnect with this identity. Avoid submitting a second job.</p>}
+      {remote.state === "unknown" && <p className="cs-advisory">
+        {remote.job_id ? "The scheduler hasn’t confirmed the current status." : "The scheduler may have accepted the job. Check before submitting again."}
+      </p>}
+      {remote.state === "archived" && <p role="status">{remote.archived_from === "unknown" ?
+        "Launch kept as history. Check the scheduler separately for any running job." :
+        "Transfer stopped before submission. The record stays in this study."}</p>}
       {remote.state === "cleaned" && <p>Remote run files removed.</p>}
-      {!receipt && remote.state !== "preparing" && !running && <>
+      {!receipt && remote.state !== "preparing" && remote.state !== "archived" && !running && <>
         <p>Check this job and retrieve the weights if finished. Only this action contacts the target for updates.</p>
         <div className="cs-actions">
           <button className="cs-primary" disabled={busy} onClick={() => act("refresh")}>Check and retrieve</button>
@@ -195,14 +204,16 @@ function RunActions({ run, desk, reload }: { run: Run; desk: Desk; reload: () =>
         "No completed checkpoint. Retry this run with the original plan."}</p>
       <button disabled={busy} onClick={() => setConfirm("resume")}>Resume training…</button>
     </>}
+    {canArchive && <button disabled={busy} onClick={() => setConfirm("archive")}>Keep as history…</button>}
     {confirm && <div className="cs-confirm">
-      <p>{confirm === "cleanup" ? "Delete the input, checkpoints and output for these attempts on the target? The verified local copy stays here." :
+      <p>{confirm === "archive" ? "Keep this launch in the study and allow Save as? You won’t be able to resume or reconnect from Loci. Any remote job or files will stay on the target." :
+        confirm === "cleanup" ? "Delete the input, checkpoints and output for these attempts on the target? The verified local copy stays here." :
         confirm === "cancel" ? "Request cancellation of this scheduler job? Unfinished work may be lost." :
         plan.target ? "Send the approved training inputs again and resume with the same allocation?" :
         "Use the same examples, device and budget again?"}</p>
       <div className="cs-actions"><button disabled={busy} onClick={() => setConfirm(undefined)}>Go back</button>
         <button disabled={busy} onClick={() => confirm === "resume" ? resume() : act(confirm)}>
-          {confirm === "cleanup" ? "Remove files" : confirm === "cancel" ? "Cancel remote job" : "Resume"}
+          {confirm === "archive" ? "Keep as history" : confirm === "cleanup" ? "Remove files" : confirm === "cancel" ? "Cancel remote job" : "Resume"}
         </button></div>
     </div>}
   </>;

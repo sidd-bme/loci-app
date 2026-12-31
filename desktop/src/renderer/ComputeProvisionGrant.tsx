@@ -79,9 +79,9 @@ export default function ComputeProvisionGrant({ service, perform, blocked, plan,
   return <div className="compute-settings__setup">
     {grant && <>
       <div className="compute-settings__copy" role="status">
-        <h4>Assistant access · {grant.state}</h4>
+        <h4>Assistant access is {grant.state}</h4>
         <p>{grant.state === "expired" ? "Expired" : "Permission limit"} <CheckTime value={grant.expires_at} />
-          {grant.applied ? " · Assistant requested installation" : " · No installation requested by the assistant"}</p>
+          {grant.applied ? ". Assistant requested installation." : ". No installation requested by the assistant."}</p>
       </div>
       {grant.state !== "revoked" && <>
         {(active || paused) && <p>Access covers this setup only. Pausing or revoking prevents future requests. A submitted job can keep running.</p>}

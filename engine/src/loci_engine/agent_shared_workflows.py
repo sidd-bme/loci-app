@@ -137,20 +137,37 @@ def _view(workbench, documents, source_ids=()):
     return view
 
 
-def _result(agent, workbench, identity, revision=None, *, _seen=None, _density_leaves=None):
+def _result(
+    agent,
+    workbench,
+    identity,
+    revision=None,
+    *,
+    _seen=None,
+    _density_leaves=None,
+    _density_graph=None,
+):
     identity = checked_id(identity)
     seen = {} if _seen is None else _seen
-    if identity in seen:
-        result = agent._authorize_result(workbench, identity)
-        if revision is not None and result["revision_hash"] != revision:
-            raise PermissionError("Action result revision changed; inspect it again")
-        return result
-    if len(seen) >= 1024:
+    if identity not in seen and len(seen) >= 1024:
         raise PermissionError("Result runtime dependencies exceed the delegated bound")
-    seen[identity] = 0
-    result = agent._authorize_result(workbench, identity)
+    if _density_graph is not None:
+        result = _density_graph.get(identity)
+        if result is None:
+            raise PermissionError("Density dependency is outside the verified field")
+    elif _density_leaves is not None:
+        # A granted-source walk already validated each parent. Use only that
+        # field's graph, never another field's, even when they share parents.
+        records = {}
+        result = agent._authorize_result(workbench, identity, _verified_graph=records)
+        _density_graph = records or None
+    else:
+        result = agent._authorize_result(workbench, identity)
     if revision is not None and result["revision_hash"] != revision:
         raise PermissionError("Action result revision changed; inspect it again")
+    if identity in seen:
+        return result
+    seen[identity] = 0
     runtime = result["provenance"].get("runtime")
     if not isinstance(runtime, dict):
         raise PermissionError("Result runtime identity is unverifiable")
@@ -213,6 +230,7 @@ def _result(agent, workbench, identity, revision=None, *, _seen=None, _density_l
                 expected,
                 _seen=seen,
                 _density_leaves=_density_leaves,
+                _density_graph=_density_graph,
             )
     # Measurements can be embedded in provenance rather than separately loaded
     # arrays. Account for both before a native aggregation builds another copy.

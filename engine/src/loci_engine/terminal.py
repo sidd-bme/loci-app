@@ -671,7 +671,11 @@ def render(
         )
         sections.extend(textwrap.wrap(safe_text(output["scope"]), width) or [""])
     elif output.get("schema") == "loci.workbench-guide/v1":
-        if not output["tools"]:
+        for command in output.get("commands", ()):
+            sections.extend(textwrap.wrap(f"Desktop → {command['label']}", width))
+            sections.extend(textwrap.wrap(command["description"], width))
+            sections.append("")
+        if not output["tools"] and not output.get("commands"):
             sections.append("No matching tools. Run loci guide tools to list all tasks.")
         for tool in output["tools"]:
             sections.extend(textwrap.wrap(f"{tool['group']} → {tool['label']}", width))
@@ -683,6 +687,42 @@ def render(
                 sections.extend(textwrap.wrap("Engine · " + names, width))
             sections.append("")
         sections.extend(textwrap.wrap(output["guidance"], width))
+    elif output.get("schema") == "loci.model-discovery/v1":
+
+        def model_line(text):
+            sections.extend(textwrap.wrap(safe_text(text), width, break_on_hyphens=False))
+
+        page = output["pagination"]
+        if not output["models"]:
+            model_line("No models on this page. Use loci guide models --find to browse.")
+        for model in output["models"]:
+            model_line(f"{model['id']} · {model['name']}")
+            model_line(
+                f"{model['task']} · {model['dimensions'] or 'see input'} · "
+                f"{model['execution']} · {model['domain']}"
+            )
+            if usage := model.get("usage"):
+                model_line("Input · " + usage["raw_input"])
+                for requirement in usage["preconditions"]:
+                    model_line("Requires · " + requirement)
+                if variant := usage.get("variant"):
+                    model_line("Checkpoint · " + variant["checkpoint"])
+                    if "defaults" in variant:
+                        model_line("Defaults · " + _value(variant["defaults"]))
+                if "selector" in usage:
+                    model_line("Selector · " + _value(usage["selector"]))
+                model_line("Output · " + usage["output"])
+                for caution in usage["limitations"]:
+                    model_line("Limit · " + caution)
+                model_line(usage["next_step"])
+                model_line("Full profile and terms · loci guide models " + model["profile_id"])
+            sections.append("")
+        if page["next_offset"] is not None:
+            model_line(f"{page['total']} matches. Continue with --offset {page['next_offset']}.")
+        if output["models"] and "usage" not in output["models"][0]:
+            model_line("Use loci guide models --find ID for exact instructions.")
+        elif output["models"]:
+            model_line(output["guidance"])
     elif output.get("schema") == "loci.model-guide/v1":
         def artifact_size(model):
             size = model["selection"]["artifact_bytes"]
@@ -734,6 +774,215 @@ def render(
             [[item["name"], item["description"]] for item in output.get("examples", [])],
         )
         sections.append("loci example NAME --source SOURCE_ID > recipe.json")
+    elif command == "instrument":
+        from .cli_instrument import display
+
+        display(output, section, sections)
+    elif command == "cytometry":
+        sections.append(f"FCS {output['version']} · {output['request']['compensation']}")
+        section(
+            "Populations",
+            ["ID", "Parent", "Events", "% total", "% parent"],
+            [
+                [p["id"], p["parent"], p["count"], p["percent_total"], p["percent_parent"]]
+                for p in output["populations"]
+            ],
+        )
+        section(
+            "Channels",
+            ["No.", "Detector", "ID", "Unit"],
+            [[c["index"], c["name"], c["id"], c["unit"]] for c in output["channels"]],
+        )
+        sections.extend(output["warnings"])
+        sections.append("Source SHA-256 " + output["sha256"])
+        if "export" in output:
+            sections.append("Export SHA-256 " + output["export"]["sha256"])
+    elif command == "molecular":
+
+        def identifier(value):
+            # Trailing spaces disappear into column padding. Quoting is display-only.
+            if isinstance(value, str) and (value != value.strip() or '"' in value):
+                return json.dumps(value, ensure_ascii=False)
+            return value
+
+        def molecular_table(title, columns, rows):
+            section(title, columns, [[identifier(value) for value in row] for row in rows])
+
+        ad = output["format"] == "AnnData"
+        hd = output["format"] == "Visium HD"
+        if hd:
+            source = output["source"]
+            sections.append(
+                f"Visium HD   {source['width']:,} × {source['height']:,} squares at 2 µm"
+            )
+            if "features" in output:
+                sections.append(f"{output['features']:,} targeted genes")
+        elif ad:
+            sections.append(f"AnnData · {output['observations']:,} observations")
+            molecular_table(
+                "Expression", ["Matrix", "Features"], list(output["matrix_features"].items())
+            )
+            if output["embeddings"]:
+                sections.append("Embeddings · " + ", ".join(map(safe_text, output["embeddings"])))
+        elif output["format"] == "Xenium section":
+            sections.append(
+                f"Xenium section with {output['cells']:,} cells, "
+                f"{output['width_px']:,} × {output['height_px']:,} px"
+            )
+        elif "field_sha256" in output:
+            sections.append(
+                f"Field around {output['center']} with {output['complete_cells']}"
+                f" complete cells of {output['cells']} and {output['detections']:,} detections"
+            )
+            if "affected_cells" in output:
+                sections.append(f"Compared on {output['focus_channel']} for {output['target']}")
+                sections.append(
+                    "Recomputed from saved masks and detections. "
+                    + (
+                        "Original section verified."
+                        if output["original_verified"]
+                        else "Use --verify-source ZIP to match the original."
+                    )
+                )
+                sections.append(
+                    f"{output['changed_pixels']:,} pixels changed, "
+                    f"{output['changed_detections']:,} detections moved across all qualities"
+                )
+                molecular_table(
+                    "Gene counts at Q ≥ 20",
+                    ["Cell", "Original", "Proposed"],
+                    [
+                        [c["cell"], c["before"]["genes"], c["after"]["genes"]]
+                        for c in output["affected_cells"]
+                    ],
+                )
+                if "changes" in output:
+                    molecular_table(
+                        "Changed detections (first 12)",
+                        ["Detection", "Feature", "Q", "From", "To"],
+                        [
+                            [
+                                c["transcript"],
+                                c["feature"],
+                                c["quality"],
+                                c["before"] or "Outside",
+                                c["after"] or "Outside",
+                            ]
+                            for c in output["changes"][:12]
+                        ],
+                    )
+        else:
+            sections.append(
+                f"Xenium with {output['cells']:,} cells, {output['genes']:,} genes and "
+                f"{output['detections']:,} detections"
+            )
+        sections.append("SHA-256 " + output["sha256"])
+        if hd and "levels" in output:
+            box = output["region"]
+            feature = output["feature"]
+            name = safe_text(feature["label"])
+            sections.append(
+                f"{name} ({safe_text(feature['id'])})   "
+                f"{2 * box['width']} × {2 * box['height']} µm at square {box['x']}, {box['y']}"
+            )
+            molecular_table(
+                "Bin centers in region",
+                ["Bin", "Tissue bins", "Excluded", "Positive", "UMIs"],
+                [
+                    [
+                        f"{g['bin_um']} µm",
+                        g["bins"],
+                        g["excluded"],
+                        g["positive"] if g["bins"] else "—",
+                        g["umi"] if g["bins"] else "—",
+                    ]
+                    for g in output["levels"]
+                ],
+            )
+            if output["original_verified"]:
+                sections.append("Matched to the original feature slice.")
+            else:
+                sections.append(
+                    "Saved region. Use --verify-source H5 to check the original."
+                )
+            if "exported" in output:
+                sections.append(f"Saved {output['exported']}.")
+        elif "rows" in output:
+            feature = output["feature"]
+            rows = output["rows"]
+            label = safe_text(identifier(feature["label"]))
+            sections.append(f"{label} · {safe_text(identifier(feature['id']))}")
+            filtered = "row_filter" in output
+            if ad:
+                sections.append(
+                    "Matrix " + safe_text(identifier(output["matrix"])) + " · values as stored"
+                )
+                if filtered:
+                    molecular_table(
+                        f"Matching observations ({len(rows):,})",
+                        ["Observation", "Sample", "Section", "Library", "Value"],
+                        [
+                            [r["id"], r["sample"], r["section"], r["library"], r["value"]]
+                            for r in rows[:12]
+                        ],
+                    )
+                else:
+                    molecular_table(
+                        "First observations in file order",
+                        ["Observation", "Library", "Value"],
+                        [[r["id"], r["library"] or "—", r["value"]] for r in rows[:12]],
+                    )
+            elif "field_sha256" in output:
+                proposed = "affected_cells" in output
+                molecular_table(
+                    f"{safe_text(feature['kind'])} in complete cells at Q ≥ 20",
+                    ["Cell", "Original"] + (["Proposed"] if proposed else []),
+                    [
+                        [r["id"], r["count"]] + ([r["proposed"]] if proposed else [])
+                        for r in rows[:12]
+                    ],
+                )
+            else:
+                totals = output.get("file_totals", output)
+                sections.append(
+                    f"File totals · Q ≥ 20 · {totals['assigned']} assigned · "
+                    f"{totals['outside']} outside cells · "
+                    f"{totals['below_quality']} below Q20 excluded"
+                )
+                molecular_table(
+                    "Matching cell" if filtered else "First cells in file order",
+                    ["Cell", "Count"],
+                    [[r["id"], r["count"]] for r in rows[:12]],
+                )
+            if len(rows) > 12:
+                sections.append(f"Showing 12 of {len(rows):,}. Use --json for all rows.")
+            if not filtered:
+                sections.append(
+                    "Find a row with --id ID" + (" or --barcode BARCODE." if ad else ".")
+                )
+        elif "matches" in output:
+            matches = output["matches"]
+            molecular_table(
+                f"Matching features ({len(matches):,})",
+                ["Name", "Feature ID"],
+                [[r["label"], r["id"]] for r in matches[:24]],
+            )
+            if matches:
+                sections.append(
+                    "Use --feature ID --region X Y WIDTH HEIGHT in 2 µm squares."
+                    if hd
+                    else "Use --feature ID to read values."
+                )
+        elif "example_cell" in output:
+            sections.append(
+                f"Open a field with --center {output['example_cell']} or another cell ID."
+            )
+        else:
+            sections.append(
+                "Find a marker with --search NAME" + (" --matrix MATRIX" if ad else "") + "."
+            )
+    elif command == "discover" and not output.get("operations"):
+        sections.append("No shared operations matched. Try loci guide tools QUERY.")
     elif command == "discover":
         section(
             "Shared operations",

@@ -66,7 +66,7 @@ describe("Exact object shape workflow", () => {
   it("opens linked statistics and review for the exact saved result", () => {
     const view = setup(); view.rerender(<ResearchMorphometricsPanel {...view.props} selectedResult={result} />);
     fireEvent.click(screen.getByRole("button", { name: "Plot and inspect objects" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review & export" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details & export" }));
     expect(view.props.onExplore).toHaveBeenCalledWith(result); expect(view.props.onReview).toHaveBeenCalledWith(result);
     expect(screen.getByText(/Undefined ratios remain missing/)).toBeVisible();
   });

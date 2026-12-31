@@ -19,11 +19,11 @@ export function useNumericValidity(onFormValidity?: (valid: boolean) => void) {
 
 /** Keeps typed text separate from the last validated value. Never coerces empty text to zero. */
 export function ValidatedNumberInput({ label, value, onValue, minimum, maximum, integer = false, rejectionHint, disabled = false,
-  commitOnChange = false, onValidity, restoreToken,
+  commitOnChange = false, onValidity, restoreToken, showLongValue = false, stepper = false,
 }: {
   label: string; value: number; onValue: (value: number) => boolean;
   minimum?: number; maximum?: number; integer?: boolean; rejectionHint?: string; disabled?: boolean;
-  commitOnChange?: boolean; onValidity?: (valid: boolean) => void; restoreToken?: number;
+  commitOnChange?: boolean; onValidity?: (valid: boolean) => void; restoreToken?: number; showLongValue?: boolean; stepper?: boolean;
 }) {
   const [text, setText] = useState(String(value));
   const [error, setError] = useState("");
@@ -41,7 +41,9 @@ export function ValidatedNumberInput({ label, value, onValue, minimum, maximum, 
   }, [value, restoreToken]);
   useEffect(() => () => { validityRef.current?.(true); }, []);
   const kind = integer ? "whole number" : "finite value";
-  const rangeHint = minimum !== undefined && maximum !== undefined
+  const rangeHint = minimum === Number.MIN_VALUE && maximum !== undefined
+    ? `Enter a value greater than 0 and at most ${maximum}.`
+    : minimum !== undefined && maximum !== undefined
     ? `Enter a ${kind} from ${minimum} to ${maximum}.`
     : minimum === Number.MIN_VALUE ? "Enter a finite value greater than 0."
     : minimum !== undefined ? `Enter a ${kind} of at least ${minimum}.`
@@ -61,7 +63,9 @@ export function ValidatedNumberInput({ label, value, onValue, minimum, maximum, 
   };
   return <><input aria-label={label} aria-invalid={Boolean(error)} aria-description={error || rangeHint}
     aria-describedby={error ? errorId : undefined} disabled={disabled}
-    inputMode={integer ? "numeric" : "decimal"} value={text} title={error || rangeHint}
+    {...(stepper ? { type: "number", min: minimum, max: maximum, step: 1 } : {})}
+    inputMode={integer ? "numeric" : "decimal"} value={text}
+    title={error || (showLongValue && text.length > 10 ? text : rangeHint)}
     onChange={(event) => {
       setText(event.target.value); setError("");
       if (commitOnChange) commit(event.target.value);

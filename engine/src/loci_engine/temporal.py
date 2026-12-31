@@ -9,7 +9,7 @@ weak image evidence or a branching association into a biological claim.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -287,21 +287,111 @@ def _checked_frames(frames: Sequence[TimeFrame]) -> tuple[TimeFrame, ...]:
     return ordered
 
 
+class TrackingPairLimit(ValueError):
+    """A particular assignment order exceeded the bounded pair matrix."""
+
+
+class _Crossings:
+    """Track only direct, feasible swaps. Pooling is for unversioned replay only."""
+
+    def __init__(self, *, pooled: bool):
+        self._pool: set[int] | None = set() if pooled else None
+        self._partners: dict[int, list[int]] = {}
+
+    def add(self, i: int, j: int) -> None:
+        if self._pool is not None:
+            self._pool.add(i)
+            self._pool.add(j)
+        else:
+            self._partners.setdefault(i, []).append(j)
+            self._partners.setdefault(j, []).append(i)
+
+    def partners(self, i: int) -> Collection[int]:
+        if self._pool is not None:
+            return self._pool if i in self._pool else ()
+        return self._partners.get(i, ())
+
+
+def _gap_hypotheses(
+    kind: Literal["ambiguous", "split_or_merge"],
+    frame_id: str,
+    label: str,
+    candidates: list[tuple[str, str]],
+    reason: str,
+    *,
+    pooled_frame: str | None,
+    swaps: Sequence[tuple[str, str]] = (),
+) -> list[TrackingHypothesis]:
+    if pooled_frame is not None:
+        # 006f221e encoded other frames inline but appended bare crossing labels.
+        labels = [lbl if fid == pooled_frame else f"{fid}:{lbl}" for fid, lbl in candidates]
+        if kind == "ambiguous":
+            labels.extend(lbl for _, lbl in swaps)
+            labels = list(dict.fromkeys(labels))
+        return [TrackingHypothesis(kind, frame_id, label, pooled_frame, tuple(labels), reason)]
+
+    # Labels are local to a frame. Keep every candidate resolvable as a graph
+    # node, including equally labelled observations in different gap frames.
+    by_frame: dict[str, list[str]] = {}
+    for fid, lbl in dict.fromkeys([*candidates, *swaps]):
+        by_frame.setdefault(fid, []).append(lbl)
+    return [
+        TrackingHypothesis(kind, frame_id, label, fid, tuple(labels), reason)
+        for fid, labels in by_frame.items()
+    ]
+
+
 def track_detections(
     frames: Sequence[TimeFrame],
     *,
-    max_distance: float,
+    max_distance: float | None = None,
     max_gap_frames: int = 0,
     ambiguity_distance: float = 1e-9,
+    distance_mode: Literal["fixed", "time-aware"] = "fixed",
+    max_speed: float | None = None,
+    max_gap_seconds: float | None = None,
+    _replay: Literal["source-order", "pooled-crossings"] | None = None,
 ) -> TrackingGraph:
-    """Associate explicit detection observations with distance-gated Hungarian assignment.
+    """Associate explicit detection observations with bounded Hungarian assignment.
 
-    Empty frames remain observations of absence.  They can be crossed only when
-    ``max_gap_frames`` explicitly permits it; no coordinates or measures are
-    interpolated for that gap.
+    Defaults to fixed-distance adjacent matching (``distance_mode="fixed"``,
+    ``max_gap_frames=0``). Opt-in ``distance_mode="time-aware"`` scales the
+    per-step distance gate by real elapsed seconds (``max_speed * dt``, optionally
+    capped by ``max_distance`` and ``max_gap_seconds``). When ``max_gap_frames > 0``,
+    adjacent links (``gap == 0``) are resolved first and remaining unmatched
+    endpoints compete jointly across reachable gap frames so earlier tracks cannot
+    greedily steal better adjacent or shorter-gap matches. Empty frames remain
+    explicit observations of absence. No coordinates or measures are interpolated.
+    The private replay selector is reserved for validating unversioned records.
     """
     ordered = _checked_frames(frames)
-    limit = finite_number(max_distance, "max_distance", 0.0, 1e12)
+    if _replay not in (None, "source-order", "pooled-crossings"):
+        raise ValueError("Unknown historical tracking method")
+    source_order = _replay == "source-order"
+    pooled = _replay == "pooled-crossings"
+    if source_order and (distance_mode != "fixed" or max_gap_seconds is not None):
+        raise ValueError("Source-order tracking predates elapsed-time gates")
+    if distance_mode not in {"fixed", "time-aware"}:
+        raise ValueError("distance_mode must be 'fixed' or 'time-aware'")
+    limit: float | None = None
+    speed_limit: float | None = None
+    if distance_mode == "fixed":
+        if max_distance is None:
+            raise ValueError("Fixed-distance tracking requires max_distance")
+        if max_speed is not None:
+            raise ValueError("max_speed is valid only when distance_mode is 'time-aware'")
+        limit = finite_number(max_distance, "max_distance", 0.0, 1e12)
+    else:
+        if max_speed is None:
+            raise ValueError("Time-aware tracking requires max_speed in calibrated units/s")
+        speed_limit = finite_number(max_speed, "max_speed", 0.0, 1e12)
+        if max_distance is not None:
+            limit = finite_number(max_distance, "max_distance", 0.0, 1e12)
+    gap_seconds_limit: float | None = None
+    if max_gap_seconds is not None:
+        gap_seconds_limit = finite_number(max_gap_seconds, "max_gap_seconds", 0.0, 1e12)
+        if gap_seconds_limit <= 0:
+            raise ValueError("max_gap_seconds must be greater than zero")
     ambiguity = finite_number(ambiguity_distance, "ambiguity_distance", 0.0, 1e12)
     if (
         not isinstance(max_gap_frames, int)
@@ -309,103 +399,329 @@ def track_detections(
         or not 0 <= max_gap_frames <= 1000
     ):
         raise ValueError("max_gap_frames must be an integer from 0 to 1000")
+
+    def pair_gate(dt: float) -> float | None:
+        if dt <= 0:
+            return None
+        if gap_seconds_limit is not None and dt > gap_seconds_limit:
+            return None
+        if distance_mode == "fixed":
+            return limit
+        assert speed_limit is not None
+        allowed = speed_limit * dt
+        return min(allowed, limit) if limit is not None else allowed
+
     edges: list[TrackEdge] = []
     hypotheses: list[TrackingHypothesis] = []
     used_sources: set[tuple[str, str]] = set()
     used_targets: set[tuple[str, str]] = set()
-    for source_index, source in enumerate(ordered[:-1]):
-        if not source.detections:
-            continue
-        for target_index in range(
-            source_index + 1, min(len(ordered), source_index + max_gap_frames + 2)
-        ):
-            target = ordered[target_index]
-            if not target.detections:
-                continue
-            source_available = [
-                d for d in source.detections if (source.frame_id, d.label) not in used_sources
-            ]
-            target_available = [
-                d for d in target.detections if (target.frame_id, d.label) not in used_targets
-            ]
-            if not source_available:
-                break
-            if not target_available:
-                continue
-            if len(source_available) * len(target_available) > 1_000_000:
-                raise ValueError(
-                    "Tracking pair matrix exceeds its memory budget; subdivide the declared scope"
-                )
-            a = np.asarray([d.centroid_world_xyz for d in source_available], dtype=np.float64)
-            b = np.asarray([d.centroid_world_xyz for d in target_available], dtype=np.float64)
-            distances = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
-            # A finite large sentinel preserves deterministic rectangular assignment.
-            cost = np.where(
-                distances <= limit, distances, (min(len(a), len(b)) + 1) * (limit + 1.0)
+
+    def match_frame_pair(
+        source: TimeFrame,
+        target: TimeFrame,
+        source_available: Sequence[Detection],
+        target_available: Sequence[Detection],
+        gap: int,
+    ) -> None:
+        dt = float(target.time_s) - float(source.time_s)
+        gate = pair_gate(dt)
+        if gate is None:
+            return
+        if len(source_available) * len(target_available) > 1_000_000:
+            raise TrackingPairLimit(
+                "Tracking pair matrix exceeds its memory budget; subdivide the declared scope"
             )
-            rows, columns = linear_sum_assignment(cost)
-            for row, column in zip(rows, columns, strict=True):
-                distance = float(distances[row, column])
-                if distance > limit:
-                    continue
-                src, dst = source_available[row], target_available[column]
-                near_targets = tuple(
-                    target_available[i].label
-                    for i, value in enumerate(distances[row])
-                    if value <= distance + ambiguity
+        a = np.asarray([d.centroid_world_xyz for d in source_available], dtype=np.float64)
+        b = np.asarray([d.centroid_world_xyz for d in target_available], dtype=np.float64)
+        distances = np.linalg.norm(a[:, None, :] - b[None, :, :], axis=2)
+        cost = np.where(distances <= gate, distances, (min(len(a), len(b)) + 1) * (gate + 1.0))
+        rows, columns = linear_sum_assignment(cost)
+        matched_pairs: list[tuple[int, int, float]] = []
+        for row, column in zip(rows, columns, strict=True):
+            distance = float(distances[row, column])
+            if distance > gate:
+                continue
+            matched_pairs.append((row, column, distance))
+        # Detect crossing ambiguity among matched pairs in this frame step.
+        crossings = _Crossings(pooled=pooled)
+        if not source_order:
+            for idx_i, (r1, c1, d1) in enumerate(matched_pairs):
+                for idx_j in range(idx_i + 1, len(matched_pairs)):
+                    r2, c2, d2 = matched_pairs[idx_j]
+                    alt1, alt2 = float(distances[r1, c2]), float(distances[r2, c1])
+                    if (
+                        alt1 <= gate
+                        and alt2 <= gate
+                        and (alt1 + alt2) <= (d1 + d2) + 2.0 * ambiguity
+                    ):
+                        crossings.add(idx_i, idx_j)
+        for pair_idx, (row, column, distance) in enumerate(matched_pairs):
+            src, dst = source_available[row], target_available[column]
+            # The source-order writer applied the gate to assignments only.
+            radius = distance + ambiguity if source_order else min(gate, distance + ambiguity)
+            near_targets = tuple(
+                target_available[i].label
+                for i, value in enumerate(distances[row])
+                if value <= radius
+            )
+            near_sources = tuple(
+                source_available[i].label
+                for i, value in enumerate(distances[:, column])
+                if value <= radius
+            )
+            partners = crossings.partners(pair_idx)
+            is_crossing = bool(partners)
+            uncertain = len(near_targets) > 1 or len(near_sources) > 1 or is_crossing
+            if uncertain:
+                reason = (
+                    "competing crossing candidates"
+                    if is_crossing and len(near_targets) <= 1 and len(near_sources) <= 1
+                    else "near-tied distance-gated candidates"
                 )
-                near_sources = tuple(
-                    source_available[i].label
-                    for i, value in enumerate(distances[:, column])
-                    if value <= distance + ambiguity
+                candidates = (
+                    tuple(
+                        sorted(
+                            {
+                                *near_targets,
+                                *(target_available[matched_pairs[j][1]].label for j in partners),
+                            }
+                        )
+                    )
+                    if is_crossing
+                    else near_targets
                 )
-                uncertain = len(near_targets) > 1 or len(near_sources) > 1
-                if uncertain:
-                    hypotheses.append(
-                        TrackingHypothesis(
-                            "ambiguous",
-                            source.frame_id,
-                            src.label,
-                            target.frame_id,
-                            near_targets,
-                            "near-tied distance-gated candidates",
-                        )
-                    )
-                if len(near_targets) > 1:
-                    hypotheses.append(
-                        TrackingHypothesis(
-                            "split_or_merge",
-                            source.frame_id,
-                            src.label,
-                            target.frame_id,
-                            near_targets,
-                            "one source has multiple plausible targets",
-                        )
-                    )
-                if len(near_sources) > 1:
-                    hypotheses.append(
-                        TrackingHypothesis(
-                            "split_or_merge",
-                            target.frame_id,
-                            dst.label,
-                            source.frame_id,
-                            near_sources,
-                            "one target has multiple plausible sources",
-                        )
-                    )
-                edges.append(
-                    TrackEdge(
+                hypotheses.append(
+                    TrackingHypothesis(
+                        "ambiguous",
                         source.frame_id,
                         src.label,
                         target.frame_id,
-                        dst.label,
-                        distance,
-                        target_index - source_index - 1,
-                        uncertain,
+                        candidates,
+                        reason,
                     )
                 )
-                used_sources.add((source.frame_id, src.label))
-                used_targets.add((target.frame_id, dst.label))
+            if len(near_targets) > 1:
+                hypotheses.append(
+                    TrackingHypothesis(
+                        "split_or_merge",
+                        source.frame_id,
+                        src.label,
+                        target.frame_id,
+                        near_targets,
+                        "one source has multiple plausible targets",
+                    )
+                )
+            if len(near_sources) > 1:
+                hypotheses.append(
+                    TrackingHypothesis(
+                        "split_or_merge",
+                        target.frame_id,
+                        dst.label,
+                        source.frame_id,
+                        near_sources,
+                        "one target has multiple plausible sources",
+                    )
+                )
+            edges.append(
+                TrackEdge(
+                    source.frame_id,
+                    src.label,
+                    target.frame_id,
+                    dst.label,
+                    distance,
+                    gap,
+                    uncertain,
+                )
+            )
+            used_sources.add((source.frame_id, src.label))
+            used_targets.add((target.frame_id, dst.label))
+
+    if source_order:
+        # ba169406 exhausted each source frame before advancing and kept
+        # insertion order for both edges and hypotheses.
+        for i, source in enumerate(ordered[:-1]):
+            if not source.detections:
+                continue
+            for j in range(i + 1, min(len(ordered), i + max_gap_frames + 2)):
+                target = ordered[j]
+                if not target.detections:
+                    continue
+                available = [
+                    d for d in source.detections if (source.frame_id, d.label) not in used_sources
+                ]
+                if not available:
+                    break
+                targets = [
+                    d for d in target.detections if (target.frame_id, d.label) not in used_targets
+                ]
+                if targets:
+                    match_frame_pair(source, target, available, targets, j - i - 1)
+        return TrackingGraph(ordered, tuple(edges), tuple(hypotheses))
+
+    # Stage 1: reserve all adjacent links before considering gaps.
+    for source, target in zip(ordered, ordered[1:], strict=False):
+        if source.detections and target.detections:
+            match_frame_pair(source, target, source.detections, target.detections, 0)
+
+    # Stage 2: resolve competing multi-frame gap candidates jointly (1 <= gap <= max_gap_frames).
+    if max_gap_frames > 0:
+        unmatched_sources: list[tuple[int, TimeFrame, Detection]] = [
+            (f_idx, frame, det)
+            for f_idx, frame in enumerate(ordered[:-1])
+            for det in frame.detections
+            if (frame.frame_id, det.label) not in used_sources
+        ]
+        unmatched_targets: list[tuple[int, TimeFrame, Detection]] = [
+            (f_idx, frame, det)
+            for f_idx, frame in enumerate(ordered[1:], start=1)
+            for det in frame.detections
+            if (frame.frame_id, det.label) not in used_targets
+        ]
+        if unmatched_sources and unmatched_targets:
+            if len(unmatched_sources) * len(unmatched_targets) > 1_000_000:
+                raise ValueError(
+                    "Gap-closing pair matrix exceeds its memory budget; subdivide the scope"
+                )
+            n_src = len(unmatched_sources)
+            n_dst = len(unmatched_targets)
+            distances = np.full((n_src, n_dst), math.inf, dtype=np.float64)
+            metric_costs = np.full((n_src, n_dst), math.inf, dtype=np.float64)
+            eligible = np.zeros((n_src, n_dst), dtype=bool)
+            dts = np.zeros((n_src, n_dst), dtype=np.float64)
+            max_metric = 0.0
+            for i, (si, sf, sd) in enumerate(unmatched_sources):
+                sp = np.asarray(sd.centroid_world_xyz, dtype=np.float64)
+                for j, (ti, tf, td) in enumerate(unmatched_targets):
+                    gap = ti - si - 1
+                    if not 1 <= gap <= max_gap_frames:
+                        continue
+                    dt = float(tf.time_s) - float(sf.time_s)
+                    gate = pair_gate(dt)
+                    if gate is None:
+                        continue
+                    dist = float(np.linalg.norm(sp - np.asarray(td.centroid_world_xyz)))
+                    if dist > gate:
+                        continue
+                    metric = (dist / dt) if distance_mode == "time-aware" else dist
+                    distances[i, j] = dist
+                    metric_costs[i, j] = metric
+                    dts[i, j] = dt
+                    eligible[i, j] = True
+                    if metric > max_metric:
+                        max_metric = metric
+
+            if eligible.any():
+                sentinel = (min(n_src, n_dst) + 1) * (max_metric + 1.0)
+                cost_matrix = np.where(eligible, metric_costs, sentinel)
+                rows, cols = linear_sum_assignment(cost_matrix)
+                matched_gaps: list[tuple[int, int, float, float]] = []
+                for r, c in zip(rows, cols, strict=True):
+                    if not eligible[r, c]:
+                        continue
+                    matched_gaps.append((r, c, float(distances[r, c]), float(metric_costs[r, c])))
+
+                # Detect crossing ambiguity among matched gap links.
+                gap_crossings = _Crossings(pooled=pooled)
+                for idx_i, (r1, c1, _d1, m1) in enumerate(matched_gaps):
+                    for idx_j in range(idx_i + 1, len(matched_gaps)):
+                        r2, c2, _d2, m2 = matched_gaps[idx_j]
+                        if eligible[r1, c2] and eligible[r2, c1]:
+                            tol = (
+                                ambiguity / max(dts[r1, c1], 1e-12)
+                                + ambiguity / max(dts[r2, c2], 1e-12)
+                                if distance_mode == "time-aware"
+                                else 2.0 * ambiguity
+                            )
+                            if float(metric_costs[r1, c2] + metric_costs[r2, c1]) <= m1 + m2 + tol:
+                                gap_crossings.add(idx_i, idx_j)
+
+                for pair_idx, (r, c, dist, m_cost) in enumerate(matched_gaps):
+                    si, sf, sd = unmatched_sources[r]
+                    ti, tf, td = unmatched_targets[c]
+                    dt = dts[r, c]
+                    tol = (ambiguity / dt) if distance_mode == "time-aware" else ambiguity
+                    competing_targets = [
+                        (unmatched_targets[j][1].frame_id, unmatched_targets[j][2].label)
+                        for j in range(n_dst)
+                        if eligible[r, j] and metric_costs[r, j] <= m_cost + tol
+                    ]
+                    competing_sources = [
+                        (unmatched_sources[i][1].frame_id, unmatched_sources[i][2].label)
+                        for i in range(n_src)
+                        if eligible[i, c] and metric_costs[i, c] <= m_cost + tol
+                    ]
+                    partners = gap_crossings.partners(pair_idx)
+                    is_crossing = bool(partners)
+                    uncertain = (
+                        len(competing_targets) > 1 or len(competing_sources) > 1 or is_crossing
+                    )
+                    if uncertain:
+                        swaps = []
+                        for j in partners:
+                            _, other_frame, other = unmatched_targets[matched_gaps[j][1]]
+                            swaps.append((other_frame.frame_id, other.label))
+                        reason = (
+                            "competing crossing candidates across missing frames"
+                            if is_crossing
+                            else "competing gap candidates across missing frames"
+                        )
+                        hypotheses.extend(
+                            _gap_hypotheses(
+                                "ambiguous",
+                                sf.frame_id,
+                                sd.label,
+                                competing_targets,
+                                reason,
+                                pooled_frame=tf.frame_id if pooled else None,
+                                swaps=swaps,
+                            )
+                        )
+                    if len(competing_targets) > 1:
+                        hypotheses.extend(
+                            _gap_hypotheses(
+                                "split_or_merge",
+                                sf.frame_id,
+                                sd.label,
+                                competing_targets,
+                                "one source has multiple competing gap targets",
+                                pooled_frame=tf.frame_id if pooled else None,
+                            )
+                        )
+                    if len(competing_sources) > 1:
+                        hypotheses.extend(
+                            _gap_hypotheses(
+                                "split_or_merge",
+                                tf.frame_id,
+                                td.label,
+                                competing_sources,
+                                "one target has multiple competing gap sources",
+                                pooled_frame=sf.frame_id if pooled else None,
+                            )
+                        )
+                    edges.append(
+                        TrackEdge(
+                            sf.frame_id,
+                            sd.label,
+                            tf.frame_id,
+                            td.label,
+                            dist,
+                            ti - si - 1,
+                            uncertain,
+                        )
+                    )
+                    used_sources.add((sf.frame_id, sd.label))
+                    used_targets.add((tf.frame_id, td.label))
+
+    # Deterministic edge ordering by (source_frame_idx, target_frame_idx, source, target).
+    frame_pos = {frame.frame_id: idx for idx, frame in enumerate(ordered)}
+    edges.sort(
+        key=lambda e: (
+            frame_pos[e.source_frame_id],
+            frame_pos[e.target_frame_id],
+            e.source_label,
+            e.target_label,
+        )
+    )
     return TrackingGraph(ordered, tuple(edges), tuple(hypotheses))
 
 

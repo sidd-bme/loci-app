@@ -7,6 +7,7 @@ import { Empty, ImageSwitch, Info, noRights, Pager, Permissions } from "./Common
 
 const candidates = new Set(["segmentation", "cell-segmentation", "adaptive-segmentation", "cellpose-segmentation",
   "model-segmentation", "external-labels", "corrected-labels", "controlled-method", "annotation-reference"]);
+const selectionVersion = (item: ResearchResult) => item.revision_hash + "/" + (item.review?.event_id ?? "");
 const partitions: Record<Partition, string> = { train: "Training", validation: "Validation", test: "Sealed test" };
 
 export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, onLabels, onAnalyze }: {
@@ -14,7 +15,8 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
   onLabels: () => void; onAnalyze: () => void;
 }) {
   const [focus, setFocus] = useState(initialResult ?? "");
-  const [checked, setChecked] = useState<string[]>([]);
+  const [selected, setSelected] = useState(() => new Map<string, string>());
+  const [onlySelected, setOnlySelected] = useState(false);
   const [preview, setPreview] = useState<FieldCheck>();
   const [failure, setFailure] = useState("");
   const [query, setQuery] = useState("");
@@ -24,7 +26,6 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
   const [split, setSplit] = useState<Partition>("train");
   const [reference, setReference] = useState<Reference>("reviewed");
   const [minutes, setMinutes] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [name, setName] = useState("");
   const [rights, setRights] = useState(noRights);
@@ -36,13 +37,30 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
     item.review?.disposition !== "excluded" && desk.sources.has(item.source_id)).reverse(), [desk.results, desk.sources]);
   const revisions = useMemo(() => new Map(fields.map(row => [row.id, row.revision_hash])), [fields]);
   const nameOf = (row: ResearchResult) => desk.sources.get(row.source_id)?.name ?? row.id.slice(0, 8);
-  const matches = fields.filter(row => (!onlyIncluded || byId.has(row.id)) &&
+  const matches = fields.filter(row => (!onlySelected || selected.has(row.id)) && (!onlyIncluded || byId.has(row.id)) &&
     [nameOf(row), row.id, row.method_label, byId.get(row.id)?.field.group].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
   const index = Math.max(0, Math.min(page, Math.ceil(matches.length / 25) - 1));
   const visible = matches.slice(index * 25, index * 25 + 25);
-  const row = visible.find(item => item.id === focus) ?? visible[0];
-  const selected = useMemo(() => new Set(checked), [checked]);
-  const batch = checked.length ? fields.filter(item => selected.has(item.id)) : row ? [row] : [];
+  const row = visible.find(item => item.id === focus) ?? visible.find(item => selected.has(item.id)) ?? visible[0];
+  const batch = selected.size ? fields.filter(item => selected.has(item.id)) : row ? [row] : [];
+  const emptyCount = batch.filter(item => item.object_count === 0).length;
+  const staleSelection = selected.size > 0 && (selected.size !== batch.length ||
+    batch.some(item => selected.get(item.id) !== selectionVersion(item)));
+  const outsideSelection = selected.size > 0 && (!row || !selected.has(row.id));
+  const offPage = selected.size - visible.filter(item => selected.has(item.id)).length;
+  function clearChecks() { setSelected(new Map()); setOnlySelected(false); }
+  function checkFields(rows: ResearchResult[], include: boolean) {
+    const updated = new Map(selected);
+    for (const item of rows) {
+      if (!include) updated.delete(item.id);
+      else if (!updated.has(item.id)) updated.set(item.id, selectionVersion(item));
+    }
+    if (!updated.size) clearChecks(); else setSelected(updated);
+    setFocus(include ? rows[0]?.id ?? "" : "");
+  }
+  function showSelection() {
+    setQuery(""); setOnlyIncluded(false); setPage(0); setFocus(""); setOnlySelected(true);
+  }
   const groupCounts = new Map<string, Record<Partition, number>>();
   for (const { field } of chosen) {
     const count = groupCounts.get(field.group) ?? { train: 0, validation: 0, test: 0 };
@@ -55,7 +73,6 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
     const i = matches.findIndex(item => item.id === initialResult);
     if (i >= 0) { setFocus(initialResult); setPage(Math.floor(i / 25)); }
   }, [initialResult]);
-  useEffect(() => { setConfirmed(false); }, [reference, split, row?.revision_hash, row?.review?.event_id]);
   useEffect(() => {
     if (!active || finishing || !row) return;
     let live = true;
@@ -65,22 +82,22 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
     return () => { live = false; };
   }, [api, row?.id, row?.revision_hash, row?.review?.event_id, active, finishing]);
   useEffect(() => {
-    setConfirmed(false);
-    if (!row || checked.length) {
-      setMinutes(checked.length === 1 ? String(byId.get(checked[0])?.field.minutes ?? "") : "");
+    if (!row || selected.size > 1 || (selected.size && !selected.has(row.id))) {
+      setMinutes("");
       return;
     }
     const chosen = byId.get(row.id)?.field;
     if (chosen) { setGroup(chosen.group); setSplit(chosen.split); setReference(chosen.reference); }
     setMinutes(chosen?.minutes == null ? "" : String(chosen.minutes));
-  }, [row?.id, checked, byId]);
+  }, [row?.id, selected, byId]);
   const inspected = preview?.field.id === row?.id && preview?.field.revision_hash === row?.revision_hash ? preview : undefined;
   const info = inspected?.field;
   const teacher = chosen.filter(item => item.field.reference === "teacher").length;
   const disabled = !!desk.pending;
   const stale = chosen.filter(item => revisions.get(item.field.result_id) !== item.field.revision_hash);
   function assign() {
-    if (!batch.length || !confirmed || !group.trim() || batch.length > 4096 || (checked.length && checked.length !== batch.length)) return;
+    if (disabled || !info || outsideSelection || staleSelection || !batch.length ||
+      !group.trim() || batch.length > 4096) return;
     desk.run("Checking native fields…", async () => {
       const next = new Map(byId);
       try {
@@ -88,6 +105,10 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
           setCheckedCount(i + 1);
           const verified = await inspect(api, result);
           const binding = verified.field;
+          if ((binding.objects === 0) !== (result.object_count === 0))
+            throw new Error("The empty mask status changed. Check the assignment again.");
+          if (binding.id === info.id && (binding.review_sha256 !== info.review_sha256 || binding.objects !== info.objects))
+            throw new Error("This mask or its review changed. Inspect the current revision before assigning it.");
           if (reference === "reviewed" && !verified.human_reviewed)
             throw new Error(nameOf(result) + " needs human review. Inspect it in the study or mark machine labels explicitly.");
           const time = batch.length === 1 ? (minutes === "" ? null : Number(minutes)) : byId.get(result.id)?.field.minutes ?? null;
@@ -99,7 +120,7 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
         }
       } finally { setCheckedCount(undefined); }
       return Array.from(next.values());
-    }, updated => { setChosen(updated); setChecked([]); setConfirmed(false); });
+    }, updated => { setChosen(updated); clearChecks(); });
   }
   function loadDraft() {
     const dataset = desk.library.datasets.find(item => item.id === draftId);
@@ -113,13 +134,13 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
           result_id: id, revision_hash: binding.revision_hash, review_sha256: binding.review_sha256, minutes: binding.minutes } };
       });
     }, updated => { setChosen(updated); setRights(noRights()); setExploratory(dataset.exploratory);
-      setChecked([]); setName(dataset.name.slice(0, 87) + " revision"); setOnlyIncluded(true); setPage(0); setQuery(""); });
+      clearChecks(); setName(dataset.name.slice(0, 87) + " revision"); setOnlyIncluded(true); setPage(0); setQuery(""); });
   }
   function freeze() {
     desk.run("Verifying every source and label revision…", () => request<{ dataset: Dataset }>(api,"freeze",{
       name, rights, exploratory, fields: chosen.map(item => item.field),
     }), reply => {
-      setChosen([]); setChecked([]); setGroup(""); setMinutes(""); setRights(noRights()); setName(""); setFinishing(false); setOnlyIncluded(false);
+      setChosen([]); clearChecks(); setGroup(""); setMinutes(""); setRights(noRights()); setName(""); setFinishing(false); setOnlyIncluded(false);
       desk.refresh(); desk.openDataset(reply.dataset.id);
     });
   }
@@ -142,7 +163,7 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
       {teacher > 0 && <p className="cs-advisory">Machine labels are examples of another method’s output. They cannot establish biological accuracy.</p>}
       {stale.length > 0 && <p role="alert">{stale.length} revisions are closed or unavailable. Reopen them or remove them before freezing.</p>}
       <details><summary>Included revisions</summary>
-        {chosen.map(({ field }) => <p key={field.result_id}>{field.group} · {field.revision_hash}</p>)}</details>
+        {chosen.map(({ field }) => <p key={field.result_id}>{field.group} <code>{field.revision_hash}</code></p>)}</details>
     </div>
     <aside className="cs-aside cs-scroll cs-pad">
       <h3>Freeze this set</h3>
@@ -172,10 +193,7 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
       <div className="cs-scroll cs-table-scroll">
         <table className="cs-table cs-fields"><thead><tr>
           <th><input type="checkbox" aria-label="Select visible fields" checked={visible.length > 0 && visible.every(item => selected.has(item.id))}
-            onChange={e => {
-              const ids = visible.map(r => r.id);
-              setChecked(e.target.checked ? [...new Set([...checked, ...ids])] : checked.filter(id => !ids.includes(id)));
-            }} /></th><th>Image and revision</th><th>Instances</th><th>Use</th>
+            disabled={disabled || !visible.length} onChange={e => checkFields(visible, e.target.checked)} /></th><th>Image and revision</th><th>Instances</th><th>Use</th>
         </tr></thead><tbody>
           {visible.map(item => {
             const assigned = byId.get(item.id)?.field;
@@ -183,10 +201,10 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
             const name = nameOf(item);
             return <tr key={item.id} data-current={item.id === row?.id}>
               <td><input type="checkbox" aria-label={"Select " + name + " " + item.revision_hash.slice(0, 7)} checked={selected.has(item.id)}
-                onChange={e => setChecked(e.target.checked ? [...checked,item.id] : checked.filter(id => id !== item.id))} /></td>
+                disabled={disabled} onChange={e => checkFields([item], e.target.checked)} /></td>
               <td><button className="cs-row" onClick={() => setFocus(item.id)} aria-pressed={item.id === row?.id}>
                 <strong title={name}>{name}</strong>
-                <small>{item.method_label ?? item.kind} · {when(item.created_at)} · {item.revision_hash.slice(0, 7)}</small>
+                <small>{item.method_label ?? item.kind}, {when(item.created_at)} ({item.revision_hash.slice(0, 7)})</small>
               </button></td>
               <td>{item.object_count.toLocaleString()}<small>{reviewed ? "Reviewed" : "Unreviewed"}</small></td>
               <td>{assigned ? <><span className="cs-included"><Check size={12} />{partitions[assigned.split]}</span>
@@ -196,23 +214,34 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
       </div>
       <Pager count={matches.length} index={index} setIndex={i => { setPage(i); setFocus(""); }} />
       <div className="cs-actions">
-        {checked.length > 0 && <button onClick={() => setChecked([])}>Clear selection ({checked.length})</button>}
-        {!!chosen.length && <button disabled={disabled} onClick={() => {
+        {selected.size > 0 && <>
+          <button disabled={disabled} onClick={clearChecks}>Clear selection ({selected.size})</button>
+          {onlySelected ? <button disabled={disabled} onClick={() => {
+            setPage(0); setQuery(""); setOnlyIncluded(false); setOnlySelected(false);
+          }}>Show all fields</button>
+            : <button disabled={disabled || staleSelection} onClick={showSelection}>Show selected</button>}
+          {!!offPage && <small>{offPage} selected {query || onlyIncluded ? "outside this view" : "on another page"}</small>}
+        </>}
+        {!!chosen.length && <button disabled={disabled || staleSelection || outsideSelection || !batch.some(item => byId.has(item.id))} onClick={() => {
           const ids = new Set(batch.map(b => b.id)); setChosen(chosen.filter(item => !ids.has(item.field.result_id)));
-          setChecked([]);
+          clearChecks();
         }}>Remove from set</button>}
         {stale.length > 0 && <button disabled={disabled} onClick={() => setChosen(chosen.filter(x => !stale.includes(x)))}>Remove {stale.length} unavailable</button>}
         {!chosen.length && !!desk.library.datasets.length && <>
           <select aria-label="Copy a frozen set" value={draftId} onChange={e => setDraftId(e.target.value)}>
-            <option value="">Revise a frozen set…</option>{desk.library.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · {when(d.created_at)}</option>)}
+            <option value="">Revise a frozen set…</option>{desk.library.datasets.map(d => <option key={d.id} value={d.id}>{d.name} ({when(d.created_at)})</option>)}
           </select><button disabled={disabled || !draftId} onClick={loadDraft}>Copy to draft</button></>}
       </div>
     </div>
     <aside className="cs-aside cs-scroll cs-pad">
-      {row && <><h3 className="cs-truncate" title={nameOf(row)}>{nameOf(row)}</h3>
+      {row && <><div className="cs-between">
+        <h3 className="cs-truncate" title={nameOf(row)}>{nameOf(row)}</h3>
+        {fields.some(other => other.source_id === row.source_id && other.id !== row.id) &&
+          <small title={row.revision_hash}>Revision {row.revision_hash.slice(0, 7)}</small>}
+      </div>
         {failure ? <p role="alert">{failure}</p> : inspected && info ? <>
           <ImageSwitch key={info.id} api={api} detail={active ? inspected.detail : undefined} title={nameOf(row)} layers={[["Image", inspected.raw],["Outline", inspected.image]]} />
-          <p>{info.width} × {info.height} px · {info.mapping.mode === "channel" ? "Channel " + (info.selection.c + 1) : "RGB intensity"} · {info.objects} objects · {info.border_objects} touch the edge</p>
+          <p>{info.width} × {info.height} px, {info.mapping.mode === "channel" ? "Channel " + (info.selection.c + 1) : "RGB intensity"}. {info.border_objects} of {info.objects} objects touch the edge.</p>
           <details><summary>Grid and pixel checks</summary>
             <Info values={[["Origin (x, y)", info.selection.x + ", " + info.selection.y],["Plane (Z, T)", (info.selection.z+1) + ", " + (info.selection.t+1)],
               ["Grid unit", info.geometry.unit],["At dtype minimum", info.saturation?.minimum.toLocaleString() ?? "Floating point"],
@@ -220,9 +249,11 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
           </details>
         </> : <p role="status">Checking source and labels…</p>}
         <button className="cs-inline" onClick={() => desk.onInspect(row.id)}>Inspect or correct in study</button></>}
-      {!!batch.length && <fieldset disabled={disabled} className="cs-form">
-        <legend>{checked.length ? "Assign " + checked.length + (checked.length === 1 ? " selected field" : " selected fields") : "Assign this field"}</legend>
-        <label>Acquisition group<input value={group} list="cs-existing-groups" maxLength={96}
+      {staleSelection ? <p role="alert">A selected revision changed or is unavailable. Clear the selection and check the fields again.</p> :
+        outsideSelection && <p role="status">This preview is outside the selection. Show the selected fields to assign them.</p>}
+      {!!batch.length && <fieldset disabled={disabled || outsideSelection || staleSelection || !info} className="cs-form">
+        <legend>{selected.size ? "Assign " + selected.size + (selected.size === 1 ? " selected field" : " selected fields") : "Assign this field"}</legend>
+        <label>Acquisition group<input value={group} list="cs-existing-groups" maxLength={80}
           placeholder="Use one name for related images" onChange={e => setGroup(e.target.value)} /></label>
         <datalist id="cs-existing-groups">{Array.from(groupCounts.keys(), k => <option key={k} value={k} />)}</datalist>
         <div className="cs-pair">
@@ -235,10 +266,12 @@ export function ExampleEditor({ desk, active, initialResult, chosen, setChosen, 
         </div>
         {batch.length === 1 && <label>Correction time in minutes <input type="number" min={0} max={1e6} step="any" placeholder="Unknown"
           value={minutes} onChange={e => setMinutes(e.currentTarget.value)} /></label>}
-        <label className="cs-check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-          <span>Labels cover each entire field. Empty masks mark verified negatives.</span></label>
-        <button className="cs-primary" disabled={!group.trim() || !confirmed || !info || batch.length > 4096} onClick={assign}>
-          {checkedCount ? `Checking ${checkedCount} of ${batch.length}` : batch.every(b => byId.has(b.id)) ? "Update assignment" : "Add to set"}
+        {emptyCount > 0 && <p className="cs-advisory">{emptyCount === 1
+          ? "The empty mask will count as a verified negative."
+          : `All ${emptyCount} empty masks will count as verified negatives.`}</p>}
+        <button className="cs-primary" disabled={!group.trim() || !info || batch.length > 4096} onClick={assign}>
+          {checkedCount ? `Checking ${checkedCount} of ${batch.length}` :
+            `${batch.every(b => byId.has(b.id)) ? "Update" : "Add"} ${emptyCount === batch.length ? "verified negative" : "complete field"}${batch.length === 1 ? "" : "s"}`}
         </button>
       </fieldset>}
     </aside>

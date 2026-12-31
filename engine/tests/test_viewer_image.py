@@ -255,6 +255,54 @@ def test_auto_defaults_use_complete_deterministic_native_overview() -> None:
     assert all(item["range"].startswith("auto-") for item in result["basis"]["channels"])
 
 
+@pytest.mark.parametrize("channels", [4, 5, 16])
+@pytest.mark.parametrize("pyramid", [True, False])
+def test_auto_shares_bounded_sampling_grid_with_histogram(channels, pyramid, monkeypatch):
+    # Exercise the same limit as a 1024² preview at a smaller size for the regression.
+    monkeypatch.setattr(viewer_image_module, "MAX_OVERVIEW_EDGE", 64)
+    monkeypatch.setattr(viewer_image_module, "MAX_DISPLAY_SAMPLE_VALUES", 4 * 64**2)
+    size = 192 if pyramid else 64
+    metadata = replace(
+        _metadata(shape=(size, size, channels), pyramid=pyramid), acquisition_display=()
+    )
+    session = _FakeSession(metadata)
+    opts = {"source_id": "source-1", "z": 3, "t": 1}
+    defaults = viewer_defaults(session, {**opts, "auto": True})
+    hist = viewer_histogram(session, opts)
+    sample = hist["sample"]
+    assert sample["sample_count_per_component"] * channels <= 4 * 64**2
+    assert len(defaults["channels"]) == len(hist["histograms"]) == channels
+    assert defaults["basis"]["sample"] == sample["kind"]
+    assert defaults["basis"]["level"] == sample["level"] == int(pyramid and channels == 4)
+    assert all(s.level == sample["level"] and s.z == 3 and s.t == 1 for s in session.reads)
+    for ch, record in zip(defaults["channels"], hist["histograms"], strict=True):
+        assert (ch["low"], ch["high"]) == (record["min"], record["max"])
+
+
+def test_auto_rejects_excess_scalar_channels_before_pixel_access() -> None:
+    session = _FakeSession(_metadata(shape=(16, 16, 17), pyramid=False))
+    with pytest.raises(ViewerImageError, match="component count"):
+        viewer_defaults(session, {"source_id": "source-1", "auto": True})
+    assert not session.reads
+
+
+def test_rgb_ranges_skip_z_reduced_level_in_favour_of_compatible_xy_level() -> None:
+    base = NativeDimensions(2, 1, 4, 120, 160, 3)
+    levels = tuple(
+        NativeLevel(index, dimensions, None)
+        for index, dimensions in enumerate(
+            (base, NativeDimensions(2, 1, 2, 60, 80, 3), NativeDimensions(2, 1, 4, 30, 40, 3))
+        )
+    )
+    session = _RgbFakeSession(replace(_rgb_metadata(), dimensions=base, levels=levels))
+    opts = {"source_id": "source-1", "t": 1, "z": 3}
+    auto = viewer_defaults(session, {**opts, "auto": True})
+    hist = viewer_histogram(session, opts)
+    assert auto["basis"]["level"] == hist["sample"]["level"] == 2
+    assert hist["sample"]["shape"] == [30, 40]
+    assert session.reads and all((r.level, r.t, r.z) == (2, 1, 3) for r in session.reads)
+
+
 def test_histogram_uses_stable_native_overview_and_has_complete_receipt() -> None:
     session = _FakeSession(_metadata())
 
@@ -440,9 +488,7 @@ def test_native_pyramid_overview_covers_full_extent_without_level_zero_read() ->
 
 @pytest.mark.parametrize(("level_t", "level_z"), [(2, 2), (1, 4)])
 def test_reduced_z_pyramid_overview_falls_back_to_exact_native_z_plane(level_t, level_z) -> None:
-    """Acceptance check 4: A pyramid with downsampled Z must NOT be used for single-plane
-    display. It must fall back to sampling level zero at the exact requested Z plane.
-    """
+    """Plane display, Auto and histograms must all use the exact requested T and Z."""
     base = NativeDimensions(2, 1, 4, 900, 1200)
     reduced = NativeDimensions(level_t, 1, level_z, 300, 400)
     levels = (
@@ -462,6 +508,7 @@ def test_reduced_z_pyramid_overview_falls_back_to_exact_native_z_plane(level_t, 
                     selection.t * 40 + selection.z * 50 + 10,
                     dtype=np.uint8,
                 )
+                pixels[:, max(0, 600 - selection.x) :] += 20
             pixels.flags.writeable = False
             return NativeRegion(
                 pixels=pixels,
@@ -496,6 +543,15 @@ def test_reduced_z_pyramid_overview_falls_back_to_exact_native_z_plane(level_t, 
     header, b64 = result["image"].split(",", 1)
     img_array = np.array(Image.open(io.BytesIO(base64.b64decode(b64))))
     assert img_array[0, 0, 0] == 150
+
+    session.reads.clear()
+    opts = {"source_id": "source-1", "t": 1, "z": 2}
+    auto = viewer_defaults(session, {**opts, "auto": True})
+    hist = viewer_histogram(session, opts)
+    assert auto["basis"]["level"] == hist["sample"]["level"] == 0
+    assert all(read.level == 0 and read.z == 2 and read.t == 1 for read in session.reads)
+    assert (auto["channels"][0]["low"], auto["channels"][0]["high"]) == (150, 170)
+    assert (hist["histograms"][0]["min"], hist["histograms"][0]["max"]) == (150, 170)
     assert img_array[0, 0, 0] != 99
 
 
@@ -659,6 +715,82 @@ def test_requests_fail_closed_on_crop_derived_defaults_and_invalid_display() -> 
             session,
             {"source_id": "source-1", "t": 0, "z": 0, "auto": True, "crop": {}},
         )
+
+
+@pytest.mark.parametrize("alpha", [None, 0, 160])
+def test_rgb_auto_keeps_solid_colour_and_transparent_fields_neutral(tmp_path, alpha) -> None:
+    pixels = np.empty((40, 80, 3 if alpha is None else 4), np.uint8)
+    pixels[..., :3] = [110, 120, 130]
+    if alpha is not None:
+        pixels[..., 3] = alpha
+        pixels[0, :] = [0, 255, 0, 0]
+    path = tmp_path / "colour.png"
+    Image.fromarray(pixels).save(path)
+    with NativeImageSession(path) as session:
+        opts = {"source_id": "colour", "auto": True}
+        auto = viewer_defaults(session, opts)
+        (tone,) = auto["channels"]
+        assert (tone["low"], tone["high"]) == (0, 255)
+        assert auto["basis"]["channels"][0]["range"] == "auto-rgb-neutral"
+        overview = viewer_tile(
+            session,
+            {
+                "source_id": "colour",
+                "overview": True,
+                "max_edge": 128,
+                "channels": [tone],
+            },
+        )
+        np.testing.assert_array_equal(_decode_png(overview["image"]), pixels)
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+def test_rgb_auto_limits_gain_on_nearly_uniform_colour(tmp_path, dtype) -> None:
+    path = tmp_path / "faint.tif"
+    scale = int(np.iinfo(dtype).max) // 255
+    pixels = np.full((20, 50, 3), 120 * scale, dtype=dtype)
+    pixels[10:] += scale
+    tifffile.imwrite(path, pixels, photometric="rgb")
+    with NativeImageSession(path) as session:
+        auto = viewer_defaults(session, {"source_id": "faint", "auto": True})
+    (tone,) = auto["channels"]
+    assert tone["low"] <= 120 * scale < 121 * scale <= tone["high"]
+    assert 1 < (255 * scale) / (tone["high"] - tone["low"]) <= 2
+    assert auto["basis"]["channels"][0]["range"] == "auto-rgb-bounded"
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+def test_rgb_auto_one_tone_protects_sparse_colour_ignores_hidden_pixel_values(
+    tmp_path, dtype
+) -> None:
+    path = tmp_path / "sparse.tif"
+    maximum = int(np.iinfo(dtype).max)
+    unit = maximum // 255
+    pixels = np.full((40, 50, 4), maximum, dtype=dtype)
+    # Exactly 1,000 nontransparent pixels. The transparent border and one
+    # extreme per tail may be omitted, but a feature in three pixels survives.
+    pixels[:20, :, :3] = np.array([200, 160, 200]) * unit
+    pixels[1, :3, 1] = 60 * unit
+    pixels[1, :3, 3] = 1
+    pixels[1, :3, 2] = 245 * unit
+    pixels[0, 0, :3] = 0
+    pixels[0, 1, :3] = maximum
+    pixels[20:, :, 3] = 0
+    pixels[25:, :, :3] = 0
+    tifffile.imwrite(path, pixels, photometric="rgb", extrasamples="unassalpha")
+    before = path.read_bytes()
+    with NativeImageSession(path) as session:
+        request = {"source_id": "sparse", "auto": True}
+        auto = viewer_defaults(session, request)
+        assert auto == viewer_defaults(session, request)
+        (tone,) = auto["channels"]
+        assert (tone["low"], tone["high"]) == (60 * unit, 245 * unit)
+        assert auto["basis"]["channels"][0]["range"] == "auto-rgb-component-envelope"
+        assert auto["basis"]["c"] == 0
+        assert auto["basis"]["visible_samples"] == 1000
+        assert auto["basis"]["tail_samples"] == 1
+        assert auto["basis"]["clipped_pixels"] == 2
+    assert path.read_bytes() == before
 
 
 def test_native_rgb_tile_and_derived_overview_apply_validated_icc(tmp_path) -> None:

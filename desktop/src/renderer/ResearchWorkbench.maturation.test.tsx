@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ResearchWorkbench, { findNearestObject } from "./ResearchWorkbench";
+import ResearchWorkbench from "./ResearchWorkbench";
 import type { ResearchDesktopApi, ResearchSnapshot } from "../shared/research-contracts";
 
 let canvasContext: Record<string, ReturnType<typeof vi.fn>>;
@@ -71,62 +71,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-describe("findNearestObject spatial picking", () => {
-  const dummyView2D = {
-    image: "data:image/png;base64,view",
-    shape: [100, 100],
-    resultId: "res-1",
-    revisionHash: "rev-1",
-    axis: "z" as const,
-    index: 0,
-    geometry: { axes: "yx", unit: "pixel", affine: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] },
-  };
-
-  it("returns null when no rows are provided", () => {
-    expect(findNearestObject({ u: 50, v: 50 }, [], dummyView2D)).toBeNull();
-  });
-
-  it("picks the closest 2D object centroid within default maxDistance", () => {
-    const rows = [
-      { label: 1, centroid_index: [10, 10], area: 50 },
-      { label: 2, centroid_index: [50, 50], area: 50 }, // u = 50, v = 50
-      { label: 3, centroid_index: [80, 80], area: 50 },
-    ];
-    const picked = findNearestObject({ u: 52, v: 48 }, rows, dummyView2D);
-    expect(picked).toBe(1); // index 1 is row label 2
-  });
-
-  it("returns null if click is beyond maxDistance for small objects", () => {
-    const rows = [
-      { label: 1, centroid_index: [10, 10], area: 10 },
-    ];
-    expect(findNearestObject({ u: 100, v: 100 }, rows, dummyView2D, 20)).toBeNull();
-  });
-
-  it("allows clicking anywhere across a large object using area-derived radius", () => {
-    const rows = [
-      { label: 1, centroid_index: [100, 100], area: 10000 },
-    ];
-    const picked = findNearestObject({ u: 140, v: 100 }, rows, dummyView2D, 25);
-    expect(picked).toBe(0);
-  });
-
-  it("filters 3D objects by current z plane index", () => {
-    const viewZ2 = {
-      ...dummyView2D,
-      axis: "z" as const,
-      index: 2,
-    };
-    const rows = [
-      { label: 1, centroid_index: [0, 50, 50] },
-      { label: 2, centroid_index: [2, 50, 50] },
-      { label: 3, centroid_index: [5, 50, 50] },
-    ];
-    const picked = findNearestObject({ u: 50, v: 50 }, rows, viewZ2);
-    expect(picked).toBe(1);
-  });
 });
 
 describe("ResearchWorkbench maturation workflows", () => {
@@ -291,16 +235,16 @@ describe("ResearchWorkbench maturation workflows", () => {
     expect(document.querySelectorAll('button[data-source-id][aria-current="true"]')).toHaveLength(1);
   });
 
-  it("displays quantitative summary and interactive ResultTable with keyboard navigation in Review & Export tab", async () => {
+  it("displays quantitative summary and interactive ResultTable with keyboard navigation in Open result details tab", async () => {
     const api = makeApi();
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
 
-    // Switch to Info (Review & Export) tab via Results group
+    // Switch to Info (Open result details) tab via Results group
     const resultsBtn = await screen.findByRole("button", { name: "Results" });
     fireEvent.click(resultsBtn);
 
     // Select the result
-    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/ });
+    const resultBtn = await screen.findByRole("button", { name: /Cell segmentation/, pressed: false });
     fireEvent.click(resultBtn);
 
     // Wait for the result view to load measurements

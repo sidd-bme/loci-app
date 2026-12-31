@@ -223,7 +223,7 @@ function assertModelIdentity(model) {
 
 async function reviewAndExport(page, resultId, label) {
   await selectWorkbenchTool(page, "Info");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
   await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await waitFor(
     page,

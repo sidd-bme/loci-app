@@ -48,6 +48,7 @@ PIXELS = {
     2**32 - 1: [(54, 55)],
 }
 RULES = {
+    "distance_evaluation": "Decimal YX spacing on offsets, rounded once to binary64 before binning",
     "distance": "Euclidean distance to declared boundary pixel centers, not tissue thickness",
     "membership": "Object centroid containing pixel floor(index + 0.5); ties toward higher index",
     "bands": "Half-open [lower, upper); final upper endpoint excluded",

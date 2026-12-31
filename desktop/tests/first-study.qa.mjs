@@ -20,6 +20,7 @@ const output = path.join(outputRoot, `first-study-${new Date().toISOString().rep
 const userData = path.join(output, "user-data");
 const saved = path.join(output, "saved-example.loci-study");
 const exported = path.join(output, "reviewed-correction");
+const provisional = path.join(output, "practice-table");
 const archive = path.join(output, "portable-example.zip");
 const imported = path.join(output, "imported-example.loci-study");
 const exact = path.join(output, "exact-source.ome.tiff");
@@ -56,6 +57,7 @@ async function pickers() {
       const destinations = {
         "Save research study as": values.saved,
         "Export reviewed result bundle": values.exported,
+        "Export scientific data package": values.provisional,
         "Export portable study with derived results": values.archive,
         "Choose a new study directory": values.imported,
       };
@@ -73,7 +75,7 @@ async function pickers() {
       return { canceled: false, filePaths: [sources[title]] };
     };
     dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
-  }, { saved, exported, archive, imported, pickerSource });
+  }, { saved, exported, provisional, archive, imported, pickerSource });
 }
 async function launch() {
   app = await electron.launch({ executablePath, args: [`--user-data-dir=${userData}`], cwd: path.join(root, "desktop"), timeout: 120_000 });
@@ -160,9 +162,10 @@ try {
   await viewerReady();
   report.checks.initial_display_pixels_rgba = await renderedExample();
   const practiceGuide = page.locator(".first-study-guide");
-  if (!(await practiceGuide.evaluate(element => element.open))) await practiceGuide.locator(":scope > summary").click();
+  const practice = name => practiceGuide.getByRole("button", { name, exact: true });
+  assert.ok(await practiceGuide.evaluate(element => element.open));
+  assert.equal(await practiceGuide.getByRole("button").count(), 1);
   await shot("02-practice-guide");
-  await practiceGuide.locator(":scope > summary").click();
   const directories = (await fs.readdir(path.join(userData, "sessions"))).filter((name) => name.endsWith(".loci-study.source"));
   assert.equal(directories.length, 1);
   const sourcePath = path.join(userData, "sessions", directories[0], source.name);
@@ -174,7 +177,13 @@ try {
   report.fixture = { name: source.name, sha256: source.sha256, size_bytes: bytes.length, provenance: JSON.parse(await fs.readFile(path.join(path.dirname(sourcePath), "provenance.json"), "utf8")) };
   await selectWorkbenchTool(page, "Display");
   for (const [label, value] of Object.entries({ X: 0, Y: 0, Width: 256, Height: 256, C: 0, Z: 0, T: 0 })) await setSelectionField(page, label, value);
-  await selectWorkbenchTool(page, "Analyze");
+  await practice("Segment & measure").click();
+  await practiceGuide.getByText("Above threshold", { exact: true }).waitFor();
+  assert.equal((await snapshot()).results.length, 0);
+  const titleVisible = await practiceGuide.locator(":scope > summary").evaluate(title =>
+    title.getBoundingClientRect().top >= document.querySelector(".research-tool-header").getBoundingClientRect().bottom - 1);
+  assert.equal(titleVisible, true, "Guide remains visible below the Analyze toolbar");
+  await shot("02a-recipe-settings");
   await page.getByRole("button", { name: "Whole image", exact: true }).click();
   await page.getByLabel("Segmentation model", { exact: true }).selectOption("classical");
   await page.getByLabel("Segmentation method", { exact: true }).selectOption("components");
@@ -189,8 +198,33 @@ try {
   assert.ok(!parent.review || parent.review.disposition !== "reviewed");
   const parentRecord = await inspect(parent.id);
   oracle(parentRecord.measurements);
+  const expectedValues = practiceGuide.getByText("Expected example results", { exact: true });
+  await expectedValues.waitFor();
+  assert.equal(await practiceGuide.evaluate(element => element.open), false);
   await shot("03-three-objects");
+  await expectedValues.click();
+  const shown = await practiceGuide.locator("tbody tr").evaluateAll(rows =>
+    rows.map(row => [...row.cells].map(cell => Number(cell.textContent))));
+  assert.deepEqual(shown, parentRecord.measurements.map(row =>
+    [row.label, row.voxel_count, row.measure, Object.values(row.intensity)[0].mean]));
+  await shot("03a-reference");
+  await practice("Export table").click();
+  const purpose = page.getByLabel("Data export purpose", { exact: true });
+  await purpose.waitFor();
+  assert.equal(await purpose.inputValue(), "provisional");
+  await page.getByRole("button", { name: "Export data package…", exact: true }).click();
+  await page.getByText(/^Saved practice-table/).waitFor();
+  const table = await fs.readFile(path.join(provisional, "object-records.jsonl"), "utf8");
+  const records = table.trim().split("\n").map(line => JSON.parse(line));
+  assert.ok(records.every(row => row.result_id === parent.id && row.revision_hash === parent.revision_hash));
+  oracle(records.map(row => row.object));
+  const dataManifest = JSON.parse(await fs.readFile(path.join(provisional, "manifest.json"), "utf8"));
+  assert.equal(dataManifest.purpose, "provisional");
+  assert.deepEqual((await snapshot()).results.find(row => row.id === parent.id).review, parent.review);
+  report.checks.provisional_table = { shown, purpose: dataManifest.purpose, sha256: await sha(path.join(provisional, "object-records.jsonl")) };
+  await shot("03b-provisional-data");
   await selectWorkbenchTool(page, "Correction");
+  assert.equal(await practiceGuide.count(), 0);
   await until(() => page.getByLabel("Correction label", { exact: true }).isEnabled(), Boolean, "correction readiness");
   await page.getByLabel("Correction label", { exact: true }).selectOption("1");
   await page.getByRole("button", { name: "Delete selected label", exact: true }).click();
@@ -205,7 +239,7 @@ try {
   await selectWorkbenchTool(page, "Info");
   await selectResultSection(page, "Export");
   assert.equal(await page.getByRole("button", { name: "Export result", exact: true }).isEnabled(), false);
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await until(snapshot, (value) => value.results.find((result) => result.id === corrected.id)?.review?.disposition === "reviewed", "visible human-only review control");
   await selectResultSection(page, "Export"); await page.getByRole("button", { name: "Export result", exact: true }).click();
   await until(() => fs.stat(path.join(exported, "manifest.json")).catch(() => null), (value) => value?.isFile(), "atomic reviewed export");

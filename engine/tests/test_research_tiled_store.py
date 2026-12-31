@@ -165,12 +165,49 @@ def test_table_cancel_cleanup_and_invalid_row(tmp_path):
     assert not temporary.exists()
 
 
-def test_table_rejects_hash_consistent_wrong_row_identity(tmp_path):
+def test_only_a_complete_unchanged_stream_validates_the_table(tmp_path):
+    writer_project = ResearchProject.create(tmp_path / "new.loci-study", "New", schema_version=2)
+    with ObjectTableWriter(writer_project) as writer:
+        writer.append(_row(1))
+        writer.append(_row(7))
+        descriptor = writer.finalize()
+    project = ResearchProject(writer_project.root)
+    rows = iter_object_rows(project, descriptor)
+    assert next(rows) == _row(1)
+    rows.close()
+    assert not getattr(project, "_validated_object_tables", None)
+
+    wrong = {**descriptor, "count": 3}
+    rows = iter_object_rows(project, wrong)
+    assert next(rows) == _row(1)
+    wrong["count"] = 2
+    with pytest.raises(ValueError, match="count"):
+        list(rows)
+    assert not getattr(project, "_validated_object_tables", None)
+
+    rows = iter_object_rows(project, descriptor)
+    assert next(rows) == _row(1)
+    sidecar = project.arrays / (descriptor["sha256"] + ".sqlite3-wal")
+    sidecar.write_bytes(b"mutable sidecar")
+    with pytest.raises(ValueError, match="sidecar"):
+        list(rows)
+    assert not getattr(project, "_validated_object_tables", None)
+
+
+@pytest.mark.parametrize(
+    ("record", "error"),
+    [
+        (canonical_json(_row(1)), "identity"),
+        (canonical_json(_row(2)) + " ", "canonical"),
+        (canonical_json({**_row(2), "world_frame": ""}), "scalar"),
+    ],
+)
+def test_table_rejects_hash_consistent_invalid_rows(tmp_path, record, error):
     project = ResearchProject.create(tmp_path / "new.loci-study", "New", schema_version=2)
-    forged = project.arrays / "wrong-label.sqlite3"
+    forged = project.arrays / "invalid-row.sqlite3"
     with sqlite3.connect(forged) as connection:
         connection.execute("CREATE TABLE objects(label INTEGER PRIMARY KEY,record TEXT NOT NULL)")
-        connection.execute("INSERT INTO objects VALUES(?,?)", (2, canonical_json(_row(1))))
+        connection.execute("INSERT INTO objects VALUES(?,?)", (2, record))
     payload = forged.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     forged.rename(project.arrays / (digest + ".sqlite3"))
@@ -180,10 +217,71 @@ def test_table_rejects_hash_consistent_wrong_row_identity(tmp_path):
         "bytes": len(payload),
         "count": 1,
     }
-    with pytest.raises(ValueError, match="identity"):
+    with pytest.raises(ValueError, match=error):
         validate_object_table(project, descriptor)
+    with pytest.raises(ValueError, match=error):
+        list(iter_object_rows(project, descriptor))
     with pytest.raises(ValueError, match="invalid"):
         object_row(project, descriptor, 2)
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_hash_callback_cannot_switch_the_table_being_verified(tmp_path, warm):
+    writer_project = ResearchProject.create(tmp_path / "new.loci-study", "New", schema_version=2)
+    with ObjectTableWriter(writer_project) as writer:
+        writer.append(_row(1))
+        original = writer.finalize()
+    # An equally sized file contains the wrong label for its row. Its bytes
+    # match its own descriptor, but only the original table is valid.
+    payload = (writer_project.arrays / (original["sha256"] + ".sqlite3")).read_bytes()
+    encoded = canonical_json(_row(1)).encode()
+    assert payload.count(encoded) == 1
+    changed = payload.replace(encoded, canonical_json(_row(2)).encode())
+    digest = hashlib.sha256(changed).hexdigest()
+    (writer_project.arrays / (digest + ".sqlite3")).write_bytes(changed)
+    other = {**original, "sha256": digest}
+    current = original.copy()
+    project = ResearchProject(writer_project.root)
+    if warm:
+        validate_object_table(project, original)
+    with pytest.raises(ValueError, match="descriptor changed"):
+        if warm:
+            validate_object_table(project, current, check=lambda: current.update(other))
+        else:
+            list(iter_object_rows(project, current, check=lambda: current.update(other)))
+    assert current == other
+    with pytest.raises(ValueError, match="identity"):
+        validate_object_table(project, other)
+
+
+def test_descriptor_drift_between_yields_aborts_the_read(tiled_history):
+    writer, _, _, arguments = tiled_history
+    project = ResearchProject(writer.root)
+    descriptor = arguments["object_table"].copy()
+    rows = iter_object_rows(project, descriptor)
+    assert next(rows)["label"] == 1
+    descriptor["sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="descriptor changed"):
+        list(rows)
+    assert not getattr(project, "_validated_object_tables", None)
+
+
+def test_publication_refuses_changed_object_table(tiled_history, monkeypatch):
+    from loci_engine import research_tiled_store
+
+    project, _, published, arguments = tiled_history
+    original = research_tiled_store.iter_object_rows
+    descriptor = arguments["object_table"].copy()
+
+    def changing(*args, **kwargs):
+        for row in original(*args, **kwargs):
+            yield row
+            descriptor["sha256"] = "f" * 64
+
+    monkeypatch.setattr(research_tiled_store, "iter_object_rows", changing)
+    with pytest.raises(ValueError, match="descriptor changed"):
+        project.save_tiled_result(**{**arguments, "object_table": descriptor})
+    assert [result["id"] for result in project.list_results()] == [published["id"]]
 
 
 def test_v2_result_publication_and_study_version_gate(tmp_path):

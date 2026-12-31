@@ -141,12 +141,16 @@ def resolve(w, request, *, verify=True, check=None):
     return _native_context(source, request), w.channel_metadata(source["id"])
 
 
-def _active_job(job, request, *, preview=False):
-    if (
-        job["operation"] != ("plantseg_preview" if preview else OPERATION)
-        or job.get("owner") is not None
-        or job["request"] != {"source_id": request["source_id"], "task_request": request}
-    ):
+def _active_job(job, request, publication_guard=None, *, preview=False):
+    operation = "plantseg_preview" if preview else OPERATION
+    if job.get("owner") is not None:
+        from .agent_zoo_native import require_owned_native_job
+
+        require_owned_native_job(job, publication_guard, operation, request)
+    if job["operation"] != operation or job["request"] != {
+        "source_id": request["source_id"],
+        "task_request": request,
+    }:
         raise PermissionError("PlantSeg requires a matching manually selected model job")
     if job["cancel_requested"] or job["state"] != "running":
         raise InterruptedError("PlantSeg job stopped before result publication")
@@ -195,7 +199,9 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
             last_poll = now
             if publication_guard:
                 publication_guard()
-            _active_job(w.project.job(checked_id(job_id)), request, preview=preview)
+            _active_job(
+                w.project.job(checked_id(job_id)), request, publication_guard, preview=preview
+            )
 
     check(force=True)
     plan, channels = resolve(w, request, check=check)

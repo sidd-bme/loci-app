@@ -160,7 +160,7 @@ def preflight(shape_zyx, dtype, spacing_zyx_um):
     }
 
 
-def _load_network(checkpoint):
+def _load_network(checkpoint, *, dimension=3, width=32, outputs=1):
     import torch
 
     from .plantseg_network import OvulesUNet
@@ -173,7 +173,7 @@ def _load_network(checkpoint):
         raise ValueError("PlantSeg requires the pinned CPU PyTorch runtime and restricted loading")
     state = torch.load(io.BytesIO(checkpoint), weights_only=True, map_location="cpu")
     with torch.device("meta"):
-        net = OvulesUNet()
+        net = OvulesUNet(dimension=dimension, width=width, outputs=outputs)
     expected = net.state_dict()
     if not isinstance(state, dict) or state.keys() != expected.keys():
         raise ValueError("PlantSeg checkpoint tensor names disagree with the pinned architecture")

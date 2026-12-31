@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi } from "../shared/research-contracts";
 import type { ObservationBinding, ObservationFeature, ObservationTablePage } from "../shared/observation-contracts";
+import * as observationContracts from "../shared/observation-contracts";
 import { observationRowKey } from "../shared/observation-contracts";
 import { StudyCellPca } from "./StudyCellPca";
 import { StudyCellScatter } from "./StudyCellScatter";
@@ -114,6 +115,58 @@ describe("paired raw feature scatter", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/disagree/);
     expect(screen.queryByRole("group", { name: "Raw feature scatter plot" })).toBeNull();
     expect(onLocate).not.toHaveBeenCalled();
+  });
+
+  it("avoids rechecking identical paired points across UI rerenders while still revalidating on page changes", async () => {
+    const execute = vi.fn(async (op: string) => {
+      if (op === "experiment_observations_pair") return scatter;
+      if (op.endsWith("_list")) return { x_table_id: xTable, y_table_id: yTable, x_report_hash: scatter.x_report_hash, y_report_hash: scatter.y_report_hash, groups: [] };
+      return {};
+    });
+    const onLocate = vi.fn();
+    const api = { execute } as unknown as ResearchDesktopApi;
+    const pairSpy = vi.spyOn(observationContracts, "checkedObservationPair");
+    const rowKeySpy = vi.spyOn(observationContracts, "observationRowKey");
+    try {
+      const view = render(<StudyCellScatter api={api} tables={tables} page={page} disabled={false}
+        selectedRowKey={observationRowKey(targets[0])} onLocate={onLocate} />);
+      fireEvent.change(screen.getByLabelText("Y feature table"), { target: { value: yTable } });
+      const plot = within(await screen.findByRole("group", { name: "Raw feature scatter plot" }));
+      expect(pairSpy).toHaveBeenCalledTimes(1);
+
+      const nextSelected = observationRowKey(targets[1]);
+      pairSpy.mockClear();
+      rowKeySpy.mockClear();
+
+      view.rerender(<StudyCellScatter api={api} tables={tables} page={page} disabled={false}
+        selectedRowKey={nextSelected} onLocate={onLocate} />);
+      view.rerender(<StudyCellScatter api={api} tables={tables} page={page} disabled
+        selectedRowKey={nextSelected} onLocate={onLocate} />);
+      view.rerender(<StudyCellScatter api={api} tables={tables} page={page} disabled={false}
+        selectedRowKey={nextSelected} onLocate={onLocate} />);
+      const [first, second] = plot.getAllByRole("button");
+      fireEvent.keyDown(first, { key: "ArrowRight" });
+      expect(second).toHaveFocus();
+      fireEvent.change(screen.getByLabelText("Raw X, Y vertices"), { target: { value: "0, 0\n72, 0\n0, 38" } });
+      expect(pairSpy).not.toHaveBeenCalled();
+      expect(rowKeySpy).not.toHaveBeenCalled();
+      expect(first).toHaveAttribute("aria-pressed", "true");
+      expect(second).toHaveAttribute("aria-pressed", "false");
+
+      // Changing page bindings forces revalidation and rejects a fingerprint mismatch.
+      const mismatchedPage: ObservationTablePage = {
+        ...page,
+        bindings: [{ ...fields[0], source_sha256: "f".repeat(64) }, fields[1]],
+      };
+      view.rerender(<StudyCellScatter api={api} tables={tables} page={mismatchedPage} disabled={false}
+        selectedRowKey={nextSelected} onLocate={onLocate} />);
+      expect(pairSpy).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("alert")).toHaveTextContent(/disagree/);
+      expect(screen.queryByRole("group", { name: "Raw feature scatter plot" })).toBeNull();
+    } finally {
+      pairSpy.mockRestore();
+      rowKeySpy.mockRestore();
+    }
   });
 });
 

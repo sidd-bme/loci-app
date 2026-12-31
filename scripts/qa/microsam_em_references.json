@@ -1,0 +1,77 @@
+{
+  "dataset": "https://doi.org/10.5281/zenodo.10043461",
+  "sourceProfile": "micro-sam-vit-b-em-organelles",
+  "pngSha256": "c35c3b6ea6bd3f420477b3ea3f177851c983131676a653cdb964c5d65bf6f587",
+  "rawSha256": "c4e3a393a5547313220c917a095168f996865e9f55e5ce71da859b6a69c1ef99",
+  "boxXYXY": [
+    532,
+    493,
+    823,
+    995
+  ],
+  "width": 1440,
+  "height": 1080,
+  "reference": "BioImage.IO PredictorAdaptor v3, Meta SAM dca509fe793f601edb92606367a655c15ac00fdf and MobileSAM f706ad9c4eb7f219c00d9050e46328518ffb65d2 for Tiny. Grayscale min-max normalization. Apple silicon CPU, one thread. See the example credits for authors, licences and transforms.",
+  "variants": [
+    {
+      "id": "micro-sam-vit-t-em-organelles",
+      "architecture": "vit_t",
+      "repository": "greedy-whale",
+      "registryXxh128": "253474720c497cce605e57c9b1d18fd9",
+      "filename": "vit_t.pt",
+      "sizeBytes": 40677198,
+      "weightsSha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258",
+      "maskFileSha256": "0d67cfe42597b4e8e3b47d5156f8945c9be832b5bfeb1e02df7cff7c0343f3dd",
+      "scoreFileSha256": "4eb6cc03346c64125bd3281556c95b00d920fedd4894047f10cb53552627e16d",
+      "maskSha256": "4f1f67a4a62997b0e9cd4981eceb59b2db81e09601371f90d8c36097ab8c246e",
+      "labelsSha256": "694bf795fe6610dad9b080a9c70d310e589038439ceb70f9918d4a5bd8aadd22",
+      "foregroundPixels": 49259,
+      "pointsSumYX": [
+        34813037,
+        33670177
+      ],
+      "intensitySum": 7969637,
+      "score": 0.9145052433013916
+    },
+    {
+      "id": "micro-sam-vit-b-em-organelles",
+      "architecture": "vit_b",
+      "repository": "noisy-ox",
+      "registryXxh128": "f3bf2ed83d691456bae2c3f9a05fb438",
+      "filename": "vit_b.pt",
+      "sizeBytes": 375023499,
+      "weightsSha256": "0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac",
+      "maskFileSha256": "329cb68cb3a68a73f8706d7095f22e148aea13ad0ebb76fb80830b7ae4d8a833",
+      "scoreFileSha256": "8d9fb25e5c94a74a995d129853b55cbee5b9b788e7243e4830e30cf815052a75",
+      "maskSha256": "78d7a4d30727eecad7fd18a4888f074d1414d7988d68e8f22f0835a7b7440449",
+      "labelsSha256": "46530c3a790a0316d3b5f385fe183b1a93e82979a68ac012a3941003a5f5f4a2",
+      "foregroundPixels": 49316,
+      "pointsSumYX": [
+        34816388,
+        33648543
+      ],
+      "intensitySum": 7964358,
+      "score": 0.9234794974327087
+    },
+    {
+      "id": "micro-sam-vit-l-em-organelles",
+      "architecture": "vit_l",
+      "repository": "humorous-crab",
+      "registryXxh128": "810b084b6e51acdbf760a993d8619f2d",
+      "filename": "vit_l.pt",
+      "sizeBytes": 1249494635,
+      "weightsSha256": "90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8",
+      "maskFileSha256": "a2dc59b361d89f980f95c46cb195f2c0284affcc09d7e2fdd0eb0530bce81f67",
+      "scoreFileSha256": "02156aacd090de475c31a23a427caf621630daa74dfb3192e3ce96cfe09d3ba7",
+      "maskSha256": "84064e5ca7af027f73038dcd014737f6a4b06a0f7bc54a2d3c9979b6b0161f88",
+      "labelsSha256": "b32cee7f912100f7b9490864d35ea872a98df8e473547a7fe25d1a026b09090d",
+      "foregroundPixels": 51178,
+      "pointsSumYX": [
+        36090167,
+        34880469
+      ],
+      "intensitySum": 8237499,
+      "score": 0.936263382434845
+    }
+  ]
+}

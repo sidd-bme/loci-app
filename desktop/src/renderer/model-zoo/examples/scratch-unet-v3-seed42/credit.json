@@ -1,0 +1,132 @@
+{
+  "modelId": "scratch-unet-v3-seed42",
+  "modelVersion": "v3.0.0",
+  "kind": "prediction",
+  "subject": "Brightfield scratch assay, SKOV-3 monolayer",
+  "attribution": "Nycolas Mariotto et al., São Paulo State University (UNESP), 2026. Loci adjusted the grayscale display, reduced both views and added the score tint.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.23453791",
+  "publicationUrl": "https://zenodo.org/records/23453791",
+  "publicationStatus": "Versioned repository deposit. Manuscript submitted.",
+  "displayTransform": "Full field. Grayscale spans detector values 70–237 in both views. Stronger cyan indicates a higher gap score. No threshold or cleanup.",
+  "predictionOrigin": "Loci ran the seed 42 U-Net on a field from the authors’ v3 test partition. The score is uncalibrated. This example cannot establish accuracy or closure.",
+  "imageLabel": "Brightfield",
+  "comparisonLabel": "Gap score",
+  "dataset": "Deep Learning Instance Segmentation for Wound Healing Assays — Annotated Image Dataset, Trained Models, and Analysis Pipeline v3.0.0",
+  "datasetCreators": [
+    "Nycolas Mariotto",
+    "Geovana A. Dos Santos",
+    "Geovana R. Fioschi",
+    "Andria C. M. Higino",
+    "Luís F. P. Passeti",
+    "Thainá O. B. Pereira",
+    "Gabriela M. Zampieri",
+    "Mirian C. E. Aal",
+    "Flávia Karina Delella",
+    "Valéria C. Sandrim",
+    "Allan Felipe Fattori Alves"
+  ],
+  "sourceAssetUrl": "https://zenodo.org/api/records/23453791/files/dataset.zip/content",
+  "sourceArchive": "dataset.zip",
+  "sourceMember": "dataset_v3/images/test/75ug+ptx1_2_png.rf.miBH5V5VEGJZEqXxEWPw.png",
+  "trainingOverlap": "The recorded well is in the v3 test split only. Same laboratory.",
+  "partitionUrl": "https://github.com/nykemariotto/scratch-assay-segmentation/blob/56e0ec660e9eee02c868b79a0d0dff8e84cc7ad8/data/mapping_dataset_v3_poco.csv",
+  "modelAuthor": "Nycolas Mariotto et al.",
+  "modelArtifactId": "zenodo-23453791-unet-black-seed42",
+  "modelSource": "https://zenodo.org/api/records/23453791/files/models_unet.zip/content",
+  "modelLicense": "MIT",
+  "modelLicenseUrl": "https://github.com/nykemariotto/scratch-assay-segmentation/blob/56e0ec660e9eee02c868b79a0d0dff8e84cc7ad8/LICENSE",
+  "modelArchiveSha256": "107e9d7e46fd37424567c84db577b971bcd6f27b72f648e1b3a1938eea01c23f",
+  "modelArchiveBytes": 621187865,
+  "modelMember": "runs/segment/unet_comparator_v3/unet_black_seed42/best.pt",
+  "modelWeightsBytes": 124230104,
+  "modelWeightsSha256": "945cc65360591a8f77d07a09ae560c752dfd8c6bf46efa51e3e7bd19efa5d847",
+  "weightsSha256": "945cc65360591a8f77d07a09ae560c752dfd8c6bf46efa51e3e7bd19efa5d847",
+  "predictionRunReceiptSha256": "6c7227d709e48efcf1311b70cf30cb7a834a6134b2518e1dd0fbc0c9498838d6",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "platform": "Darwin",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "opencv": "5.0.0",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "predictionSettings": {
+    "processing": "Full 2452 × 2056 px grayscale uint8 field. Repeat as three channels, OpenCV linear resize to 640 × 537, black pad 51 rows above and 52 below, then float32 / 255. Seed 42 only. Remove padding from sigmoid scores and restore the native grid by nearest neighbour. Uncalibrated gap scores. Review small or missing gaps against the source. No closure estimate.",
+    "threshold": null,
+    "device": "cpu",
+    "threads": 1
+  },
+  "sourceFiles": {
+    "75ug+ptx1_2_png.rf.miBH5V5VEGJZEqXxEWPw.png": "fe7bd509ed5f01e2962f5fcc8ceb913b3b4947551a399bd960a11c0bad307b5e",
+    "raw.tif": "514f6e8debc6ec83755796d6ff8f2c904bf04d8a1fe0ccee5d9738b8632fec34",
+    "gap.tif": "34339f7559af351aeaa7f88ef4efb64deaffee04554153fbbe1821e6f5ded809"
+  },
+  "sourceAxes": "YX",
+  "sourceShapeYX": [
+    2056,
+    2452
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "e6a86ef1905aacb2da821d8212cce8850fe7f89bd22bddb7280953cbb59a8ed0",
+  "scoreArraySha256": {
+    "gap": "6da4f9e128d33d674edbee489b91be1def9704c8a2cf96b8ca461b86d53e82cb"
+  },
+  "arrayHashBasis": "Full native YX, C order. Source uint8 and scores little-endian float32.",
+  "cropYXHW": [
+    0,
+    0,
+    2056,
+    2452
+  ],
+  "calibration": "Native pixels. Physical spacing unavailable.",
+  "displayWindow": {
+    "inputLimits": [
+      70,
+      237
+    ],
+    "outputLimits": [
+      0,
+      255
+    ],
+    "mapping": "linear"
+  },
+  "displayOverlay": {
+    "tintRgb": [
+      0,
+      204,
+      222
+    ],
+    "opacityPerScore": 0.64,
+    "mapping": "Native grid. Round grayscale and blended RGB to nearest, ties to even."
+  },
+  "cardDisplay": "Lanczos from the full field. Half-size pair, quarter-size card. Lossless WebP.",
+  "files": {
+    "original.webp": {
+      "sha256": "056b8b33effbb5e4e38d4e4b1ee955ea06fc1fd5922f1cb7a0844cbc7fb2d73e",
+      "dimensionsXY": [
+        1226,
+        1028
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "35ef6739cd4e13d374bbb89ab822879c84df2f1e978f13b56e5548a1521852d1",
+      "dimensionsXY": [
+        1226,
+        1028
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "3c0d8294e9768a0f788254273f48e384a6cd9a42ec8fd34ea66b48f4269695c5",
+      "dimensionsXY": [
+        613,
+        514
+      ]
+    }
+  }
+}

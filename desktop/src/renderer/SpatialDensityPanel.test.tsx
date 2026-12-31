@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, webcrypto } from "node:crypto";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../shared/research-contracts";
-import { checkedSpatialDensityPage, checkedSpatialDensityReport, spatialDensityRequestHash, spatialDensityTables, type SpatialDensityReport, type SpatialDensityRequest, type SpatialDensityTable, type SpatialDensityViewSummary } from "../shared/spatial-density-contracts";
+import { checkedSpatialDensityPage, checkedSpatialDensityReport, spatialDensityRequestHash, spatialDensityTables, type SpatialDensityInput, type SpatialDensityReport, type SpatialDensityRequest, type SpatialDensityTable, type SpatialDensityViewSummary } from "../shared/spatial-density-contracts";
 import { SpatialDensityPanel } from "./SpatialDensityPanel";
 import { readDensityPlot } from "./spatial-density-plot";
 
@@ -24,6 +24,15 @@ const canonical = (value: unknown): string => {
   return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 };
 const requestHash = (req: SpatialDensityRequest) => createHash("sha256").update(canonical(req)).digest("hex");
+// The engine attaches the same source and record identifiers to measurements and audits.
+// Only measurements carry the selected plane and sample columns.
+function rowIdentity({ result, sample, phenotype }: SpatialDensityInput) {
+  return {
+    result_id: result.id, revision_hash: result.revision_hash, source_id: result.source_id, source_sha256: result.source_sha256,
+    result_record_sha256: result.record_sha256, sample_snapshot_sha256: createHash("sha256").update(canonical(sample)).digest("hex"),
+    phenotype_snapshot_sha256: phenotype?.snapshot_sha256 ?? createHash("sha256").update("null").digest("hex"),
+  };
+}
 function reportFor(req = request): SpatialDensityReport {
   const selected = req.fields.map((binding) => {
     const r = results.find((r) => r.id === binding.result_id)!;
@@ -42,13 +51,13 @@ function reportFor(req = request): SpatialDensityReport {
       contract: { distance_unit: "um", area_unit: "um^2", band_edges: [0, 100], rules: {}, exclude_crop_border: true },
       stratum: req.stratum ?? { t: 0, z: 0 }, phenotype_name: req.phenotype_name ?? null, condition_pair: req.condition_pair ?? null,
       input_snapshots: selected,
-      field_rows: selected.map((f) => ({ result_id: f.result.id, revision_hash: f.result.revision_hash, source_id: f.result.source_id, source_sha256: f.result.source_sha256, metadata: f.sample.data,
+      field_rows: selected.map((f) => ({ ...rowIdentity(f), metadata: f.sample.data,
         selection: { t: 0, z: 0 }, included_in_donor_pool: true, band_index: 0, lower: 0, upper: 100, object_count: 2, eligible_object_count: 3, sampled_area: 100, sampled_pixel_count: 100, density: 0.02, density_status: "defined" })),
       donor_rows: selected.map((f) => ({ study: "Study A", condition: f.sample.data.condition, biological_replicate: "Donor 1", band_index: 0, object_count: 2, sampled_area: 100, density: 0.02, density_status: "defined", field_result_ids: [f.result.id], n_fields: 1 })),
       condition_rows: selected.map((f) => ({ study: "Study A", condition: f.sample.data.condition, band_index: 0, n: 1, mean: 0.02, median: 0.02, sd: null, n_donors_total: 1, n_undefined_zero_area: 0 })),
       paired_rows: req.condition_pair ? [{ study: "Study A", biological_replicate: "Donor 1", left_condition: req.condition_pair[0], right_condition: req.condition_pair[1], band_index: 0, left_density: 0.02, right_density: 0.02, difference: 0, status: "defined" }] : [],
       paired_summary: req.condition_pair ? [{ study: "Study A", left_condition: req.condition_pair[0], right_condition: req.condition_pair[1], band_index: 0, n: 1, mean: 0, sd: null, median: 0 }] : [], unmatched_donors: [],
-      exclusion_audit: selected.map((f) => ({ result_id: f.result.id, revision_hash: f.result.revision_hash, reasons: [], object_exclusions: { crop_border: 1 } })),
+      exclusion_audit: selected.map((f) => ({ ...rowIdentity(f), reasons: [], object_exclusions: { crop_border: 1 } })),
     } };
 }
 function summaryFor(report: SpatialDensityReport, shown = 5): SpatialDensityViewSummary {
@@ -176,8 +185,9 @@ describe("Spatial donor density", () => {
 
   it("binds an exact phenotype group and an explicit directional condition pair", async () => {
     const app = mount(); selectFields(1);
-    await waitFor(() => expect(screen.getByText("Saved density reports (0)")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("checkbox", { name: "Count a saved phenotype" }));
+    const count = await screen.findByRole("checkbox", { name: "Count a saved phenotype" });
+    expect(screen.queryByText("Saved density reports (0)")).toBeNull();
+    fireEvent.click(count);
     fireEvent.change(screen.getByRole("textbox", { name: "Density phenotype name" }), { target: { value: "T cells" } });
     await screen.findByRole("option", { name: "CD3 positive, 2 members" });
     fireEvent.change(screen.getByRole("combobox", { name: /Phenotype group for Field 1/ }), { target: { value: `${groupId}:${groupHash}` } });
@@ -225,6 +235,52 @@ describe("Spatial donor density", () => {
     expect(screen.getByRole("combobox", { name: "Density time and plane" })).toHaveValue("0:0");
   });
 
+  it("keeps other planes in the audit without offering their conditions for pairing", async () => {
+    const scoped = structuredClone(snapshot);
+    scoped.results[1].selection!.z = 2;
+    const app = mount({ snapshot: scoped });
+    selectFields();
+    expect(screen.queryByRole("checkbox", { name: "Compare paired conditions" })).toBeNull();
+    expect(screen.getAllByRole("checkbox", { name: /Density field/ }).filter(field => (field as HTMLInputElement).checked)).toHaveLength(2);
+    fireEvent.change(screen.getByRole("combobox", { name: "Density time and plane" }), { target: { value: "0:2" } });
+    expect(screen.queryByRole("checkbox", { name: "Compare paired conditions" })).toBeNull();
+    expect(app.execute).not.toHaveBeenCalledWith("spatial_density_preview", expect.anything());
+  });
+
+  it("disambiguates same-named images consistently across setup and the measured bands", async () => {
+    const current = structuredClone(snapshot);
+    current.sources.forEach(source => { source.name = "field.tif"; });
+    mount({ saved: true, snapshot: current });
+    for (const n of [1, 2]) expect(screen.getByRole("checkbox", { name: `Density field: field.tif, Image ${n}, distance bands 1` })).toBeVisible();
+    await openSaved();
+    fireEvent.click(screen.getByText("Field counts and exact result links (2)"));
+    const table = within(await screen.findByRole("table", { name: "Field density measurements" }));
+    for (const n of [1, 2]) expect(await table.findByText(`field.tif, Image ${n}, distance bands 1`)).toBeVisible();
+  });
+
+  it("reflects current metadata on explicit refresh and export without replacing saved values", async () => {
+    const report = reportFor();
+    const drift = { current: false, changes: [{ result_id: results[0].id, reason: "sample_metadata_changed" }] };
+    let changed = false;
+    const app = mount({ saved: true, response: op => op === "spatial_density_get"
+      ? savedFor(report, changed ? drift : undefined) : undefined });
+    await openSaved();
+    await screen.findByText("Current sample metadata matches this saved report.");
+    changed = true;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh saved reports and groups" }));
+    expect(await screen.findByText("Sample metadata has changed. Historical report values remain unchanged.")).toBeVisible();
+    changed = false;
+    app.planSpatialDensityExport.mockResolvedValueOnce({
+      schema: "loci.spatial-density-export-plan/v1", report_id: reportId, report_hash: hash, plan_hash: "9".repeat(64),
+      status: { current: true, changes: [] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Export density report…" }));
+    await screen.findByText(/Exact report values/);
+    expect(await screen.findByText("Current sample metadata matches this saved report.")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Condition density summaries" })).toHaveTextContent("Baseline");
+    expect(app.execute).not.toHaveBeenCalledWith("spatial_density_preview", expect.anything());
+  });
+
   it("shows audited missing donors without silently entering them in donor pools", async () => {
     const report = reportFor();
     report.aggregation.input_snapshots[0].sample!.data = { ...samples[0].data, biological_replicate: null };
@@ -237,6 +293,101 @@ describe("Spatial donor density", () => {
     await openSaved();
     await waitFor(() => expect(screen.getByRole("region", { name: "Density exclusion audit" })).toHaveTextContent("Donor not declared"));
     expect(screen.getByText("2 selected fields, 1 excluded from donor pools.")).toBeVisible();
+  });
+
+  async function openFieldReport(byteCap?: number) {
+    const report = reportFor({ ...request, fields: request.fields.slice(0, 1) });
+    const a = report.aggregation;
+    a.input_snapshots[0].sample = null;
+    Object.assign(a.exclusion_audit[0], rowIdentity(a.input_snapshots[0]));
+    Object.assign(a.field_rows[0], rowIdentity(a.input_snapshots[0]));
+    a.input_snapshots[0].result.contract.band_edges = a.contract.band_edges = [0, 100, 200];
+    Object.assign(a.field_rows[0], { metadata: null, included_in_donor_pool: false });
+    a.field_rows.push({ ...a.field_rows[0], band_index: 1, lower: 100, upper: 200, sampled_area: 0, sampled_pixel_count: 0,
+      object_count: 0, eligible_object_count: 0, density: null, density_status: "undefined_zero_area" });
+    a.exclusion_audit[0].reasons = ["missing_sample_metadata"];
+    a.condition_rows = [];
+    a.donor_rows = [];
+    const id = report.report_hash.slice(0, 32);
+    const app = mount({ saved: true, response: (op, args) => {
+      if (op === "spatial_density_list") return { reports: [{ id, created_at: report.created_at, phenotype_name: null,
+        stratum: a.stratum, status: {current:true,changes:[]} }] };
+      if (op === "spatial_density_get") return savedFor(report);
+      if (op === "spatial_density_query") return pageFor(report, args, byteCap);
+    }});
+    await screen.findByText("Saved density reports (1)");
+    fireEvent.click(screen.getByText("Saved density reports (1)"));
+    fireEvent.click(screen.getByRole("button", {name: "Open density report " + id}));
+    const table = within(await screen.findByRole("region", {name: "Field density measurements"}));
+    expect(await table.findByText("0.02")).toBeVisible();
+    return { app, table };
+  }
+
+  it("shows counts and sampled areas first when a report has no donor pool", async () => {
+    const { app, table } = await openFieldReport();
+    expect(table.getByText("No area")).toBeVisible();
+    const audit = within(screen.getByRole("region", { name: "Density exclusion audit" }));
+    expect(await audit.findByText("Missing sample metadata")).toBeVisible();
+    expect(audit.getByText("Touches crop border: 1")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(table.getByText(/Missing sample metadata/)).toBeVisible();
+    expect(table.getByText("2 / 3")).toBeVisible();
+    expect(table.getByText(/objects\/µm²/)).toBeVisible();
+    expect(table.getAllByRole("button", {name: "Inspect exact result"})).toHaveLength(1);
+    fireEvent.click(table.getByRole("button", {name:"Inspect exact result"}));
+    expect(app.props.onInspect).toHaveBeenCalledExactlyOnceWith(results[0]);
+    expect(screen.queryByText("Plot donor comparisons")).toBeNull();
+    const range = screen.getByRole("group", {name:"Field density measurements pages"});
+    expect(range).toHaveTextContent("Rows 1–2 of 2");
+    expect(within(range).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("region", {name:"Condition density summaries"})).toBeNull();
+    expect(app.execute.mock.calls.some(([op,args]) => op === "spatial_density_query" &&
+      ["condition_rows", "donor_rows"].includes(String(args.table)))).toBe(false);
+  });
+
+  it("repeats field identity across a short page without losing units or the source link", async () => {
+    const { app, table } = await openFieldReport(1);
+    const pages = within(screen.getByRole("group", { name: "Field density measurements pages" }));
+    expect(pages.getByText("Rows 1–1 of 2")).toBeVisible();
+    expect(table.queryByText("No area")).toBeNull();
+    fireEvent.click(pages.getByRole("button", { name: "Next" }));
+    expect(await table.findByText("No area")).toBeVisible();
+    expect(table.queryByText("0.02")).toBeNull();
+    expect(table.getByText(/Field 1.tif/)).toBeVisible();
+    expect(table.getByText(/objects\/µm²/)).toBeVisible();
+    fireEvent.click(table.getByRole("button", { name: "Inspect exact result" }));
+    expect(app.props.onInspect).toHaveBeenCalledExactlyOnceWith(results[0]);
+    fireEvent.click(pages.getByRole("button", { name: "Previous" }));
+    expect(await table.findByText("0.02")).toBeVisible();
+    expect(table.queryByText("No area")).toBeNull();
+  });
+
+  it("leads to measurement without an empty report form when no fields exist", async () => {
+    const app = mount({ snapshot: { ...snapshot, results: [] } });
+    const measure = vi.fn();
+    app.rerender(<SpatialDensityPanel {...app.props} onMeasure={measure} />);
+    await waitFor(() => expect(screen.queryByText(/Saved density reports/)).toBeNull());
+    expect(screen.queryByRole("combobox", { name: "Density time and plane" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preview donor density" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Measure tissue distances" }));
+    expect(measure).toHaveBeenCalledOnce();
+    expect(app.execute).not.toHaveBeenCalledWith("spatial_density_preview", expect.anything());
+  });
+
+  it("starts a blank report and leaves the saved fields available for explicit reuse", async () => {
+    const app = mount();
+    selectFields();
+    await preview();
+    fireEvent.click(screen.getByRole("button", { name: "Save density report" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New report" }));
+    expect(screen.getAllByRole("checkbox", { name: /Density field/ }).every(field => !(field as HTMLInputElement).checked)).toBe(true);
+    expect(screen.getByRole("combobox", { name: "Density time and plane" })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Preview donor density" })).toBeDisabled();
+    await openSaved();
+    fireEvent.click(screen.getByRole("button", { name: "Reuse settings for new preview" }));
+    expect(await screen.findByRole("button", { name: "Preview donor density" })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: "Density time and plane" })).toHaveValue("0:0");
+    expect(app.execute.mock.calls.filter(([op]) => op === "spatial_density_preview")).toHaveLength(1);
   });
 
   it("uses a fresh native export plan, handles picker cancellation, and requests cooperative cancellation", async () => {
@@ -266,6 +417,34 @@ describe("Spatial donor density", () => {
 });
 
 describe("Density report boundary validation", () => {
+  it.each([
+    { source_id: "0".repeat(32) }, { source_sha256: "0".repeat(64) }, { revision_hash: "0".repeat(64) },
+    { result_record_sha256: "0".repeat(64) }, { object_exclusions: { crop_border: 8 } },
+    { reasons: ["outside_explicit_stratum"] },
+  ])("rejects altered exclusion evidence on both full and paged reads %o", change => {
+    const report = reportFor(), summary = summaryFor(structuredClone(report));
+    Object.assign(report.aggregation.exclusion_audit[0], change);
+    const page = pageFor(report, { table: "exclusion_audit", offset: 0, limit: 50 });
+    expect(() => checkedSpatialDensityPage(page, summary, "exclusion_audit", 0, 50, summary.aggregation.input_snapshots)).toThrow(/invalid/);
+    expect(() => checkedSpatialDensityReport(report)).toThrow(/invalid/);
+  });
+
+  it("binds spatial selection beyond the plane and keeps the exact band interval", () => {
+    const report = reportFor(), a = report.aggregation;
+    const selection = { ...results[0].selection!, x: 6 };
+    a.input_snapshots[0].result.selection = selection;
+    a.field_rows[0].selection = { ...selection };
+    expect(checkedSpatialDensityReport(report)).toBe(report);
+    const check = () => checkedSpatialDensityPage(pageFor(report, { table: "field_rows", offset: 0, limit: 50 }),
+      summaryFor(report), "field_rows", 0, 50, a.input_snapshots);
+    Object.assign(a.field_rows[0].selection, { x: 8 });
+    expect(check).toThrow(/invalid/);
+    a.field_rows[0].selection = selection;
+    a.field_rows[0].included_in_donor_pool = false;
+    a.field_rows[0].upper = 110;
+    expect(check).toThrow(/invalid/);
+  });
+
   it("accepts the engine's explicit null optional metadata while retaining the original sample document", () => {
     const report = reportFor();
     report.aggregation.field_rows[0].metadata = { ...samples[0].data, plate: null, well: null };
@@ -304,9 +483,9 @@ function manyFields(count: number) {
     field.result = { ...field.result, id: resultId, revision_hash: revision, source_id: sourceId, source_sha256: sourceHash };
     field.sample = { id: sourceId, revision: 1, data: { study: "Study A", sample: "Field " + (index + 1), condition: "Baseline", biological_replicate: "Donor " + (index + 1) } };
     a.input_snapshots.push(field);
-    a.field_rows.push({ ...reportFor().aggregation.field_rows[0], result_id: resultId, revision_hash: revision, source_id: sourceId, source_sha256: sourceHash, metadata: field.sample.data });
+    a.field_rows.push({ ...reportFor().aggregation.field_rows[0], ...rowIdentity(field), metadata: field.sample.data });
     a.donor_rows.push({ ...reportFor().aggregation.donor_rows[0], biological_replicate: field.sample.data.biological_replicate!, field_result_ids: [resultId] });
-    a.exclusion_audit.push({ result_id: resultId, revision_hash: revision, reasons: [], object_exclusions: { crop_border: 1 } });
+    a.exclusion_audit.push({ ...rowIdentity(field), reasons: [], object_exclusions: { crop_border: 1 } });
     fullSnapshot.sources.push({ ...snapshot.sources[0], id: sourceId, sha256: sourceHash, name: "Field " + (index + 1) + ".tif" });
     fullSnapshot.results.push({ ...results[0], id: resultId, revision_hash: revision, source_id: sourceId, source_sha256: sourceHash });
     fullSnapshot.samples.push(field.sample);

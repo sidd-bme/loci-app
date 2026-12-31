@@ -1,0 +1,99 @@
+{
+  "modelId": "em-mito-3d",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "MitoEM model example, serial EM",
+  "attribution": "Constantin Pape (2022), MitochondriaEMSegmentationBoundaryModel, test_input_0.npy. Training data by Wei et al. (MitoEM, 2020).",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.6630266",
+  "sourceAssetUrl": "https://zenodo.org/api/records/6630266/files/test_input_0.npy/content",
+  "publicationUrl": "https://doi.org/10.1007/978-3-030-59722-1_7",
+  "displayTransform": "Publisher example at z = 12 of 32 (zero-based). Native crop, linear gray window 24–226. Mint shows mitochondrial foreground and orange shows boundary score. The deposit does not identify the species of this field.",
+  "predictionOrigin": "Loci CPU inference with Constantin Pape (2022), MitochondriaEMSegmentationBoundaryModel (kind-seashell, CC BY 4.0). The full native block was standardized before prediction. Unthresholded scores control overlay opacity. Training overlap is unknown. No instance labels or accuracy assessment.",
+  "modelArtifactId": "kind-seashell",
+  "modelSource": "https://doi.org/10.5281/zenodo.6630266",
+  "modelLicense": "CC-BY-4.0",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/kind-seashell/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "4569d0da60b6fd636ce461ccc4829f9a4875cb98d62c9b64288d9b115fbbe3b8",
+  "modelCheckpointSha256": "8863a1e7e3d75b5d82ea07761dc384338cdb6789155e325a4102bbd2585792d8",
+  "modelCheckpointBytes": 341691611,
+  "sourceFiles": {
+    "test_input_0.npy": "f5dd6983eb3a035218e8685223dd1b4b4e97e8713d2fb7fc9f0d0aa03b5e9c7e",
+    "test_output_0.npy": "23cf8416ca2e04491d5610e0ea9767062ae604dd6a7f896780a76af978677243"
+  },
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    32,
+    256,
+    256
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "0bd01ecde7575f76a3a9b8ab0d92da2221768da7168c51095fe37d0c71220e63",
+  "scoreSha256": {
+    "mitochondria": "5449524fc3925c442925ea60becb2988716bdced5598f3123de29faa2c5461a4",
+    "boundary": "c7b71eeed25d71d60a774d1ea7e7f16e8c81f3bbbe0136606eb9971671206886"
+  },
+  "scoreDtype": "float32",
+  "scoreAxes": "ZYX",
+  "zeroBasedZ": 12,
+  "cropYXHW": [
+    0,
+    0,
+    100,
+    160
+  ],
+  "displayWindow": [
+    24,
+    226
+  ],
+  "scoreRgb": {
+    "mitochondria": [
+      44,
+      232,
+      192
+    ],
+    "boundary": [
+      255,
+      135,
+      29
+    ]
+  },
+  "scoreOpacity": {
+    "mitochondria": 0.7,
+    "boundary": 0.94
+  },
+  "runtime": {
+    "python": "3.12.13",
+    "platform": "Darwin arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "pillow": "13.0.0",
+    "webp": "1.6.0",
+    "threads": 1
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "125a82ed7ec72be36d317262cec7952d2bbf6372137c5f936c92e3fc82106a22",
+      "dimensionsXY": [
+        160,
+        100
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "68a091fae1600372a92eb2e4d74a26d15d14fb480c0e2470b89e77f1046bdc77",
+      "dimensionsXY": [
+        160,
+        100
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "68a091fae1600372a92eb2e4d74a26d15d14fb480c0e2470b89e77f1046bdc77",
+      "dimensionsXY": [
+        160,
+        100
+      ]
+    }
+  }
+}

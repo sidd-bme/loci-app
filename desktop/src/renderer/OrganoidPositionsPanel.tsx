@@ -32,6 +32,7 @@ interface Props {
   onAxis: (axis: "t" | "c", index: number) => void;
   onLocate: (request: OrganoidPositionsRequest, point: OrganoidPosition) => string | null;
   onClearFocus: () => void;
+  onActivate: () => void;
   onRegionChange: (scope: string, value: Pick<ResearchSelection, "x" | "y" | "width" | "height"> | null) => void;
 }
 
@@ -68,12 +69,13 @@ function PreviewSection({ preview }: { preview: OrganoidPositionsPreview }) {
 }
 
 export function OrganoidPositionsPanel({
-  api, source, view, viewScope, locked, canNavigate, drawing, onDraw, onPreview, onCancel, onAxis, onLocate, onClearFocus, onRegionChange,
+  api, source, view, viewScope, locked, canNavigate, drawing, onDraw, onPreview, onCancel, onAxis, onLocate, onClearFocus, onActivate, onRegionChange,
 }: Props) {
   const binding = useMemo(() => ({ source_id: source.id, source_sha256: source.sha256 }), [source.id, source.sha256]);
   const [status, setStatus] = useState<OrganoidPositionsStatus | null>(null);
   const [sets, setSets] = useState<OrganoidPositionsSummary[]>([]);
   const [chosenId, setChosenId] = useState("");
+  const [editingRegion, setEditingRegion] = useState(false);
   const [loaded, setLoaded] = useState<OrganoidPositionsSet | null>(null);
   const [preview, setPreview] = useState<ReviewedPreview | null>(null);
   const [settings, setSettings] = useState<{ scope: string; fields: RegionFields } | null>(null);
@@ -137,9 +139,13 @@ export function OrganoidPositionsPanel({
     ? prepareRequest(defaultTarget, fields, dimensions) : "Open a calibrated nuclear fluorescence movie.";
   const activePreview = owner.current?.scope === viewScope && canNavigate ? preview : null;
   const inspection = activePreview?.data ?? loaded;
-  const overlaySelection = inspection?.selection;
-  const region = overlaySelection?.t === view.t && overlaySelection.c === view.c
-    ? overlaySelection : typeof target === "string" ? null : target.selection;
+  // A default crop is only a proposal. Keep it off the image during lineage review.
+  const proposing = editingRegion || drawing || activity === "preview";
+  const bounds = proposing && !activePreview
+    ? (typeof target === "string" ? null : target.selection)
+    : inspection?.selection;
+  const region = bounds?.t === view.t && bounds.c === view.c && view.z >= bounds.z && view.z < bounds.z_stop
+    ? bounds : null;
   const { x, y, width, height } = region ?? {};
   useLayoutEffect(() => {
     onRegionChange(viewScope, x === undefined || y === undefined || width === undefined || height === undefined
@@ -290,7 +296,7 @@ export function OrganoidPositionsPanel({
         </label>
       </div>
       {view.t === dimensions.t - 1 && <p>The final time point is reused as context.</p>}
-      <details className="organoid-position-region">
+      <details className="organoid-position-region" onToggle={event => setEditingRegion(event.currentTarget.open)}>
         <summary>{typeof target === "string" ? "Native region" : `Region ${target.selection.width} × ${target.selection.height} px, Z ${target.selection.z + 1}–${target.selection.z_stop}`}</summary>
         <div className="organoid-position-fields">
           {regionFields.map(k => <label key={k}>{regionLabels[k]}
@@ -330,7 +336,8 @@ export function OrganoidPositionsPanel({
         onClick={() => void save()}>Save positions</button>}
     </div>
   </>;
-  return <section className="research-panel organoid-positions-panel" aria-label="OrganoidTracker positions">
+  return <section className="research-panel organoid-positions-panel" aria-label="OrganoidTracker positions"
+    onClickCapture={onActivate} onChangeCapture={onActivate}>
     {typeof defaultTarget === "string"
       ? <details className="tracking-requirements"><summary>OrganoidTracker positions</summary>{detector}</details>
       : <><h3>OrganoidTracker positions</h3>{detector}</>}

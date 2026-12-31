@@ -1,3 +1,4 @@
+import { Slider } from "../Slider";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Desk, type Detail, isId, prettyError, request, safeImage } from "./contracts";
 
@@ -52,6 +53,7 @@ function NativeDialog({ api, detail, layers, title, initial, close }: Props & { 
   const [divider, setDivider] = useState(50);
   const coordsId = useId();
   const area = crop(detail, position.x, position.y);
+  const canPan = area.width < detail.width || area.height < detail.height;
   const move = (x: number, y: number) => setPosition({
     x: Math.min(detail.width - 1, Math.max(0,Math.floor(x))),
     y: Math.min(detail.height - 1, Math.max(0,Math.floor(y))),
@@ -91,7 +93,7 @@ function NativeDialog({ api, detail, layers, title, initial, close }: Props & { 
     const dx = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
     const dy = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
     const i = Number(e.key) - 1;
-    if (dx || dy) {
+    if (canPan && (dx || dy)) {
       e.preventDefault();
       move(x + Math.floor(area.width / 2) + dx*step, y + Math.floor(area.height / 2) + dy*step);
     } else if (i >= 0 && i < layers.length) {
@@ -112,13 +114,18 @@ function NativeDialog({ api, detail, layers, title, initial, close }: Props & { 
     <div className="cs-native-columns">
       <div className="cs-native-nav">
         <h4>{title}</h4>
-        <button className="cs-map" aria-label="Position inspection area" type="button" aria-describedby={coordsId}
-          onClick={e => e.detail ? at(e) : move(detail.width/2,detail.height/2)}>
-          <img alt="" src={safeImage(layers[0][1])} draggable={false} />
-          <span style={{left:x*100/detail.width+"%",top:y*100/detail.height+"%",
-            width:area.width*100/detail.width+"%",height:area.height*100/detail.height+"%"}} />
-        </button>
-        <p id={coordsId}>Click the image or use arrow keys. Hold Shift for 8 px steps. Coordinates start at the top left of the selected field.</p>
+        {canPan ? <>
+          <button className="cs-map" aria-label="Position inspection area" type="button" aria-describedby={coordsId}
+            onClick={e => e.detail ? at(e) : move(detail.width/2,detail.height/2)}>
+            <img alt="" src={safeImage(layers[0][1])} draggable={false} />
+            <span style={{left:x*100/detail.width+"%",top:y*100/detail.height+"%",
+              width:area.width*100/detail.width+"%",height:area.height*100/detail.height+"%"}} />
+          </button>
+          <p id={coordsId}>Click the image or use arrow keys. Hold Shift for 8 px steps. Coordinates start at the top left of the selected field.</p>
+        </> : <>
+          <div className="cs-map"><img alt="Source image overview" src={safeImage(layers[0][1])} /></div>
+          <p>The whole field fits at native resolution.</p>
+        </>}
         <p aria-live="polite" className="cs-origin">X {x}–{x+area.width-1} &nbsp; Y {y}–{y+area.height-1}</p>
         <label className="cs-check"><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} />
           Compare with a second layer</label>
@@ -157,7 +164,7 @@ function NativeDialog({ api, detail, layers, title, initial, close }: Props & { 
             </div>}
         </div>
         {compare && <div className="cs-swiper"><span>{layers[layer][0]}</span>
-          <input type="range" min={0} max={100} step={1} value={divider} aria-label="Layer divider"
+          <Slider min={0} max={100} step={1} value={divider} aria-label="Layer divider"
             aria-valuetext={layers[layer][0]+" "+divider+" percent, "+layers[other][0]+" "+(100-divider)+" percent"}
             onChange={e => setDivider(Number(e.target.value))} />
           <span>{layers[other][0]}</span></div>}

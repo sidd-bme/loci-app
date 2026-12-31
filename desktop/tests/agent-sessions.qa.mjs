@@ -439,6 +439,8 @@ async function main() {
     await delay(1800); // Existing source-view debounce and 1.5-second human-interaction quiet period.
     const before = await viewerState(source.id);
     assert.equal(before.selected_result, humanResult.id);
+    assert.ok(before.source_view.state, "Opening the access bundle must preserve source view saving");
+    assert.deepEqual(before.source_view.state.camera, before.camera, "Save the human zoom before the agent job");
     const offJob = (await client.call('submit_recipe', { request: approved, request_key: 'follow-off' })).job;
     const offCompleted = await waitJob(offJob.id);
     await selectedResult(offCompleted.result_ids[0]).waitFor();
@@ -469,7 +471,8 @@ async function main() {
     await checkpoint('follow-on-exact-owned-result');
     await selectWorkbenchTool(page, 'Display');
     const editingField = page.getByLabel('X', { exact: true });
-    const draft = String(Number(await editingField.inputValue()) + 1);
+    const initialX = await editingField.inputValue();
+    const draft = String(Number(initialX) + 1);
     await editingField.fill(draft);
     const editingBefore = await viewerState(source.id);
     const editingJob = (await client.call('submit_recipe', { request: approved, request_key: 'follow-during-human-edit' })).job;
@@ -485,12 +488,26 @@ async function main() {
     assert.equal(editingAfter.selected_result, editingBefore.selected_result);
     assert.deepEqual(editingAfter.camera, editingBefore.camera);
     assert.deepEqual(editingAfter.source_view.state.selection, editingBefore.source_view.state.selection);
+    // Discard the draft before blurring. Applying a new region intentionally
+    // leaves the frozen result and switches to the source, even without an agent.
+    await editingField.press('Escape');
+    assert.equal(await editingField.inputValue(), initialX);
     await editingField.press('Tab');
     await delay(1800);
-    assert.equal((await viewerState(source.id)).selected_result, editingBefore.selected_result,
+    const discarded = await viewerState(source.id);
+    assert.equal(discarded.selected_result, editingBefore.selected_result,
       'Consumed agent activity must not replay after the human finishes editing');
-    receipt.follow_during_edit = { draft, job_id: editingJob.id, before: editingBefore, after: editingAfter };
-    receipt.checks.push('Focused human numeric draft, selected revision and camera survive live MCP result and source-image activity; no delayed replay after blur');
+    assert.deepEqual(discarded.camera, editingBefore.camera);
+    assert.deepEqual(discarded.source_view.state.selection, editingBefore.source_view.state.selection);
+    await editingField.fill(draft);
+    await editingField.press('Tab');
+    await delay(1800);
+    const applied = await viewerState(source.id);
+    assert.equal(applied.selected_result, null, 'Applying a new region returns to the source');
+    assert.deepEqual(applied.source_view.state.selection, { ...editingBefore.source_view.state.selection, x: Number(draft) },
+      'Only the human edit should change the analysis region');
+    receipt.follow_during_edit = { draft, job_id: editingJob.id, before: editingBefore, after: editingAfter, discarded, applied };
+    receipt.checks.push('Focused draft, selected revision and camera survive MCP activity. Escape preserves the result and Tab applies only the human change.');
     await checkpoint('follow-preserves-human-edit');
     await selectWorkbenchTool(page, 'Display');
     await delay(1800);

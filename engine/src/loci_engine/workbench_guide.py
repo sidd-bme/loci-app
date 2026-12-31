@@ -16,8 +16,19 @@ def _tokens(text: str) -> list[str]:
 def workbench_guide(query: str | None = None) -> dict:
     """Read the very same destinations that power the desktop task selector."""
     data = json.loads(files("loci_engine").joinpath("workbench_guide.json").read_text("utf-8"))
-    catalog = operation_catalog()
+    catalog = operation_catalog(include_model_bindings=False)
     words = _tokens(query or "")
+
+    def matched(terms: list[str]) -> bool:
+        if not query or not query.strip():
+            return True
+        return bool(words) and all(any(term.startswith(word) for term in terms) for word in words)
+
+    commands = [
+        {"id": key, **item}
+        for key, item in data["commands"].items()
+        if matched(_tokens(" ".join([item["label"], item["description"], item["keywords"]])))
+    ]
     matches = []
     for tab, tool in data["tools"].items():
         label = _tokens(tool["label"])
@@ -34,13 +45,7 @@ def workbench_guide(query: str | None = None) -> dict:
                 ]
             )
         )
-        if (
-            query
-            and query.strip()
-            and (
-                not words or not all(any(term.startswith(word) for term in terms) for word in words)
-            )
-        ):
+        if not matched(terms):
             continue
         score = sum(2 if word in label else 1 if word in terms else 0 for word in words)
         operations = [
@@ -54,6 +59,7 @@ def workbench_guide(query: str | None = None) -> dict:
         matches.append((score, {"tab": tab, **tool, "operations": operations}))
     return {
         "schema": data["schema"],
+        "commands": commands,
         "tools": [tool for _, tool in sorted(matches, key=lambda pair: -pair[0])],
         "guidance": (
             "These are desktop destinations and related engine operations. Requirements apply "

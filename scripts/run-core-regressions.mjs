@@ -348,6 +348,39 @@ export async function defaultExecutor(command, args, options = {}) {
   });
 }
 
+const STRIPPED_SOURCE_ENV_KEYS = /^(PYTEST_ADDOPTS|PYTEST_PLUGINS|UV_ENV_FILE)$/i;
+
+export function prepareSourceEnv(baseEnv = process.env) {
+  const env = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (!STRIPPED_SOURCE_ENV_KEYS.test(key)) {
+      env[key] = value;
+    }
+  }
+  env.VITEST_MAX_WORKERS ??= "1";
+  return env;
+}
+
+async function claimOutputRoot(outputRoot) {
+  try {
+    await fs.mkdir(outputRoot, { recursive: true });
+    if (!(await fs.lstat(outputRoot)).isDirectory()) {
+      return { ok: false, error: "Output root must be a directory with no symbolic link" };
+    }
+    if ((await fs.readdir(outputRoot)).length) {
+      return { ok: false, error: "Output root is already occupied. Choose an absent or empty directory." };
+    }
+    // Only one runner can create logs, even if both saw an empty directory.
+    const logsDir = path.join(outputRoot, "logs");
+    await fs.mkdir(logsDir);
+    return { ok: true, logsDir };
+  } catch (err) {
+    return { ok: false, error: err?.code === "EEXIST"
+      ? "Output root is already claimed or occupied. Choose an absent or empty directory."
+      : `Unable to claim output root (${err?.code ?? "error"})` };
+  }
+}
+
 export async function runCoreRegressions(options, dependencies = {}) {
   const logger = dependencies.logger ?? console;
   const executor = dependencies.executor || defaultExecutor;
@@ -395,6 +428,21 @@ export async function runCoreRegressions(options, dependencies = {}) {
     return report;
   };
 
+  if (options.mode !== "source" && options.mode !== "packaged") {
+    return failRunner(
+      `Invalid or missing --mode argument: expected 'source' or 'packaged', got '${options.mode}'`,
+      "mode",
+    );
+  }
+
+  let selectedChecks;
+  try {
+    selectedChecks = selectedSourceChecks(options);
+  } catch (err) {
+    return failRunner(err.message, "checks");
+  }
+
+  let appVerification = null;
   if (options.mode === "packaged") {
     if (options.app && isPathInside(path.resolve(options.app), outputRoot, { platform })) {
       return failRunner(
@@ -461,31 +509,41 @@ export async function runCoreRegressions(options, dependencies = {}) {
         }
       }
     }
+
+    if (!options.app) {
+      return failRunner("Missing required --app argument for packaged mode", "app");
+    }
+
+    appVerification = await verifyAppBundle(options.app, { platform, arch });
+    if (!appVerification.valid) {
+      return failRunner(appVerification.error, "app");
+    }
+
+    report.prerequisites.app = {
+      status: "valid",
+      platform: appVerification.platform,
+      arch: appVerification.arch,
+      path: appVerification.paths.appPath,
+      paths: {
+        executable: appVerification.paths.executable,
+        worker: appVerification.paths.worker,
+        asar: appVerification.paths.asar,
+      },
+      identities: appVerification.identities,
+    };
   }
 
-  const logsDir = path.join(outputRoot, "logs");
-  await fs.mkdir(logsDir, { recursive: true });
-
-  if (options.mode !== "source" && options.mode !== "packaged") {
-    return failRunner(
-      `Invalid or missing --mode argument: expected 'source' or 'packaged', got '${options.mode}'`,
-      "mode",
-    );
+  const claimed = await claimOutputRoot(outputRoot);
+  if (!claimed.ok) {
+    return failRunner(claimed.error, "output_root");
   }
-
-  let selectedChecks;
-  try {
-    selectedChecks = selectedSourceChecks(options);
-  } catch (err) {
-    return failRunner(err.message, "checks");
-  }
+  const { logsDir } = claimed;
 
   if (options.mode === "source") {
     report.prerequisites.mode = { status: "valid", mode: "source" };
     report.requested_checks = [...selectedChecks];
     report.scope = selectedChecks.length === SOURCE_CHECKS.length ? "full" : "partial";
-    const sourceEnv = { ...(dependencies.env ?? process.env) };
-    sourceEnv.VITEST_MAX_WORKERS ??= "1";
+    const sourceEnv = prepareSourceEnv(baseEnv);
 
     const checks = [
       {
@@ -501,9 +559,9 @@ export async function runCoreRegressions(options, dependencies = {}) {
         name: "Python Engine Verification (Ruff lint & Pytest)",
         cwd: path.join(projectRoot, "engine"),
         command: "uv",
-        args: ["run", "--frozen", "--no-sync", "python", "-m", "pytest", "--durations=15"],
+        args: ["run", "--frozen", "--no-sync", "--no-env-file", "python", "-m", "pytest", "--durations=15"],
         preCommands: [
-          { command: "uv", args: ["run", "--frozen", "--no-sync", "ruff", "check", "."] },
+          { command: "uv", args: ["run", "--frozen", "--no-sync", "--no-env-file", "ruff", "check", "."] },
         ],
         obligations: CONTRACT_MAPPINGS["engine-checks"].obligations,
       },
@@ -591,28 +649,6 @@ export async function runCoreRegressions(options, dependencies = {}) {
       report.checks.push(checkResult);
     }
   } else if (options.mode === "packaged") {
-    if (!options.app) {
-      return failRunner("Missing required --app argument for packaged mode", "app");
-    }
-
-    const appVerification = await verifyAppBundle(options.app, { platform, arch });
-    if (!appVerification.valid) {
-      return failRunner(appVerification.error, "app");
-    }
-
-    report.prerequisites.app = {
-      status: "valid",
-      platform: appVerification.platform,
-      arch: appVerification.arch,
-      path: appVerification.paths.appPath,
-      paths: {
-        executable: appVerification.paths.executable,
-        worker: appVerification.paths.worker,
-        asar: appVerification.paths.asar,
-      },
-      identities: appVerification.identities,
-    };
-
     const packagedChecks = [
       {
         id: "journey-1-workbench",
@@ -840,7 +876,7 @@ export async function runCoreRegressions(options, dependencies = {}) {
   report.receipt_sha256 = computeReceiptSha256(report);
 
   const receiptPath = path.join(outputRoot, "core-regression-receipt.json");
-  await fs.writeFile(receiptPath, JSON.stringify(report, null, 2) + "\n");
+  await fs.writeFile(receiptPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
   report.receipt_path = receiptPath;
 
   logger.log("\n=======================================================");
@@ -866,7 +902,7 @@ Options:
   --app=/path/to/app   Required for --mode=packaged. Path to Loci.app or Windows installed version dir
   --checks=LIST       Source only: desktop-checks,engine-checks (default: both)
                       A passing subset is partial-passed, not full qualification
-  --output-root=DIR    Directory to store test receipts and logs
+  --output-root=DIR    Absent or empty directory for test receipts and logs
   --continue-on-error  Continue remaining checks if a check fails (overall status still fails)
   --help, -h           Show this help message
 
@@ -877,6 +913,9 @@ Environment:
     }
 
     const report = await runCoreRegressions(options);
+    if (report.error && !report.receipt_path && !report.prerequisites?.storage?.error) {
+      console.error(report.error);
+    }
     process.exit(["passed", "partial-passed"].includes(report.overall_status) ? 0 : 1);
   } catch (err) {
     console.error("Fatal error executing core regressions:", err);

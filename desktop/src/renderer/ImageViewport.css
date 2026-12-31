@@ -104,7 +104,26 @@
   border-bottom: 1.5px solid rgba(255, 255, 255, 0.4);
 }
 .image-viewport.is-fullscreen { width: 100vw; height: 100vh; }
-.image-view-unavailable { position: absolute; left: 20%; right: 20%; top: 45%; color: var(--ink); background: var(--graphite-850); padding: 12px; border-radius: 6px; text-align: center; font-size: var(--type-md); line-height: 1.6; }
+.image-viewport:has(> .image-view-unavailable) {
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+}
+.image-view-unavailable {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  max-width: min(44ch, 90%);
+  color: var(--ink);
+  background: var(--graphite-850);
+  padding: var(--space-4);
+  border-radius: var(--radius-panel);
+  text-align: center;
+  font-size: var(--type-md);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.image-view-unavailable p { margin: 0; }
 @media (max-width: 800px) { .image-view-tools { top: 8px; } .image-view-loading { top: 52px; } }
 
 .image-view-command-rail { display: contents; }
@@ -196,7 +215,7 @@
   color: var(--ink-muted);
   white-space: nowrap;
 }
-.image-viewport[data-controls="docked"] .image-display-sampling button:hover:not(:disabled) {
+.image-viewport[data-controls="docked"] .image-display-sampling button:hover:not(:disabled, [aria-pressed="true"]) {
   background: var(--surface-3);
   color: var(--ink);
 }
@@ -215,7 +234,6 @@
   outline-offset: -2px;
 }
 .image-viewport[data-controls="docked"] .image-toolbar-dock {
-  order: 1;
   margin-inline-start: auto;
 }
 .image-viewport[data-controls="docked"] .image-view-tools output {
@@ -255,10 +273,43 @@
   line-height: var(--leading-sm);
   text-shadow: none;
 }
-.image-viewport[data-controls="docked"][data-toolbar-dock="bottom"] .image-view-readout {
-  border-top-color: color-mix(in srgb, var(--line) 65%, transparent);
+.image-view-command-rail[data-combined] > .image-view-readout {
+  flex: 1 0 100%;
+  padding: 0 var(--space-1);
+  min-height: 20px;
+  border: 0;
 }
+@container image-stage (min-width: 700px) {
+  .image-view-command-rail[data-combined] > .image-view-readout {
+    flex: 1 0 auto;
+    max-width: 100%;
+    justify-content: end;
+  }
+}
+/* The workbench status strip already gives the current source dimensions.
+   Keep them in the viewer for full screen, detached, and paired views. */
+#research-image-stage > .image-viewport:not(.is-fullscreen) .image-view-size { display: none; }
 .image-viewport[data-controls="docked"] .image-view-readout > span:first-child { color: var(--ink); }
+/* Keep the fitted image still as compact section panes refine their tiles. */
+.image-view-status-slot {
+  display: flex;
+  align-items: center;
+  flex: 0 1 17em;
+  min-width: 0;
+  /* A change in canvas size ends an active pan. Reserve the Stop button row. */
+  min-height: var(--control-height-compact);
+  color: var(--ink);
+  font-size: var(--type-sm);
+}
+.image-viewport[data-controls="docked"] .image-view-status-slot .image-view-loading {
+  display: flex;
+  align-items: center;
+  padding: 0;
+}
+.image-view-status-slot .image-view-loading button {
+  height: var(--control-height-compact);
+  padding-block: 0;
+}
 .image-source-sampling-readout {
   display: grid;
   min-inline-size: 0;

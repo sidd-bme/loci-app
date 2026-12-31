@@ -369,6 +369,7 @@ def test_owned_mcp_fixture_cleanup_rejects_persistent_lock(
 
 def test_mcp_exchange_requires_exact_tools_and_safe_catalog() -> None:
     names = verify_frozen_engine_bundle.EXPECTED_MCP_TOOLS
+    assert "find_models" in names
     initialized = SimpleNamespace(protocol_version="2025-11-25")
     listed = SimpleNamespace(tools=[SimpleNamespace(name=name) for name in names])
     catalog = SimpleNamespace(
@@ -385,7 +386,7 @@ def test_mcp_exchange_requires_exact_tools_and_safe_catalog() -> None:
         initialized, listed, catalog
     ) == {
         "protocol": "2025-11-25",
-        "tool_count": 12,
+        "tool_count": 13,
         "catalog": "passed",
     }
 

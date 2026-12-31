@@ -458,6 +458,8 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
     expect(screen.getByLabelText("Model working memory")).toHaveValue(String(NUCLEI_MODEL_INSTALL.workingBytes));
     fireEvent.change(screen.getByLabelText("Model working memory"), { target: { value: String(8 * 1024 ** 3) } });
     expect(screen.getByLabelText("Model working memory")).toHaveValue(String(8 * 1024 ** 3));
+    expect(screen.getByText("Working memory, 8 GiB")).toBeVisible();
+    expect(document.querySelector(".model-setup")).not.toHaveTextContent(/111\.2 MiB download|2 GiB for local/);
   });
 
   it("supports cancellation, actionable failure retry, and preserves offline local import and recovery", async () => {
@@ -490,6 +492,11 @@ describe("Nuclei boundary ONNX explicit study installation", () => {
       return node!;
     });
 
+    const primary = document.querySelectorAll(".model-setup button.research-primary");
+    expect(primary).toHaveLength(1);
+    expect(primary[0]).toHaveTextContent("Browse Model Zoo");
+    expect(screen.getByText("Local import memory, 512 MiB")).toBeVisible();
+    expect(installSection).toHaveTextContent("2 GiB for local installation");
     const localImportBtn = screen.getByRole("button", { name: "Import model package…" });
     expect(localImportBtn).toBeEnabled();
 

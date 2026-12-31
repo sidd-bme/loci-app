@@ -43,7 +43,8 @@ describe("Exact trajectory measurements", () => {
     expect(view.execute).toHaveBeenLastCalledWith("tracking_result", { result_id: result.id, revision_hash: result.revision_hash, table: "tracks", offset: 0, limit: 12 });
     const region = screen.getByRole("region", { name: "Trajectory measurement rows" });
     expect(within(region).getAllByText("2.125")).toHaveLength(12);
-    expect(within(region).getAllByText("1 missing frames; 1 uncertain links; 1 hypotheses")).toHaveLength(12);
+    expect(within(region).getAllByText("1 skipped frame, 1 uncertain link, 1 hypothesis")).toHaveLength(12);
+    expect(within(region).queryByText(/missing frame/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Next measurements" }));
     expect(await screen.findByText("13–14 of 14")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next measurements" })).toBeDisabled();

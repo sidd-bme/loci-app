@@ -156,14 +156,14 @@ export default function ComputeProvision({ service, perform, busy, blocked, draf
     <fieldset className="compute-settings__provision">
       <legend>Set up a new worker</legend>
       <fieldset className="compute-settings__configuration" disabled={busy} aria-label="Server and resources">
-        <h4 tabIndex={-1} ref={heading}>{draft.alias}{host && ` · Linux ${host.arch} · Python ${host.python}`}</h4>
+        <h4 tabIndex={-1} ref={heading}>{draft.alias}{host && ` (Linux ${host.arch}, Python ${host.python})`}</h4>
         {!host ? <>
           <p>Trusted host identity</p><code>{draft.host_key_sha256}</code>
           <p id={help}>Inspect host connects over SSH to read system details, scheduler tools and free space. It makes no changes and sends no images.</p>
         </> : <>
           <details>
             <summary>System and identity</summary>
-            <p>glibc {host.glibc} · Python environments {host.has_venv ? "available" : "unavailable"} · Apptainer {host.has_apptainer ? "found" : "not found"}</p>
+            <p>glibc {host.glibc}, Python environments {host.has_venv ? "available" : "unavailable"}, Apptainer {host.has_apptainer ? "found" : "not found"}</p>
             <p>Trusted host identity</p><code>{draft.host_key_sha256}</code>
             <p>Python SHA-256</p><code>{host.python_sha256}</code>
           </details>
@@ -175,7 +175,7 @@ export default function ComputeProvision({ service, perform, busy, blocked, draf
               <label>Workspace<select required name="workspace" defaultValue="">
                 <option value="" disabled>Choose a location</option>
                 {host.workspaces.map(item => <option key={item.id} value={item.id}>
-                  {workspaceNames[item.id]} · {filesystemSpace(item.available_bytes)} free
+                  {workspaceNames[item.id]} ({filesystemSpace(item.available_bytes)} free)
                 </option>)}
               </select></label>
               <label>Scheduler<select required value={scheduler} onChange={event => setScheduler(event.target.value)}>

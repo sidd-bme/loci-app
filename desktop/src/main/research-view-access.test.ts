@@ -237,6 +237,27 @@ describe("main-only research image view access", () => {
     expect(viewer).not.toHaveBeenCalled();
   });
 
+  it("skips enumeration of volume bytes while still checking length, identities and locations", async () => {
+    const data_bytes = new Uint8Array(1024);
+    const context = { source_id: SOURCE_ID, byte_length: data_bytes.length, data_bytes };
+    const result = { context, focus: { ...context } };
+    const { access } = harness({ viewer: async () => result });
+    const read = () => access.execute(target(), "viewer_volume", { source_id: SOURCE_ID });
+    const entries = vi.spyOn(Object, "entries");
+    try {
+      await expect(read()).resolves.toBe(result);
+      expect(entries.mock.calls.some(([arg]) => arg === data_bytes)).toBe(false);
+    } finally { entries.mockRestore(); }
+    context.byte_length--;
+    await expect(read()).rejects.toThrow("volume payload");
+    context.byte_length++;
+    result.focus.source_id = "d".repeat(32);
+    await expect(read()).rejects.toThrow("response source_id");
+    result.focus.source_id = SOURCE_ID;
+    Object.assign(result.focus, { nested: { private_path: "/private" } });
+    await expect(read()).rejects.toThrow("path field");
+  });
+
   it("checks returned identities and cancels only the requested queue scope", async () => {
     const { access, cancel } = harness({
       viewer: async () => ({ source_id: "f".repeat(32), source_sha256: SOURCE_SHA }),
@@ -250,5 +271,67 @@ describe("main-only research image view access", () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(cancel.mock.calls[0][0]).toBe("view-main-issued");
     expect(cancel.mock.calls[0][1]).toBeInstanceOf(Error);
+  });
+
+  it("bypasses control snapshot for detached viewer reads and supports grouped Zarr tiles (N-02)", async () => {
+    const blockedSnapshot = vi.fn(() => new Promise<ResearchSnapshot>(() => {}));
+    const verifiedViewer = vi.fn(async (_project, _target, _op, req: Record<string, unknown>) => ({
+      source_id: req.source_id,
+      source_sha256: SOURCE_SHA,
+    }));
+    const zarrTiles = vi.fn(async () => ["data:image/png;base64,a", "data:image/png;base64,b"]);
+    const state = { project: "/private/Study.loci-study", epoch: 1, switching: false };
+    const access = new ResearchViewAccess({
+      documentState: () => ({ ...state }),
+      snapshot: blockedSnapshot,
+      executeControl: vi.fn(),
+      executeViewer: vi.fn(),
+      executeViewerVerified: verifiedViewer,
+      executeViewerZarrTiles: zarrTiles,
+      cancelViewerScope: vi.fn(),
+    });
+
+    // Detached tile/histogram/volume complete immediately even while control snapshot is blocked.
+    await expect(access.execute(
+      target(),
+      "viewer_tile",
+      { source_id: SOURCE_ID, overview: true },
+      { viewer_lane: "detached_a" },
+    )).resolves.toMatchObject({ source_id: SOURCE_ID, source_sha256: SOURCE_SHA });
+    expect(blockedSnapshot).not.toHaveBeenCalled();
+    expect(verifiedViewer).toHaveBeenCalledWith(
+      "/private/Study.loci-study",
+      target(),
+      "viewer_tile",
+      { source_id: SOURCE_ID, overview: true },
+      "detached_a",
+      "view-main-issued",
+    );
+
+    // Grouped Zarr tiles verify target, route through viewer scope, and reject wrong source.
+    const validGroup = {
+      source_id: SOURCE_ID,
+      source_sha256: SOURCE_SHA,
+      channels: [{ channel: 0, low: 0, high: 255, gamma: 1, visible: true, color: "#ffffff", opacity: 1 }],
+      selections: [
+        { x: 0, y: 0, width: 64, height: 64, t: 0, z: 0, c: 0, level: 0 },
+        { x: 64, y: 0, width: 64, height: 64, t: 0, z: 0, c: 0, level: 0 },
+      ],
+    };
+    await expect(access.executeZarrTiles(target(), validGroup, "detached_a")).resolves.toEqual([
+      "data:image/png;base64,a",
+      "data:image/png;base64,b",
+    ]);
+    expect(zarrTiles).toHaveBeenCalledWith(
+      "/private/Study.loci-study",
+      target(),
+      validGroup,
+      "detached_a",
+      "view-main-issued",
+    );
+    await expect(access.executeZarrTiles(target(), {
+      ...validGroup,
+      source_sha256: "f".repeat(64),
+    }, "detached_a")).rejects.toThrow("does not match");
   });
 });

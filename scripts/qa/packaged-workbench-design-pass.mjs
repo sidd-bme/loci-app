@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { placeQaWindow } from './display-placement.mjs';
-import { closeSettings, escapeSettings, measureSettingsPaint, openSettings, resolveSettings } from '../../desktop/tests/settings-qa-helpers.mjs';
+import { closeSettings, escapeSettings, measureSettingsPaint, openSettings, resolveSettings, selectedSettingsTheme, selectSettingsTheme } from '../../desktop/tests/settings-qa-helpers.mjs';
 import { fileMenuAction, selectWorkbenchTool, waitForSnapshot } from '../../desktop/tests/workbench-qa-helpers.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../..');
@@ -151,7 +151,7 @@ async function appearance({ theme, density }) {
   const settings = await openSettings(app, page);
   const { dialog } = settings;
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Application theme', exact: true }).selectOption(theme);
+  await selectSettingsTheme(dialog, theme);
   const label = density === 'compact' ? 'Compact' : 'Comfortable';
   await dialog.getByRole('radiogroup', { name: 'Workbench density', exact: true }).getByRole('radio', { name: label, exact: true }).click();
   await page.waitForFunction(({ theme, density }) => document.documentElement.dataset.theme === theme &&
@@ -271,10 +271,10 @@ async function auditSettingsModal() {
   await opener.evaluate(element => element.focus());
   assert.equal(await opener.evaluate(element => document.activeElement === element), false, 'Workbench focus is inert');
   const search = dialog.getByRole('searchbox', { name: 'Search settings' });
-  const done = button('Done', dialog);
+  const lastControl = dialog.getByRole('radiogroup', { name: 'Motion' }).getByRole('radio', { checked: true });
   await search.focus();
   await page.keyboard.press('Shift+Tab');
-  assert.equal(await done.evaluate(element => document.activeElement === element), true);
+  assert.equal(await lastControl.evaluate(element => document.activeElement === element), true);
   await page.keyboard.press('Tab');
   assert.equal(await search.evaluate(element => document.activeElement === element), true);
 
@@ -317,7 +317,7 @@ async function auditSettingsModal() {
   await dialog.getByRole('tab', { name: 'User guide', exact: true }).and(dialog.locator('[aria-selected="true"]')).waitFor();
 
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  await dialog.getByRole('radiogroup', { name: 'Theme previews', exact: true }).getByRole('radio', { name: 'Black', exact: true }).click();
+  await selectSettingsTheme(dialog, 'black');
   await dialog.getByRole('radiogroup', { name: 'Workbench density', exact: true }).getByRole('radio', { name: 'Comfortable', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'black' && document.documentElement.dataset.density === 'comfortable');
   const settingsZoom = await auditSettingsZoom(settings);
@@ -330,7 +330,7 @@ async function auditSettingsModal() {
   await compute.dialog.getByRole('tabpanel', { name: 'Compute', exact: true }).waitFor();
   await closeSettings(compute);
   const reopened = await openSettings(app, page);
-  assert.equal(await reopened.dialog.getByRole('combobox', { name: 'Application theme', exact: true }).inputValue(), 'black');
+  assert.equal(await selectedSettingsTheme(reopened), 'black');
   assert.equal(await reopened.dialog.getByRole('radiogroup', { name: 'Workbench density', exact: true })
     .getByRole('radio', { name: 'Comfortable', exact: true }).getAttribute('aria-checked'), 'true');
   await reopened.dialog.getByRole('tab', { name: 'Saving & export', exact: true }).click();

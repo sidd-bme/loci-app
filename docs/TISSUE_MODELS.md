@@ -78,6 +78,23 @@ the source and requires exact-revision review and an explicit destination grant.
 
 ## Agent authority and evidence
 
+To let an assistant preview and save a PUMA prediction, first install the
+verified model in Loci. Choose a single native RGB or RGBA plane and select
+the whole plane in **Analysis region**. In **Agent**, choose **Analyze**,
+open **Share an image model** and select **PUMA tissue nnU-Net (fold 4)**.
+Set the prediction width, height and zero-based X and Y offsets in pixels.
+Confirm the H&E preparation from the acquisition record with **Confirm H&E
+and add PUMA**. Check **Source and scope** before choosing **Grant selected
+access**. Changing the image or its selection clears this confirmation.
+
+The assistant's source access covers the **whole selected plane**, including
+pixels outside a smaller PUMA output. Other enabled actions can use that
+plane too. Keep the source cropped if those pixels must stay private. Loci
+will decline PUMA access on that crop. Analyze alone grants no PUMA execution.
+The grant requires preview and run permissions, all response disclosures,
+source-scoped results and an agent memory limit of 2–8 GiB. Setup checks both
+managed files and the CPU package versions. Execution verifies the runtime.
+
 `tissue_model_profiles` discovers the fixed catalogue. `tissue_model_status` and
 `tissue_model_preview` take the exact source, full normalization context, output
 selection, declared preparation, model/runtime hashes and working-memory budget.
@@ -88,13 +105,20 @@ Agent grants must cover both the full normalization context and output region,
 plus the exact model/runtime and the requested operation. A small output ROI
 does not narrow the pixels read for normalization.
 
-An opt-in version 6 agent policy can further pin exact tissue output selections
-with `tissue_outputs`. Each entry binds a source ID and fingerprint to the full
+Desktop PUMA grants use policy version 6 with one exact `tissue_outputs` entry.
+Adding a separately authorized saved Cells table retains that entry in v9.
+Each entry binds a source ID and fingerprint to the full
 output selection, including channel, time, depth and pyramid level. The existing
 source grant still authorizes the normalization context. Preview, token adoption
 and access to retained tissue results must satisfy both grants. Earlier policy
 versions retain their documented source-region authority; they do not promise
 this additional exact-output restriction.
+
+Check `analysis_context.zoo` and the paginated `analysis_context.tissue_outputs`.
+The private setup guide includes the exact status and preview request. After
+the preview job succeeds, call `inspect_action` with `task_preview_get` and
+its job ID to inspect the overlay. Use the returned preview ID and hash for
+adoption. Saving a prediction leaves scientific review pending.
 
 The source profile records pinned upstream code, checkpoint and dataset
 identities and their declared licences. Model weights are not bundled or

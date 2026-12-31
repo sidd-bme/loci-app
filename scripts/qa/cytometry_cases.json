@@ -1,0 +1,39 @@
+{
+  "sha256": {
+    "sample006.fcs": "e4f516561794f5e2b769cf8a704caeef81e808325bbaff4e8ecda3f72944f23b",
+    "sample007.fcs": "39a4523c4b6ba9e3bca9272745d32e98913873c2ae17033ee8ba15e06b717a8d",
+    "dpbs.fcs": "31e4f3df438d9514ce16545af24ddfd827440777d465634dfd0b7248dd306398",
+    "data2.fcs": "b4f37e4f532894a81591856983f7faa77224b6c4be3d9ef2c10bc8a118639af7"
+  },
+  "request": {
+    "panel_sha256": "d0f1917fdbf693a1bf9529a219f0defd528739b6ce29c0f475917c14d2f9c5a3",
+    "compensation": "recorded",
+    "bins": 64,
+    "population": "g3",
+    "axes": [{"channel": "c39c15bd728d5966f", "transform": "linear"}],
+    "gates": [
+      {
+        "id": "g1", "kind": "rectangle", "parent": "all", "bounds": [[480, 660], [670, 780]],
+        "axes": [{"channel": "ca01b7a65383afe89", "transform": "linear"}, {"channel": "c172d70021003b92c", "transform": "linear"}]
+      },
+      {
+        "id": "g2", "kind": "polygon", "parent": "g1", "vertices": [[180, 150], [420, 150], [300, 320]],
+        "axes": [{"channel": "c39c15bd728d5966f", "transform": "linear"}, {"channel": "c5d99c03b62c0256a", "transform": "linear"}]
+      },
+      {
+        "id": "g3", "kind": "rectangle", "parent": "g2", "bounds": [[250, 350]],
+        "axes": [{"channel": "c39c15bd728d5966f", "transform": "linear"}]
+      }
+    ]
+  },
+  "pair": {
+    "sample006.fcs": {
+      "counts": [32224, 24211, 10609, 8492],
+      "membership": ["24d936f476e8058f9e95833c12e8d747f4aec7502d498979cffcb6c387def3bd", "0396ab878a6735f1d28b9dd4d49273208ce6b7b0edc406127cb35d96f4fcf703", "ad71f72d7c8b7b2500492a7053a2cb0b399917d0d284dca6b6cb14e5cb3aaa27"]
+    },
+    "sample007.fcs": {
+      "counts": [31788, 24371, 10772, 8679],
+      "membership": ["238db9d90b3653d0013f6b6fd0cd9507bfc38e95fd704e4c3188a1e72f659b50", "ea9adfc4082f174bc4b99b58f4159b1ad96fc6f6048720bad0abc93cdb5433db", "e45b678e5bdbd71bea8851e30924e235a26a3c61271b542cf8782e29c6b202be"]
+    }
+  }
+}

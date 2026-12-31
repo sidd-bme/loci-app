@@ -1,3 +1,4 @@
+import { Slider } from "../Slider";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ModelLibraryEntry } from "../../shared/model-library";
 import { exampleResultLabel, matchingPredictions, type ModelZooResolvedExample } from "./examples";
@@ -312,9 +313,8 @@ export default function ModelZooComparison({
                 </span>
                 <span>{resultLabel}</span>
               </label>
-              <input
+              <Slider
                 id={sliderId}
-                type="range"
                 min={0}
                 max={100}
                 step={1}
@@ -358,7 +358,7 @@ export default function ModelZooComparison({
           )}
         </div>
         <p className="model-zoo-detail-stage__subject">
-          {separateCaptions ? `Same field · ${leftLabel} and ${resultLabel}` : example.credit.subject}
+          {separateCaptions ? `${leftLabel} and ${resultLabel} in the same field` : example.credit.subject}
           {!isPrediction && entry.id === "dynacell-ipsc-nucleus" && ". The model needs a reconstructed 3D Phase3D volume."}
           {!isPrediction && entry.id === "plantseg-ovules-ds1x" && ". This specimen has approximately 0.168 µm isotropic voxels, outside the supported acquisition spacing."}
         </p>

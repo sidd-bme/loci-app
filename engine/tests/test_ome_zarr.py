@@ -336,6 +336,26 @@ def test_inventory_rejects_symlinks_and_detects_add_replace_and_request_mismatch
             )
 
 
+def test_finder_drift_explains_recovery_without_ignoring_changes(tmp_path: Path) -> None:
+    root, _ = _store(tmp_path)
+    metadata = root / ".DS_Store"
+    with OMEZarrSession(root) as session:
+        original = session.verify_strict()
+        metadata.write_bytes(b"Finder metadata")
+        with pytest.raises(OMEZarrSourceChangedError, match=r"\.DS_Store.*read-only copy") as error:
+            session.read_plane(OMEZarrPlaneRequest(width=1, height=1))
+        assert str(root) not in str(error.value)
+        (root / "another-entry").write_bytes(b"unrelated change")
+        with pytest.raises(OMEZarrSourceChangedError, match="Changes include"):
+            session.verify_strict()
+        (root / "another-entry").unlink()
+    with OMEZarrSession(root) as session:
+        assert session.verify_strict().content_manifest_sha256 != original.content_manifest_sha256
+        metadata.unlink()
+        with pytest.raises(OMEZarrSourceChangedError, match=r"\.DS_Store"):
+            session.verify_strict()
+
+
 def test_strict_manifest_is_content_stable_and_expected_hash_is_enforced(tmp_path: Path) -> None:
     root, _ = _store(tmp_path, compressor=Zlib(level=1))
     with OMEZarrSession(root) as session:

@@ -222,6 +222,32 @@ def authorize(agent, wb, key, operation):
     return grant, envelope, profile
 
 
+def approval_request(grant, envelope, profile):
+    """Only local, verified facts belong on the decision card. Never forward SSH paths."""
+    data = envelope["data"]
+    contract = _request_from_bytes(remote._request_bytes(data), grant["request_sha256"])
+    task = contract.tasks[0]
+    target = remote._profile_from_data(profile["data"])
+    return {
+        "grant_key": grant["key"],
+        "source_id": grant["source_id"],
+        "selection": task.selection,
+        "remote": {
+            "alias": data["alias"],
+            "scheduler": target.scheduler,
+            "queue": target.queue,
+            "resources": grant["resources"],
+            "request_sha256": grant["request_sha256"],
+            "source_size_bytes": grant["source_size_bytes"],
+            "max_output_bytes": grant["max_output_bytes"],
+            "measurement_channels": task.recipe["measurement_channels"],
+            "processing_steps": len(task.recipe["steps"]),
+            "gates": len(task.recipe["gates"]),
+        },
+        "segmentation": task.recipe["segmentation"],
+    }
+
+
 def safe_run(agent, grant, data):
     value = {
         "grant_key": grant["key"],

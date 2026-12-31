@@ -107,6 +107,13 @@ function renderPanel(execute: ResearchDesktopApi["execute"], custom = snapshot) 
   };
 }
 
+function chooseMeasurement(value: string) {
+  const chooser = screen.queryByRole("combobox", { name: "Measurement method" });
+  if (chooser) fireEvent.change(chooser, { target: { value } });
+  else fireEvent.click(screen.getByRole("group", { name: "Measurements" }).querySelector(`button[value="${value}"]`)!);
+  expect(screen.getByRole("combobox", { name: "Measurement method" })).toHaveValue(value);
+}
+
 function renderGateEditor() {
   const changed = vi.fn();
   const validity = vi.fn();
@@ -148,7 +155,7 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { setActive } = renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByRole("button", { name: "Field assay" }));
+    chooseMeasurement("field-assay");
     expect(screen.getByLabelText("Focus region selection")).toHaveValue("focus-old");
     expect(screen.getByLabelText("Background annotation selection")).toHaveValue("background-old");
     fireEvent.click(screen.getByRole("button", { name: "Preview field assay" }));
@@ -192,16 +199,16 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { setActive, onPreview } = renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByRole("button", { name: kind }));
+    chooseMeasurement(kind === "Puncta" ? "puncta" : "field-assay");
     if (kind === "Puncta") fireEvent.change(screen.getByLabelText("Puncta control and assumptions"), { target: { value: "declared control" } });
     fireEvent.click(screen.getByRole("button", { name: kind === "Puncta" ? "Preview puncta candidates" : "Preview field assay" }));
     expect(finish).toBeDefined();
     if (leave === "tool") setActive(false);
-    else fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+    else chooseMeasurement("channels");
     await act(async () => finish({ preview: true, adopted: false, qc_overlay: "late-qc", overlay: "late-overlay", measurements: [], total_peaks: 2, peaks: [] }));
     expect(onPreview).not.toHaveBeenCalled();
     if (leave === "tool") setActive(true);
-    else fireEvent.click(screen.getByRole("button", { name: kind }));
+    else chooseMeasurement(kind === "Puncta" ? "puncta" : "field-assay");
     if (kind === "Puncta") expect(screen.getByRole("button", { name: "Adopt unchanged puncta request" })).toBeDisabled();
     else {
       expect(screen.queryByRole("img", { name: /Field assay QC overlay/ })).not.toBeInTheDocument();
@@ -223,7 +230,7 @@ describe("ResearchQuantificationPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Measure compartments" }));
     } else {
       await screen.findByText(/original: Original A/);
-      fireEvent.click(screen.getByRole("button", { name: "Puncta" }));
+      chooseMeasurement("puncta");
       fireEvent.change(screen.getByLabelText("Puncta control and assumptions"), { target: { value: "declared control" } });
       fireEvent.click(screen.getByRole("button", { name: "Preview puncta candidates" }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Adopt unchanged puncta request" })).toBeEnabled());
@@ -240,10 +247,26 @@ describe("ResearchQuantificationPanel", () => {
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
+  it("retains every channel required by a gate until its last binding moves", async () => {
+    const { changed } = renderGateEditor();
+    await screen.findByText(/original: Original A/);
+    chooseMeasurement("recipe");
+    const dna = screen.getByRole("checkbox", { name: "1: DNA" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "2: RNA" }));
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ measurement_channels: [0, 1] }));
+    expect(dna).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Gate 1 channel"), { target: { value: "2: RNA" } });
+    expect(dna).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Gate 2 channel"), { target: { value: "2: RNA" } });
+    expect(dna).toBeEnabled();
+    fireEvent.click(dna);
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ measurement_channels: [1] }));
+  });
+
   it("preserves unfinished gate drafts, restores with Escape, and applies exact finite thresholds", async () => {
     const { changed, validity, setActive } = renderGateEditor();
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
+    chooseMeasurement("recipe");
     const input = screen.getByLabelText("Gate 1 threshold");
     for (const draft of ["", ".", "-", "-1.2e", "1e-", "NaN", "Infinity", "1e309"]) {
       fireEvent.change(input, { target: { value: draft } });
@@ -258,10 +281,10 @@ describe("ResearchQuantificationPanel", () => {
     setActive(true);
     expect(screen.getByLabelText("Gate 1 threshold")).toBe(input);
     expect(input).toHaveValue("1e309");
-    fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+    chooseMeasurement("channels");
     expect(input).not.toBeVisible();
     expect(validity).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
+    chooseMeasurement("recipe");
     expect(screen.getByLabelText("Gate 1 threshold")).toBe(input);
     expect(input).toHaveValue("1e309");
     fireEvent.keyDown(input, { key: "Escape" });
@@ -281,7 +304,7 @@ describe("ResearchQuantificationPanel", () => {
   it("keeps a gate draft bound to its row when gates are edited, added, or removed", async () => {
     const { changed, validity } = renderGateEditor();
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByRole("button", { name: "Recipe" }));
+    chooseMeasurement("recipe");
     const second = screen.getByLabelText("Gate 2 threshold");
     fireEvent.change(second, { target: { value: "-3e" } });
     fireEvent.change(screen.getByLabelText("Gate 2 name"), { target: { value: "renamed" } });
@@ -305,7 +328,7 @@ describe("ResearchQuantificationPanel", () => {
     const execute = vi.fn(async (operation: string) => operation === "channel_metadata" ? metadata : {});
     renderPanel(execute, { ...snapshot, operations: { perinuclear_run: { mutates: true, summary: "Measure perinuclear enrichment" } } });
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByRole("button", { name: "Perinuclear" }));
+    chooseMeasurement("perinuclear");
     expect(screen.getByRole("heading", { name: "Perinuclear enrichment" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "Perinuclear nucleus result" })).toBeVisible();
     expect(within(screen.getByRole("combobox", { name: "Perinuclear raw signal channel" })).getByRole("option", { name: "1: DNA" })).toHaveValue("0");
@@ -320,7 +343,7 @@ describe("ResearchQuantificationPanel", () => {
       { adopted: true, result: adopted, measurements: [] });
     renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta", { exact: true }));
+    chooseMeasurement("puncta");
     fireEvent.change(screen.getByLabelText("LoG sigma (µm)"), { target: { value: "1.25" } });
     fireEvent.change(screen.getByLabelText("Minimum peak separation (µm)"), { target: { value: "2.5" } });
     fireEvent.change(screen.getByLabelText("Aperture radius (µm)"), { target: { value: "3.75" } });
@@ -343,7 +366,7 @@ describe("ResearchQuantificationPanel", () => {
     } }] };
     renderPanel(vi.fn(async (operation: string) => operation === "channel_metadata" ? metadata : {}), custom);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta", { exact: true }));
+    chooseMeasurement("puncta");
     expect(results[0].geometry?.unit).toBe("um");
     expect(screen.getByLabelText("LoG sigma (unit unverified)")).toHaveValue(1);
     expect(screen.getByLabelText("Minimum peak separation (unit unverified)")).toHaveValue(1);
@@ -358,7 +381,7 @@ describe("ResearchQuantificationPanel", () => {
     const execute = vi.fn(async (operation: string) => operation === "channel_metadata" ? metadata : {});
     const { setRecipe } = renderPanel(execute, custom);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Recipe", { exact: true }));
+    chooseMeasurement("recipe");
     const flat = screen.getByLabelText("Flat-field source");
     expect(within(flat).getByRole("option", { name: `${filename}, Image 1` })).toHaveValue(sourceId);
     expect(within(flat).getByRole("option", { name: `${filename}, Image 2` })).toHaveValue(second.id);
@@ -385,7 +408,7 @@ describe("ResearchQuantificationPanel", () => {
         overlay_basis: "selected-raw-plane", total_peaks: 1, peaks: [peak], measurements: [] } : {});
     renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta", { exact: true }));
+    chooseMeasurement("puncta");
     fireEvent.change(screen.getByLabelText("Puncta control and assumptions"), { target: { value: "Recorded control" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview puncta candidates" }));
     const preview = await screen.findByRole("region", { name: "Puncta preview" });
@@ -408,7 +431,7 @@ describe("ResearchQuantificationPanel", () => {
       operation === "colocalisation_run" ? { adopted: true, result: adopted, metrics } : {});
     renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Colocalisation", { exact: true }));
+    chooseMeasurement("colocalisation");
     fireEvent.change(screen.getByLabelText("Colocalisation controls and assumptions"), { target: { value: "Recorded control" } });
     fireEvent.click(screen.getByRole("button", { name: "Run and adopt colocalisation" }));
     const measurements = await screen.findByLabelText("Colocalisation measurements");
@@ -422,10 +445,86 @@ describe("ResearchQuantificationPanel", () => {
     expect(Object.is(metrics.manders_second, -0)).toBe(true);
   });
 
+  it("opens with one route to each measurement, returns keyboard focus and discloses long channel lists", async () => {
+    const channels = Array.from({ length: 6 }, (_, index) => ({ ...metadata.channels[0], index, name: `Acquired ${index + 1}` }));
+    const acquired = { ...metadata, channels, original_names: channels.map(channel => channel.name) };
+    renderPanel(vi.fn(async () => acquired));
+    const choices = within(screen.getByRole("group", { name: "Measurements" }));
+    expect(choices.getAllByRole("button").map(row => row.textContent)).toEqual([
+      "Puncta", "Colocalisation", "Field assay", "Cell compartments", "Perinuclear enrichment", "Tissue distances",
+      "Recipe & marker gates", "Edit channel identities",
+    ]);
+    expect(screen.queryByRole("combobox", { name: "Measurement method" })).toBeNull();
+    expect(screen.queryByLabelText("Channel 1 marker")).toBeNull();
+    expect(await screen.findByText("Acquired 1")).toBeVisible();
+    expect(screen.getByText("Acquired 6")).not.toBeVisible();
+    fireEvent.click(screen.getByText("2 more channels"));
+    expect(screen.getByText("Acquired 6")).toBeVisible();
+    fireEvent.click(choices.getByRole("button", { name: "Puncta" }));
+    const method = screen.getByRole("combobox", { name: "Measurement method" });
+    expect(method).toHaveFocus();
+    expect(method).toHaveValue("puncta");
+    expect(screen.queryByRole("group", { name: "Measurements" })).toBeNull();
+    fireEvent.change(method, { target: { value: "overview" } });
+    expect(screen.getByRole("button", { name: "Puncta" })).toHaveFocus();
+  });
+
+  it("keeps channel drafts across modes and reentry without silently rebasing them onto changed declarations", async () => {
+    let current = metadata;
+    const execute = vi.fn(async (op: string) => op === "channel_metadata" ? current : {});
+    const view = renderPanel(execute);
+    await screen.findByText(/original: Original A/);
+    chooseMeasurement("channels");
+    const editor = () => screen.getByLabelText("Channel 1 name");
+    const save = () => screen.getByRole("button", { name: "Save channel identities" });
+    expect(save()).toBeDisabled();
+    fireEvent.change(editor(), { target: { value: "Working name" } });
+    expect(save()).toBeEnabled();
+    chooseMeasurement("colocalisation");
+    expect(screen.getByText(/Measurements use saved identities/)).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Working name/ })).toBeNull();
+    view.setActive(false);
+    view.setActive(true);
+    chooseMeasurement("channels");
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(editor()).toHaveValue("Working name");
+    view.setActive(false);
+    current = { ...metadata, revision: 4, channels: metadata.channels.map(c => ({ ...c, name: "Saved " + c.name })) };
+    view.setActive(true);
+    await screen.findByText(/Saved identities changed/);
+    expect(editor()).toHaveValue("Working name");
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard edits" }));
+    expect(editor()).toHaveValue("Saved DNA");
+    expect(screen.queryByText(/Saved identities changed/)).toBeNull();
+    expect(execute.mock.calls.some(([op]) => op === "channels")).toBe(false);
+  });
+
+  it("retires a saved draft even if the researcher switches tools while it is being written", async () => {
+    let finish!: (value: typeof metadata) => void;
+    let current = metadata;
+    const save = new Promise<typeof metadata>(resolve => { finish = resolve; });
+    const view = renderPanel(vi.fn(async (op: string) => op === "channel_metadata" ? current : save));
+    await screen.findByText(/original: Original A/);
+    chooseMeasurement("channels");
+    fireEvent.change(screen.getByLabelText("Channel 1 marker"), { target: { value: "Updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save channel identities" }));
+    view.setActive(false);
+    current = { ...metadata, revision: 4, channels: metadata.channels.map(c => c.index ? c : { ...c, marker: "Updated" }) };
+    await act(async () => finish(current));
+    view.setActive(true);
+    await screen.findByText("Saved revision 4");
+    expect(screen.getByLabelText("Channel 1 marker")).toHaveValue("Updated");
+    expect(screen.queryByText(/Saved identities changed/)).toBeNull();
+    expect(screen.queryByText("Discard edits")).toBeNull();
+  });
+
   it("shows immutable originals and saves declarations against the loaded revision", async () => {
     const execute = vi.fn(async (operation: string) => operation === "channel_metadata" ? metadata : { ...metadata, revision: 4 });
     renderPanel(execute);
     expect(await screen.findByText(/original: Original A/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Edit channel identities" }));
+    expect(screen.getByText(/Acquisition channel 1, original: Original A/)).toBeVisible();
     fireEvent.change(screen.getByLabelText("Channel 1 marker"), { target: { value: "Hoechst" } });
     fireEvent.click(screen.getByText("Save channel identities"));
     await waitFor(() => expect(execute).toHaveBeenCalledWith("channels", expect.objectContaining({
@@ -443,7 +542,7 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { onPreview } = renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta"));
+    chooseMeasurement("puncta");
     fireEvent.change(screen.getByLabelText("Puncta control and assumptions"), { target: { value: "negative control reviewed" } });
     fireEvent.click(screen.getByText("Preview puncta candidates"));
     fireEvent.change(screen.getByLabelText("Raw intensity threshold (source values)"), { target: { value: "7" } });
@@ -458,7 +557,7 @@ describe("ResearchQuantificationPanel", () => {
     );
     renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta"));
+    chooseMeasurement("puncta");
     fireEvent.click(screen.getByText("Preview puncta candidates"));
     expect(
       await screen.findByText("Declare the puncta control and assumptions."),
@@ -475,7 +574,7 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { onPublished } = renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Puncta"));
+    chooseMeasurement("puncta");
     fireEvent.change(screen.getByLabelText("Puncta control and assumptions"), { target: { value: "bead negative control" } });
     fireEvent.click(screen.getByText("Preview puncta candidates"));
     expect(await screen.findByText(/2 initial peaks before correction/)).toBeVisible();
@@ -499,7 +598,7 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { onPublished } = renderPanel(execute, custom);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Compartments"));
+    chooseMeasurement("association");
     fireEvent.change(screen.getByLabelText("Nuclei result"), { target: { value: results[0].id } });
     await waitFor(() => expect(screen.getByLabelText("Cells result")).toHaveValue(results[1].id));
     expect(screen.getByLabelText("Cells result")).not.toContainHTML(incompatible.id);
@@ -541,7 +640,7 @@ describe("ResearchQuantificationPanel", () => {
     );
     renderPanel(execute, custom);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Compartments"));
+    chooseMeasurement("association");
     fireEvent.change(screen.getByLabelText("Nuclei result"), {
       target: { value: results[0].id },
     });
@@ -564,7 +663,7 @@ describe("ResearchQuantificationPanel", () => {
     });
     const { onPublished } = renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Colocalisation"));
+    chooseMeasurement("colocalisation");
     fireEvent.change(screen.getByLabelText("First colocalisation threshold"), { target: { value: "12" } });
     fireEvent.change(screen.getByLabelText("Second colocalisation threshold"), { target: { value: "34" } });
     fireEvent.change(screen.getByLabelText("Colocalisation controls and assumptions"), { target: { value: "single-stain and bleed-through controls reviewed" } });
@@ -589,7 +688,7 @@ describe("ResearchQuantificationPanel", () => {
     );
     renderPanel(execute);
     await screen.findByText(/original: Original A/);
-    fireEvent.click(screen.getByText("Colocalisation"));
+    chooseMeasurement("colocalisation");
     fireEvent.change(screen.getByLabelText("Second colocalisation channel"), {
       target: { value: "0" },
     });
@@ -616,7 +715,7 @@ function compartmentResponse() {
 }
 async function selectCompartments() {
   await screen.findByText(/original: Original A/);
-  fireEvent.click(screen.getByText("Compartments"));
+  chooseMeasurement("association");
   fireEvent.change(screen.getByLabelText("Nuclei result"), { target: { value: results[0].id } });
   await waitFor(() => expect(screen.getByLabelText("Cells result")).toHaveValue(results[1].id));
   fireEvent.change(screen.getByLabelText("Association controls and assumptions"), { target: { value: "Declared control" } });

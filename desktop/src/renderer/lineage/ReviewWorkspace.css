@@ -81,7 +81,7 @@
   font: inherit;
 }
 .lineage-review button svg { width: 14px; height: 14px; flex: none; }
-.lineage-review :is(button, input, select, summary):focus-visible {
+.lineage-review :is(button, input, select, summary, .lineage-steps):focus-visible {
   outline: 2px solid var(--focus, var(--accent));
   outline-offset: 1px;
 }
@@ -96,7 +96,8 @@
 .lineage-head span, .lineage-clock p, .lineage-history time { font-size: var(--type-xs, 11px); }
 .lineage-clock > p { width: 100%; }
 .lineage-actions :is(select, input) { flex: 1 1 98px; min-width: 0; width: 0; }
-.lineage-navigate .lineage-actions > button:has(> svg:only-child) { min-width: 29px; }
+.lineage-steps { flex-wrap: nowrap; border-radius: var(--radius-control, 6px); }
+.lineage-steps button { min-width: 32px; min-height: 32px; }
 .lineage-review .lineage-counts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -105,7 +106,7 @@
 .lineage-review .lineage-selection > .lineage-location {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
   gap: 2px 6px;
   padding: 6px 8px;
   justify-items: start;
@@ -117,8 +118,9 @@
   color: var(--ink-secondary);
 }
 .lineage-review .lineage-change {
-  border-inline-start: 2px solid var(--accent);
-  padding-inline-start: 9px;
+  background: var(--accent-wash);
+  padding: 8px;
+  border-radius: 6px;
 }
 .lineage-change .lineage-actions button:first-child, .lineage-selection button:has(> svg) {
   border-color: var(--accent);

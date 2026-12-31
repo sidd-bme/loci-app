@@ -12,6 +12,7 @@
 .wound-closure button { min-height: 32px; }
 .wound-closure button:disabled { cursor: default; }
 .wound-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; }
+.wound-frame .wound-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); }
 .wound-frame { min-width: 0; padding: 8px 12px 12px; margin-block: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .wound-frame legend { padding-inline: 4px; }
 .wound-closure .wound-check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; line-height: 1.5; }
@@ -24,8 +25,9 @@
 .wound-table table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: var(--type-sm); font-variant-numeric: tabular-nums; }
 .wound-table caption { text-align: left; padding: 8px; color: var(--ink-secondary); }
 .wound-table :is(th, td) { padding: 8px; text-align: right; vertical-align: top; border-bottom: 1px solid var(--line); max-width: 240px; overflow-wrap: anywhere; }
-.wound-table :is(th, td):first-child { text-align: left; min-width: 120px; }
+.wound-table :is(th, td):first-child { text-align: left; min-width: 90px; max-width: 120px; position: sticky; left: 0; background: var(--graphite-850); }
 .wound-table thead th { position: sticky; top: 0; z-index: 1; color: var(--ink-secondary); background: var(--graphite-850); font-weight: 600; }
+.wound-table thead th:first-child { z-index: 2; }
 .wound-table tbody th { font-weight: 400; }
 .wound-table td button { margin-top: 8px; }
 .wound-details { margin-block: 12px; }
@@ -41,8 +43,17 @@
 .wound-saved-list li > span { flex: 1 1 180px; }
 .wound-saved-list small { display: block; margin-top: 4px; }
 .wound-plot { margin: 20px 0; }
-.wound-plot svg { width: 100%; height: auto; max-height: 300px; color: var(--ink-secondary); overflow: visible; font-variant-numeric: tabular-nums; }
-.wound-plot text { fill: currentColor; font-size: 12px; }
-.wound-plot-line { stroke: var(--mineral); stroke-width: 2; }
+.wound-axes {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 12px;
+  margin: 18px 12px 12px 0; max-width: 760px; color: var(--ink-secondary);
+  font-size: var(--type-sm); font-variant-numeric: tabular-nums;
+}
+.wound-axes svg { display: block; width: 100%; overflow: visible; }
+.wound-range, .wound-times { display: flex; justify-content: space-between; }
+.wound-range { flex-direction: column; text-align: right; margin-block: -0.5em; line-height: 1; }
+.wound-times { grid-column: 2; gap: 8px; overflow-wrap: anywhere; }
+.wound-axes:has(path) .wound-times { padding-top: 6%; }
+.wound-times span:last-child { text-align: right; }
+.wound-plot-line { stroke: var(--mineral); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .wound-plot-point { fill: var(--mineral); }
 .wound-plot figcaption { color: var(--ink-secondary); font-size: var(--type-sm); line-height: 1.5; max-width: 72ch; }

@@ -1,0 +1,40 @@
+.loci-job-progress-row {
+  display: flex;
+  align-items: center;
+  max-width: 360px;
+  gap: 8px;
+  margin-top: 7px;
+}
+.loci-job-progress-row > span:last-child {
+  flex: 0 0 4ch;
+  color: var(--ink-muted);
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.loci-job-progress {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--graphite-750);
+}
+.loci-job-progress.is-compact {
+  flex: 0 1 64px;
+  min-width: 30px;
+  max-width: 64px;
+  height: 3px;
+}
+.loci-job-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--processing);
+  transform-origin: left center;
+  transition: transform var(--motion-normal) var(--motion-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .loci-job-progress > span { transition: none; }
+}

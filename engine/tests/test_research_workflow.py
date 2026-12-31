@@ -246,6 +246,12 @@ def test_raw_measurements_recipe_parity_population_and_review_export(workflow, t
     exported_workflow = json.loads((directory / "workflow.json").read_text())
     assert exported_workflow["population"] == output["run"]["data"]["population"]
     assert exported_workflow["selected_labels"] == [1]
+    methods = (directory / "methods.md").read_text()
+    assert "The population filter kept 1 of 2 objects" in methods
+    assert "`objects.csv` and the label image retain all objects" in methods
+    assert "`selected_measurements.csv` contains the matching rows" in methods
+    assert "`image.npy` contains the segmentation input after preprocessing" in methods
+    assert "Intensity measurements use the original channels" in methods
     assert exported_workflow["scope"]["labels"] == "full-segmentation"
     with (directory / "selected_measurements.csv").open() as stream:
         selected_rows = list(csv.DictReader(stream))
@@ -494,6 +500,50 @@ def test_legacy_subnormal_receipt_reopens_and_roundtrips_without_accepting_corru
             validate_workflow_document(altered, restored.list_sources(), restored.list_results())
 
 
+def test_rgb_workflow_describes_derived_measurements_in_export(workflow, tmp_path):
+    wb, binding, _, _ = workflow
+    rgb = np.full((16, 16, 3), 255, np.uint8)
+    rgb[3:9, 3:9] = [80, 110, 150]
+    path = tmp_path / "rgb.tif"
+    tifffile.imwrite(path, rgb, photometric="rgb", metadata={"axes": "YXS"})
+    source = wb.import_native(str(path))
+    candidate = definition()
+    nodes = candidate["nodes"]
+    nodes[0]["settings"] = {"input_transform": "rgb_intensity"}
+    nodes[1]["settings"] = {"op": "gaussian", "sigma": 0.5}
+    nodes[2]["settings"] = {"method": "components", "threshold": 0.9, "polarity": "dark"}
+    nodes[3]["settings"]["measurement_channels"] = []
+    doc = wb.execute(
+        "workflow_save", {"workflow_id": "d" * 32, "expected_revision": 0, "definition": candidate}
+    )["workflow"]
+    output = run(
+        wb,
+        {
+            **binding,
+            "workflow_id": doc["id"],
+            "definition_sha256": doc["data"]["definition_sha256"],
+            "source_id": source["id"],
+            "source_sha256": source["sha256"],
+        },
+    )
+    record = output["result"]
+    wb.project.review(record["id"], record["revision_hash"], "reviewed")
+    destination = tmp_path / "rgb-reviewed"
+    export_run(
+        wb,
+        {
+            "run_id": output["job"]["id"],
+            "result_id": record["id"],
+            "revision_hash": record["revision_hash"],
+            "destination": str(destination),
+        },
+    )
+    methods = (destination / "methods.md").read_text()
+    assert "weighted RGB intensity before preprocessing" in methods
+    assert "original channels" not in methods
+    assert "RGB-DERIVED:rgb_intensity" in (destination / "objects.csv").read_text()
+
+
 def test_selected_export_includes_members_beyond_population_page(tmp_path):
     image = np.full((64, 64), 10, np.uint16)
     image[::4, ::4] = 100
@@ -528,6 +578,7 @@ def test_selected_export_includes_members_beyond_population_page(tmp_path):
             "destination": str(tmp_path / "many-export"),
         },
     )
+    assert "kept 256 of 256 objects" in (tmp_path / "many-export" / "methods.md").read_text()
     with (tmp_path / "many-export" / "selected_measurements.csv").open() as stream:
         assert len(list(csv.DictReader(stream))) == 256
 
@@ -737,6 +788,9 @@ def test_plate_channel_mapping_replays_native_requests_and_raw_pixel_means(tmp_p
             )
             receipt = json.loads((destination / "workflow.json").read_text())
             assert receipt["workflow"]["channel_roles"] == req["channel_roles"]
+            methods = (destination / "methods.md").read_text()
+            assert "No population filter" in methods
+            assert "The population filter kept" not in methods
             wb.close()
             wb = Workbench(ResearchProject(root))
             assert wb.execute("workflow_status", {"run_id": job["id"]})["state"] == "exported"

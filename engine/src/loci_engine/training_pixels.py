@@ -8,8 +8,13 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from itertools import islice, product
 
 import numpy as np
+
+MAX_TILE_WORKERS = 3
 
 
 def pixel_hash(array: np.ndarray) -> str:
@@ -140,7 +145,7 @@ def sample_patches(image, labels, config, rng, *, training=True):
 
 
 def tiled_logits(
-    image: np.ndarray, size: int, forward: Callable, check=None, *, paired=False
+    image: np.ndarray, size: int, forward: Callable, check=None, *, paired=False, concurrent_tiles=1
 ) -> np.ndarray:
     """Accumulate smoothly weighted overlapping patches before any threshold or split."""
     if (
@@ -153,6 +158,12 @@ def tiled_logits(
     h, w = image.shape
     if size not in (64, 128, 256, 512):
         raise ValueError("Invalid prediction patch size")
+    if (
+        type(concurrent_tiles) is not int
+        or not 1 <= concurrent_tiles <= MAX_TILE_WORKERS
+        or (paired and concurrent_tiles != 1)
+    ):
+        raise ValueError("Invalid tile concurrency")
     pad = size // 8
 
     def starts(n):
@@ -166,25 +177,63 @@ def tiled_logits(
     weights = np.zeros((h, w), np.float32)
     axis = np.minimum(1.0, (np.minimum(np.arange(size), np.arange(size)[::-1]) + 1) / (2 * pad))
     window = np.outer(axis, axis).astype(np.float32)[:h, :w]
-    for y in ys:
-        for x in xs:
+
+    def run_tile(origin):
+        y, x = origin
+        batch = np.ascontiguousarray(image[None, None, y : y + size, x : x + size])
+        return forward(batch)
+
+    # Only verified native CPU sessions opt in. Fetch one bounded group and blend
+    # in exactly the serial order, including the irregular final overlaps.
+    positions = product(ys, xs)
+    workers = min(concurrent_tiles, len(xs) * len(ys))
+    pool = ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext()
+    with pool as executor:
+        predict = executor.map if executor else map
+        while group := tuple(islice(positions, workers)):
             if check:
                 check()
-            batch = np.ascontiguousarray(image[None, None, y : y + size, x : x + size])
-            pred = forward(batch)
-            if (
-                not isinstance(pred, np.ndarray)
-                or pred.shape != (1, channels, size, size)
-                or pred.dtype != np.float32
-                or not np.isfinite(pred).all()
-            ):
-                raise ValueError("Unexpected prediction tensor")
-            total[:, y : y + size, x : x + size] += pred[0, :, :h, :w] * window
-            weights[y : y + size, x : x + size] += window
+            for (y, x), pred in zip(group, predict(run_tile, group), strict=True):
+                if executor and check:
+                    check()
+                if (
+                    not isinstance(pred, np.ndarray)
+                    or pred.shape != (1, channels, size, size)
+                    or pred.dtype != np.float32
+                    or not np.isfinite(pred).all()
+                ):
+                    raise ValueError("Unexpected prediction tensor")
+                total[:, y : y + size, x : x + size] += pred[0, :, :h, :w] * window
+                weights[y : y + size, x : x + size] += window
     total /= weights
     if not np.isfinite(total).all():
         raise ValueError("Nonfinite blended scores")
     return total
+
+
+def _foreground_distance(mask: np.ndarray) -> np.ndarray:
+    """Compute the padded Euclidean distance without full-field float64 scratch."""
+    from scipy import ndimage as ndi
+
+    # The nearest background pixel must be found globally, including across
+    # block boundaries. Only convert its coordinates to distances in blocks.
+    nearest = ndi.distance_transform_edt(
+        np.pad(mask, 1), return_distances=False, return_indices=True
+    )[:, 1:-1, 1:-1]
+    distance = np.empty(mask.shape, np.float32)
+    size = 256
+    for y in range(0, mask.shape[0], size):
+        for x in range(0, mask.shape[1], size):
+            block = nearest[:, y : y + size, x : x + size]
+            grid = np.indices(block.shape[1:], dtype=nearest.dtype)
+            grid[0] += y + 1  # Coordinates include the one-pixel background frame.
+            grid[1] += x + 1
+            # Preserve SciPy's integer subtraction and float64 square, sum
+            # and square root before the decoder's single float32 cast.
+            delta = (block - grid).astype(np.float64)
+            np.multiply(delta, delta, out=delta)
+            distance[y : y + size, x : x + size] = np.sqrt(np.add.reduce(delta, axis=0))
+    return distance
 
 
 def decode(logits, config, shape):
@@ -207,6 +256,7 @@ def decode(logits, config, shape):
     shifted = logits[0].copy()
     shifted -= logit(cut)
     fg, edge = expit(shifted), expit(logits[1])
+    del shifted
     mask = fg >= 0.5
     if not mask.any():
         return np.zeros(shape, np.uint32)
@@ -217,8 +267,12 @@ def decode(logits, config, shape):
     for_x = np.rint(x + np.tanh(logits[2, y, x]) * radius).astype(np.int32)
     on_grid = (for_y >= 0) & (for_x >= 0) & (for_y < mask.shape[0]) & (for_x < mask.shape[1])
     np.add.at(votes, (for_y[on_grid], for_x[on_grid]), 1 - edge[y[on_grid], x[on_grid]])
+    # Release the foreground coordinates before allocating the full-field
+    # distance transform. Dense fields can have one vote per source pixel.
+    del y, x, for_y, for_x, on_grid
     score = ndi.gaussian_filter(votes, max(0.8, radius * 0.08))
-    distance = ndi.distance_transform_edt(np.pad(mask, 1))[1:-1, 1:-1].astype(np.float32)
+    del votes
+    distance = _foreground_distance(mask)
     score = mask * (1 - edge) * (distance + radius * 0.22 * np.log1p(score))
     reach = max(2, round(radius * 0.26))
     centers = (
@@ -226,6 +280,7 @@ def decode(logits, config, shape):
         & (distance >= max(1, radius * 0.08))
         & (score == ndi.maximum_filter(score, 2 * reach + 1))
     )
+    del score, distance
     markers, _ = ndi.label(centers, np.ones((3, 3), bool))
     regions, n = ndi.label(mask)
     if n > 1_000_000:
@@ -237,7 +292,9 @@ def decode(logits, config, shape):
     # component won the local maximum search.
     if missing.any():
         markers[missing[regions]] = regions[missing[regions]] + markers.max()
+    del regions, centers, missing
     cells = watershed(edge + 0.35 * (1 - fg), markers=markers, mask=mask)
+    del fg, edge, mask, markers
     if factor > 1:
         cells = cells.repeat(factor, 0).repeat(factor, 1)[: shape[0], : shape[1]]
     surviving = np.bincount(cells.ravel()) >= config["min_area_px"]
@@ -247,9 +304,12 @@ def decode(logits, config, shape):
     return ids[cells]
 
 
-def infer(image, config, forward, check=None):
+def infer(image, config, forward, check=None, *, concurrent_tiles=1):
     p = normalize(image, config["downsample"])
-    logits = tiled_logits(p, config["patch_size"], forward, check)
+    logits = tiled_logits(
+        p, config["patch_size"], forward, check, concurrent_tiles=concurrent_tiles
+    )
+    del p
     if check:
         check()
     return decode(logits, config, image.shape)

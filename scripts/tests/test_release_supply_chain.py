@@ -402,6 +402,8 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
                 "onnx==1.0; extra == 'onnx'",
                 "bioimage-cpp==1.0; extra == 'livecell'",
                 "torch==1.0; extra == 'livecell'",
+                "flowio==1.0; extra == 'cytometry'",
+                "flowutils==1.0; extra == 'cytometry'",
                 "shared==1.0",
                 "dev-only==1.0; extra == 'dev'",
                 "build-only==1.0; extra == 'bundle'",
@@ -415,13 +417,15 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
         "crypto": FakeDistribution("crypto", []),
         "onnx": FakeDistribution("onnx", []),
         "bioimage-cpp": FakeDistribution("bioimage-cpp", ["numpy==1.0"]),
+        "flowio": FakeDistribution("flowio", []),
+        "flowutils": FakeDistribution("flowutils", ["numpy==1.0"]),
         "torch": FakeDistribution("torch", []),
         "numpy": FakeDistribution("numpy", []),
         "dev-only": FakeDistribution("dev-only", []),
         "build-only": FakeDistribution("build-only", []),
     }
     root = distributions[root_name]
-    for extra in ("cellpose", "onnx", "dev", "bundle"):
+    for extra in ("cellpose", "onnx", "dev", "bundle", "cytometry"):
         root.metadata["Provides-Extra"] = extra
     with pytest.raises(
         release_python_inventory.InventoryError, match="extras: livecell"
@@ -431,7 +435,17 @@ def test_python_inventory_includes_each_frozen_runtime_extra() -> None:
 
     selected, edges = release_python_inventory._runtime_closure(distributions)
 
-    direct = {"plain", "cellpose", "onnx", "bioimage-cpp", "torch", "shared"}
+    direct = {
+        "plain",
+        "cellpose",
+        "onnx",
+        "bioimage-cpp",
+        "torch",
+        "shared",
+        "flowio",
+        "flowutils",
+    }
+    assert edges["flowutils"] == {"numpy"}
     assert set(selected) == direct | {"numpy", "crypto"}
     assert edges[root_name] == direct
     assert edges["bioimage-cpp"] == {"numpy"}
@@ -776,7 +790,7 @@ def windows_package(tmp_path, monkeypatch):
         if name == root:
             metadata += "".join(
                 f"Provides-Extra: {extra}\n"
-                for extra in ("cellpose", "onnx", "livecell")
+                for extra in ("cellpose", "onnx", "livecell", "cytometry")
             )
             metadata += "".join(f"Requires-Dist: {dep}==1\n" for dep in notices)
         directory = repo / "engine/.venv/Lib/site-packages" / f"{name}-1.dist-info"
@@ -930,6 +944,18 @@ def test_windows_inventory_refuses_wrong_build_interpreter(
             "ambiguous",
         ),
         ("resources/loci-engine/loci-engine.exe", b"\x64\x86", b"\x64\xaa", "AMD64"),
+        (
+            "resources/loci-engine/_internal/flowio-1.dist-info/licenses/LICENSE",
+            b"fixture\n",
+            b"",
+            "missing frozen flowio notice",
+        ),
+        (
+            "resources/loci-engine/_internal/flowutils-1.dist-info/licenses/LICENSE",
+            b"fixture\n",
+            b"",
+            "missing frozen flowutils notice",
+        ),
         (
             "resources/loci-engine/_internal/torch-1.dist-info/METADATA",
             b"Version: 1",

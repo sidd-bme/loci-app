@@ -210,7 +210,7 @@ export default function CapabilityOverview({
     { name: vendor.label, detail: "For CZI, LIF and ND2, select Java and Bio-Formats when opening the vendor file.",
       enabled: api.inspectVendor && api.convertVendor, guide: "convert-vendor-files-bio-formats",
       status: { label: "External runtime" } },
-    { name: segment.label, detail: MODEL_LIBRARY_NATIVE_BASELINES.map(method => method.name).join(" · "),
+    { name: segment.label, detail: MODEL_LIBRARY_NATIVE_BASELINES.map(method => method.name).join(", "),
       enabled: api.execute, guide: setupGuide },
   ];
   return <div className="capability-overview">

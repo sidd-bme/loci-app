@@ -1,9 +1,11 @@
 import { CELLPOSE_ZOO_FAMILY } from "../../shared/cellpose-zoo-family";
 import type { LociDesktopApi } from "../../shared/contracts";
 import type { ManagedRuntimeInstallPlan, ManagedRuntimeInstallProgress } from "../../shared/managed-runtime-install";
+import { isSpecialist, specialistStatus } from "../../shared/specialists";
 import { checkedMicrosamStatus, isMicrosamId } from "../../shared/microsam";
 import type { ModelLibrarySelectionId } from "../../shared/model-library";
 import type { ResearchDesktopApi } from "../../shared/research-contracts";
+import { checkedSpotiflow3DStatus, isSpotiflow3D } from "../../shared/spotiflow3d";
 import { checkedSpotiflowStatus } from "../../shared/spotiflow";
 import { checkedStarDist2DStatus } from "../../shared/stardist2d";
 import { checkedProfile } from "../TissueModelPanel";
@@ -43,6 +45,22 @@ function archiveStatus(state: string): Files {
 export function zooInstaller(
   id: ModelLibrarySelectionId, api: ResearchDesktopApi, native?: LociDesktopApi,
 ): ZooInstaller | null {
+  if (isSpotiflow3D(id)) {
+    const { spotiflow3DStatus: read, installSpotiflow3D: install, cancelSpotiflow3DDownload: cancel } = api;
+    if (!read || !install || !cancel) return null;
+    return {
+      status: async () => checkedSpotiflow3DStatus(id, await read(id)),
+      model: { install: async () => checkedSpotiflow3DStatus(id, await install(id)), cancel: () => cancel(id) },
+    };
+  }
+  if (isSpecialist(id)) {
+    const { specialistStatus: read, setupSpecialist: install, cancelSpecialistDownload: cancel } = api;
+    if (!read || !install || !cancel) return null;
+    return {
+      status: async () => specialistStatus(id, await read(id)),
+      model: { install: async () => specialistStatus(id, await install(id)), cancel: () => cancel(id) },
+    };
+  }
   if (isMicrosamId(id) && api.microsamStatus && api.setupMicrosam && api.cancelMicrosamDownload) {
     return {
       status: async () => checkedMicrosamStatus(await api.microsamStatus!(id), id),

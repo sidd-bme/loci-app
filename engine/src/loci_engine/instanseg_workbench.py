@@ -284,12 +284,16 @@ def public_summary(record):
     }
 
 
-def _active_job(job, request, *, preview=False):
-    if (
-        job["operation"] != ("instanseg_preview" if preview else "instanseg_segment")
-        or job.get("owner") is not None
-        or job["request"] != {"source_id": request["source_id"], "task_request": request}
-    ):
+def _active_job(job, request, publication_guard=None, *, preview=False):
+    operation = "instanseg_preview" if preview else "instanseg_segment"
+    if job.get("owner") is not None:
+        from .agent_zoo_native import require_owned_native_job
+
+        require_owned_native_job(job, publication_guard, operation, request)
+    if job["operation"] != operation or job["request"] != {
+        "source_id": request["source_id"],
+        "task_request": request,
+    }:
         raise PermissionError("InstanSeg requires a matching manually selected model job")
     if job["cancel_requested"] or job["state"] != "running":
         raise InterruptedError("InstanSeg job stopped before pair publication")
@@ -302,7 +306,7 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
     def check():
         if publication_guard:
             publication_guard()
-        _active_job(w.project.job(checked_id(job_id)), request, preview=preview)
+        _active_job(w.project.job(checked_id(job_id)), request, publication_guard, preview=preview)
 
     check()
     bound = resolve(w, request, verify=True, check=check)
@@ -402,7 +406,7 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
         job = parse_json(
             connection.execute("SELECT record FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
         )
-        _active_job(job, request)
+        _active_job(job, request, publication_guard)
         for identity, record in records.items():
             connection.execute(
                 "INSERT INTO results VALUES(?,?)", (identity, canonical_json(record))

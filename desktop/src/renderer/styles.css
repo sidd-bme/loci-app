@@ -44,7 +44,7 @@
     0 0 0 1px rgba(255, 255, 255, 0.09),
     0 14px 40px rgba(0, 0, 0, 0.38);
   /* Caption, secondary, control, section, panel, and display. */
-  --type-xs: 11px;
+  --type-xs: 11.5px;
   --type-sm: 12px;
   --type-md: 13px;
   --type-xl: 15px;
@@ -69,13 +69,13 @@
   --space-7: 28px;
   --space-8: 32px;
   --radius-badge: 4px;
-  --radius-control: 6px;
+  --radius-control: 5px;
   --radius-panel: 8px;
   --radius-overlay: 12px;
   --radius-round: 999px;
 
-  --control-height: 28px;
-  --control-height-compact: 26px;
+  --control-height: 30px;
+  --control-height-compact: 28px;
   --control-height-dialog: 36px;
   --row-height: 24px;
   --density-gap: var(--space-2);
@@ -342,8 +342,8 @@ body,
 }
 
 /* The research workspace reflows in CSS pixels, including at native page zoom. */
-html:has(#root > :is(.image-first-workbench, .image-first-empty, .display-inspector-window, .study-navigator-window)),
-html:has(#root > :is(.image-first-workbench, .image-first-empty, .display-inspector-window, .study-navigator-window)) :is(body, #root) {
+html:has(#root > :is(.image-first-workbench, .image-first-empty, .display-inspector-window, .study-navigator-window, .molecular, .presentation)),
+html:has(#root > :is(.image-first-workbench, .image-first-empty, .display-inspector-window, .study-navigator-window, .molecular, .presentation)) :is(body, #root) {
   min-width: 0;
   min-height: 0;
 }
@@ -428,6 +428,13 @@ textarea {
 
 input[type="number"] { font-variant-numeric: tabular-nums; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--mineral); }
+input:is([type=checkbox], [type=radio], [type=color]):enabled { cursor: pointer; }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch {
+  border: 1px solid color-mix(in srgb, var(--ink) 26%, transparent);
+  border-radius: calc(var(--radius-control) - 3px);
+}
+input[type=color]:hover:enabled { border-color: var(--focus); }
 :is(.image-first-workbench, .display-inspector-body) input:is([type="checkbox"], [type="radio"], [type="range"]) {
   accent-color: var(--accent);
 }
@@ -435,7 +442,34 @@ input::placeholder, textarea::placeholder { color: var(--ink-muted); opacity: 1;
 code, kbd, samp, .technical-id { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 a[href] { text-underline-offset: .18em; }
 ::selection { background: var(--selection); color: var(--selection-ink); }
-html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin; }
+
+/* Electron gives sized scrollbars their own lane, including on macOS.
+   Keep the full 12px available to grab. Only the painted handle changes.
+   Leave forced colors to the system. */
+@media (forced-colors: none) {
+  ::-webkit-scrollbar {
+    width: var(--space-3);
+    height: var(--space-3);
+    background: transparent;
+  }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    border-radius: var(--radius-round);
+    background-color: var(--border-control);
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:vertical { min-height: var(--space-8); }
+  ::-webkit-scrollbar-thumb:horizontal { min-width: var(--space-8); }
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 3px;
+    background-color: var(--ink-muted);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+    background-color: var(--ink-secondary);
+  }
+}
 
 /* Keep the focused item distinguishable even when the system replaces author fills. */
 @media (forced-colors: active) {
@@ -644,8 +678,6 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
   padding: 8px;
   overflow: auto;
   list-style: none;
-  scrollbar-color: var(--graphite-700) transparent;
-  scrollbar-width: thin;
 }
 
 .source-list-empty {
@@ -699,7 +731,7 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
 
 .source-button.is-active {
   background: var(--mineral-wash);
-  box-shadow: inset 2px 0 0 var(--mineral);
+  font-weight: 560;
   color: var(--ink);
 }
 
@@ -1399,8 +1431,6 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: var(--graphite-700) transparent;
-  scrollbar-width: thin;
 }
 
 .inspector-section {
@@ -1744,7 +1774,6 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
   border-radius: 8px;
   background: var(--warning-wash);
   color: var(--warning);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--warning) 68%, transparent);
 }
 
 .model-availability-callout svg {
@@ -1966,48 +1995,73 @@ html { scrollbar-color: var(--border-control) transparent; scrollbar-width: thin
   gap: 11px;
 }
 
+/* Preserve the native track hit area, keyboard, drag and focus semantics.
+   Only the thumb's feedback animates. The value and track follow input immediately. */
 input[type="range"] {
+  --rail: color-mix(in srgb, var(--border-control) 88%, var(--surface-2));
+  --fill: var(--accent);
+  --handle: var(--ink);
   width: 100%;
   min-width: 0;
-  height: 20px;
+  height: var(--control-height-compact);
+  min-height: 24px;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 3px;
-  background:
-    linear-gradient(var(--mineral), var(--mineral)) 0 / var(--range-progress, 50%) 100% no-repeat,
-    var(--graphite-700);
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: linear-gradient(to right, var(--fill) var(--range-progress, 0%), var(--rail) var(--range-progress, 0%));
 }
 
 input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
   width: 14px;
   height: 14px;
-  margin-top: -5.5px;
-  border: 0;
+  margin-top: -5px;
+  border: 1px solid var(--surface-2);
   border-radius: 50%;
-  appearance: none;
-  background: var(--ink);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.5),
-    0 1px 4px rgba(0, 0, 0, 0.42);
-  transition-property: scale, background-color;
-  transition-duration: 140ms;
-  transition-timing-function: ease-out;
+  background: var(--handle);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
+  transition: box-shadow var(--motion-fast) var(--motion-ease);
 }
 
-input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
-  background: var(--mineral-bright);
-  scale: 1.08;
+input[type="range"]:hover:enabled::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--accent-wash);
+}
+
+input[type="range"]:active:enabled::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 23%, transparent);
+  transition-duration: var(--motion-press);
+}
+
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 input[type="range"]:disabled {
+  --rail: var(--border-strong);
+  --fill: var(--border-control);
+  --handle: var(--ink-muted);
   cursor: default;
-  opacity: 0.45;
+}
+
+:root[data-motion="reduced"] input[type="range"]::-webkit-slider-thumb { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  input[type="range"]::-webkit-slider-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  input[type="range"] { appearance: auto; }
+  input[type="range"]::-webkit-slider-thumb { appearance: auto; margin-top: 0; }
+  input[type="range"]::-webkit-slider-runnable-track { height: auto; background: none; }
 }
 
 .number-shell {
@@ -2124,7 +2178,6 @@ input[type="range"]:disabled {
 .result-provenance.is-different {
   background: var(--warning-wash);
   box-shadow:
-    inset 2px 0 0 rgba(213, 174, 91, 0.66),
     inset 0 0 0 1px rgba(213, 174, 91, 0.08),
     0 4px 12px rgba(0, 0, 0, 0.12);
 }
@@ -2313,7 +2366,6 @@ input[type="range"]:disabled {
   border-radius: 8px;
   background: var(--error-wash);
   color: var(--error);
-  box-shadow: inset 2px 0 0 rgba(219, 129, 117, 0.72);
 }
 
 .quality-callout strong,
@@ -2844,66 +2896,6 @@ input[type="range"]:disabled {
   user-select: none;
 }
 
-.job-center {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 48%;
-  gap: 6px;
-  margin-right: auto;
-  color: var(--ink-muted);
-}
-
-.job-center > svg {
-  flex: 0 0 auto;
-  color: var(--processing);
-}
-
-.job-center.is-attention,
-.job-center.is-attention > svg {
-  color: var(--warning);
-}
-
-.job-center-title,
-.job-center-state {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.job-center-title {
-  color: var(--ink-secondary);
-}
-
-.job-center-state {
-  color: inherit;
-}
-
-.job-center-progress {
-  position: relative;
-  flex: 0 0 54px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--graphite-750);
-}
-
-.job-center-progress > span {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--processing);
-  transform-origin: left center;
-  transition-property: transform;
-  transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
-
-.job-center-count {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-
 .status-cluster {
   max-width: 62%;
   min-width: 0;
@@ -3056,74 +3048,6 @@ input[type="range"]:disabled {
   scroll-behavior: auto !important;
 }
 :root[data-motion="reduced"] .welcome-phase-pulse { display: none; }
-
-.capability-list {
-  display: grid;
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--line);
-}
-
-.capability-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 8px 10px;
-  background: var(--graphite-850);
-}
-
-.capability-row > div {
-  display: grid;
-  min-width: 0;
-}
-
-.capability-row strong {
-  color: var(--ink-secondary);
-  font-size: var(--type-sm);
-  font-weight: 580;
-}
-
-.capability-row small {
-  margin-top: 3px;
-  color: var(--ink-faint);
-  font-size: var(--type-2xs);
-  line-height: 1.35;
-  text-wrap: pretty;
-}
-
-.capability-status {
-  padding: 4px 7px;
-  border-radius: 999px;
-  color: var(--ink-muted);
-  background: var(--graphite-750);
-  font-size: var(--type-3xs);
-  font-weight: 620;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  text-transform: uppercase;
-}
-
-.capability-status.is-ready {
-  color: var(--mineral-bright);
-  background: var(--mineral-wash);
-}
-
-.capability-status.is-foundation {
-  color: var(--warning);
-  background: var(--warning-wash);
-}
-
-.capability-footnote {
-  margin: 9px 1px 0;
-  color: var(--ink-faint);
-  font-size: var(--type-2xs);
-  line-height: 1.45;
-  text-wrap: pretty;
-}
 
 .dialog-footer {
   justify-content: space-between;
@@ -3471,14 +3395,15 @@ input[type="range"]:disabled {
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-.review-filter-list button:hover,
-.review-filter-list button.is-active {
+.review-filter-list button:hover {
   background: var(--graphite-800);
   color: var(--ink);
 }
 
 .review-filter-list button.is-active {
-  box-shadow: inset 2px 0 0 var(--mineral);
+  background: var(--mineral-wash);
+  color: var(--ink);
+  font-weight: 560;
 }
 
 .review-filter-list button span:last-child {

@@ -8,12 +8,12 @@ import type { AgentHostContext } from "./agent-workspace-host";
 import type { ResearchSnapshot } from "../shared/research-contracts";
 afterEach(cleanup);
 
-function fixture() {
+function fixture(status: AgentWorkspaceState["status"] = "docked") {
   const projectId = "b".repeat(32);
   const snapshot = { project: { project_id: projectId, title: "Old view" }, sources: [], results: [], jobs: [] } as unknown as ResearchSnapshot;
   const context: AgentHostContext = { scope: "study-before-return", switching: false,
     packet: { snapshot, follow: false, refreshError: null, currentTargets: [], inspectablePreviewJobIds: [] } };
-  let state: AgentWorkspaceState = { role: "main", status: "docked", binding: { projectId, studyEpoch: 0, generation: 0 },
+  let state: AgentWorkspaceState = { role: "main", status, binding: { projectId, studyEpoch: 0, generation: 0 },
     sequence: 0, snapshot: null, follow: false, refreshError: null, freshness: "unavailable", currentTargets: [], inspectablePreviewJobIds: [],
     presentation: { selectedTaskId: null, section: "overview", draft: null }, error: null, pendingCommands: 0, pendingCommandId: null };
   let receive: (value: AgentWorkspaceState) => void = () => {};
@@ -22,10 +22,19 @@ function fixture() {
     onState: vi.fn((listener: typeof receive) => { receive = listener; return vi.fn(); }),
     onCommand: vi.fn(() => vi.fn()),
     focus: vi.fn(async () => {}),
+    updatePresentation: vi.fn(async (binding, presentation) => {
+      if (!binding || binding !== state.binding) throw new Error("Missing native owner.");
+      state = { ...state, presentation, sequence: state.sequence + 1 };
+      return state;
+    }),
     publish: vi.fn(async (binding: AgentWorkspaceState["binding"], packet: NonNullable<AgentHostContext["packet"]>) => {
       if (binding !== state.binding) throw new Error("The native study binding is stale.");
-      state = { ...state, ...packet, binding: state.binding ?? { projectId, studyEpoch: 1, generation: 1 },
-        sequence: state.sequence + 1 }; return state;
+      if (!binding) {
+        // The coordinator announces establishment before acknowledging the packet.
+        state = { ...state, binding: { projectId, studyEpoch: 1, generation: 1 }, sequence: state.sequence + 1 };
+        receive(state);
+      }
+      state = { ...state, ...packet, sequence: state.sequence + 1 }; return state;
     }),
   } satisfies Partial<AgentWorkspaceApi>;
   const onError = vi.fn(), actions = { control: vi.fn(), navigate: vi.fn(), follow: vi.fn() };
@@ -39,6 +48,59 @@ function fixture() {
   );
   return { api, context, onError, invalidate, mount };
 }
+
+it("hydrates once for a docked owner across repeated snapshot changes, preserving subscriptions and refresh transitions", async () => {
+  const f = fixture();
+  const view = f.mount(f.context);
+  await act(async () => {});
+  const counts = [f.api.publish.mock.calls.length];
+  for (let i = 0; i < 4; i++) {
+    const snapshot = { ...f.context.packet!.snapshot, workspace: { revision: i + 1, closed_sources: [], hidden_results: [] } };
+    view.rerender({ ...f.context, packet: { ...f.context.packet!, snapshot } });
+    await act(async () => {});
+    counts.push(f.api.publish.mock.calls.length);
+  }
+  expect(counts).toEqual([1, 1, 1, 1, 1]);
+  expect(f.api.state).toHaveBeenCalledOnce();
+  expect(f.api.onCommand).toHaveBeenCalledOnce();
+  expect(f.api.onState).toHaveBeenCalledOnce();
+  for (const refreshError of ["Offline", null]) {
+    view.rerender({ ...f.context, packet: { ...f.context.packet!, refreshError } });
+    await act(async () => {});
+    expect(view.result.current.state?.refreshError).toBe(refreshError);
+  }
+  expect(f.api.publish).toHaveBeenCalledTimes(3);
+  view.unmount();
+  expect(f.api.onState.mock.results[0].value).toHaveBeenCalledOnce();
+  expect(f.api.onCommand.mock.results[0].value).toHaveBeenCalledOnce();
+});
+
+it("hydrates a mounted detached owner once and keeps publishing changed packets", async () => {
+  const f = fixture("open");
+  const view = f.mount(f.context);
+  await act(async () => {});
+  expect(f.api.publish).toHaveBeenCalledOnce();
+  view.rerender({ ...f.context, packet: { ...f.context.packet!, follow: true } });
+  await act(async () => {});
+  expect(f.api.publish).toHaveBeenCalledTimes(2);
+  expect(view.result.current.state?.follow).toBe(true);
+  expect(f.api.publish.mock.lastCall?.[1]).not.toHaveProperty("presentation");
+});
+
+it("binds the owner before an immediate draft edit even when the first packet is superseded", async () => {
+  const f = fixture();
+  f.invalidate(false);
+  const view = f.mount(f.context);
+  const presentation = { selectedTaskId: null, section: "activity" as const, draft: null };
+  act(() => view.result.current.changePresentation(presentation));
+  view.rerender({ ...f.context, packet: { ...f.context.packet!, follow: true } });
+  await act(async () => {});
+  expect(f.api.publish).toHaveBeenCalledOnce();
+  expect(f.api.publish).toHaveBeenCalledWith(null, expect.objectContaining({ follow: true }));
+  expect(f.api.updatePresentation).toHaveBeenCalledExactlyOnceWith(view.result.current.state?.binding, presentation);
+  expect(view.result.current.presentation).toEqual(presentation);
+  expect(f.onError).not.toHaveBeenCalled();
+});
 
 it("resumes passive publication after starting while the workbench is hidden", async () => {
   const f = fixture();
@@ -118,4 +180,5 @@ it("survives StrictMode effect replay without publishing or reporting a disposed
   await waitFor(() => expect(view.result.current.state?.snapshot?.project.project_id).toBe(snapshot.project.project_id));
   expect(onError).not.toHaveBeenCalled();
   expect(api.onCommand).toHaveBeenCalledTimes(2);
+  expect(api.publish).toHaveBeenCalledOnce();
 });

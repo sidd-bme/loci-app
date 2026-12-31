@@ -1,5 +1,7 @@
 import type { ResearchResult, ResearchSelection, ResearchSource } from "../shared/research-contracts";
+import { registeredHistologyResult } from "../shared/specialists";
 import { sourceLevels } from "./viewer-camera";
+import type { RadialFootprint } from "./radial-footprint";
 
 type ResultGeometry = NonNullable<ResearchResult["geometry"]>;
 
@@ -14,6 +16,7 @@ export type ExactResultPlane = {
 };
 
 export type ResolvedResultPlaneOverlay = {
+  radial?: RadialFootprint;
   key: string;
   image: string;
   resultId: string;
@@ -137,7 +140,10 @@ export function resolveResultPlaneOverlay(source: ResearchSource, result: Resear
   if (plane.axis !== "z" || plane.index !== 0 || plane.shape.length !== 2)
     return { ok: false, reason: "Only an exact 2D XY result can share the source camera." };
   const selection = result.selection;
-  const arrayShape = result.arrays?.image?.shape;
+  const histology = result.kind === "specialist-histology-2d";
+  const arrayShape = histology ? result.arrays?.labels?.shape : result.arrays?.image?.shape;
+  if (histology && !registeredHistologyResult(result, source))
+    return { ok: false, reason: "These nuclear labels do not share the registered RGB field." };
   if (!selection || selection.z_stop !== undefined || !Array.isArray(arrayShape) ||
       arrayShape.length !== 2 || arrayShape[0] !== plane.shape[0] || arrayShape[1] !== plane.shape[1] ||
       plane.shape[0] !== selection.height || plane.shape[1] !== selection.width)

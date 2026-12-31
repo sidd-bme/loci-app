@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from loci_engine.compute_bootstrap import FILES, JOB
+from loci_engine.compute_bootstrap import ALLOCATED, FILES, JOB
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX bootstrap programs")
 BASE = Path(sys.executable).resolve()
@@ -117,6 +117,73 @@ def _exclusive_lock(folder):
         yield
     finally:
         os.close(descriptor)
+
+
+def test_installer_deadline_publishes_the_failed_stage_without_private_output(cfg):
+    for folder in (_home(cfg), _root(cfg), _job(cfg)):
+        folder.mkdir(mode=0o700)
+    settings = {
+        **cfg,
+        "scheduler": "direct",
+        "plan_sha256": "c" * 64,
+        "bundle_sha256": "d" * 64,
+        "timeout": 0,
+    }
+    script = "INSTALL = 'import time; time.sleep(1)'\n" + ALLOCATED
+    result = subprocess.run(
+        [BASE, "-I", "-B", "-c", script, json.dumps(settings)],
+        env={"PATH": os.defpath, "HOME": cfg["workspace"]},
+        timeout=10,
+        capture_output=True,
+    )
+    assert result.returncode == 1 and result.stdout == result.stderr == b""
+    assert json.loads((_job(cfg) / "receipt.json").read_bytes()) == {
+        "plan_sha256": settings["plan_sha256"],
+        "ok": False,
+        "stage": "install",
+        "timed_out": True,
+    }
+
+
+def test_setup_deadline_allows_the_installer_to_remove_its_stage(cfg):
+    for folder in (_home(cfg), _root(cfg), _job(cfg)):
+        folder.mkdir(mode=0o700)
+    settings = {
+        **cfg,
+        "scheduler": "direct",
+        "plan_sha256": "c" * 64,
+        "bundle_sha256": "d" * 64,
+        "timeout": 0,
+    }
+    install = """import signal, sys, tempfile
+from pathlib import Path
+def cancel(*_):
+    raise SystemExit(1)
+signal.signal(signal.SIGTERM, cancel)
+with tempfile.TemporaryDirectory(prefix='.install-', dir=sys.argv[1]):
+    Path('ready').touch()
+    signal.pause()
+"""
+    # Establish readiness before triggering the deadline, independent of machine load.
+    ready = """import time
+                while not Path("ready").is_file() and child.poll() is None:
+                    time.sleep(0.01)
+                output, _ = child.communicate(timeout=timeout)"""
+    script = f"INSTALL = {install!r}\n" + ALLOCATED.replace(
+        "output, _ = child.communicate(timeout=timeout)", ready
+    )
+    neighbor = _root(cfg) / "preserve"
+    neighbor.touch()
+    result = subprocess.run(
+        [BASE, "-I", "-B", "-c", script, json.dumps(settings)],
+        env={"PATH": os.defpath, "HOME": cfg["workspace"]},
+        timeout=10,
+        capture_output=True,
+    )
+    assert result.returncode == 1 and result.stdout == result.stderr == b""
+    assert (_job(cfg) / "ready").exists()
+    assert list(_root(cfg).iterdir()) == [neighbor]
+    assert json.loads((_job(cfg) / "receipt.json").read_bytes())["timed_out"] is True
 
 
 def test_interrupted_batch_keeps_prefix_invisible_and_resumes_exactly(cfg):

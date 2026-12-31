@@ -644,21 +644,26 @@ def _job(client, plan, private, submit, records=None):
         )
     receipt = answer["receipt"]
     _require(receipt["plan_sha256"] == plan["plan_sha256"] and type(receipt["ok"]) is bool)
+    if "timed_out" in receipt:
+        _require(receipt["timed_out"] is True and not receipt["ok"])
     if not receipt["ok"]:
+        checking = receipt.get("stage") == "check"
+        if receipt.get("timed_out"):
+            reason = (
+                "The device check timed out. Check the runtime and device on this worker."
+                if checking
+                else "Installation ran out of time. Review a new plan with a longer time limit."
+            )
+        elif not checking:
+            reason = "Installation failed. Check Python, storage quota and site permissions."
+        elif plan.get("training"):
+            reason = "Training check failed. Check the selected device, driver, storage and worker."
+        else:
+            reason = "The synthetic image check failed."
         return dict(
             state="failed",
             job_id=job,
-            message=(
-                (
-                    "Training check failed. Check the selected device, driver, storage and worker. "
-                    "The previous target is unchanged."
-                    if plan.get("training")
-                    else "The synthetic image check failed. The previous target is unchanged."
-                )
-                if receipt.get("stage") == "check"
-                else "Offline installation failed. Check Python, storage quota and site "
-                "permissions. The previous target is unchanged."
-            ),
+            message=reason + " The previous target is unchanged.",
         )
     bins = [0] * 96
     bins[0], bins[19], bins[95] = 3999, 49, 48
@@ -914,7 +919,17 @@ def _reconcile(project, operation, request, guard):
         answer = _job(client, plan, private, False)
     before_effect()
     if answer["state"] == "verified":
-        if not _verify_return(client, cfg, plan, answer):
+        try:
+            verified = _verify_return(client, cfg, plan, answer)
+        except (RemoteComputeError, OSError):
+            before_effect()
+            return save(
+                state="unknown",
+                job_id=answer["job_id"],
+                message="The worker finished, but verification was interrupted. "
+                "Check status to verify the files again without submitting another job.",
+            )
+        if not verified:
             return save(
                 state="unknown",
                 job_id=answer["job_id"],

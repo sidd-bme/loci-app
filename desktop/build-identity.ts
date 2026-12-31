@@ -33,6 +33,8 @@ export function captureDevelopmentBuildIdentity(
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   try {
+    // Git otherwise walks up from an unpacked source copy to an unrelated checkout.
+    if (git("rev-parse", "--show-prefix") !== "") throw new Error("Expected the checkout root.");
     // Commit tree and dirty flag are distinct. This is not a hash of dirty bytes.
     const sourceRevision = git("rev-parse", "--verify", "HEAD");
     const sourceTree = git("rev-parse", "--verify", "HEAD^{tree}");
@@ -44,7 +46,7 @@ export function captureDevelopmentBuildIdentity(
       buildNumber: checked.buildNumber, bundleVersion: `${checked.buildNumber}.0.0`, compatibilityVersion,
       sourceRevision, sourceTree, sourceDirty });
   } catch {
-    throw new Error("Cannot capture development build source identity; a stable Git checkout with a valid HEAD is required.");
+    throw new Error("Cannot capture development build source identity; a stable Git checkout root with a valid HEAD is required.");
   }
 }
 

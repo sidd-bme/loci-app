@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { linkTestFile } from "./filesystem.test-utils";
 import {
   WORKING_RESULT_ARTIFACT_ID,
   WORKING_RESULT_MEDIA_TYPE,
@@ -159,7 +160,7 @@ describe("working-result retention", () => {
     } as never)).rejects.toThrow(/reference request is invalid/i);
 
     await fs.rm(pack.packPath);
-    await fs.symlink(outsidePath, pack.packPath, "file");
+    await linkTestFile(outsidePath, pack.packPath);
     await expect(store.reference({ ...base, packPath: pack.packPath })).rejects.toThrow(
       /not a bounded regular file/i,
     );
@@ -594,7 +595,7 @@ describe("working-result retention", () => {
     const target = path.join(root, "ledger-target.json");
     await fs.writeFile(target, "{}\n");
     await fs.rm(ledgerPath);
-    await fs.symlink(target, ledgerPath, "file");
+    await linkTestFile(target, ledgerPath);
     await expect(store.collectGarbage()).rejects.toThrow(/not a bounded regular file/i);
     await expect(fs.stat(orphan.packPath)).resolves.toBeDefined();
   });
@@ -662,7 +663,7 @@ describe("working-result retention", () => {
     const target = await temporaryRoot();
     const linkedRoot = path.join(parent, "working-results");
     await fs.chmod(target, 0o755);
-    await fs.symlink(target, linkedRoot, "dir");
+    await fs.symlink(target, linkedRoot, process.platform === "win32" ? "junction" : "dir");
 
     await expect(openWorkingResultRetentionStore(linkedRoot)).rejects.toThrow(
       /must be a private directory/i,

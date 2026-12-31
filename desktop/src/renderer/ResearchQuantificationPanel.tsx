@@ -9,7 +9,10 @@ import type {
   ResearchSnapshot,
   ResearchSource,
 } from "../shared/research-contracts";
+import { sourceChoiceLabel } from "./source-browser";
 import "./ResearchQuantificationPanel.css";
+import { AcquisitionChannels, MeasurementChooser, type MeasurementMode } from "./MeasurementChooser";
+import { RawMeasurementChannels, channelKey } from "./RawMeasurementChannels";
 import { ResearchSpatialPanel } from "./ResearchSpatialPanel";
 import { ResearchPerinuclearPanel } from "./ResearchPerinuclearPanel";
 import { resultTitle } from "./result-title";
@@ -90,7 +93,7 @@ function CompartmentTable({ rows, total }: { rows: CompartmentRow[]; total: numb
   return <section className="research-compartment-table" aria-label="Compartment measurements">
     <label>Measured channel<select aria-label="Compartment table channel" value={selected ?? ""} onChange={(event) => setChannel(event.target.value)}>{channels.map((item) => <option key={item}>{item}</option>)}</select></label>
     <p>{total} measured cells{total > rows.length ? `; ${rows.length} shown here. Open Statistics for the full result.` : "."}</p>
-    <div className="research-result-table"><table><thead><tr>{["Cell", "Compartment", "Count", "Area / volume", "Sum", "Mean", "Min", "Max", "Population SD"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
+    <div className="research-result-table" role="region" aria-label="Compartment rows" tabIndex={0}><table><thead><tr>{["Cell", "Compartment", "Count", "Area / volume", "Sum", "Mean", "Min", "Max", "Population SD"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{rows.slice(currentPage * 25, (currentPage + 1) * 25).flatMap((row) => (["cell", "nuclear", "cytoplasm"] as const).map((name) => {
         const record = row.compartments[name]; const stats = record.intensity[selected];
         return <tr key={`${row.label}:${name}`}><td>{row.label}</td><td>{name === "nuclear" ? "Nuclear intersection" : name === "cell" ? "Cell whole" : "Cell minus nuclei"}</td><td>{record.voxel_count}</td><td><MeasurementValue value={record.measure} /> {record.measure_unit}</td>{[stats.sum, stats.mean, stats.min, stats.max, stats.std_population].map((value, index) => <td key={index}>{value === null ? "—" : <MeasurementValue value={value} />}</td>)}</tr>;
@@ -240,11 +243,6 @@ function TechnicalValues({ values }: { values: Record<string, unknown> }): React
   </details>;
 }
 
-function sourceLabel(item: ResearchSource, sources: ResearchSource[]): string {
-  const duplicates = sources.filter((source) => source.name === item.name);
-  return duplicates.length > 1 ? `${item.name}, Image ${duplicates.findIndex((source) => source.id === item.id) + 1}` : item.name;
-}
-
 function annotationLabel(item: SourceAnnotation, peers: SourceAnnotation[], all: SourceAnnotation[]): string {
   const label = item.label.trim();
   const duplicates = peers.filter((peer) => peer.label.trim() === label);
@@ -264,7 +262,7 @@ function CompactTable({ rows, kind, note }: { rows: Array<Record<string, unknown
   const technicalColumns = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
   const shown = rows.slice(0, 100);
   return <>
-    <div className="research-result-table quantification-compact-table"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
+    <div className="research-result-table quantification-compact-table" role="region" aria-label={kind === "peaks" ? "Peak measurements" : "Nucleus assignments"} tabIndex={0}><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead>
       <tbody>{shown.map((row, index) => <tr key={index}>{kind === "peaks" ? <>
         <td><MeasurementValue value={row.label} /></td>
         <td className="quantification-position">{Array.isArray(row.world_xyz) ? <>{row.world_xyz.map(measurementText).join(", ")} {String(row.distance_unit ?? "")}</> : "—"}</td>
@@ -273,7 +271,7 @@ function CompactTable({ rows, kind, note }: { rows: Array<Record<string, unknown
         <td><MeasurementValue value={row.nucleus_label} /></td><td>{row.cell_label == null ? "Unassigned" : <MeasurementValue value={row.cell_label} />}</td>
         <td><MeasurementValue value={row.overlap_fraction} /></td><td>{row.ambiguous ? "Ambiguous" : row.cell_label == null ? "Unassigned" : "Assigned"}</td>
       </>}</tr>)}</tbody></table></div>
-    <details className="quantification-technical"><summary>Technical record</summary>{note && <p>{note}</p>}<div className="research-result-table"><table>
+    <details className="quantification-technical"><summary>Technical record</summary>{note && <p>{note}</p>}<div className="research-result-table" role="region" tabIndex={0} aria-label="Technical values"><table>
       <caption>Full precision, {shown.length} {kind === "peaks" ? "peaks" : "assignments"}{rows.length > shown.length ? ` of ${rows.length}` : ""}</caption>
       <thead><tr>{technicalColumns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead>
       <tbody>{shown.map((row, index) => <tr key={index}>{technicalColumns.map((column) => <td key={column}>{exactValue(row[column])}</td>)}</tr>)}</tbody>
@@ -293,13 +291,18 @@ export function ResearchQuantificationPanel({
   onBusyChange,
   onPreview,
   onPublished,
-  initialMode = "channels",
+  onStackSpots,
+  analysisScope,
+  onModeChange,
+  initialMode = "overview",
   numberKey = `${source.id}:${source.sha256}`,
   onNumberValidity,
   entryKey = 0,
   active = true,
 }: {
-  initialMode?: "channels" | "association";
+  analysisScope?: React.ReactNode;
+  onModeChange?: () => void;
+  initialMode?: "overview" | "channels" | "association" | "spatial";
   active?: boolean;
   entryKey?: number;
   numberKey?: string;
@@ -315,6 +318,7 @@ export function ResearchQuantificationPanel({
   onBusyChange: (busy: boolean) => void;
   onPreview: (image: string, measurements: Array<Record<string, unknown>>) => void;
   onPublished: (result: ResearchResult) => Promise<void>;
+  onStackSpots?: () => void;
 }): React.JSX.Element {
   const numbers = useNumericValidity(onNumberValidity);
   const reportValidity = useRef(onNumberValidity);
@@ -341,7 +345,7 @@ export function ResearchQuantificationPanel({
   };
   const isRgb = source.metadata.sample_semantics === "RGB";
   const distanceUnit = punctaDistanceUnit(source, selection);
-  const [mode, setMode] = useState<"channels" | "recipe" | "puncta" | "colocalisation" | "association" | "perinuclear" | "spatial" | "field-assay">(initialMode);
+  const [mode, setMode] = useState<MeasurementMode>(initialMode);
   useEffect(() => { setMode(initialMode); }, [entryKey, initialMode]);
   const liveView = useRef({ active, sourceId: source.id, sourceSha256: source.sha256, mode });
   liveView.current = { active, sourceId: source.id, sourceSha256: source.sha256, mode };
@@ -388,7 +392,12 @@ export function ResearchQuantificationPanel({
   } | null>(null);
   const [metadata, setMetadata] = useState<ResearchChannelMetadata | null>(null);
   const [metadataReady, setMetadataReady] = useState(false);
-  const [channelDraft, setChannelDraft] = useState<ResearchChannelDeclaration[]>([]);
+  const [channelEdits, setChannelEdits] = useState<{
+    base: ResearchChannelMetadata;
+    channels: ResearchChannelDeclaration[];
+  } | null>(null);
+  const channelDraft = channelEdits?.channels ?? metadata?.channels ?? [];
+  const channelsChanged = Boolean(channelEdits && metadata && !canonicalEqual(channelEdits.base, metadata));
   const [channelError, setChannelError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
@@ -479,14 +488,13 @@ export function ResearchQuantificationPanel({
     // must not invalidate the captured inputs of an already-running publication.
     if (metadata?.source_id !== source.id || metadata.source_sha256 !== source.sha256) {
       setMetadata(null);
-      setChannelDraft([]);
+      setChannelEdits(null);
     }
     void api.execute("channel_metadata", { source_id: source.id }).then((value) => {
       if (token !== metadataToken.current || !currentSourceView()) return;
       const next = validateMetadata(value, source);
       setMetadata(next);
       setMetadataReady(true);
-      setChannelDraft(next.channels.map((item) => ({ ...item })));
     }).catch((error) => {
       if (token === metadataToken.current && currentSourceView()) {
         setChannelError(error instanceof Error ? error.message : "Could not load channel declarations.");
@@ -610,17 +618,20 @@ export function ResearchQuantificationPanel({
   };
 
   const saveChannels = async () => {
-    if (!metadata || isRgb) return;
-    const revision = metadata.revision;
+    if (!metadata || !channelEdits || channelsChanged || isRgb || locked) return;
+    const revision = channelEdits.base.revision;
     const output = await run("Could not save channel declarations.", async () =>
       validateMetadata(await api.execute("channels", {
         source_id: source.id,
         channels: channelDraft,
         expected_revision: revision,
       }), source));
-    if (output && currentSourceView()) {
-      setMetadata(output);
-      setChannelDraft(output.channels.map((item) => ({ ...item })));
+    if (!output) return;
+    // A completed save still owns its submitted draft if the inspector was
+    // hidden during the write. A different source keeps its own state.
+    setChannelEdits(edits => edits === channelEdits ? null : edits);
+    if (currentSourceView()) {
+      setMetadata(current => current && current.revision > output.revision ? current : output);
     }
   };
 
@@ -654,7 +665,7 @@ export function ResearchQuantificationPanel({
     if (!channel) return;
     setRecipe((old) => ({ ...old, gates: [...old.gates, {
       name: `gate-${old.gates.length + 1}`,
-      channel: `${channel.index + 1}: ${channel.name}`,
+      channel: channelKey(channel.index, channel.name),
       statistic: "mean", threshold: 0, control: "",
     }] }));
   };
@@ -1012,6 +1023,8 @@ export function ResearchQuantificationPanel({
   };
 
   const channelOptions = metadata?.channels ?? [];
+  const gateChannels = channelOptions.filter(item => recipe.measurement_channels.includes(item.index))
+    .map(item => channelKey(item.index, item.name));
   const fieldAssayUnsupported = isRgb || (metadata !== null && channelOptions.length < 2);
   const selectedNucleiChannel = channelOptions.find(
     (channel) => channel.index === Number(fieldAssayNucleiChannel),
@@ -1054,26 +1067,39 @@ export function ResearchQuantificationPanel({
   );
   return (
     <div className="research-panel research-quantification">
-      <div className="research-mode-tabs research-quantification-tabs">
-        {(["channels", "recipe", "puncta", "colocalisation", "association", "perinuclear", "spatial", "field-assay"] as const).map((item) => (
-          <button key={item} className={mode === item ? "active" : ""} onClick={() => setMode(item)}>{({ channels: "Channels", recipe: "Recipe", puncta: "Puncta", colocalisation: "Colocalisation", association: "Compartments", perinuclear: "Perinuclear", spatial: "Tissue distances", "field-assay": "Field assay" })[item]}</button>
-        ))}
-      </div>
+      <MeasurementChooser mode={mode} onChange={method => {
+        onModeChange?.();
+        setMode(method);
+      }} />
+      {mode !== "channels" && channelEdits && <p className="quantification-guidance" role="status">
+        Unsaved channel edits. Measurements use saved identities.
+      </p>}
+      {(mode === "recipe" || mode === "puncta" || mode === "colocalisation") && analysisScope}
       {actionError && <p role="alert">{actionError}</p>}
+      {channelError && !isRgb && <p role="alert">{channelError}</p>}
 
-      {mode === "channels" && <>
-        <h2>Channel identities</h2>
-        <p>Name each channel and record its marker and fluorophore.</p>
-        {isRgb ? <p role="alert">RGB samples are colour components and cannot be declared as independent biological channels.</p> : channelError ? <p role="alert">{channelError}</p> : !metadata ? <p role="status">Loading exact channel metadata…</p> : <>
-          {channelDraft.map((channel, index) => <fieldset key={channel.index}>
-            <legend>Acquisition channel {index + 1}, original: {metadata.original_names[index]}</legend>
-            {(["name", "marker", "fluorophore", "declaration"] as const).map((field) => <label key={field}>{{ name: "Channel name", marker: "Marker", fluorophore: "Fluorophore", declaration: "Identity basis" }[field]}
-              <input aria-label={`Channel ${index + 1} ${field}`} value={channel[field]} onChange={(event) => setChannelDraft((old) => old.map((item) => item.index === channel.index ? { ...item, [field]: event.target.value } : item))} />
-            </label>)}
-          </fieldset>)}
-          <button className="research-primary" disabled={locked} onClick={() => void saveChannels()}>Save channel identities</button>
-          <details><summary>Acquisition metadata</summary><p>{metadata.basis}</p><p>Saved revision {metadata.revision}</p></details>
-        </>}
+      {(mode === "overview" || mode === "channels") && <>
+        {mode === "channels" && <h2 className="sr-only">Channel identities</h2>}
+        {isRgb ? <p role="alert">RGB samples are colour components and cannot be declared as independent biological channels.</p> :
+          channelError ? null :
+          !metadata ? <p role="status">Loading channel identities…</p> :
+          mode === "overview" ? <AcquisitionChannels metadata={metadata} /> : <>
+            {channelsChanged && <p role="alert">Saved identities changed. Copy any edits you need before discarding this draft.</p>}
+            {channelDraft.map((channel, index) => <fieldset className="channel-declaration research-property-grid" key={channel.index}>
+              <legend>Acquisition channel {index + 1}, original: {metadata.original_names[index]}</legend>
+              {(["name", "marker", "fluorophore", "declaration"] as const).map((field) => <label key={field}>{{ name: "Channel name", marker: "Marker", fluorophore: "Fluorophore", declaration: "Identity basis" }[field]}
+                <input aria-label={`Channel ${index + 1} ${field}`} value={channel[field]} disabled={locked} onChange={event => {
+                  const channels = channelDraft.map(item => item.index === channel.index ? { ...item, [field]: event.target.value } : item);
+                  setChannelEdits(canonicalEqual(channels, metadata.channels) ? null : { base: channelEdits?.base ?? metadata, channels });
+                }} />
+              </label>)}
+            </fieldset>)}
+            <div className="research-actions">
+              <button className="research-primary" disabled={locked || !channelEdits || channelsChanged} onClick={() => void saveChannels()}>Save channel identities</button>
+              {channelEdits && <button disabled={locked} onClick={() => setChannelEdits(null)}>Discard edits</button>}
+            </div>
+            <details><summary>Acquisition metadata</summary><p>{metadata.basis}</p><p>Saved revision {metadata.revision}</p></details>
+          </>}
       </>}
 
       {mode === "recipe" && <>
@@ -1085,9 +1111,9 @@ export function ResearchQuantificationPanel({
           <button onClick={() => updateBackground(!recipe.steps.some((step) => step.op === "subtract_background"))}>{recipe.steps.some((step) => step.op === "subtract_background") ? "Remove background step" : "Add background step"}</button>
         </fieldset>
         <fieldset><legend>Flat-field reference</legend>
-          <label>Flat source<select aria-label="Flat-field source" value={flatSource} onChange={(event) => setFlatSource(event.target.value)}><option value="">Choose exact source…</option>{snapshot.sources.map((item) => <option key={item.id} value={item.id}>{sourceLabel(item, snapshot.sources)}</option>)}</select></label>
+          <label>Flat source<select aria-label="Flat-field source" value={flatSource} onChange={(event) => setFlatSource(event.target.value)}><option value="">Choose exact source…</option>{snapshot.sources.map((item) => <option key={item.id} value={item.id}>{sourceChoiceLabel(snapshot.sources, item.id)}</option>)}</select></label>
           <label>Flat scalar channel<input aria-label="Flat-field channel" type="number" min="0" step="1" value={flatChannel} onChange={(event) => setFlatChannel(event.target.value)} /></label>
-          <label>Optional dark source<select aria-label="Dark-field source" value={darkSource} onChange={(event) => setDarkSource(event.target.value)}><option value="">No dark reference</option>{snapshot.sources.map((item) => <option key={item.id} value={item.id}>{sourceLabel(item, snapshot.sources)}</option>)}</select></label>
+          <label>Optional dark source<select aria-label="Dark-field source" value={darkSource} onChange={(event) => setDarkSource(event.target.value)}><option value="">No dark reference</option>{snapshot.sources.map((item) => <option key={item.id} value={item.id}>{sourceChoiceLabel(snapshot.sources, item.id)}</option>)}</select></label>
           {darkSource && <label>Dark scalar channel<input aria-label="Dark-field channel" type="number" min="0" step="1" value={darkChannel} onChange={(event) => setDarkChannel(event.target.value)} /></label>}
           <button onClick={() => updateFlatfield(!recipe.steps.some((step) => step.op === "flatfield"))}>{recipe.steps.some((step) => step.op === "flatfield") ? "Remove flat-field step" : "Bind flat-field step"}</button>
           <p>Use references on the same crop and physical grid.</p>
@@ -1098,14 +1124,18 @@ export function ResearchQuantificationPanel({
             dark_source_sha256: snapshot.sources.find((item) => item.id === darkSource)?.sha256 ?? null,
           }} />}
         </fieldset>
-        <fieldset><legend>Raw measurement channels</legend>{channelOptions.map((channel) => <label className="research-check" key={channel.index}><input type="checkbox" checked={recipe.measurement_channels.includes(channel.index)} onChange={(event) => setRecipe((old) => ({ ...old, measurement_channels: event.target.checked ? [...old.measurement_channels, channel.index].sort((a, b) => a - b) : old.measurement_channels.filter((item) => item !== channel.index) }))} /> {channel.index + 1}: {channel.name}</label>)}</fieldset>
+        <RawMeasurementChannels names={channelOptions.map(item => item.name)}
+          recipe={recipe} setRecipe={setRecipe} disabled={locked || isRgb} />
       </>}
 
       {/* Keep gate drafts mounted when visiting another quantification mode. */}
-      <fieldset hidden={mode !== "recipe"}><legend>Marker gates</legend><button onClick={addGate} disabled={!channelOptions.length}>Add explicit gate</button>
+      <fieldset hidden={mode !== "recipe"}><legend>Marker gates</legend><button onClick={addGate} disabled={locked || isRgb || !gateChannels.length}>Add explicit gate</button>
         {recipe.gates.map((gate, index) => <div className="research-gate" key={gateId(gate)}>
           <label>Gate name<input aria-label={`Gate ${index + 1} name`} value={gate.name} onChange={(event) => patchGate(index, { name: event.target.value })} /></label>
-          <label>Raw channel<select aria-label={`Gate ${index + 1} channel`} value={gate.channel} onChange={(event) => patchGate(index, { channel: event.target.value })}>{channelOptions.filter((item) => recipe.measurement_channels.includes(item.index)).map((item) => <option key={item.index}>{item.index + 1}: {item.name}</option>)}</select></label>
+          <label>Raw channel<select aria-label={`Gate ${index + 1} channel`} value={gate.channel} onChange={(event) => patchGate(index, { channel: event.target.value })}>
+            {!gateChannels.includes(gate.channel) && <option value={gate.channel} disabled>{gate.channel} (unavailable)</option>}
+            {gateChannels.map(key => <option key={key}>{key}</option>)}
+          </select></label>
           <label>Statistic<select aria-label={`Gate ${index + 1} statistic`} value={gate.statistic} onChange={(event) => patchGate(index, { statistic: event.target.value as "mean" | "sum" | "max" })}><option>mean</option><option>sum</option><option>max</option></select></label>
           <label>Threshold<ValidatedNumberInput key={`${numberKey}:${gateId(gate)}`}
             label={`Gate ${index + 1} threshold`} value={gate.threshold} commitOnChange
@@ -1117,7 +1147,9 @@ export function ResearchQuantificationPanel({
       </fieldset>
 
       {mode === "puncta" && <>
-        <h2>Puncta candidates</h2><p>Preview candidates before adoption.</p>
+        <h2>Puncta candidates</h2>
+        {onStackSpots && <button disabled={locked} onClick={onStackSpots}>Inspect spots across Z</button>}
+        <p>Preview candidates before adoption.</p>
         <div className="research-grid">
           {[ [`LoG sigma (${distanceUnit})`, punctaSigma, setPunctaSigma], ["LoG response threshold", punctaResponse, setPunctaResponse], ["Raw intensity threshold (source values)", punctaRaw, setPunctaRaw], [`Minimum peak separation (${distanceUnit})`, punctaDistance, setPunctaDistance], [`Aperture radius (${distanceUnit})`, punctaAperture, setPunctaAperture] ].map(([label, value, setter]) => <label key={label as string}>{label as string}<input aria-label={label as string} type="number" step="any" value={value as string} onChange={(event) => (setter as (v: string) => void)(event.target.value)} /></label>)}
         </div>

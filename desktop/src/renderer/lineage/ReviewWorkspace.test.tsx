@@ -65,6 +65,7 @@ const props = () => {
 };
 const button = (name: string) => screen.getByRole("button", {name});
 const click = (name: string) => fireEvent.click(button(name));
+const filterBy = (value: string) => fireEvent.change(screen.getByLabelText("Links to review"), {target: {value}});
 async function openView() {
   const data = props();
   const view = render(<ReviewWorkspace {...data.input}/>);
@@ -73,6 +74,232 @@ async function openView() {
 }
 
 describe("manual link review", () => {
+  it("follows the changed link through reroute, undo, redo and a new division", async () => {
+    const { append } = await openView();
+    const history: LineageReview["events"] = [];
+    const rerouted: LineageReview["edges"] = [[0,2,.9,0], [0,4,null,null], graph.edges[2]];
+    append.mockImplementation(async (_, tip, action) => {
+      history.push({ ...action, before: tip.history_sha256, recorded_at: "2026-12-24T11:20:00Z" });
+      const undo = action.edit.op === "undo";
+      return {
+        ...base, events: [...history], revision: history.length, history_sha256: String(history.length).repeat(64),
+        edges: undo ? graph.edges : rerouted, accepted: undo ? [] : [[0,4]],
+        active: undo ? [] : [0], redo: undo ? [0] : [],
+      };
+    });
+    click("Reroute…");
+    click("Tree node 5");
+    click("Assign selected node as Child");
+    click("Save edit");
+    await screen.findByRole("heading", { name: "#1 → #5" });
+    click("Undo");
+    await screen.findByRole("heading", { name: "#1 → #2" });
+    click("Redo");
+    await screen.findByRole("heading", { name: "#1 → #5" });
+    click("Undo");
+    await screen.findByRole("heading", { name: "#1 → #2" });
+    click("Set division…");
+    expect(button("Assign selected node as Daughter 1")).toBeVisible();
+    expect(append).toHaveBeenCalledTimes(4);
+  });
+
+  it("restores the original endpoints on undo and the parent on redo of a broken link", async () => {
+    const { append } = await openView();
+    const history: LineageReview["events"] = [];
+    append.mockImplementation(async (_, tip, action) => {
+      history.push({ ...action, before: tip.history_sha256, recorded_at: "2026-12-24T11:20:00Z" });
+      const undo = action.edit.op === "undo";
+      return { ...base, events: [...history], revision: history.length,
+        edges: undo ? graph.edges : graph.edges.slice(1), divisions: undo ? [0] : [],
+        active: undo ? [] : [0], redo: undo ? [0] : [] };
+    });
+    click("Break link");
+    await screen.findByRole("heading", { name: "Node #1" });
+    click("Undo");
+    await screen.findByRole("heading", { name: "#1 → #2" });
+    click("Redo");
+    await screen.findByRole("heading", { name: "Node #1" });
+    expect(button("New link…")).toBeEnabled();
+  });
+
+  it("preserves an unrelated link selection when undoing a reroute", async () => {
+    const { append } = await openView();
+    append.mockImplementationOnce(async (_, _tip, action) =>
+      savedOne(action, { edges: [[0,2,.9,0], [0,4,null,null], graph.edges[2]], accepted: [[0,4]] }));
+    append.mockResolvedValueOnce({ ...base, revision: 2, redo: [0] });
+    click("Reroute…");
+    click("Tree node 5");
+    click("Assign selected node as Child");
+    click("Save edit");
+    await screen.findByText("Revision 1");
+    click("Tree edge 3");
+    click("Undo");
+    await screen.findByText("Revision 2");
+    expect(screen.getByRole("heading", { name: "#2 → #4" })).toBeVisible();
+  });
+
+  it("clears the tree, image marker and edit target when no links match", async () => {
+    const { onClearFocus, append } = await openView();
+    click("Show node 2 on image");
+    filterBy("gaps");
+    expect(button("Tree edge 1")).not.toBePressed();
+    expect(screen.queryByRole("button", {pressed: true})).toBeNull();
+    expect(screen.queryByRole("button", {name: /Accept link|Break link|Reroute|New link|Set division|Show node/})).toBeNull();
+    expect(screen.queryByRole("group", {name: "Reported probabilities"})).toBeNull();
+    expect(onClearFocus).toHaveBeenCalledOnce();
+    expect(button("Previous review link")).toBeDisabled();
+    expect(button("Next review link")).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent(/no links match/i);
+    expect(append).not.toHaveBeenCalled();
+    filterBy("low");
+    expect(screen.queryByRole("button", {name: "Accept link"})).toBeNull();
+    click("Next review link");
+    expect(button("Tree edge 2")).toBePressed();
+    filterBy("branches");
+    expect(button("Tree edge 2")).toBePressed();
+    expect(screen.getByText("Link 2 of 2")).toBeVisible();
+  });
+
+  it("keeps both neighbors of an accepted link in the unreviewed queue", async () => {
+    const { append, onPlane } = await openView();
+    append.mockImplementationOnce((_binding, _tip, action) => Promise.resolve(savedOne(action, {accepted: [[0,2]]})));
+    filterBy("unreviewed");
+    click("Next review link");
+    button("Accept link").focus();
+    click("Accept link");
+    await screen.findByText("Revision 1");
+    expect(append.mock.calls[0][2].edit).toEqual({op:"accept",from:0,to:2});
+    expect(button("Tree edge 2 accepted")).not.toBePressed();
+    expect(screen.queryByRole("button", {name: "Break link"})).toBeNull();
+    expect(button("Previous review link")).toBeEnabled();
+    const queue = screen.getByRole("group", {name: "Review link navigation"});
+    expect(queue).toHaveFocus();
+    fireEvent.keyDown(queue, {key: "ArrowRight"});
+    expect(button("Tree edge 3")).toBePressed();
+    expect(screen.getByText("Link 2 of 2")).toBeVisible();
+    expect(onPlane).toHaveBeenLastCalledWith(1, graph.nodes[1]);
+    click("Previous review link");
+    expect(button("Tree edge 1")).toBePressed();
+  });
+
+  it("does not take focus back from another control while a link is saving", async () => {
+    const { append } = await openView();
+    let finish!: () => void;
+    const saved = new Promise<void>(resolve => { finish = resolve; });
+    append.mockImplementationOnce(async (_binding, _tip, action) => {
+      await saved;
+      return savedOne(action, { accepted: [[0, 2]] });
+    });
+    filterBy("unreviewed");
+    click("Next review link");
+    button("Accept link").focus();
+    click("Accept link");
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      other.focus();
+      await act(async () => { finish(); });
+      await screen.findByText("Revision 1");
+      expect(button("Previous review link")).toBeEnabled();
+      expect(other).toHaveFocus();
+    } finally {
+      other.remove();
+    }
+  });
+
+  it("keeps the original place when rerouting out of the filter to a later parent", async () => {
+    const { append } = await openView();
+    append.mockImplementationOnce((_binding, _tip, action) => Promise.resolve(savedOne(action, {
+      edges: [graph.edges[0], graph.edges[2], [2,4,null,null]], accepted: [[2,4]], divisions: [],
+    })));
+    filterBy("unreviewed");
+    click("Next review link");
+    click("Reroute…");
+    expect(screen.getByLabelText("Links to review")).toBeDisabled();
+    click("Tree node 3");
+    click("Assign selected node as Parent");
+    click("Tree node 5");
+    click("Assign selected node as Child");
+    click("Save edit");
+    await screen.findByText("Revision 1");
+    expect(append.mock.calls[0][2].edit).toEqual({op:"reroute", from:0, to:2, new_from:2, new_to:4});
+    expect(screen.getByLabelText("Links to review")).toHaveValue("unreviewed");
+    expect(screen.queryByRole("button", {pressed: true})).toBeNull();
+    expect(button("Previous review link")).toBeEnabled();
+    click("Next review link");
+    expect(screen.getByRole("heading", {name: "#2 → #4"})).toBeVisible();
+  });
+
+  it("clears a completed queue on authoritative reload and scopes explicit tree picks to all links", async () => {
+    const { initial, input, onClearFocus } = props();
+    const single = {edges: [graph.edges[0]], divisions: []};
+    initial.mockResolvedValueOnce({...base, ...single});
+    render(<ReviewWorkspace {...input} graph={{...graph, edges: single.edges}}/>);
+    await screen.findByText("Revision 0");
+    filterBy("unreviewed");
+    click("Show node 2 on image");
+    initial.mockResolvedValueOnce(savedOne({
+      request_id: "2".repeat(32), review_ms: null, edit: {op:"accept", from:0, to:1},
+    }, single));
+    click("Reload review");
+    await screen.findByText("All links reviewed.");
+    expect(onClearFocus).toHaveBeenCalledOnce();
+    expect(button("Next review link")).toBeDisabled();
+    expect(button("Previous review link")).toBeDisabled();
+    expect(screen.queryByRole("button", {name: "Reroute…"})).toBeNull();
+    click("Tree edge 1 accepted");
+    expect(screen.getByLabelText("Links to review")).toHaveValue("all");
+    expect(screen.getByText("Link 1 of 1")).toBeVisible();
+    expect(button("Accept link")).toBeDisabled();
+  });
+
+  it("keeps navigation keys on the queue, preserves focus at the ends and identifies both image targets", async () => {
+    const { onPlane, append } = await openView();
+    const next = button("Next review link");
+    const queue = screen.getByRole("group", {name: "Review link navigation"});
+    for (const field of [screen.getByLabelText("Links to review"), screen.getByLabelText("Node number"), button("Tree node 1")])
+      expect(fireEvent.keyDown(field, {key:"ArrowRight"})).toBe(true);
+    next.focus();
+    expect(fireEvent.keyDown(next, {key:"ArrowRight", altKey:true})).toBe(true);
+    expect(onPlane).not.toHaveBeenCalled();
+    fireEvent.keyDown(next, {key:"End"});
+    expect(next).toBeDisabled();
+    expect(queue).toHaveFocus();
+    expect(screen.getByText("Link 3 of 3")).toBeVisible();
+    const parent = button("Show node 2 on image"), child = button("Show node 4 on image");
+    expect(parent).toHaveTextContent("Parent #2 at frame 2");
+    expect(child).toHaveTextContent("Child #4 at frame 3");
+    expect(parent).toHaveAccessibleDescription("Parent #2 at frame 2, 12.5 s, XYZ 2, 3, 4 px");
+    expect(child).toHaveAccessibleDescription("Child #4 at frame 3, 53.5 s, XYZ 1.125, 1.987, 3 px");
+    expect(onPlane).toHaveBeenLastCalledWith(1, graph.nodes[1]);
+    fireEvent.keyDown(queue, {key:"ArrowRight"});
+    expect(onPlane).toHaveBeenCalledOnce();
+    fireEvent.keyDown(queue, {key:"ArrowLeft"});
+    expect(button("Tree edge 2")).toBePressed();
+    fireEvent.keyDown(queue, {key:"Home"});
+    expect(button("Tree edge 1")).toBePressed();
+    expect(button("Previous review link")).toBeDisabled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it("retains the parent and advances past a broken link even when the edge indices shift", async () => {
+    const { append, onClearFocus } = await openView();
+    append.mockImplementationOnce((_binding, _tip, action) => Promise.resolve(savedOne(action, {
+      edges: [graph.edges[0], graph.edges[2]], accepted: [], divisions: [],
+    })));
+    click("Next review link");
+    click("Show node 3 on image");
+    click("Break link");
+    await screen.findByText("Revision 1");
+    // The revision renders before the effect clears the removed endpoint.
+    await waitFor(() => expect(onClearFocus).toHaveBeenCalledOnce());
+    expect(button("Tree node 1")).toBePressed();
+    expect(button("New link…")).toBeEnabled();
+    expect(button("Previous review link")).toBeEnabled();
+    click("Next review link");
+    expect(screen.getByRole("heading", {name: "#2 → #4"})).toBeVisible();
+    expect(button("Next review link")).toBeDisabled();
+  });
+
   it("opens measured sequences, locates endpoints on the original grid, and restores the original inspector", async () => {
     const { input, onPlane, host, initial } = props();
     const source: ResearchSource = {

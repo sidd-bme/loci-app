@@ -168,6 +168,69 @@ def test_context_source_mutation_and_mid_read_revocation_prevent_response(tmp_pa
         mutated.analysis_context()
 
 
+@pytest.mark.parametrize("fail", [False, True])
+def test_stdio_lifespan_releases_session_readers(tmp_path, monkeypatch, fail):
+    from loci_engine.research_mcp import build_server
+
+    workbench, source, request = make_study(tmp_path)
+    root = tmp_path / "exports"
+    root.mkdir()
+    spec = specification(workbench, source, request, root)
+    spec.update(operations=["inspect_source"], export=None)
+    path = tmp_path / "local.json"
+    write_policy(path, workbench.project, spec)
+    closed = []
+    original_close = PolicyAgent.close
+
+    def close(agent):
+        original_close(agent)
+        closed.append((agent._session_project, agent._session_workbench))
+
+    monkeypatch.setattr(PolicyAgent, "close", close)
+    server = build_server(path)
+
+    async def run():
+        async with server.settings.lifespan(server):
+            if fail:
+                raise RuntimeError("intentional disconnect")
+
+    if fail:
+        with pytest.raises(RuntimeError, match="intentional disconnect"):
+            asyncio.run(run())
+    else:
+        asyncio.run(run())
+    assert closed == [(None, None)]
+    workbench.close()
+
+
+@pytest.mark.parametrize("disclose", [False, True])
+def test_discovery_marks_ungranted_tools_only_with_metadata(tmp_path, disclose):
+    from loci_engine.research_mcp import build_server
+
+    workbench, source, request = make_study(tmp_path)
+    root = tmp_path / "exports"
+    root.mkdir()
+    spec = specification(
+        workbench, source, request, root, disclosures=["agent_metadata"] if disclose else []
+    )
+    spec.update(operations=["inspect_source"], export=None)
+    path = tmp_path / "read-only.json"
+    write_policy(path, workbench.project, spec)
+    catalog = PolicyAgent(load_policy(path)).catalog()
+    server = build_server(path)
+    listed = {tool.name: tool.description for tool in asyncio.run(server.list_tools())}
+    assert listed == {item["name"]: item["description"] for item in catalog["tools"]}
+    assert ("policy" in catalog) == disclose
+    denied = {name for name, desc in listed.items() if desc == "Not granted in this session."}
+    if disclose:
+        assert catalog["policy"]["operations"] == ["inspect_source"]
+        assert denied == set(listed) - {"catalog", "recipe_guide", "find_models", "inspect_source"}
+        assert {"export_result", "submit_recipe", "analysis_context"} <= denied
+    else:
+        assert not denied
+        assert "export" in listed["export_result"]
+
+
 def test_context_and_guide_resources_use_same_permissions_and_sanitized_errors(
     tmp_path, monkeypatch
 ):
@@ -188,7 +251,7 @@ def test_context_and_guide_resources_use_same_permissions_and_sanitized_errors(
         assert json.loads(resource.content) == agent.analysis_context()
         tools = {item.name: item for item in await server.list_tools()}
         assert all(item.description and item.annotations is not None for item in tools.values())
-        for name in ("analysis_context", "recipe_guide"):
+        for name in ("analysis_context", "recipe_guide", "find_models"):
             assert tools[name].annotations.read_only_hint is True
             assert tools[name].annotations.open_world_hint is False
         assert tools["preview_recipe"].annotations.read_only_hint is False
@@ -271,6 +334,9 @@ def test_actual_stdio_sdk_context_pagination_resources_and_revocation(tmp_path):
             denied_guide = await session.call_tool("recipe_guide")
             assert denied_guide.is_error
             assert denied_guide.content[0].text.endswith(unavailable)
+            denied_search = await session.call_tool("find_models", {"query": "mindgrab"})
+            assert denied_search.is_error and denied_search.structured_content is None
+            assert denied_search.content[0].text.endswith(unavailable)
 
     with tempfile.TemporaryFile(mode="w+") as errlog:
         asyncio.run(exercise(errlog))
@@ -655,6 +721,7 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             assert names == {
                 "catalog",
                 "recipe_guide",
+                "find_models",
                 "analysis_context",
                 "inspect_source",
                 "validate_recipe",
@@ -674,6 +741,39 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
             guide = await session.call_tool("recipe_guide")
             assert guide.is_error is not True
             assert guide.structured_content["schema"] == "loci.recipe-guide/v1"
+            from loci_engine.model_discovery import find_models
+
+            tool = next(tool for tool in listed.tools if tool.name == "find_models")
+            props = tool.input_schema["properties"]
+            assert set(props) == {"query", "limit", "offset", "granted_only"}
+            assert props["limit"]["maximum"] == 10 and props["limit"]["default"] == 5
+            assert props["query"]["maxLength"] == 160
+            for args in (
+                {},
+                {"query": "µSAM", "offset": 2, "limit": 1},
+                {"query": "stardist-2d-paper-dsb2018"},
+                {"granted_only": True},
+            ):
+                search = await session.call_tool("find_models", args)
+                assert not search.is_error
+                assert search.structured_content == find_models(**args)
+                assert json.loads(search.content[0].text) == search.structured_content
+                assert request["source_id"] not in search.content[0].text
+            for args in (
+                {"approved_actions": {"mindgrab": "mindgrab_preview"}},
+                {"query": None},
+                {"query": "synthetic-query-marker" + "x" * 160},
+                {"query": 123},
+                {"offset": -1},
+                {"offset": True},
+                {"limit": "2"},
+                {"limit": 11},
+                {"granted_only": 1},
+                {"granted_only": "true"},
+            ):
+                invalid = await session.call_tool("find_models", args)
+                assert invalid.is_error and invalid.structured_content is None
+                assert "synthetic-query-marker" not in str(invalid.content)
             resources = await session.list_resources()
             assert {str(item.uri) for item in resources.resources} == {
                 "loci://guides/recipes",
@@ -720,6 +820,7 @@ def test_actual_python_sdk_client_uses_stdio_and_sees_only_static_catalog(tmp_pa
         errlog.seek(0)
         diagnostics = errlog.read()
     assert "Traceback" not in diagnostics
+    assert "synthetic-query-marker" not in diagnostics
     assert str(tmp_path) not in diagnostics
     assert "synthetic.tif" not in diagnostics
     assert "agent-policy.json" not in diagnostics

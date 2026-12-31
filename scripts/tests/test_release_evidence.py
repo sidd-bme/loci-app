@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import plistlib
@@ -261,6 +262,19 @@ def _write_public_evidence(
         encoding="utf-8",
     )
     return sbom_arguments, archive, clean_mac, authorization
+
+
+def test_release_fingerprint_reads_binary_bytes_through_ctrl_z(tmp_path: Path) -> None:
+    target = tmp_path / "Loci.exe"
+    payload = b"MZ\r\n\x1a\x00\xffpayload"
+    target.write_bytes(payload)
+    assert release_evidence.fingerprint_file(target, label="Windows binary") == {
+        "size_bytes": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    before = release_evidence.fingerprint_tree(tmp_path)
+    target.write_bytes(payload[:-1] + b"X")
+    assert release_evidence.fingerprint_tree(tmp_path)["sha256"] != before["sha256"]
 
 
 def test_tree_hash_is_deterministic_and_excludes_mtime(tmp_path: Path) -> None:

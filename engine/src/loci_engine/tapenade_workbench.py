@@ -77,8 +77,6 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
             or job["request"] != {"source_id": request["source_id"], "task_request": request}
         ):
             raise PermissionError("Start a matching manual Tapenade preview")
-    geometry, channels = resolve(w, request)
-    source_id = request["source_id"]
     last_poll = 0.0
 
     def cancelled(*, force=False):
@@ -88,10 +86,18 @@ def run(w, request, job_id, publication_guard=None, *, preview=False):
             last_poll = now
             if publication_guard:
                 publication_guard()
-            if w.project.job(job_id)["cancel_requested"]:
+            job = w.project.job(job_id)
+            if job.get("owner") is not None:
+                from .agent_zoo_native import require_owned_native_job
+
+                operation = "tapenade_preview" if preview else "tapenade_segment"
+                require_owned_native_job(job, publication_guard, operation, request)
+            if job["cancel_requested"] or job["state"] != "running":
                 raise InterruptedError("Tapenade inference was cancelled")
 
     cancelled(force=True)
+    geometry, channels = resolve(w, request)
+    source_id = request["source_id"]
     image, loaded_geometry, selection = w.load_scalar(
         source_id, request["selection"], working_bytes=BUDGET
     )

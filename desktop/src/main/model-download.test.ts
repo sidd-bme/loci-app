@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { promises as fs } from "node:fs";
+import type { ClientRequest } from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
@@ -100,9 +102,11 @@ describe("explicit pinned model download", () => {
     const payload = failure === "short" ? bytes.subarray(1) : failure === "long" ? Buffer.concat([bytes, Buffer.from("extra")]) : bytes;
     if (failure === "hash") artifact.sha256 = "0".repeat(64);
     const body = Readable.from([payload]);
-    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport: transportFor(response(body)) })).rejects.toThrow(
+    const transport = transportFor(response(body));
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow(
       failure === "long" ? "exceeded its exact byte size" : "exact size or SHA-256",
     );
+    expect(transport).toHaveBeenCalledOnce();
     expect(body.destroyed).toBe(true);
     await noArtifacts();
   });
@@ -134,10 +138,10 @@ describe("explicit pinned model download", () => {
     await noArtifacts();
   });
 
-  it.each(["before headers", "during body"])("cleans up a network failure %s without exposing its raw error", async (when) => {
+  it.each(["before headers", "before body bytes"])("cleans up a network failure %s without retry or exposing its raw error", async (when) => {
     const sensitive = "network failure at https://private.example.test/token?secret=private";
     const transport = when === "before headers" ? vi.fn<ModelDownloadTransport>(async () => { throw new Error(sensitive); }) :
-      transportFor(response(Readable.from((async function* () { yield bytes.subarray(0, 5); throw new Error(sensitive); })())));
+      transportFor(response(Readable.from((async function* () { throw new Error(sensitive); })())));
     const result = downloadModelArtifact(artifact.id, [artifact], target, { transport });
     await expect(result).rejects.toThrow("The model download failed; no model was imported.");
     await noArtifacts();
@@ -288,7 +292,7 @@ describe("explicit pinned model download", () => {
   it.each([
     { statusCode: 206 }, { statusCode: 503 }, { statusCode: 302 },
     { headers: { "content-encoding": "gzip" } }, { headers: { "content-length": ["1", "2"] } },
-    { headers: { "content-length": "1.0" } },
+    { headers: { "content-length": "1.0" } }, { headers: { "content-range": "bytes 0-1/2" } },
   ])("rejects unsupported response metadata without retry: %j", async (metadata) => {
     const transport = transportFor(response(Readable.from([]), metadata));
     await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow();
@@ -357,4 +361,324 @@ it("refuses a missing space budget before staging or contacting the publisher", 
   } finally {
     statfs.mockRestore();
   }
+});
+
+describe("in-session HTTP Range recovery", () => {
+  function interruptedBody(chunks: readonly Uint8Array[], message = "socket hang up"): Readable {
+    return Readable.from((async function* () {
+      for (const chunk of chunks) yield chunk;
+      throw new Error(message);
+    })());
+  }
+
+  function partialResponse(
+    start: number,
+    body: Readable,
+    overrides: Partial<ModelDownloadResponse> = {},
+  ): ModelDownloadResponse {
+    return {
+      statusCode: 206,
+      headers: {
+        "content-range": `bytes ${start}-${bytes.length - 1}/${bytes.length}`,
+        "content-length": String(bytes.length - start),
+        "content-encoding": "identity",
+      },
+      body,
+      ...overrides,
+    };
+  }
+
+  it("recovers from interrupted bodies via original approved URL, checks redirects, and keeps progress monotone", async () => {
+    artifact.redirectOrigins = ["https://cdn.example.test"];
+    const seenProgress: number[] = [];
+    let checkedAbsentDuringResume = false;
+    const transport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(Readable.from([]), {
+        statusCode: 302,
+        headers: { location: "https://cdn.example.test/object?sig=initial" },
+      }))
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)]), {
+        headers: { "content-length": String(bytes.length), "content-encoding": "identity" },
+      }))
+      .mockImplementationOnce(async () => {
+        await expect(fs.lstat(target)).rejects.toMatchObject({ code: "ENOENT" });
+        checkedAbsentDuringResume = true;
+        return response(Readable.from([]), {
+          statusCode: 307,
+          headers: { location: "https://cdn.example.test/object?sig=resume-1" },
+        });
+      })
+      .mockResolvedValueOnce(partialResponse(5, interruptedBody([bytes.subarray(5, 14)])))
+      .mockResolvedValueOnce(partialResponse(14, Readable.from([bytes.subarray(14)])));
+
+    const result = await downloadModelArtifact(artifact.id, [artifact], target, {
+      transport,
+      onProgress: (received) => {
+        expect(modelDownloadProgress()).toEqual([{ sha256: artifact.sha256, total: bytes.length, received }]);
+        seenProgress.push(received);
+      },
+    });
+
+    expect(checkedAbsentDuringResume).toBe(true);
+    expect(result).toEqual({ artifactId: artifact.id, path: target, sha256: artifact.sha256, sizeBytes: bytes.length });
+    expect(await fs.readFile(target)).toEqual(bytes);
+    expect(await fs.readdir(root)).toEqual(["checkpoint"]);
+    expect(seenProgress).toEqual([5, 14, bytes.length]);
+    expect(modelDownloadProgress()).toEqual([]);
+    expect(transport.mock.calls.map(([url, , options]) => [url.href, options?.range])).toEqual([
+      [artifact.url, undefined],
+      ["https://cdn.example.test/object?sig=initial", undefined],
+      [artifact.url, "bytes=5-"],
+      ["https://cdn.example.test/object?sig=resume-1", "bytes=5-"],
+      [artifact.url, "bytes=14-"],
+    ]);
+  });
+
+  it("sends Range with identity encoding, TLS verification, live signal, and timeout over https.get on mid-body timeout", async () => {
+    const controller = new AbortController();
+    const timeouts: Array<() => void> = [];
+    const destroyedRequests: boolean[] = [];
+    const get = vi.spyOn(https, "get")
+      .mockImplementationOnce((...args: unknown[]) => {
+        const callback = args.at(-1) as (res: unknown) => void;
+        const req = Object.assign(new EventEmitter(), {
+          setTimeout: (_ms: number, onTimeout: () => void) => { timeouts.push(onTimeout); return req; },
+          destroy: () => { destroyedRequests.push(true); return req; },
+        });
+        let sent = false;
+        const body = Object.assign(new Readable({
+          read() {
+            if (!sent) {
+              sent = true;
+              this.push(bytes.subarray(0, 6));
+            }
+          },
+        }), { statusCode: 200, headers: { "content-length": String(bytes.length), "content-encoding": "identity" } });
+        queueMicrotask(() => callback(body));
+        return req as unknown as ClientRequest;
+      })
+      .mockImplementationOnce((...args: unknown[]) => {
+        const callback = args.at(-1) as (res: unknown) => void;
+        const req = Object.assign(new EventEmitter(), {
+          setTimeout: (_ms: number, onTimeout: () => void) => { timeouts.push(onTimeout); return req; },
+          destroy: () => { destroyedRequests.push(true); return req; },
+        });
+        const body = Object.assign(Readable.from([bytes.subarray(6)]), {
+          statusCode: 206,
+          headers: {
+            "content-range": `bytes 6-${bytes.length - 1}/${bytes.length}`,
+            "content-length": String(bytes.length - 6),
+            "content-encoding": "identity",
+          },
+        });
+        queueMicrotask(() => callback(body));
+        return req as unknown as ClientRequest;
+      });
+    try {
+      const result = await downloadModelArtifact(artifact.id, [artifact], target, {
+        signal: controller.signal,
+        onProgress: (received) => {
+          if (received === 6 && timeouts.length === 1) timeouts[0]();
+        },
+      });
+      expect(result.sizeBytes).toBe(bytes.length);
+      expect(await fs.readFile(target)).toEqual(bytes);
+      expect(destroyedRequests).toEqual([true]);
+      expect(timeouts).toHaveLength(2);
+      expect(get).toHaveBeenNthCalledWith(1, new URL(artifact.url), expect.objectContaining({
+        signal: controller.signal,
+        rejectUnauthorized: true,
+        headers: { Accept: "*/*", "Accept-Encoding": "identity", "User-Agent": expect.stringMatching(/^LociWorkbench\//) },
+      }), expect.any(Function));
+      expect(get).toHaveBeenNthCalledWith(2, new URL(artifact.url), expect.objectContaining({
+        signal: controller.signal,
+        rejectUnauthorized: true,
+        headers: {
+          Accept: "*/*",
+          "Accept-Encoding": "identity",
+          "User-Agent": expect.stringMatching(/^LociWorkbench\//),
+          Range: "bytes=6-",
+        },
+      }), expect.any(Function));
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it("cancels cleanly during a resumed partial body without retrying or leaving partial artifacts", async () => {
+    const controller = new AbortController();
+    let resumedStarted!: () => void;
+    const resumedActive = new Promise<void>((resolve) => { resumedStarted = resolve; });
+    let pushed = false;
+    const resumedBody = new Readable({
+      read() {
+        if (!pushed) {
+          pushed = true;
+          this.push(bytes.subarray(5, 10));
+          resumedStarted();
+        }
+      },
+    });
+    const transport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce(partialResponse(5, resumedBody));
+
+    const pending = downloadModelArtifact(artifact.id, [artifact], target, { transport, signal: controller.signal });
+    const rejection = expect(pending).rejects.toThrow("cancelled");
+    await resumedActive;
+    controller.abort();
+    await rejection;
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(resumedBody.destroyed).toBe(true);
+    await noArtifacts();
+  });
+
+  it("does not attempt recovery if cancelled before an interrupted stream error settles", async () => {
+    const controller = new AbortController();
+    const transport = vi.fn<ModelDownloadTransport>().mockResolvedValueOnce(response(Readable.from((async function* () {
+      yield bytes.subarray(0, 5);
+      controller.abort();
+      throw new Error("socket reset");
+    })())));
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport, signal: controller.signal })).rejects.toThrow("cancelled");
+    expect(transport).toHaveBeenCalledOnce();
+    await noArtifacts();
+  });
+
+  it.each<{ name: string; override: Omit<ModelDownloadResponse, "body">; error: RegExp }>([
+    { name: "200 restart at zero", override: { statusCode: 200, headers: { "content-length": String(bytes.length) } }, error: /206/ },
+    { name: "403 refusal", override: { statusCode: 403, headers: {} }, error: /HTTP 403/ },
+    { name: "416 range unsatisfied", override: { statusCode: 416, headers: {} }, error: /206/ },
+    { name: "503 unavailable", override: { statusCode: 503, headers: {} }, error: /206/ },
+    { name: "missing Content-Range", override: { statusCode: 206, headers: { "content-length": String(bytes.length - 5) } }, error: /Content-Range/ },
+    { name: "restart Content-Range at zero", override: { statusCode: 206, headers: { "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` } }, error: /Content-Range/ },
+    { name: "overlapping start", override: { statusCode: 206, headers: { "content-range": `bytes 4-${bytes.length - 1}/${bytes.length}` } }, error: /Content-Range/ },
+    { name: "gapped start", override: { statusCode: 206, headers: { "content-range": `bytes 6-${bytes.length - 1}/${bytes.length}` } }, error: /Content-Range/ },
+    { name: "short end", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 2}/${bytes.length}` } }, error: /Content-Range/ },
+    { name: "wrong total", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length + 1}` } }, error: /Content-Range/ },
+    { name: "wildcard total", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 1}/*` } }, error: /Content-Range/ },
+    { name: "duplicate Content-Range", override: { statusCode: 206, headers: { "content-range": [`bytes 5-${bytes.length - 1}/${bytes.length}`, `bytes 5-${bytes.length - 1}/${bytes.length}`] } }, error: /ambiguous/ },
+    { name: "encoded 206 response", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length}`, "content-encoding": "gzip" } }, error: /Encoded/ },
+    { name: "multipart byteranges", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length}`, "content-type": "multipart/byteranges; boundary=sep" } }, error: /Multipart/ },
+    { name: "mismatched Content-Length", override: { statusCode: 206, headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length}`, "content-length": String(bytes.length) } }, error: /different byte size/ },
+  ])("rejects refused or mismatched partial ($name) without reading body or retrying", async ({ override, error }) => {
+    const read = vi.fn();
+    const resumedBody = new Readable({ read });
+    const transport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce({ ...override, body: resumedBody });
+
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow(error);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(read).not.toHaveBeenCalled();
+    expect(resumedBody.destroyed).toBe(true);
+    await noArtifacts();
+  });
+
+  it("rejects an unapproved redirect during Range recovery without retrying", async () => {
+    const transport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce(response(Readable.from([]), {
+        statusCode: 302,
+        headers: { location: "https://unknown.example.test/checkpoint" },
+      }));
+
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow(/reviewed origins/);
+    expect(transport).toHaveBeenCalledTimes(2);
+    await noArtifacts();
+  });
+
+  it("rejects an oversized or short clean 206 remainder without retrying or leaving partial files", async () => {
+    const oversizedBody = Readable.from([Buffer.concat([bytes.subarray(5), Buffer.from("!")])]);
+    const oversizedTransport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce({
+        statusCode: 206,
+        headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length}` },
+        body: oversizedBody,
+      });
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport: oversizedTransport })).rejects.toThrow(/exceeded/);
+    expect(oversizedTransport).toHaveBeenCalledTimes(2);
+    expect(oversizedBody.destroyed).toBe(true);
+    await noArtifacts();
+
+    const shortBody = Readable.from([bytes.subarray(5, bytes.length - 1)]);
+    const shortTransport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce({
+        statusCode: 206,
+        headers: { "content-range": `bytes 5-${bytes.length - 1}/${bytes.length}` },
+        body: shortBody,
+      });
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport: shortTransport })).rejects.toThrow(/exact size or SHA-256/);
+    expect(shortTransport).toHaveBeenCalledTimes(2);
+    expect(shortBody.destroyed).toBe(true);
+    await noArtifacts();
+  });
+
+  it("verifies full-transfer SHA-256 across prefix and recovered remainder and never publishes a bad digest", async () => {
+    const tampered = Buffer.from(bytes.subarray(5));
+    tampered[0] ^= 0xff;
+    const transport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockResolvedValueOnce(partialResponse(5, Readable.from([tampered])));
+
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow(/exact size or SHA-256/);
+    expect(transport).toHaveBeenCalledTimes(2);
+    await noArtifacts();
+  });
+
+  it("caps persistent body interruptions, redacts raw network errors, and cleans up all staged files", async () => {
+    const sensitive = "network failure at https://private.example.test/token?secret=private";
+    let offset = 0;
+    const transport = vi.fn<ModelDownloadTransport>(async (_url, _signal, options) => {
+      if (!options?.range) {
+        offset = 5;
+        return response(interruptedBody([bytes.subarray(0, 5)], sensitive));
+      }
+      expect(options.range).toBe(`bytes=${offset}-`);
+      const nextEnd = Math.min(offset + 2, bytes.length - 1);
+      const start = offset;
+      offset = nextEnd;
+      return partialResponse(start, interruptedBody([bytes.subarray(start, nextEnd)], sensitive));
+    });
+
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport })).rejects.toThrow("The model download failed; no model was imported.");
+    expect(transport).toHaveBeenCalledTimes(4);
+    expect(modelDownloadProgress()).toEqual([]);
+    await noArtifacts();
+  });
+
+  it("does not retry after a local disk write error or a recovery transport failure before headers", async () => {
+    const realOpen = fs.open.bind(fs);
+    const openSpy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+      const handle = await realOpen(...args);
+      if (String(args[0]).endsWith("artifact.part")) {
+        const realWrite = handle.write.bind(handle) as (...writeArgs: unknown[]) => Promise<unknown>;
+        let calls = 0;
+        vi.spyOn(handle, "write").mockImplementation((async (...writeArgs: unknown[]) => {
+          calls++;
+          if (calls > 1) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+          return realWrite(...writeArgs);
+        }) as unknown as typeof handle.write);
+      }
+      return handle;
+    });
+    const writeErrTransport = transportFor(response(Readable.from([bytes.subarray(0, 5), bytes.subarray(5)])));
+    try {
+      await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport: writeErrTransport })).rejects.toThrow("The model download failed; no model was imported.");
+      expect(writeErrTransport).toHaveBeenCalledOnce();
+      await noArtifacts();
+    } finally {
+      openSpy.mockRestore();
+    }
+
+    const sensitive = "reconnect failed https://private.example.test/token?secret=1";
+    const reconnectFailTransport = vi.fn<ModelDownloadTransport>()
+      .mockResolvedValueOnce(response(interruptedBody([bytes.subarray(0, 5)])))
+      .mockRejectedValueOnce(new Error(sensitive));
+    await expect(downloadModelArtifact(artifact.id, [artifact], target, { transport: reconnectFailTransport })).rejects.toThrow("The model download failed; no model was imported.");
+    expect(reconnectFailTransport).toHaveBeenCalledTimes(2);
+    await noArtifacts();
+  });
 });

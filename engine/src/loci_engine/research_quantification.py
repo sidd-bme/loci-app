@@ -132,15 +132,20 @@ def _puncta_settings(request: dict[str, Any]) -> tuple[dict[str, Any], int]:
     return settings, working_bytes
 
 
-def _log_response(
-    raw: np.ndarray, geometry: Geometry, sigma: float
-) -> tuple[np.ndarray, tuple[float, ...]]:
+def _sigma_voxels(geometry: Geometry, sigma: float) -> tuple[float, ...]:
     spacing = geometry.orthogonal_spacing()
     sigma_voxels = tuple(sigma / step for step in spacing)
     if min(sigma_voxels) < 0.5:
         raise ValueError("Physical sigma must span at least 0.5 voxel on every selected axis")
     if max(sigma_voxels) > MAX_SIGMA_VOXELS:
         raise ValueError("Physical sigma exceeds 256 voxels on at least one axis")
+    return sigma_voxels
+
+
+def _log_response(
+    raw: np.ndarray, geometry: Geometry, sigma: float
+) -> tuple[np.ndarray, tuple[float, ...]]:
+    sigma_voxels = _sigma_voxels(geometry, sigma)
     values = raw.astype(np.float64, copy=False)
     response = np.zeros(raw.shape, dtype=np.float64)
     for axis, normalized_sigma in enumerate(sigma_voxels):
@@ -171,6 +176,12 @@ def _plateau_candidates(
     """Return one deterministic representative for each connected maximum plateau."""
     maximum = ndi.maximum_filter(response, size=3, mode="constant", cval=-np.inf)
     eligible = (response == maximum) & (response > response_threshold) & (raw > raw_threshold)
+    return _plateau_representatives(response, raw, eligible)
+
+
+def _plateau_representatives(
+    response: np.ndarray, raw: np.ndarray, eligible: np.ndarray
+) -> list[tuple[int, tuple[int, ...], float, float]]:
     components, count = ndi.label(
         eligible, structure=ndi.generate_binary_structure(response.ndim, response.ndim)
     )
@@ -213,6 +224,7 @@ def _physical_nms(
     minimum_distance: float,
     aperture_radius: float,
     exclude_border: bool,
+    grid_distances: bool = False,
 ) -> list[dict[str, Any]]:
     spacing = geometry.orthogonal_spacing()
     ordered = sorted(candidates, key=lambda item: (-item[2], item[0]))
@@ -223,19 +235,35 @@ def _physical_nms(
             if _inside_physical_border(item[1], shape, spacing, aperture_radius)
         ]
     accepted: list[dict[str, Any]] = []
-    buckets: dict[tuple[int, int, int], list[int]] = {}
+    buckets: dict[tuple[int, ...], list[int]] = {}
     squared = minimum_distance**2
     for flat_index, index, response, raw in ordered:
         world = geometry.world(np.asarray([index]))[0]
         keep = True
         key = None
         if minimum_distance > 0:
-            key = tuple(int(math.floor(value / minimum_distance)) for value in world)
-            for offset in itertools.product((-1, 0, 1), repeat=3):
+            # Stack surveys use the orthogonal grid directly. Keep the
+            # historical region detector's world arithmetic reproducible.
+            position = (
+                tuple(i * s for i, s in zip(index, spacing, strict=True))
+                if grid_distances
+                else world
+            )
+            key = tuple(int(math.floor(value / minimum_distance)) for value in position)
+            for offset in itertools.product((-1, 0, 1), repeat=len(key)):
                 neighbour = tuple(a + b for a, b in zip(key, offset, strict=True))
                 for accepted_index in buckets.get(neighbour, []):
-                    other = np.asarray(accepted[accepted_index]["world_xyz"])
-                    if float(np.dot(world - other, world - other)) < squared:
+                    prior = accepted[accepted_index]
+                    if grid_distances:
+                        deltas = (
+                            (i - j) * s
+                            for i, j, s in zip(index, prior["index"], spacing, strict=True)
+                        )
+                        close = math.hypot(*deltas) < minimum_distance
+                    else:
+                        other = np.asarray(prior["world_xyz"])
+                        close = float(np.dot(world - other, world - other)) < squared
+                    if close:
                         keep = False
                         break
                 if not keep:
@@ -323,7 +351,7 @@ def _execute_puncta(
 ) -> dict[str, Any]:
     settings, working_bytes = _puncta_settings(request)
     source_id = checked_id(request.get("source_id"))
-    selection = workbench.selection(source_id, request.get("selection"))
+    selection = workbench.quantitative_selection(source_id, request.get("selection"))
     voxels = (
         selection["width"]
         * selection["height"]
@@ -877,7 +905,7 @@ def _execute_colocalisation(
         1024,
         DEFAULT_WORKING_BYTES,
     )
-    selection = workbench.selection(
+    selection = workbench.quantitative_selection(
         source_id, {**(request.get("selection") or {}), "c": first_channel}
     )
     voxels = (
@@ -970,6 +998,16 @@ def execute_quantification(
     if operation not in QUANTIFICATION_OPERATIONS or not isinstance(request, dict):
         raise ValueError("Unknown or invalid quantification operation")
     if operation in {"puncta_preview", "puncta_run"}:
+        if request.get("output") == "centers":
+            from .research_stack_spots import execute
+
+            return execute(
+                workbench,
+                request,
+                preview=operation == "puncta_preview",
+                job_id=job_id,
+                publication_guard=publication_guard,
+            )
         return _execute_puncta(
             workbench,
             request,

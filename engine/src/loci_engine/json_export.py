@@ -1,11 +1,13 @@
-"""Canonical destinations and atomic no-replace publication for native JSON exports."""
+"""Canonical destinations and atomic no-replace publication for native exports."""
 
 import hashlib
+import io
 import os
 import re
 import stat
 import tempfile
 import unicodedata
+import zipfile
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,14 @@ _RESERVED_BASENAME = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?
 
 def validated_json_destination(project: ResearchProject, destination: Any) -> Path:
     return _validated_destination(project, destination, ".json")
+
+
+def validated_field_destination(destination: Any) -> Path:
+    # A molecular field can be inspected without opening a study.
+    target = _validated_destination(None, destination, ".json")
+    if any(p.suffix.lower() in {".loci-study", ".loci-project"} for p in target.parents):
+        raise ValueError("Save the comparison outside the study directory.")
+    return target
 
 
 def validated_csv_destination(project: ResearchProject, destination: Any) -> Path:
@@ -54,11 +64,28 @@ def _validated_destination(project, destination, suffix):
     if parent.resolve(strict=True) != parent:
         raise ValueError("Export destination parent must be canonical without symlinks")
     target = parent / basename
-    if target == project.root or target.is_relative_to(project.root):
+    if project is not None and (target == project.root or target.is_relative_to(project.root)):
         raise ValueError("Export destination must be outside the study folder")
     if target.exists() or target.is_symlink():
         raise ValueError("Export destination already exists; choose a new filename")
     return target
+
+
+def comparison_zip(files: dict[str, bytes], *, limit: int = 24 * 1024 * 1024) -> bytes:
+    """Assemble fixed, engine-authored comparison tables for reproducible export."""
+    if sum(len(data) for data in files.values()) > limit:
+        raise ValueError("This comparison exceeds the supported export size.")
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", allowZip64=False) as archive:
+        for name, content in files.items():
+            # Fixed names, timestamps, permissions, order and no compression.
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | 0o600) << 16
+            archive.writestr(info, content)
+    if stream.tell() > limit:
+        raise ValueError("This comparison exceeds the supported export size.")
+    return stream.getvalue()
 
 
 def publish_json(target: Path, encoded: bytes, *, before_publish=None) -> str:

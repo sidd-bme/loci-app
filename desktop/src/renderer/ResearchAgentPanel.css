@@ -8,6 +8,29 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.research-agent :is(.research-agent-scope-note, .research-agent-permission-note) {
+  margin: 6px 0;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+.research-agent .research-agent-scope-note p { margin-block: 4px; }
+.research-agent .research-agent-permission-note { color: var(--ink); }
+.research-agent-check > span { display: block; margin-bottom: 4px; color: var(--ink-secondary); }
+.research-agent-check summary, .research-agent-access-help > summary, .agent-zoo-grant > summary {
+  min-height: var(--control-height);
+  align-content: center;
+  cursor: pointer;
+}
+.research-agent-access-help > summary { margin-top: 4px; }
+.agent-zoo-grant { min-width: 0; }
+.agent-zoo-grant > label { display: grid; gap: var(--space-1); }
+.agent-zoo-grant select { width: 100%; min-width: 0; }
+.agent-zoo-grant > .research-actions { align-items: center; justify-content: space-between; }
+.agent-zoo-grant > .research-actions span { flex: 1; overflow-wrap: anywhere; }
+.agent-zoo-grant > :not(summary) { margin-block: var(--space-1); }
+.agent-zoo-grant > small { display: block; color: var(--ink-secondary); }
+.research-agent .research-agent-grant-settings > .research-primary { margin-top: 10px; }
+
 .research-agent .research-agent-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .research-agent .research-agent-prompt { width: 100%; resize: vertical; font: inherit; }
 .research-agent-ready .research-agent-buttons { margin-block: var(--space-2); }

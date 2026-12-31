@@ -1,0 +1,296 @@
+.lif-spectrum {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+
+.lif-spectrum .lif-spectrum-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
+.lif-spectrum .lif-spectrum-row h3,
+.lif-spectrum .lif-spectrum-row strong {
+  color: var(--ink);
+  font-size: var(--type-md);
+  font-weight: 600;
+  margin: 0;
+}
+
+.lif-spectrum-source {
+  display: block;
+  user-select: text;
+}
+
+.lif-spectrum-field {
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  background: black;
+}
+
+.lif-spectrum-field :is(img, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lif-spectrum-field img {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.lif-spectrum[aria-busy="true"] img { cursor: progress; touch-action: auto; }
+.lif-spectrum-field svg { pointer-events: none; }
+
+.lif-spectrum svg > * {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+.lif-spectrum-readout {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Keep the editor and actions in place while native values are unavailable. */
+.lif-spectrum-updating {
+  min-height: calc(120px + 5.5em);
+  align-content: center;
+  text-align: center;
+}
+
+.lif-spectrum-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--type-xs);
+  padding-block-start: var(--space-1);
+}
+
+.lif-spectrum-scale {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  justify-content: space-between;
+  line-height: 1;
+  margin-block: -0.35em;
+}
+
+.lif-zero { position: absolute; right: 0; transform: translateY(-50%); }
+
+.lif-spectrum-chart svg {
+  display: block;
+  width: 100%;
+  height: 84px;
+  overflow: visible;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.lif-spectrum-chart svg:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.lif-spectrum-chart .lif-spectrum-row { grid-column: 2; }
+.lif-spectrum summary { cursor: pointer; }
+.lif-spectrum summary:hover, .lif-spectrum details[open] summary { color: var(--ink); }
+
+.lif-spectrum-coordinates,
+.lif-spectrum-actions {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lif-spectrum-coordinates {
+  padding-block: var(--space-1) var(--space-2);
+}
+
+.lif-spectrum-coordinates label { margin: 0; }
+.lif-spectrum-coordinates input { width: 100%; }
+.lif-spectrum-coordinates :is(button, p), .lif-spectrum-actions span { grid-column: 1 / -1; }
+.lif-spectrum [role="alert"] { color: var(--error); }
+.lif-spectrum button { justify-content: center; }
+
+.lif-spectrum-visual {
+  --field-width: 256px;
+  --field-height: 200px;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.lif-document {
+  padding: var(--space-4);
+  margin: auto;
+  width: min(1060px, 100%);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lif-document-tools {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.lif-document .lif-spectrum {
+  display: grid;
+  padding: 0;
+  border: 0;
+  gap: var(--space-3) var(--space-5);
+  align-content: center;
+  grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr);
+  font-size: var(--type-md);
+}
+
+.lif-document .lif-spectrum-visual {
+  --field-width: min(550px, 68vh);
+  --field-height: min(550px, 68vh);
+  grid-area: 1 / 1 / span 8 / 2;
+  align-content: center;
+  align-self: center;
+}
+
+.lif-document .lif-spectrum > :not(.lif-spectrum-visual) { grid-column: 2; }
+.lif-document .lif-spectrum h3 { font-size: var(--type-lg); }
+.lif-document .lif-spectrum-chart svg { height: clamp(124px, 22vh, 220px); }
+.lif-document .lif-spectrum-chart { font-size: var(--type-sm); }
+.lif-document .lif-spectrum-coordinates { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.lif-region-tools {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.lif-options {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.lif-mode { margin-top: var(--space-3); }
+
+.lif-spectrum .lif-options button,
+.lif-spectrum .lif-files button {
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  flex: 1 1 auto;
+  white-space: normal;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.lif-spectrum .lif-options button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.lif-spectrum .lif-options button[aria-pressed="false"]:enabled:not(:hover) {
+  color: var(--ink-secondary);
+  background: transparent;
+  border-color: var(--border-strong);
+}
+
+.lif-spectrum button.lif-inline {
+  display: inline-flex;
+  background: transparent;
+  color: var(--accent);
+  padding: 2px var(--space-1);
+  min-width: 0;
+  min-height: var(--control-height-compact);
+  font: inherit;
+  border-color: transparent;
+  text-align: end;
+  white-space: normal;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.lif-spectrum button.lif-inline:hover:enabled {
+  background: var(--accent-wash);
+  color: var(--ink);
+}
+
+.lif-overlay {
+  position: absolute;
+  pointer-events: none;
+  color: white;
+  background: black;
+  padding-inline: 3px;
+  font-size: var(--type-sm);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.lif-key {
+  display: inline-block;
+  width: 1.35em;
+  border-top: 2px solid var(--ink);
+  vertical-align: middle;
+}
+
+.lif-key[data-role="B"] { border-top: 2px dashed var(--processing); }
+.lif-key[data-role="Background"] { border-top: 2px dotted var(--ink-secondary); }
+.lif-means .lif-key { margin-inline-end: var(--space-1); }
+.lif-means {
+  width: 100%;
+  border-spacing: 0;
+  color: var(--ink);
+  text-align: end;
+}
+
+.lif-means th:first-child { text-align: start; }
+.lif-means th { font-weight: 500; }
+.lif-means thead th { color: var(--ink-secondary); font-size: var(--type-sm); }
+.lif-means :is(th, td) { padding: 2px var(--space-1); }
+.lif-means tbody :is(th, td) { border-top: 1px solid var(--border-subtle); height: var(--control-height-compact); }
+.lif-means td[colspan] { color: var(--ink-secondary); }
+.lif-caution { color: var(--warning); }
+.lif-files { display: flex; flex-wrap: wrap; }
+.lif-files input[hidden] { display: none; }
+.lif-spectrum > *, .lif-spectrum-visual > * { min-width: 0; }
+.lif-spectrum summary { min-height: 24px; }
+.lif-spectrum .lif-spectrum-chart { padding-inline-end: var(--space-2); }
+.lif-document .lif-spectrum .lif-overlay { font-size: var(--type-md); }
+
+@media (max-width: 720px) {
+  .lif-document .lif-spectrum { grid-template-columns: minmax(0, 1fr); }
+  .lif-document .lif-spectrum .lif-spectrum-visual { grid-area: auto; --field-height: 42vh; }
+  .lif-document .lif-spectrum > :not(.lif-spectrum-visual) { grid-column: 1; }
+  .lif-document .lif-spectrum-coordinates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.lif-fit-start { align-items: center; }
+.lif-spectrum .lif-layers button { min-width: 2.4em; }
+.lif-swatch {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-inline-end: var(--space-1);
+  border-radius: 50%;
+  background: #29e0ff;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 25%);
+}
+
+.lif-swatch-b { background: #ffab1f; }

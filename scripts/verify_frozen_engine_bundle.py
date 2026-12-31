@@ -29,6 +29,8 @@ REQUIRED_DISTRIBUTION_NOTICES = {
     "simpleitk": ("LICENSE", "NOTICE"),
     "scipy": (),
     "scikit-image": (),
+    "flowio": ("licenses/LICENSE",),
+    "flowutils": ("licenses/LICENSE",),
     "h5py": ("licenses/LICENSE", "licenses/licenses/hdf5.txt"),
     "openslide-python": ("licenses/COPYING.LESSER",),
     "openslide-bin": (
@@ -87,6 +89,7 @@ REQUIRED_NATIVE_COMPONENTS = {
 EXPECTED_MCP_TOOLS = {
     "catalog",
     "recipe_guide",
+    "find_models",
     "analysis_context",
     "inspect_source",
     "validate_recipe",

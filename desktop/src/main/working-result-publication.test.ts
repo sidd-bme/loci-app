@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { linkTestFile } from "./filesystem.test-utils";
 import {
   WORKING_RESULT_ARRAY_ARTIFACTS,
   WORKING_RESULT_ARRAY_MEDIA_TYPE,
@@ -114,7 +115,7 @@ describe("working-result publication verification", () => {
     const receipt = receiptFor(payload);
     const outsidePack = path.join(outside, "target.loci-result");
     await fs.writeFile(outsidePack, payload);
-    await fs.symlink(outsidePack, path.join(directory, receipt.pack.basename), "file");
+    await linkTestFile(outsidePack, path.join(directory, receipt.pack.basename));
 
     await expect(verifyPublishedWorkingResult(directory, receipt)).rejects.toThrow(
       /does not match its receipt/i,

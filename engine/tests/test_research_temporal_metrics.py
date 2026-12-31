@@ -24,6 +24,7 @@ from loci_engine.research_temporal import (
     validate_inputs,
     validate_registration_arrays,
 )
+from loci_engine.temporal import TrackEdge, TrackingGraph, TrackingHypothesis
 from loci_engine.temporal_metrics import measure_trajectories
 from loci_engine.workbench import Workbench
 
@@ -32,11 +33,12 @@ from loci_engine.workbench import Workbench
 def scene(tmp_path):
     opened = []
 
-    def make(stationary=False):
-        image = np.zeros((3, 7, 8, 10), np.uint16)
-        indices = [(1, 1, 1)] * 3 if stationary else [(1, 1, 1), (1, 3, 4), (5, 3, 4)]
-        for t, point in enumerate(indices):
-            image[(t, *point)] = 100 + t * 10
+    def make(stationary=False, *, image=None):
+        if image is None:
+            image = np.zeros((3, 7, 8, 10), np.uint16)
+            indices = [(1, 1, 1)] * 3 if stationary else [(1, 1, 1), (1, 3, 4), (5, 3, 4)]
+            for t, point in enumerate(indices):
+                image[(t, *point)] = 100 + t * 10
         path = tmp_path / f"xyz-{len(opened)}.ome.tif"
         tifffile.imwrite(
             path,
@@ -143,6 +145,16 @@ def test_native_independent_xyz_time_weighted_speed_and_exact_raw_inputs(scene):
     assert read["trajectory_metrics"]["storage"] == "persisted"
     assert "intervals" not in read["trajectory_metrics"]
     assert read["trajectory_metrics"]["interval_count"] == 2
+    assert read["result"]["object_count"] == 0
+    assert read["result"]["tracking_summary"] == {
+        "frame_count": 3,
+        "track_count": 1,
+        "association_count": 2,
+        "edited": False,
+    }
+    visible = {item["id"]: item for item in wb.navigation_snapshot()["results"]}
+    assert visible[result["id"]]["tracking_summary"] == read["result"]["tracking_summary"]
+    assert all("tracking_summary" not in visible[record["id"]] for record in originals)
     assert path.read_bytes() == before
     for original, binding in zip(originals, read["inputs"], strict=True):
         assert wb.project.result(original["id"]) == original
@@ -203,11 +215,215 @@ def edit(edge, operation, uncertain=None):
     return request
 
 
+FIXED_METHOD = "distance-gated-one-to-one-linear-sum-assignment"
+TIME_METHOD = "time-aware-distance-gated-one-to-one-linear-sum-assignment"
+
+
+@pytest.fixture
+def competing_gap(scene):
+    image = np.zeros((3, 7, 8, 10), np.uint16)
+    for t, x in enumerate((0, 8, 4)):
+        image[t, 1, 1, x] = 100
+    wb, originals, request, _ = scene(image=image)
+    for t, binding in enumerate(request["frames"]):
+        binding["time_s"] = t
+    request.update(time_declaration="One second per frame", max_distance=5, max_gap_frames=1)
+    return wb, originals, request
+
+
+def gap_oracle(result, source):
+    # Frozen ba169406 and 006f221e outputs, with only the study's random IDs
+    # substituted. No call to the tracker under test to construct associations.
+    frames = _graph_from_record(result["provenance"]["tracking"]).frames
+    assert [f.time_s for f in frames] == [0, 1, 2]
+    assert [f.detections[0].centroid_world_xyz[0] for f in frames] == [0, 8, 4]
+    if source is None:
+        return TrackingGraph(frames, ())
+    edge = TrackEdge(frames[source].frame_id, "1", frames[2].frame_id, "1", 4.0, 1 - source, False)
+    return TrackingGraph(frames, (edge,))
+
+
+@pytest.mark.parametrize("source", [0, 1], ids=["ba169406", "006f221e"])
+def test_unversioned_tracking_reopen_and_correction_keep_exact_ancestry(competing_gap, source):
+    wb, _, request = competing_gap
+    parent = publish(wb, request)
+    p = parent["provenance"]
+    graph = gap_oracle(parent, source)
+    p["tracking_settings"]["method"] = FIXED_METHOD
+    p["tracking"] = _graph_record(graph)
+    p["trajectory_metrics"] = measure_trajectories(graph, "um")
+    rewrite(wb.project, parent)
+    before = canonical_json(parent)
+    reopened = Workbench(ResearchProject(wb.project.root))
+    try:
+        read = reopened.execute("tracking_result", bound(parent))
+        assert read["settings"] == p["tracking_settings"]
+        assert canonical_json(read["tracking"]) == canonical_json(p["tracking"])
+        edge = read["tracking"]["edges"][0]
+        out = reopened.execute(
+            "correct_tracks", {**bound(parent), "changes": [edit(edge, "remove")]}
+        )
+        child = reopened.project.result(out["result"]["id"])
+        assert child["parent_id"] == parent["id"]
+        assert child["provenance"]["tracking"]["edges"] == []
+        assert child["provenance"]["tracking_settings"] == p["tracking_settings"]
+        assert child["provenance"]["track_correction"] == {
+            "parent_revision_hash": parent["revision_hash"],
+            "automatic_hypotheses_retained_as_history": True,
+            "changes": [{"action": "remove", "edge": edge}],
+        }
+        assert canonical_json(reopened.project.result(parent["id"])) == before
+        child["provenance"]["tracking_settings"]["method"] = FIXED_METHOD + "/v2"
+        rewrite(reopened.project, child)
+        with pytest.raises(ValueError, match="method context"):
+            reopened.project.result(child["id"])
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("time_aware", [False, True])
+def test_current_methods_replay_only_the_declared_algorithm(competing_gap, time_aware):
+    wb, originals, request = competing_gap
+    if time_aware:
+        request.update(distance_mode="time-aware", max_speed=5)
+    result = publish(wb, request)
+    p = result["provenance"]
+    expected = TIME_METHOD if time_aware else FIXED_METHOD
+    assert p["tracking_settings"]["method"] == expected + "/v2"
+    assert canonical_json(p["tracking"]) == canonical_json(_graph_record(gap_oracle(result, 1)))
+    records = {r["id"]: r for r in originals}
+    wrong_mode = FIXED_METHOD if time_aware else TIME_METHOD
+    for wrong_method in ("unknown", wrong_mode, wrong_mode + "/v2"):
+        p["tracking_settings"]["method"] = wrong_method
+        with pytest.raises(ValueError, match="method"):
+            validate_inputs(result, records)
+    p["tracking_settings"]["method"] = expected + "/v2"
+    forged = gap_oracle(result, 0)
+    p["tracking"] = _graph_record(forged)
+    p["trajectory_metrics"] = measure_trajectories(forged, "um")
+    rewrite(wb.project, result)
+    with pytest.raises(ValueError, match="automatic tracking"):
+        wb.project.result(result["id"])
+
+
+@pytest.mark.parametrize("source, seconds", [(None, None), (0, 1)])
+def test_unversioned_tracking_requires_complete_replay_including_seconds(
+    competing_gap, source, seconds
+):
+    wb, _, request = competing_gap
+    result = publish(wb, request)
+    p = result["provenance"]
+    p["tracking_settings"]["method"] = FIXED_METHOD
+    if seconds is not None:
+        # Only 006f221e could have persisted this constraint under the fixed ID.
+        p["tracking_settings"]["max_gap_seconds"] = seconds
+    forged = gap_oracle(result, source)
+    p["tracking"] = _graph_record(forged)
+    p["trajectory_metrics"] = measure_trajectories(forged, "um")
+    rewrite(wb.project, result)
+    with pytest.raises(ValueError, match="automatic tracking"):
+        wb.project.result(result["id"])
+
+
+def test_pre_joint_hypotheses_replay_the_original_ungated_ambiguity_radius(scene):
+    # ba169406 allowed an ambiguity candidate just beyond the assignment gate.
+    image = np.zeros((3, 7, 8, 10), np.uint16)
+    image[0, 1, 1, 2] = 100
+    image[1, 1, 1, [1, 4]] = 100
+    wb, originals, request, _ = scene(image=image)
+    request.update(frames=request["frames"][:2], max_distance=1, ambiguity_distance=1)
+    result = publish(wb, request)
+    p = result["provenance"]
+    assert p["tracking"]["hypotheses"] == []
+    frames = _graph_from_record(p["tracking"]).frames
+    src, dst = (frame.frame_id for frame in frames)
+    graph = TrackingGraph(
+        frames,
+        (TrackEdge(src, "1", dst, "1", 1.0, 0, True),),
+        (
+            TrackingHypothesis(
+                "ambiguous", src, "1", dst, ("1", "2"), "near-tied distance-gated candidates"
+            ),
+            TrackingHypothesis(
+                "split_or_merge",
+                src,
+                "1",
+                dst,
+                ("1", "2"),
+                "one source has multiple plausible targets",
+            ),
+        ),
+    )
+    p["tracking"] = _graph_record(graph)
+    p["trajectory_metrics"] = measure_trajectories(graph, "um")
+    records = {r["id"]: r for r in originals}
+    with pytest.raises(ValueError, match="automatic tracking"):
+        validate_inputs(result, records)
+    p["tracking_settings"]["method"] = FIXED_METHOD
+    p["tracking_settings"].pop("working_bytes")
+    p.pop("trajectory_metrics")
+    validate_inputs(result, records)
+
+
+@pytest.mark.parametrize("gap", [0, 1])
+@pytest.mark.parametrize("method", [FIXED_METHOD, TIME_METHOD])
+def test_interim_pooled_hypotheses_are_replayable_only_under_unversioned_method(scene, gap, method):
+    image = np.zeros((3, 7, 8, 105), np.uint16)
+    image[:, 1, 1, [0, 2, 100, 102]] = 100
+    wb, originals, request, _ = scene(image=image)
+    request.update(max_distance=2, max_gap_frames=gap, ambiguity_distance=2)
+    if method == TIME_METHOD:
+        request.update(distance_mode="time-aware", max_speed=1)
+    if gap:
+        request["frames"][1] = {"frame_id": "missing", "time_s": 2, "missing_reason": "No frame"}
+    else:
+        request["frames"] = request["frames"][:2]
+    result = publish(wb, request)
+    p = result["provenance"]
+    graph = _graph_from_record(p["tracking"])
+    assert [h.candidate_labels for h in graph.hypotheses if h.kind == "ambiguous"] == [
+        ["1", "2"],
+        ["1", "2"],
+        ["3", "4"],
+        ["3", "4"],
+    ]
+    # Exact 006f221e ordering, including the gap case's local candidates first.
+    pooled = tuple(
+        replace(
+            h,
+            candidate_labels=("3", "4", "1", "2")
+            if gap and h.label in {"3", "4"}
+            else ("1", "2", "3", "4"),
+        )
+        if h.kind == "ambiguous"
+        else h
+        for h in graph.hypotheses
+    )
+    historical = replace(graph, hypotheses=pooled)
+    p["tracking"] = _graph_record(historical)
+    p["trajectory_metrics"] = measure_trajectories(historical, "um")
+    records = {r["id"]: r for r in originals}
+    with pytest.raises(ValueError, match="automatic tracking"):
+        validate_inputs(result, records)
+    p["tracking_settings"]["method"] = method
+    rewrite(wb.project, result)
+    assert canonical_json(wb.project.result(result["id"])) == canonical_json(result)
+    # Even a self-consistent mixture of two valid hypothesis lists must fail.
+    mixed = replace(graph, hypotheses=(pooled[0], *graph.hypotheses[1:]))
+    p["tracking"] = _graph_record(mixed)
+    p["trajectory_metrics"] = measure_trajectories(mixed, "um")
+    rewrite(wb.project, result)
+    with pytest.raises(ValueError, match="automatic tracking"):
+        wb.project.result(result["id"])
+
+
 def test_corrections_recompute_metrics_keep_parent_and_preserve_identity_uncertainty(scene):
     wb, _, request, _ = scene()
     parent = publish(wb, request)
     edges = parent["provenance"]["tracking"]["edges"]
     removed = wb.execute("correct_tracks", {**bound(parent), "changes": [edit(edges[0], "remove")]})
+    assert removed["result"]["tracking_summary"]["edited"] is True
+    assert removed["result"]["tracking_summary"]["association_count"] == len(edges) - 1
     child = wb.project.result(removed["result"]["id"])
     tracks = page(wb, child, "tracks")["rows"]
     assert len(tracks) == 2

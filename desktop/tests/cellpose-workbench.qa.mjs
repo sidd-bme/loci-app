@@ -527,7 +527,7 @@ export async function runCellposeWorkbenchQa(options = {}) {
     await screenshot("02-learned-result.png");
 
     await selectWorkbenchTool(page, "Info");
-    await selectResultSection(page, "Review");
+    await selectResultSection(page, "Details");
     await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
     await waitFor(snapshot, (value) => value.results[0]?.review?.disposition === "reviewed", "review exact result");
 

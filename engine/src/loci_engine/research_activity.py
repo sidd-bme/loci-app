@@ -17,8 +17,9 @@ from .resource_limits import process_alive
 if TYPE_CHECKING:
     from .workbench import Workbench
 
-MAX_ACTIVE_JOBS = 64
-MAX_ACTIVE_BYTES = 256 * 1024
+MAX_ACTIVE_JOBS = 512
+MAX_RUNNING_DELTAS = 64
+MAX_ACTIVE_BYTES = 1024 * 1024
 RECONCILE_SECONDS = 20.0
 PRESENCE_SECONDS = 2.0
 
@@ -28,6 +29,7 @@ class ActivityCursor:
     token: str
     horizon: tuple
     jobs: dict[str, tuple[bytes, float, str]]
+    queued_jobs: dict[str, bytes]
     refresh_at: float
     check_presence_at: float | None
 
@@ -60,21 +62,62 @@ def _binding(job: dict) -> tuple[bytes, float, str]:
     )
 
 
-def _watch(snapshot: dict, horizon: tuple) -> ActivityCursor | None:
-    jobs = {}
+def _raw_job_digests(
+    connection: sqlite3.Connection, ids: list[str], budget_bytes: int
+) -> tuple[dict[str, bytes] | None, int]:
+    """Read raw SQLite job record digests in one bounded query without JSON decoding."""
+    if not ids:
+        return {}, budget_bytes
+    remaining = budget_bytes
+    digests: dict[str, bytes] = {}
+    # SQLite supports up to 999 host parameters; MAX_ACTIVE_JOBS (512) fits in one query.
+    placeholders = ",".join("?" for _ in ids)
+    rows = connection.execute(
+        f"SELECT id, length(CAST(record AS BLOB)), record FROM jobs WHERE id IN ({placeholders})",
+        ids,
+    ).fetchall()
+    if len(rows) != len(ids):
+        return None, 0
+    for job_id, byte_len, raw_record in rows:
+        remaining -= int(byte_len)
+        if remaining < 0:
+            return None, 0
+        digests[job_id] = hashlib.sha256(raw_record.encode()).digest()
+    return digests, remaining
+
+
+def _watch(
+    snapshot: dict, horizon: tuple, queued_digests: dict[str, bytes] | None
+) -> ActivityCursor | None:
+    running_jobs: dict[str, tuple[bytes, float, str]] = {}
+    queued_ids: list[str] = []
     remaining = MAX_ACTIVE_BYTES
+    active_count = 0
     for job in snapshot["jobs"]:
         if job["state"] not in {"queued", "running"}:
             continue
+        active_count += 1
         # Leave room for the private PID omitted by public_job.
         remaining -= len(canonical_json(job).encode()) + 32
         if (
             remaining < 0
-            or len(jobs) >= MAX_ACTIVE_JOBS
+            or active_count > MAX_ACTIVE_JOBS
             or not SHA_PATTERN.fullmatch(job["request_hash"])
         ):
             return None  # Use the ordinary snapshot cadence for oversized queues.
-        jobs[checked_id(job["id"])] = _binding(job)
+        jid = checked_id(job["id"])
+        if job["state"] == "running":
+            if len(running_jobs) >= MAX_RUNNING_DELTAS:
+                return None
+            running_jobs[jid] = _binding(job)
+        else:
+            queued_ids.append(jid)
+    if queued_ids:
+        if queued_digests is None or set(queued_ids) != set(queued_digests):
+            return None
+        watched_queued = {jid: queued_digests[jid] for jid in queued_ids}
+    else:
+        watched_queued = {}
     agents = snapshot["agent_sessions"]
     presence = (
         agents["connected_count"]
@@ -85,7 +128,8 @@ def _watch(snapshot: dict, horizon: tuple) -> ActivityCursor | None:
     return ActivityCursor(
         uuid.uuid4().hex,
         horizon,
-        jobs,
+        running_jobs,
+        watched_queued,
         now + RECONCILE_SECONDS,
         now + PRESENCE_SECONDS if presence else None,
     )
@@ -98,6 +142,14 @@ def _changes(project: ResearchProject, watch: ActivityCursor) -> list[dict] | No
         connection.execute("BEGIN")
         if _horizon(project, connection) != watch.horizon:
             return None
+        # Verify all queued jobs in a single SQLite query via exact raw record digests;
+        # catches any in-place state/cancellation/external-writer edit without JSON parsing.
+        if watch.queued_jobs:
+            current_queued, remaining = _raw_job_digests(
+                connection, list(watch.queued_jobs), remaining
+            )
+            if current_queued is None or current_queued != watch.queued_jobs:
+                return None
         for identity, (binding, progress, updated) in watch.jobs.items():
             row = connection.execute(
                 "SELECT record FROM jobs WHERE id=? AND length(CAST(record AS BLOB))<=?",
@@ -173,11 +225,27 @@ def activity_update(workbench: Workbench, project_id: str, cursor: str | None) -
     reconcile_jobs(project)
     # Sample BEFORE navigation. A commit during the multi-read snapshot must
     # invalidate the next poll, even if the snapshot missed that publication.
+    queued_digests: dict[str, bytes] | None = {}
     with project.connection() as connection:
         connection.execute("BEGIN")
         horizon = _horizon(project, connection)
+        queued_rows = connection.execute(
+            "SELECT id, length(CAST(record AS BLOB)), record FROM jobs "
+            "WHERE json_extract(record, '$.state')='queued'"
+        ).fetchall()
+        if len(queued_rows) <= MAX_ACTIVE_JOBS:
+            remaining = MAX_ACTIVE_BYTES
+            for jid, byte_len, raw_record in queued_rows:
+                remaining -= int(byte_len)
+                if remaining < 0:
+                    queued_digests = None
+                    break
+                assert queued_digests is not None
+                queued_digests[jid] = hashlib.sha256(raw_record.encode()).digest()
+        else:
+            queued_digests = None
     snapshot = workbench.navigation_snapshot()
-    watch = _watch(snapshot, horizon)
+    watch = _watch(snapshot, horizon, queued_digests)
     workbench.activity_cursor = watch
     return {
         "project_id": project_id,

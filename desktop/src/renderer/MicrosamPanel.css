@@ -2,6 +2,22 @@
   min-width: 0;
 }
 
+.microsam-panel .microsam-source,
+.microsam-panel .microsam-coordinates,
+.microsam-panel .microsam-setup p {
+  margin: var(--space-2) 0;
+  font-size: var(--type-sm);
+  overflow-wrap: anywhere;
+}
+
+.microsam-panel .microsam-source {
+  margin-top: 0;
+}
+
+.microsam-panel > button {
+  margin-top: var(--space-2);
+}
+
 .microsam-panel details form {
   display: grid;
   gap: var(--space-2);
@@ -27,12 +43,20 @@
 }
 
 .microsam-panel .research-preview figure {
+  display: grid;
+  grid-template-columns: minmax(0, 26%) 1fr;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
+  font-size: var(--type-sm);
+  color: var(--ink-secondary);
 }
 
 .microsam-panel .research-preview img {
   display: block;
   max-width: 100%;
+  max-height: 64px;
+  object-fit: contain;
   height: auto;
 }
 
@@ -52,6 +76,17 @@
   font-size: var(--type-sm);
   font-weight: 540;
   line-height: var(--leading-sm);
+}
+
+.microsam-model-picker label.microsam-model-label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.microsam-model-picker select {
+  width: 100%;
+  min-width: 0;
 }
 
 .microsam-model-segmented {
@@ -90,14 +125,14 @@
   color: var(--ink);
 }
 
-.microsam-panel .microsam-model-segmented .microsam-model-option[aria-checked="true"] {
+.microsam-panel .microsam-model-segmented .microsam-model-option:is([aria-checked="true"], [aria-pressed="true"]) {
   border-color: color-mix(in srgb, var(--mineral) 44%, transparent);
   background: var(--mineral-wash);
   color: var(--ink);
   font-weight: 600;
 }
 
-.microsam-panel .microsam-model-segmented .microsam-model-option[aria-checked="true"]:hover:not(:disabled) {
+.microsam-panel .microsam-model-segmented .microsam-model-option:is([aria-checked="true"], [aria-pressed="true"]):hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--mineral) 56%, transparent);
   background: color-mix(in srgb, var(--mineral-wash) 72%, var(--surface-3));
   color: var(--ink);
@@ -127,15 +162,61 @@
 
 .microsam-panel .microsam-model-note {
   margin: var(--space-1) 0 0;
-  padding-inline-start: var(--space-2);
-  border-inline-start: 2px solid var(--line-strong);
   color: var(--ink-secondary);
   font-size: var(--type-xs);
   line-height: var(--leading-xs);
 }
 
+.microsam-hold,
+.microsam-compare dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.microsam-hold {
+  margin-block: var(--space-2);
+}
+
+.microsam-hold > span {
+  color: var(--ink-secondary);
+}
+
+.microsam-compare .microsam-model-segmented {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-block: var(--space-2);
+}
+
+.microsam-compare dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+
+.microsam-compare dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-secondary);
+}
+
+.microsam-compare dd {
+  margin: 0;
+}
+
+.microsam-compare .mask-key {
+  width: 0.72em;
+  height: 0.72em;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent);
+}
+
 @media (forced-colors: active) {
-  .microsam-panel .microsam-model-segmented .microsam-model-option[aria-checked="true"] {
+  .microsam-panel .microsam-model-segmented .microsam-model-option:is([aria-checked="true"], [aria-pressed="true"]) {
     border-color: Highlight;
   }
 }

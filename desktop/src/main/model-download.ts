@@ -25,11 +25,21 @@ export interface ModelDownloadResponse {
   body: Readable;
 }
 
+export interface ModelDownloadRequestOptions {
+  /** Optional HTTP Range header value for bounded in-session recovery. */
+  range?: string;
+}
+
 /** Test seam; implementations must honor the signal and return an unencoded body. */
-export type ModelDownloadTransport = (url: URL, signal: AbortSignal) => Promise<ModelDownloadResponse>;
+export type ModelDownloadTransport = (
+  url: URL,
+  signal: AbortSignal,
+  options?: ModelDownloadRequestOptions,
+) => Promise<ModelDownloadResponse>;
 
 const MAX_BYTES = 8 * 1024 ** 3;
 const MAX_REDIRECTS = 3;
+const MAX_RANGE_RECOVERIES = 3;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 class DownloadError extends Error {}
@@ -80,20 +90,32 @@ function resolveArtifact(id: string, registry: readonly PinnedModelArtifact[]) {
   return { id, url, sha256: entry.sha256, sizeBytes: entry.sizeBytes, origins };
 }
 
-const requestHttps: ModelDownloadTransport = (url, signal) => new Promise((resolve, reject) => {
+type ResolvedArtifact = ReturnType<typeof resolveArtifact>;
+
+const requestHttps: ModelDownloadTransport = (url, signal, options) => new Promise((resolve, reject) => {
+  const headers: Record<string, string> = {
+    Accept: "*/*",
+    "Accept-Encoding": "identity",
+    "User-Agent": "LociWorkbench/0.2 (+https://github.com/sidd-bme/loci-app)",
+  };
+  if (options?.range) headers.Range = options.range;
+  let activeResponse: Readable | undefined;
   const request = https.get(url, {
     signal,
     agent: false,
     rejectUnauthorized: true,
     // Repositories negotiate different media types for the same pinned file.
     // The byte count and digest below establish the identity of the payload.
-    headers: {
-      Accept: "*/*",
-      "Accept-Encoding": "identity",
-      "User-Agent": "LociWorkbench/0.2 (+https://github.com/sidd-bme/loci-app)",
-    },
-  }, (response) => resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: response }));
-  request.setTimeout(60_000, () => request.destroy(new DownloadError("Model download connection timed out.")));
+    headers,
+  }, (response) => {
+    activeResponse = response;
+    resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: response });
+  });
+  request.setTimeout(60_000, () => {
+    const error = new DownloadError("Model download connection timed out.");
+    activeResponse?.destroy(error);
+    request.destroy(error);
+  });
   request.on("error", reject);
 });
 
@@ -129,6 +151,73 @@ function header(response: ModelDownloadResponse, name: string): string | undefin
   const value = response.headers[name];
   if (value !== undefined && typeof value !== "string") throw new DownloadError("The download returned ambiguous HTTP headers.");
   return value;
+}
+
+function verifyResponse(response: ModelDownloadResponse, expectedStart: number, totalSize: number): void {
+  if (response.statusCode === 403) {
+    throw new DownloadError("The model host declined this download (HTTP 403). You can choose a verified local copy.");
+  }
+  if (expectedStart > 0) {
+    if (response.statusCode !== 206) {
+      throw new DownloadError("The resumed model download did not return an HTTP 206 partial response.");
+    }
+    const contentType = header(response, "content-type");
+    if (contentType?.toLowerCase().startsWith("multipart/byteranges")) {
+      throw new DownloadError("Multipart range model download responses are unsupported.");
+    }
+    if (header(response, "content-range")?.toLowerCase() !== `bytes ${expectedStart}-${totalSize - 1}/${totalSize}`) {
+      throw new DownloadError("The resumed model download returned an unexpected Content-Range.");
+    }
+  } else if (response.statusCode !== 200 || header(response, "content-range") !== undefined) {
+    throw new DownloadError("The model download did not return a complete HTTP 200 response.");
+  }
+  const encoding = header(response, "content-encoding");
+  if (encoding && encoding.toLowerCase() !== "identity") {
+    throw new DownloadError("Encoded model download responses are unsupported.");
+  }
+  const expectedLength = totalSize - expectedStart;
+  const length = header(response, "content-length");
+  if (length !== undefined && (!/^(0|[1-9][0-9]*)$/u.test(length) || Number(length) !== expectedLength)) {
+    throw new DownloadError("The model download declared a different byte size.");
+  }
+}
+
+function truncatedHttpBody(body: Readable): boolean {
+  return "complete" in body && (body as { complete?: unknown }).complete === false;
+}
+
+async function fetchApprovedResponse(
+  artifact: ResolvedArtifact,
+  signal: AbortSignal,
+  transport: ModelDownloadTransport,
+  range?: string,
+): Promise<ModelDownloadResponse> {
+  let url = artifact.url;
+  const visited = new Set<string>();
+  const options = range ? { range } : undefined;
+  for (let redirects = 0; ; redirects++) {
+    cancelled(signal);
+    if (visited.has(url.href)) throw new DownloadError("The model download redirect loop was rejected.");
+    visited.add(url.href);
+    const response = options
+      ? await transport(new URL(url.href), signal, options)
+      : await transport(new URL(url.href), signal);
+    if (signal.aborted) {
+      response.body.destroy();
+      throw new DownloadError("Model download cancelled.");
+    }
+    if (!REDIRECTS.has(response.statusCode)) return response;
+    let location: string | undefined;
+    try {
+      location = header(response, "location");
+    } finally {
+      response.body.destroy();
+    }
+    if (redirects >= MAX_REDIRECTS || !location) throw new DownloadError("The model download redirect limit or location is invalid.");
+    const next = httpsUrl(location, url);
+    if (!artifact.origins.has(next.origin)) throw new DownloadError("The model download redirected outside its reviewed origins.");
+    url = next;
+  }
 }
 
 async function syncDirectory(directory: string): Promise<void> {
@@ -184,55 +273,67 @@ export async function downloadModelArtifact(
         (process.platform !== "win32" && ((fileStat.mode & 0o777) !== 0o600 || fileStat.uid !== process.getuid?.()))) {
       throw new DownloadError("The private model download file is unsafe.");
     }
-    let url = artifact.url;
-    const visited = new Set<string>();
-    for (let redirects = 0; ; redirects++) {
-      cancelled(signal);
-      if (visited.has(url.href)) throw new DownloadError("The model download redirect loop was rejected.");
-      visited.add(url.href);
-      response = await transport(new URL(url.href), signal);
-      cancelled(signal);
-      if (!REDIRECTS.has(response.statusCode)) break;
-      const location = header(response, "location");
-      response.body.destroy();
-      if (redirects >= MAX_REDIRECTS || !location) throw new DownloadError("The model download redirect limit or location is invalid.");
-      const next = httpsUrl(location, url);
-      if (!artifact.origins.has(next.origin)) throw new DownloadError("The model download redirected outside its reviewed origins.");
-      url = next;
-    }
-    if (response.statusCode === 403) {
-      throw new DownloadError("The model host declined this download (HTTP 403). You can choose a verified local copy.");
-    }
-    if (response.statusCode !== 200) throw new DownloadError("The model download did not return a complete HTTP 200 response.");
-    const encoding = header(response, "content-encoding");
-    if (encoding && encoding.toLowerCase() !== "identity") throw new DownloadError("Encoded model download responses are unsupported.");
-    const length = header(response, "content-length");
-    if (length !== undefined && (!/^(0|[1-9][0-9]*)$/u.test(length) || Number(length) !== artifact.sizeBytes)) {
-      throw new DownloadError("The model download declared a different byte size.");
-    }
     const digest = createHash("sha256");
     let sizeBytes = 0;
-    const body = response.body;
-    const abort = () => body.destroy(new DownloadError("Model download cancelled."));
-    signal.addEventListener("abort", abort, { once: true });
-    try {
+    let recoveries = 0;
+    while (true) {
       cancelled(signal);
-      for await (const chunk of body) {
+      const range = sizeBytes > 0 ? `bytes=${sizeBytes}-` : undefined;
+      response = await fetchApprovedResponse(artifact, signal, transport, range);
+      verifyResponse(response, sizeBytes, artifact.sizeBytes);
+      const body = response.body;
+      const abort = () => body.destroy(new DownloadError("Model download cancelled."));
+      signal.addEventListener("abort", abort, { once: true });
+      let interrupted = false;
+      try {
         cancelled(signal);
-        if (!(chunk instanceof Uint8Array) || chunk.byteLength > 1024 ** 2) throw new DownloadError("The model download returned an invalid or oversized chunk.");
-        if (chunk.byteLength > artifact.sizeBytes - sizeBytes) throw new DownloadError("The model download exceeded its exact byte size.");
-        let offset = 0;
-        while (offset < chunk.byteLength) {
-          const { bytesWritten } = await file.write(chunk, offset, chunk.byteLength - offset, null);
-          if (bytesWritten < 1) throw new DownloadError("The model download could not be written completely.");
-          offset += bytesWritten;
+        const iterator = body[Symbol.asyncIterator]();
+        while (true) {
+          let step: IteratorResult<unknown>;
+          try {
+            step = await iterator.next();
+          } catch {
+            // Only a read failure can resume. Writes, metadata and integrity
+            // failures leave this loop through the normal cleanup path.
+            interrupted = true;
+            break;
+          }
+          if (step.done) {
+            interrupted = truncatedHttpBody(body);
+            break;
+          }
+          const chunk = step.value;
+          cancelled(signal);
+          if (!(chunk instanceof Uint8Array) || chunk.byteLength > 1024 ** 2) {
+            throw new DownloadError("The model download returned an invalid or oversized chunk.");
+          }
+          if (chunk.byteLength === 0) continue;
+          if (chunk.byteLength > artifact.sizeBytes - sizeBytes) {
+            throw new DownloadError("The model download exceeded its exact byte size.");
+          }
+          let offset = 0;
+          while (offset < chunk.byteLength) {
+            const { bytesWritten } = await file.write(chunk, offset, chunk.byteLength - offset, null);
+            if (bytesWritten < 1) throw new DownloadError("The model download could not be written completely.");
+            offset += bytesWritten;
+          }
+          digest.update(chunk);
+          sizeBytes += chunk.byteLength;
+          transfer.received = sizeBytes;
+          onProgress?.(sizeBytes);
         }
-        digest.update(chunk);
-        sizeBytes += chunk.byteLength;
-        transfer.received = sizeBytes;
-        onProgress?.(sizeBytes);
+      } finally {
+        signal.removeEventListener("abort", abort);
+        body.destroy();
+        response = undefined;
       }
-    } finally { signal.removeEventListener("abort", abort); }
+      if (!interrupted) break;
+      cancelled(signal);
+      if (sizeBytes === 0 || sizeBytes === artifact.sizeBytes || recoveries >= MAX_RANGE_RECOVERIES) {
+        throw new DownloadError("The model download failed; no model was imported.");
+      }
+      recoveries++;
+    }
     cancelled(signal);
     if (sizeBytes !== artifact.sizeBytes || digest.digest("hex") !== artifact.sha256) throw new DownloadError("The model download failed exact size or SHA-256 verification.");
     await file.sync();

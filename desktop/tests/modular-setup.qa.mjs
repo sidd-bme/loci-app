@@ -7,7 +7,7 @@
  * node --import ./scripts/qa/secondary-display-loader.mjs desktop/tests/modular-setup.qa.mjs
  *
  * Simulated native file pickers. Browser and network requests fail the run.
- * Setup IPC, offline installation and the synthetic reference check are real.
+ * Setup IPC, offline installation, recovery and the synthetic reference check are real.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -22,7 +22,7 @@ import { readRuntimeRelease } from "../src/main/runtime-catalog.ts";
 import {
   desktopRoot, executableFile, packageIdentity, plainDirectory, plainFile, projectRoot, requiredPath, run, sha256,
 } from "./research-model-workbench.qa.mjs";
-import { openSettings, skipFreshSetup } from "./settings-qa-helpers.mjs";
+import { openSettings, selectSettingsTheme, skipFreshSetup } from "./settings-qa-helpers.mjs";
 
 const generator = path.join(projectRoot, "scripts/qa/setup_model_fixture.py");
 const loader = path.join(projectRoot, "scripts/qa/secondary-display-loader.mjs");
@@ -496,7 +496,7 @@ async function main() {
   async function capabilities(light = false) {
     const { dialog } = await openSettings(session, page);
     if (light) {
-      await dialog.getByRole("combobox", { name: "Application theme" }).selectOption("paper");
+      await selectSettingsTheme(dialog, "paper");
       for (const name of ["Large", "Comfortable", "Reduce motion"]) {
         const radio = dialog.getByRole("radio", { name, exact: true });
         await radio.click();
@@ -514,7 +514,7 @@ async function main() {
     await dialog.getByRole("searchbox", { name: "Filter models" }).waitFor();
     launchRecord.capabilities_inspected = true;
   }
-  async function windowsRecovery(profile, saved, fixture) {
+  async function checkRecovery(profile, saved, fixture) {
     const components = path.join(profile, "components-v1");
     const selection = path.join(components, "selection.json");
     const cache = build.archive + ".locipack";
@@ -558,7 +558,7 @@ async function main() {
     const originalSelection = await sha256(selection);
     await files(old, cache);
     assert.equal(await sha256(path.join(components, cache)), build.archive);
-    const held = path.join(profiles, "held-worker.exe");
+    const held = path.join(profiles, windows ? "held-worker.exe" : "held-worker");
     assert.equal(await fs.realpath(missing), missing);
     await fs.rename(missing, held);
     await manage("missing-worker");
@@ -764,7 +764,7 @@ async function main() {
     await checkDialogs([]);
     await close();
 
-    if (windows) await windowsRecovery(guided, staged.saved, fixture);
+    await checkRecovery(guided, staged.saved, fixture);
     assert.equal((await packageIdentity(fixture.model)).package_sha256, fixture.identity.package_sha256);
     assert.equal(await sha256(fixture.thumbnail), fixture.identity.thumbnail_sha256);
     assert.deepEqual((await identify(bundle, pack, process.env.LOCI_QA_SOURCE_COMMIT)).build, build);

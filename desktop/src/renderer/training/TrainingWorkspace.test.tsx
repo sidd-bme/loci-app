@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchDesktopApi, ResearchResult, ResearchSnapshot } from "../../shared/research-contracts";
 import type { ComputeProfile } from "../ResearchCompute";
@@ -24,7 +24,7 @@ const snapshot = { project: { project_id: k(100), title: "Culture" }, sources: [
 const selection = { x: 12, y: 5, width: 96, height: 80, level: 0, t: 0, c: 0, z: 1 };
 const png = "data:image/png;base64,AAAA";
 const field = (id = 2) => ({ raw: png, image: png, human_reviewed: false, field: {
-  id: k(id), revision_hash: hash(id), review_sha256: hash(10), source_id: source.id, source_sha256: source.sha256,
+  id: k(id), revision_hash: hash(id), review_sha256: null, source_id: source.id, source_sha256: source.sha256,
   objects: 4, border_objects: 1, width: 96, height: 80, mapping: {mode:"channel", channel:0},
   selection, geometry: { unit:"µm" }, saturation: null, minutes: null,
 } });
@@ -102,7 +102,7 @@ describe("Cell models in a study", () => {
   });
   it("describes the study inventory and only budgets uploads for a remote target", async () => {
     setup("Runs",lib({models:[model]}),{status:()=>run});
-    expect(await screen.findByText("1 frozen set · 1 run · 1 private model")).toBeVisible();
+    expect(await screen.findByText("1 frozen set, 1 run, 1 private model")).toBeVisible();
     await screen.findByText("Local disk budget");
     expect(screen.queryByText(/Maximum upload|Data sent/)).toBeNull();
     expect(button("Runs")).toHaveAttribute("aria-current","page");
@@ -114,13 +114,12 @@ describe("Cell models in a study", () => {
     setup("Examples",library,{freeze});
     await screen.findByText(/4 objects/);
     change("Acquisition group","Plate 1");
-    fireEvent.click(screen.getByLabelText(/Labels cover/));
-    click("Add to set");
+    click("Add complete field");
     expect(await screen.findByRole("alert")).toHaveTextContent(/needs human review/);
     change("Reference","teacher");
-    expect(button("Add to set")).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/Labels cover/));
-    click("Add to set");
+    expect(screen.queryByLabelText(/Labels cover/)).toBeNull();
+    expect(button(/^Add complete fields?$/)).toBeEnabled();
+    click("Add complete field");
     await shown("Review set (1)");
     click("Review set (1)");
     change("Set name",ds.name);
@@ -133,26 +132,108 @@ describe("Cell models in a study", () => {
     expect(await shown("Review plan")).toBeEnabled();
     expect(freeze).toHaveBeenCalledExactlyOnceWith({
       name:ds.name, rights, exploratory:true, fields:[{
-        result_id:k(2),revision_hash:hash(2),review_sha256:hash(10),group:"Plate 1",reference:"teacher",
+        result_id:k(2),revision_hash:hash(2),review_sha256:null,group:"Plate 1",reference:"teacher",
         split:"train",coverage:"complete",minutes:null,
       }],
     });
+  });
+
+  it("names verified negatives explicitly and refuses a change in empty-mask status", async () => {
+    const blank = { ...field(),field:{...field().field,objects:0,border_objects:0} };
+    const {execute} = setup("Examples",lib(), { field:req => req.include_detail ? blank : field() },[],
+      { ...snapshot, results:[{...result(2),object_count:0}] });
+    await shown("Add verified negative");
+    expect(screen.getByText(/empty mask will count as a verified negative/)).toBeVisible();
+    change("Acquisition group","Plate A");
+    change("Reference","teacher");
+    click("Add verified negative");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/empty mask status changed/);
+    expect(button("Review set (0)")).toBeDisabled();
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_freeze");
   });
 
   it("preserves the assignment across pages and discards an out-of-order preview", async () => {
     const study = { ...snapshot, results:Array.from({length:27}, (_,i) => result(i + 2)) };
     let deliver!: (value: ReturnType<typeof field>) => void;
     const delayed = new Promise<ReturnType<typeof field>>(resolve => { deliver = resolve; });
-    setup("Examples",lib(),{field:req => req.result_id === k(28) ? delayed : field(parseInt(String(req.result_id),16))},[],study);
+    const freeze = vi.fn(() => ({dataset:ds}));
+    const selectedField = { ...field(28), field:{...field(28).field, objects:888} };
+    const inspected = vi.fn((req: Record<string, unknown>) => {
+      if (req.result_id === k(28)) return req.include_detail ? delayed : selectedField;
+      return field(parseInt(String(req.result_id),16));
+    });
+    setup("Examples",lib(),{field:inspected,freeze},[],study);
     await shown("Next");
     fireEvent.click(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]);
     click("Next");
     await screen.findByText(/4 objects/);
-    await act(async () => deliver({ ...field(28), field:{...field(28).field, objects:888} }));
+    await act(async () => deliver(selectedField));
     expect(screen.queryByText(/888 objects/)).not.toBeInTheDocument();
     expect(screen.getByText("Assign 1 selected field")).toBeVisible();
-    click("Previous");
+    expect(screen.getByLabelText(/Correction time/)).toBeDisabled();
+    expect(button(/^Add complete fields?$/)).toBeDisabled();
+    click("Show selected");
+    await screen.findByText(/888 objects/);
+    expect(screen.getAllByRole("checkbox",{name:/Select Untreated/})).toHaveLength(1);
     expect(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]).toBeChecked();
+    change("Acquisition group", "Plate A");
+    change("Reference", "teacher");
+    change("Correction time in minutes", "8.5");
+    click("Add complete field");
+    await shown("Review set (1)");
+    expect(inspected).toHaveBeenCalledWith({result_id:k(28),revision_hash:hash(28)});
+    click("Review set (1)");
+    change("Set name",ds.name);
+    fireEvent.click(screen.getByLabelText(/I may train/));
+    change("Permission basis","Lab permit");
+    click("Freeze 1 field");
+    await waitFor(() => expect(freeze).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      fields:[expect.objectContaining({result_id:k(28), revision_hash:hash(28), minutes:8.5, group:"Plate A"})],
+    })));
+  });
+
+  it.each([
+    ["absent review key", undefined, false, null],
+    ["spurious human review", null, true, null],
+    ["lost review event", null, false, { actor:"human", disposition:"reviewed" }],
+    ["stale review", hash(10), true, { actor:"human", disposition:"reviewed", revision_hash:hash(99) }],
+    ["agent presented as human", hash(10), true, { actor:"agent", disposition:"reviewed" }],
+  ] as const)("rejects %s before assigning training labels", async (_label, digest, human, review) => {
+    setup("Examples",lib(),{field:() => ({
+      ...field(),human_reviewed:human,field:{...field().field,review_sha256:digest},
+    })},[],{...snapshot,results:[{...result(2),review}]});
+    expect(await screen.findByRole("alert")).toHaveTextContent(/review changed/);
+    expect(button(/^Add complete fields?$/)).toBeDisabled();
+  });
+
+  it("requires a fresh preview if the field's review changes during assignment", async () => {
+    setup("Examples",lib(),{field:req => ({...field(),field:{
+      ...field().field,review_sha256:req.include_detail ? hash(10) : hash(92),
+    }})},[],{...snapshot,results:[{...result(2),review:{disposition:"pending", actor:"human"}}]});
+    await screen.findByText(/4 objects/);
+    change("Acquisition group","Plate A");
+    change("Reference","teacher");
+    click("Add complete field");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/review changed/);
+    expect(button("Review set (0)")).toBeDisabled();
+  });
+
+  it("counts hidden checks and blocks changed revisions before a batch assignment", async () => {
+    const study = { ...snapshot, results:Array.from({length:27}, (_,i) => result(i + 2)) };
+    const {rerender,props} = setup("Examples",lib(),{field:req => field(parseInt(String(req.result_id),16))},[],study);
+    await shown("Next");
+    fireEvent.click(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]);
+    click("Next");
+    fireEvent.click(screen.getAllByRole("checkbox",{name:/Select Untreated/})[0]);
+    expect(screen.getByText(/1 selected on another page/)).toBeVisible();
+    await screen.findByText(/4 objects/);
+    change("Acquisition group", "Plate A");
+    change("Reference", "teacher");
+    expect(button(/^Add complete fields?$/)).toBeEnabled();
+    const updated = study.results.map(item => item.id === k(28) ? {...item, revision_hash:hash(97)} : item);
+    rerender(<TrainingWorkspace {...props} snapshot={{...study, results:updated}}/>);
+    expect(await screen.findByText(/selected revision changed/i)).toBeVisible();
+    expect(button(/^Add complete fields?$/)).toBeDisabled();
   });
 
   it.each(["Train","My models"] as const)("carries parent scale and decoder from %s without copying another device", async page => {
@@ -174,9 +255,9 @@ describe("Cell models in a study", () => {
     await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
     expect(check.mock.calls[0][0]).toMatchObject({base_model_id:model.id,config:{...config,...trial,
       architecture:"large",diameter_px:48,downsample:2,patch_size:256,learning_rate:0.0001}});
-    await screen.findByText(/I approve training/);
+    expect(await shown("Start fine-tuning")).toBeEnabled();
     change("Starting weights","");
-    expect(screen.queryByText(/I approve training/)).toBeNull();
+    expect(screen.queryByRole("button",{name:"Start fine-tuning"})).toBeNull();
     expect(screen.getByLabelText("Learning rate")).toHaveValue(config.learning_rate);
     expect(screen.getByLabelText("Typical diameter (px)")).toHaveValue(config.diameter_px);
     click("Review plan");
@@ -298,7 +379,7 @@ describe("Cell models in a study", () => {
     expect(screen.getByText(/without Cellpose flow tracking/)).toBeVisible();
   });
 
-  it("invalidates budget consent on edit, then submits exactly the last reviewed spec", async () => {
+  it("invalidates the local budget on edit and starts the exact plan only on explicit click", async () => {
     const library = lib({runs:[]});
     let launched: Run | undefined;
     const {execute} = setup("Train",library,{
@@ -312,14 +393,14 @@ describe("Cell models in a study", () => {
     await shown("Review plan");
     click("Review plan");
     await shown("Start training");
-    expect(button("Start training")).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/I approve training/));
+    expect(button("Start training")).toBeEnabled();
+    expect(screen.queryByText(/I approve training/)).toBeNull();
     change("Maximum epochs","8");
     expect(screen.queryByRole("button",{name:"Start training"})).not.toBeInTheDocument();
     expect(execute.mock.calls.filter(([name]) => name === "training_start")).toHaveLength(0);
     click("Review plan");
     await shown("Start training");
-    fireEvent.click(screen.getByLabelText(/I approve training/));
+    expect(button("Start training")).toBeEnabled();
     click("Start training");
     await shown("Compare results");
     const starts = execute.mock.calls.filter(([op]) => op === "training_start");
@@ -365,6 +446,25 @@ describe("Cell models in a study", () => {
     expect(execute.mock.calls.some(([op]) => op === "training_remote")).toBe(false);
   });
 
+  it("requires a local choice before giving up recovery of an unconfirmed launch", async () => {
+    const remote = {state:"unknown",job_id:null,request_sha256:hash(9),attempt:1,checked_at:ds.created_at,
+      progress:null,bytes:2048,error:null,has_checkpoint:false};
+    const archive = vi.fn(() => { remote.state="archived"; return { run_id:runId }; });
+    setup("Runs",lib(),{status:()=>({...run,job:null,receipt:null,remote,curve:[],checkpoint_epoch:null}),remote:archive});
+    await shown("Check and retrieve");
+    expect(screen.queryByText("Resume training…")).toBeNull();
+    click("Keep as history…");
+    expect(screen.getByText(/Any remote job or files will stay/)).toBeVisible();
+    click("Go back");
+    expect(archive).not.toHaveBeenCalled();
+    click("Keep as history…");
+    click("Keep as history");
+    await screen.findByText("Archived");
+    expect(archive).toHaveBeenCalledExactlyOnceWith({run_id:runId, request_sha256:hash(9), job_id:null, action:"archive"});
+    expect(screen.queryByText("Check and retrieve")).toBeNull();
+    expect(screen.queryByText("Keep as history…")).toBeNull();
+  });
+
   it("shows the stopped scheduler checkpoint instead of stale running progress", async () => {
     const remote = {state:"failed",job_id:"234.pbs",request_sha256:hash(9),attempt:1, checked_at:ds.created_at,
       progress:{epoch:3,stage:"training",total:20,examples:15,last:null},bytes:2048,error:null,
@@ -394,40 +494,115 @@ describe("Cell models in a study", () => {
     },undefined));
   });
 
-  it("checks the selected decoder, exact field and candidate before human adoption", async () => {
+  it("keeps a compared model without opening a field or recording an inspection", async () => {
     const library = lib();
-    const calibration = {groups:1,reference:"teacher",field_ids:[k(2)],objective:"Training objective",
-      trials:[{...trial, f1_50:0.65,f1_75:0.5,mean_absolute_count_error:10}]};
+    const {execute} = setup("Compare",library,{
+      compare:req => ({...comparison,request:req}),
+      adopt:req => {
+        const saved = {...model,card:{...model.card,name: String(req.name),config}};
+        library.models.push(saved);
+        return {model:saved};
+      },
+    });
+    await shown("Run comparison");
+    change("Compare against", "dark");
+    click("Run comparison");
+    await shown("Keep model in study");
+    const name = "Compact — Cells in wells";
+    expect(screen.getByLabelText("Private model name")).toHaveValue(name);
+    expect(screen.queryByLabelText(/I inspected the masks/)).toBeNull();
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_adopt");
+    click("Keep model in study");
+    await shown("Segment & measure");
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_view");
+    expect(execute).toHaveBeenCalledWith("training_adopt",{
+      review_id:k(7), review_sha256:hash(7), name, adopt:true,
+    },undefined);
+  });
+
+  it("checks the selected decoder, exact field and candidate when saving after inspection", async () => {
+    const library = lib();
+    const calibration = {groups:1,reference:"teacher",field_ids:[k(2),k(3)],objective:"Training objective",
+      trials:[
+        {...trial, f1_50:0.65,f1_75:0.5,mean_absolute_count_error:10,mean_count_delta:-2,defined_fields:1},
+        {...trial, foreground_threshold:0.65,f1_50:0.6,f1_75:0.4,mean_absolute_count_error:9,mean_count_delta:5,defined_fields:2},
+      ]};
     let recorded = false;
     const {execute} = setup("Compare",library,{
       calibration:() => ({calibration:recorded ? calibration : null}),
       calibrate:() => { recorded = true; return {calibration}; },
-      compare:req => ({...comparison,request:req}),
+      compare:req => ({...comparison,request:req, fields:[{...comparison.fields[0],
+        baseline:{...score,prediction_count:4,f1_50:1,f1_75:0.75}}]}),
       view:() => ({id:k(2),image:png,reference:png,candidate:png,baseline:png,inspection_sha256:hash(9)}),
       adopt:() => { library.models.push(model); return {model}; },
     });
     await shown("Suggest settings");
     click("Suggest settings");
     await shown("Use these settings");
+    const suggestions = within(screen.getByRole("table", { name: "Training suggestions" }));
+    expect(suggestions.getByText("-2.0")).toBeVisible();
+    expect(suggestions.getByText("1/2")).toBeVisible();
+    const [first, second] = suggestions.getAllByRole("radio");
+    expect(first).toBeChecked();
+    fireEvent.click(second);
+    expect(second).toBeChecked();
     expect(screen.getByLabelText("Cutoff")).toHaveValue(0.5);
+    fireEvent.click(first);
     click("Use these settings");
+    expect(button("Use these settings")).toBeDisabled();
     expect(screen.getByLabelText("Cutoff")).toHaveValue(0.75);
+    expect(screen.getByLabelText("Compare against")).toHaveValue("");
+    expect(button("Run comparison")).toBeDisabled();
+    change("Compare against", "dark");
     click("Run comparison");
     await shown(/Untreated B01/);
     expect(execute).toHaveBeenCalledWith("training_compare",{scope:"validation",baseline:"dark",run_id:runId,
       weights_sha256:weights,decoder:trial},expect.objectContaining({request_key:expect.stringMatching(/^training-compare:/)}));
-    expect(screen.queryByRole("button",{name:"Keep model in study"})).toBeNull();
+    expect(button("Keep model in study")).toBeEnabled();
     click(/Untreated B01/);
-    await shown("Keep model in study");
+    await screen.findByRole("table",{name:"Selected field agreement"});
+    expect(screen.getByRole("heading", {name: /Compact compared with/}).parentElement).toHaveFocus();
+    expect(screen.getByRole("heading", {name: "Validation (Machine labels)"})).toBeVisible();
+    for (const name of ["Reference set", "Acquisition group", "Order fields"])
+      expect(screen.queryByRole("combobox", {name})).toBeNull();
     expect(execute).toHaveBeenCalledWith("training_view",{review_id:k(7),review_sha256:hash(7),field_id:k(2),include_detail:true},undefined);
-    change("Private model name","Field model");
+    const table = within(screen.getByRole("table", { name: "Selected field agreement" }));
+    expect(table.getByRole("row", { name: /Candidate 5 0.889 0.444/ })).toBeVisible();
+    expect(table.getByRole("row", { name: /Otsu .* 4 1.000 0.750/ })).toBeVisible();
+    click("Show training suggestions");
+    expect(screen.queryByRole("table", { name: "Selected field agreement" })).toBeNull();
+    expect(screen.getByRole("table", { name: "Training suggestions" })).toBeVisible();
+    click("Show saved comparison");
+    expect(screen.getByRole("table", { name: "Selected field agreement" })).toBeVisible();
+    change("Private model name"," ");
     expect(button("Keep model in study")).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/I inspected the masks/));
+    change("Private model name","Field model");
+    expect(button("Keep model in study")).toBeEnabled();
     click("Keep model in study");
     await shown("Preview cells");
     expect(execute).toHaveBeenCalledWith("training_adopt",{review_id:k(7),review_sha256:hash(7),field_id:k(2),
       name:"Field model",inspection_sha256:hash(9),adopt:true},undefined);
     expect(screen.getByText(/Export was withheld/)).toBeVisible();
+  });
+
+  it("keeps meaningful group, reference and ordering choices and resets the group with the reference", async () => {
+    setup("Compare", lib(), {
+      compare:req => ({...comparison,request:req,fields:[comparison.fields[0],
+        {...comparison.fields[0],id:k(8),group:"Plate B"},
+        {...comparison.fields[0],id:k(9),group:"Plate C",split:"train",reference:"reviewed"}]}),
+    });
+    await shown("Run comparison");
+    change("Fields", "development");
+    change("Compare against", "bright");
+    click("Run comparison");
+    await screen.findByRole("combobox",{name:"Order fields"});
+    fireEvent.change(screen.getByRole("combobox", {name:"Acquisition group"}), {target:{value:"Plate B"}});
+    expect(screen.queryByRole("combobox",{name:"Order fields"})).toBeNull();
+    expect(screen.getByText("Plate B",{selector:"small"})).toBeVisible();
+    change("Reference set", "trainreviewed");
+    expect(screen.queryByRole("combobox",{name:"Acquisition group"})).toBeNull();
+    expect(screen.getByText("Plate C",{selector:"small"})).toBeVisible();
+    expect(screen.getByText("These images contributed to fitting the model.")).toBeVisible();
   });
 
   it("keeps a failed library read recoverable while changing pages", async () => {
@@ -447,6 +622,7 @@ describe("Cell models in a study", () => {
     const comparing = new Promise(resolve => { finish = resolve; });
     const {props,execute,rerender} = setup("Compare", lib(), {compare:() => comparing});
     await shown("Run comparison");
+    change("Compare against", "dark");
     click("Run comparison");
     await waitFor(() => expect(execute.mock.calls.some(([name]) => name === "training_compare")).toBe(true));
     const key = execute.mock.calls.find(([name]) => name === "training_compare")![2]!.request_key;
@@ -469,9 +645,26 @@ describe("Cell models in a study", () => {
   it("refuses a comparison from a different run", async () => {
     setup("Compare",lib(),{compare:() => ({...comparison,run_id:k(30)})});
     await shown("Run comparison");
+    change("Compare against", "dark");
     click("Run comparison");
     expect(await screen.findByRole("alert")).toHaveTextContent(/does not match/);
     expect(screen.queryByRole("button",{name:/Untreated B01/})).toBeNull();
+  });
+
+  it("segments and measures in one action without a preview or review", async () => {
+    const {execute,props} = setup("My models",lib({models:[model]}),{
+      save:() => ({result:result(15)}),
+    });
+    await shown("Segment & measure");
+    fireEvent.click(screen.getByLabelText("2 DNA"));
+    click("Segment & measure");
+    await waitFor(() => expect(props.onResult).toHaveBeenCalledWith(result(15)));
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_predict");
+    expect(execute).toHaveBeenCalledWith("training_save",{
+      source_id:source.id, source_sha256:source.sha256, selection, working_bytes:2**31, measurement_channels:[0,1],
+      weights_sha256:weights,model_id:model.id,measure_now:true,
+    },expect.objectContaining({request_key:expect.stringMatching(/^training-save:/)}));
+    expect(await shown("Saved in study")).toBeDisabled();
   });
 
   it("discards a prediction when measurements change and saves only the exact second preview", async () => {
@@ -538,8 +731,10 @@ describe("Cell models in a study", () => {
       evaluate:() => ({}),
     });
     fireEvent.click(await screen.findByText(/Held-out test/));
-    expect(button("Freeze choice and evaluate")).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/finished selecting/));
+    expect(screen.queryByLabelText(/finished selecting/)).toBeNull();
+    expect(screen.getByText(/locks the model and settings/)).toBeVisible();
+    expect(button("Freeze choice and evaluate")).toBeEnabled();
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_evaluate");
     click("Freeze choice and evaluate");
     await waitFor(() => expect(execute).toHaveBeenCalledWith("training_evaluate",{
       model_id:model.id,weights_sha256:weights,choice_sha256:hash(40),freeze:true,
@@ -576,12 +771,11 @@ describe("Session-bound training suggestions", () => {
     await shown("Share plan summary");
     expect(button("Share plan summary")).toBeDisabled();
     change("Assistant session",client.session_id);
-    fireEvent.click(screen.getByLabelText(/I approve training/));
     click("Share plan summary");
     await shown("Check suggestion");
     expect(share).toHaveBeenCalledExactlyOnceWith({session_id:client.session_id,policy_sha256:client.policy_sha256,
       spec,authorization_sha256:hash(4),confirm:true});
-    expect(button("Start training")).toBeDisabled();
+    expect(execute.mock.calls.map(c => c[0])).not.toContain("training_start");
     click("Check suggestion");
     await shown(copyLabel);
     expect(screen.getByText("10 → 6")).toBeVisible();
@@ -591,7 +785,7 @@ describe("Session-bound training suggestions", () => {
     expect(unshare).toHaveBeenCalledExactlyOnceWith({offer_sha256:offer.digest});
     expect(screen.getByLabelText("Maximum epochs")).toHaveValue(6);
     click("Review plan");
-    expect(await shown("Start training")).toBeDisabled();
+    expect(await shown("Start training")).toBeEnabled();
     expect(execute.mock.calls.map(c => c[0])).not.toContain("training_start");
   });
 
@@ -630,6 +824,21 @@ describe("Registered native cell inspection", () => {
   const predict = () => ({image:png,overlay:png,objects:4,basis:"raw-selected-channel-values-on-result-grid",
     estimated_bytes:2**20,labels_sha256:hash(45),preview_sha256:hash(49),detail:details });
   const tile = { token:k(55),width:512,height:512,x:194,y:144,layers:[png,png] };
+  it("shows a static overview when the entire field fits in native detail", async () => {
+    const full = { ...details, width: 512, height: 384 };
+    setup("My models", lib({ models: [model] }), {
+      predict: () => ({ ...predict(), detail: full }),
+      detail: () => ({ ...tile, x: 0, y: 0, height: 384 }),
+      release: () => ({ released: true }),
+    });
+    await shown("Preview cells"); click("Preview cells");
+    await shown("Inspect native detail"); click("Inspect native detail");
+    expect(await screen.findByAltText("Prediction at native resolution")).toBeVisible();
+    expect(screen.getByAltText("Source image overview")).toBeVisible();
+    expect(screen.getByText(/whole field fits at native resolution/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Position inspection area" })).toBeNull();
+    expect(screen.queryByText(/use arrow keys/i)).toBeNull();
+  });
   it("checks explicit whole-plane selection and invalidates the old save",async () => {
     const {execute} = setup("My models",lib({models:[model]}),{predict,release:() => ({released:true})});
     await shown("Preview cells"); click("Preview cells");

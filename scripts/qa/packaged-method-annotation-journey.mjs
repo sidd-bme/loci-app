@@ -325,7 +325,7 @@ try {
   picker = { study, openStudy: study, source, package: packagePath, methodOutput: outputPath,
     inputs: inputArchive, archive: portable, restored, exported: path.join(output, 'export-method'), agentBundle: path.join(output, 'agent-access') };
   await launch(1); await createEmptyStudy(page);
-  await page.getByRole('button', { name: 'Add images', exact: true }).click();
+  await page.getByRole('button', { name: 'Add images…', exact: true }).click();
   const initial = await wait(snapshot, s => s.sources.length === 1, 'authored source import');
   const src = initial.sources[0]; assert.equal(src.sha256, fixture.source_sha256);
   const recipe = { source_id: src.id, selection, recipe: { segmentation: { method: 'components', threshold: 50 }, measurement_channels: [0, 1], working_bytes: 64 * 1024**2 } };
@@ -455,8 +455,13 @@ try {
   const connected = await wait(snapshot, s => s.agent_sessions?.connected_count > 0, 'actual connected MCP session');
   receipt.agent_drawer_snapshot = connected.agent_sessions;
   const drawer = page.getByLabel('Agent session and approvals', { exact: true });
-  await drawer.getByText('Completed, annotation agreement', { exact: true }).waitFor();
-  await drawer.getByRole('button', { name: `Open result ${receipt.mcp.result.result_id}`, exact: true }).first().click();
+  const openResult = page.getByRole('button', { name: `Open result ${receipt.mcp.result.result_id}`, exact: true });
+  const completed = drawer.getByLabel('Agent activity timeline', { exact: true })
+    .locator('.agent-activity-row').filter({ has: openResult })
+    .filter({ has: page.getByText('annotation_evaluation_run', { exact: true }) })
+    .filter({ has: page.getByText('Completed', { exact: true }) }).first();
+  await completed.getByText('Annotation agreement', { exact: true }).waitFor();
+  await completed.getByRole('button', { name: `Open result ${receipt.mcp.result.result_id}`, exact: true }).click();
   await page.locator(`button[data-result-id="${receipt.mcp.result.result_id}"][aria-pressed="true"]`).waitFor();
   receipt.checks.push('completed-agent-job-opens-exact-published-output');
   await shot('04-actual-agent-drawer');

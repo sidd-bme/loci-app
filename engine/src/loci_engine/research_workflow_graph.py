@@ -1423,6 +1423,10 @@ def execute_workflow_graph(
             workbench, _commit(workbench, doc["id"], data, doc["revision"], publication_guard)
         )
     plan = _validate_plan(workbench, data, owner, authorize, authorize_binding)
+    if suffix == "advance":
+        from .research_jobs import reconcile_jobs
+
+        reconcile_jobs(workbench.project)
     completed = _reconcile(workbench, data, authorize, authorize_binding)
     if data != doc["data"]:
         doc = _commit(workbench, doc["id"], data, doc["revision"], publication_guard)
@@ -1583,10 +1587,13 @@ class _SnapshotWorkbench:
     def _native_geometry(self, session, selection, volume):
         return session.geometry(selection, volume)
 
-    def selection(self, source_id, value):
+    def selection(self, source_id, value, *, quantitative=False):
         from .workbench import Workbench
 
-        return Workbench.selection(self, source_id, value)
+        return Workbench.selection(self, source_id, value, quantitative=quantitative)
+
+    def quantitative_selection(self, source_id, value):
+        return self.selection(source_id, value, quantitative=True)
 
     def validate_recipe(self, request):
         # The definition's strict native recipe schema has already been checked.

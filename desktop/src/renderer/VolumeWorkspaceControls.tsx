@@ -1,3 +1,4 @@
+import { Slider } from "./Slider";
 import { Crosshair, Pencil, X } from "lucide-react";
 import { useId } from "react";
 import "./VolumeWorkspaceControls.css";
@@ -56,10 +57,10 @@ export function VolumeWorkspaceControls({
       <div className="volume-workspace-layer" role="group" aria-label="Label display">
         <label className="volume-workspace-toggle"><input type="checkbox" checked={labelsVisible} disabled={locked}
           aria-describedby={status ? statusId : undefined} onChange={(event) => onVisibilityChange(event.target.checked)} />Labels</label>
-        <label className="volume-workspace-opacity">Opacity<input type="range" min={0} max={100} step={5}
+        <label className="volume-workspace-opacity">Opacity<Slider min={0} max={100} step={5}
           aria-label="Label opacity" value={opacity} disabled={locked || !labelsVisible}
           onChange={(event) => onOpacityChange(Number(event.target.value) / 100)} /><output>{opacity}%</output></label>
-        <label className="volume-workspace-toggle"><input type="checkbox" checked={selectedOnly} disabled={locked || !selected || !labelsVisible}
+        <label className="volume-workspace-toggle"><input type="checkbox" checked={selectedOnly} disabled={locked || (!selected && !selectedOnly) || !labelsVisible}
           onChange={(event) => onSelectedOnlyChange(event.target.checked)} />Selected only</label>
       </div>
       {selected && <div className="volume-workspace-selection" role="group" aria-label={`Selected object ${selectedObject}`}>

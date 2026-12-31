@@ -1,7 +1,48 @@
-.research-quantification-tabs {
-  grid-template-columns: repeat(6, minmax(max-content, 1fr));
-  overflow-x: auto;
+.research-quantification label.measurement-method { margin-top: 0; }
+.measurement-choices { display: grid; gap: var(--space-3); }
+.research-quantification .measurement-choices h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
 }
+.research-quantification .measurement-choices button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  border-color: transparent;
+}
+.measurement-choices button svg { flex: none; color: var(--ink-muted); }
+.research-quantification .measurement-choices button:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: transparent;
+}
+.measurement-choices button:is(:hover, :focus-visible) svg { color: var(--ink); }
+.research-quantification .measurement-choices button:active:not(:disabled) { background: var(--surface-4); }
+.measurement-channels ol { list-style: none; padding: 0; margin: var(--space-2); }
+.measurement-channels li {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.measurement-channels li span, .measurement-channels small { color: var(--ink-secondary); }
+.measurement-channels small { display: block; font-size: var(--type-xs); }
+.research-quantification .preprocess-scope { padding-inline: 0; }
+.research-quantification fieldset.channel-declaration {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 8px 0 4px;
+}
+.channel-declaration legend { overflow-wrap: anywhere; }
 
 .research-quantification fieldset {
   margin: 12px 0;
@@ -53,7 +94,7 @@
 }
 .field-assay-review-reason { color: var(--ink-muted); }
 .research-quantification .research-callout[role="alert"] { color: var(--warning); }
-.research-quantification .research-mode-tabs button { text-transform: none; }
+
 
 .research-compartment-table table { font-variant-numeric: tabular-nums; }
 .research-compartment-table th, .research-compartment-table td { white-space: nowrap; }

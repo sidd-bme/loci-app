@@ -1,0 +1,127 @@
+{
+  "modelId": "em-mito-2d",
+  "modelVersion": "v0",
+  "kind": "prediction",
+  "subject": "Adult male Drosophila melanogaster ventral nerve cord, FIB-SEM",
+  "attribution": "CellMap Project Team, Harald Hess, Zhiyuan Lu, Stephan Preibisch, Wei Qiu, David Stern and Eric T. Trautman (2024), Janelia Research Campus, jrc_fly-vnc-1.",
+  "imageLicense": "CC-BY-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourceUrl": "https://doi.org/10.25378/janelia.24944739.v1",
+  "sourceAssetUrl": "https://janelia-cosem-datasets.s3.amazonaws.com/jrc_fly-vnc-1/jrc_fly-vnc-1.zarr/recon-1/em/fibsem-uint8/",
+  "publicationUrl": "https://doi.org/10.1038/s41586-021-03992-4",
+  "displayTransform": "Native 4 nm plane at z = 1000 of the Janelia volume. Native crop, linear gray window 169–224. Mint shows mitochondrial foreground and orange shows boundary score. The adult FIB-SEM sample differs from the larval serial-section TEM training domain.",
+  "predictionOrigin": "Loci CPU inference with Constantin Pape (2022), MitchondriaEMSegmentation2D (shivering-raccoon, CC BY 4.0). The full native block was standardized before prediction. Unthresholded scores control overlay opacity. This is an illustration of domain shift. No instance labels or accuracy assessment.",
+  "modelArtifactId": "shivering-raccoon",
+  "modelSource": "https://doi.org/10.5281/zenodo.6406804",
+  "modelLicense": "CC-BY-4.0",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/shivering-raccoon/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "177760ab6db88e6e4e82bf793ee944583259b6eb34bcb2ea824e6294bf724fa7",
+  "modelCheckpointSha256": "c305b673303e58cdd9f0617346240d260ff68cc5abb32186f63d52bee7d70d1f",
+  "modelCheckpointBytes": 115784347,
+  "sourceFiles": {
+    "s0/7/10/35": "8fc2971a230c9f3d43b542a7cde28fb5340df5ce0f28d11454349a92edd7bbe1",
+    "s0/7/10/36": "b63de6cb4c34be68474850bb13d07f538f9e388b5170f0bd232438a8d2b906d6",
+    "s0/7/10/37": "d380e8a6d8b59e46d5c0d88ec62f8beabb15bea38dc116ed39a043052b4ddcb8",
+    "s0/7/10/38": "77d313559a7527285ca18da52bed447f8ecf5c6d6cce6786fd9d55f93fe1e938",
+    "s0/7/11/35": "b9c22e69aab3cbebabe1ac48e6e44ffe1464ec7a020b3cad2ab2a1f40ec91abb",
+    "s0/7/11/36": "eab3333f23edd5797e8f204b1ba368b4e8451e7da765c2497f97de770fba00c1",
+    "s0/7/11/37": "e7d4505a941898fbfd6b7618896d8396b27a96e9afb741930374ddca093674df",
+    "s0/7/11/38": "3c36e2a95a5d322e36ab22925a9d38f82c3daef3f9bb4d92f2701df489c4ba5f",
+    "s0/7/8/35": "86686532a3a3c6f33644ef7572d6c1087d9369dd98abef907e3d5af066914190",
+    "s0/7/8/36": "369b7378a0bf94dc56003535e60ab199ba97c9a9e93150cf531834702c436828",
+    "s0/7/8/37": "6e2c928290a5ad20b9c258b515a1505c2f34b894caecac149f6c4da692774767",
+    "s0/7/8/38": "c697ebfdc45db73c603a7901e3a9fc9cd156bbe894495560478ce44e819626da",
+    "s0/7/9/35": "10cce411d6c6b4523b80c0e4cb11fe9a96a0e7db36e5b02f3a8f0ce114f123c8",
+    "s0/7/9/36": "01d602216f6f19e48606eeff56da74beeb11f413ec63066953469a63b8962fa4",
+    "s0/7/9/37": "52030ac731c3d308cf164dcc0f2b41ec1438dbd60399b786b2c90addab17527c",
+    "s0/7/9/38": "9fc8350957326187ef741eca6b5ebf92064a3ffbba11aae2a6827b6acd9cac42"
+  },
+  "sourceMetadataSha256": {
+    ".zattrs": "4a458c909f20d39438326bc7010c3bd8db0a7adabc29a6e9c1ac7b360bd83bc0",
+    "s0/.zarray": "67f2d577b5765af7eea36a11513742117be61593974b703e79fd1e095d0a24ea"
+  },
+  "sourceVolumeZYX": [
+    2000,
+    2500,
+    9400
+  ],
+  "sourceSelectionZYX": "s0[1000, 1024:1536, 4480:4992]",
+  "sourceSpacingNmZYX": [
+    4,
+    4,
+    4
+  ],
+  "sourceAxes": "YX",
+  "sourceShape": [
+    512,
+    512
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "41c049bd070d5de77c71b23d8cf5a8bcbfbef4d525044aef289513f1b233f72d",
+  "scoreSha256": {
+    "mitochondria": "e00f2c1da4a50a7dd68c6ad055caaf69cdde858804b6813f37575b7c7778cdbf",
+    "boundary": "3062af498aa314a5324100b216e92cdb224c2ea3c1a262de0dbad27b3bebc609"
+  },
+  "scoreDtype": "float32",
+  "scoreAxes": "YX",
+  "zeroBasedZ": null,
+  "cropYXHW": [
+    0,
+    0,
+    320,
+    512
+  ],
+  "displayWindow": [
+    169,
+    224
+  ],
+  "scoreRgb": {
+    "mitochondria": [
+      44,
+      232,
+      192
+    ],
+    "boundary": [
+      255,
+      135,
+      29
+    ]
+  },
+  "scoreOpacity": {
+    "mitochondria": 0.85,
+    "boundary": 0.94
+  },
+  "runtime": {
+    "python": "3.12.13",
+    "platform": "Darwin arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "pillow": "13.0.0",
+    "webp": "1.6.0",
+    "threads": 1
+  },
+  "files": {
+    "original.webp": {
+      "sha256": "8485171eec7ee86104cf43521c038e9482e7a2e8e8d015c3dc7d4951123ebbf6",
+      "dimensionsXY": [
+        512,
+        320
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "222a08333ae9c7060552c9aafa3e765a60a8bfdbfeb6b86fb5f247c4663dcb00",
+      "dimensionsXY": [
+        512,
+        320
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "78d30e03207303a45833a0ded29241c16b8f2757241990d37a931a7304a20bfc",
+      "dimensionsXY": [
+        320,
+        200
+      ]
+    }
+  }
+}

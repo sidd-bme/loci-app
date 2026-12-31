@@ -1,0 +1,17 @@
+.research-temporal .radial-profile { margin-block: 12px; font-variant-numeric: tabular-nums; }
+.radial-profile figure { margin: 12px 0; }
+.radial-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px; margin-top: 8px; }
+.radial-chart svg { display: block; width: 100%; }
+.radial-scale { display: flex; flex-direction: column; justify-content: space-between; align-items: end; }
+.radial-scale data:only-child { margin-block: auto; }
+.radial-chart .radial-axis { grid-column: 2; gap: 4px; }
+.radial-axis { display: flex; justify-content: space-between; flex-wrap: wrap; }
+.radial-profile .research-result-table :is(th, td) { padding-inline: 4px; white-space: normal; }
+.radial-profile .radial-rings { margin-block-start: 8px; }
+.radial-profile td small { display: block; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.radial-profile td button { min-width: 32px; justify-content: center; }
+.radial-profile caption { padding-block: 8px; }
+.radial-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.radial-key span { display: inline-flex; align-items: center; gap: 5px; }
+.radial-key span::before { content: ""; width: 9px; height: 9px; background: #fff1c4; border: 1px solid var(--border-strong); }
+.radial-key .radial-outer::before { background: #42e5ce; }

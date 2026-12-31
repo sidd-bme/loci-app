@@ -135,7 +135,9 @@ def test_native_plantseg_retains_roi_and_replays_exact_cells(scene, monkeypatch,
     assert public["crop_boundary_object_count"] == 1
     assert public["model_id"] == decoder.MODEL_ID
     assert public["series"] == 0
-    assert "agent_execution" not in operation_catalog()[plantseg.OPERATION]
+    contract = operation_catalog()[plantseg.OPERATION]
+    assert contract["agent_execution"] == "task"
+    assert [entry["id"] for entry in contract["agent_models"]] == [decoder.MODEL_ID]
     policy = source_result_policy(tmp_path, w.project, req["source_id"])
     with pytest.raises(PermissionError, match="native study"):
         authorize_result(policy, w, result_id)

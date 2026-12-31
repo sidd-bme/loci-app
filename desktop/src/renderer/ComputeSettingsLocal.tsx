@@ -80,9 +80,9 @@ export default function ComputeSettingsLocal({ api, hasStudy, pending }: {
   return <section className="compute-settings__local" aria-label="Local compute">
     <div className="compute-settings__row">
       <div className="compute-settings__copy">
-        <h3><Laptop size={17} aria-hidden="true" />Local <span>This computer</span></h3>
+        <h3><Laptop size={17} aria-hidden="true" />This computer</h3>
         <p>{!available ? (pending ? "Reading local details…" : "Local details unavailable") : !checked ? "Reading local details…"
-          : <>{memory ? `${memory} installed RAM` : "Memory unavailable"} · Last check <CheckTime value={checked} /></>}</p>
+          : <>{memory ? `${memory} installed RAM` : "Memory unavailable"}. Last check <CheckTime value={checked} /></>}</p>
       </div>
       {available && <button type="button" aria-describedby={help} disabled={pending || !checked}
         onClick={() => setAttempt(value => value + 1)}>

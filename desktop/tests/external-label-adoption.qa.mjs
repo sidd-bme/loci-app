@@ -299,6 +299,9 @@ try {
   await selectWorkbenchTool(page, "Display");
   await setSelectionField(page, "C", 0);
   await selectWorkbenchTool(page, "Analyze");
+  await revealExternalLabels(page);
+  await previewPanel.getByRole("button", { name: "Import labels", exact: true }).waitFor({ state: "visible" });
+  assert.equal(await previewPanel.getByAltText(/^Checked label overlay/).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Import on this plane", exact: true }).count(), 0);
   await selectWorkbenchTool(page, "Display");
   await setSelectionField(page, "C", 1);
@@ -322,7 +325,7 @@ try {
   records.empty = await inspect(empty.id);
   assert.deepEqual(records.empty.measurements, []);
   await selectWorkbenchTool(page, "Population");
-  await page.getByRole("region", { name: "Object population explorer", exact: true }).getByText("0 of 0 objects match.", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Object population explorer", exact: true }).getByText("0 objects", { exact: true }).waitFor();
   await screenshot("02-empty-population");
   assertions.pixel_units_and_empty_population = true;
 
@@ -333,7 +336,7 @@ try {
   await openResult(parent, fixture.calibrated);
   await selectWorkbenchTool(page, "Population");
   const panel = page.getByRole("region", { name: "Object population explorer", exact: true });
-  await panel.getByText("256 of 256 objects match.", { exact: true }).waitFor();
+  await panel.getByText("256 objects", { exact: true }).waitFor();
   const population = await page.evaluate(request => window.lociResearch.execute("population_query", request),
     { result_id: parent.id, revision_hash: parent.revision_hash, x_metric: "measure", y_metric: "voxel_count", limit: 25, plot_limit: 1000 });
   assert.equal(population.total_count, 256);
@@ -352,7 +355,7 @@ try {
     const firstId = fixtureManifest.ids[offset];
     await panel.locator(`tr[data-label="${firstId}"]`).waitFor();
   }
-  await panel.locator(`tr[data-label="${TARGET}"] button`).click();
+  await panel.locator(`tr[data-label="${TARGET}"]`).getByRole("button", { name: `#${TARGET}`, exact: true }).click();
   await panel.getByLabel("Selected population object").getByRole("heading", { name: `Object #${TARGET}`, exact: true }).waitFor();
   await panel.getByRole("button", { name: "Locate selected object", exact: true }).click();
   const located = await page.evaluate(request => window.lociResearch.execute("population_locate", request),
@@ -372,7 +375,7 @@ try {
   }, [y, x]), Boolean, "Locate exposes the owned target pixel in the prepared viewport");
   // Select another original ID, then use a real image click on the independently
   // known target footprint. This checks image/table linkage after Locate.
-  await panel.locator(`tr[data-label="${fixtureManifest.ids[250]}"] button`).click();
+  await panel.locator(`tr[data-label="${fixtureManifest.ids[250]}"]`).getByRole("button", { name: `#${fixtureManifest.ids[250]}`, exact: true }).click();
   const selected = panel.getByLabel("Selected population object");
   await selected.getByRole("heading", { name: `Object #${fixtureManifest.ids[250]}`, exact: true }).waitFor();
   await wait(() => viewer.getAttribute("data-prepared"), value => value === "true", "prepared source viewport");
@@ -433,16 +436,130 @@ try {
   assert.deepEqual(await inspect(child.id), records.child);
   await selectWorkbenchTool(page, "Info");
   const resultSections=page.getByRole("group",{name:"Result sections",exact:true});
-  assert.equal(await resultSections.getByRole("button",{name:"Review",exact:true}).getAttribute("aria-pressed"),"true",
-    "Selecting the exact corrected revision must open Review");
-  const review=page.getByRole("region",{name:"Review result",exact:true});
+  assert.equal(await resultSections.getByRole("button",{name:"Details",exact:true}).getAttribute("aria-pressed"),"true",
+    "Selecting the exact corrected revision must open Details");
+  const review=page.getByRole("region",{name:"Result details",exact:true});
   const summary=review.locator(".research-result-summary-card");
   await summary.waitFor({state:"visible"});
   assert.equal(child.object_count,255,"The synthetic correction preserves 255 original object identities");
-  await summary.getByText("First 200 of 255 objects. Open Statistics & objects for all.",{exact:true}).waitFor();
-  assert.match(await summary.innerText(),/µm²/,"Review summary displays the calibrated area unit");
-  assert.deepEqual(await summary.locator(".research-stat-value small").evaluateAll(units => units.map(unit => unit.dataset.lociHelp ?? unit.title)),
-    ["um^2", "um^2"], "Review summary retains the exact recorded area unit");
+  await summary.getByText("Showing 200 of 255 objects. Use Statistics & objects for the full result.",{exact:true}).waitFor();
+  assert.equal(await summary.locator(".research-stat-value").count(),0,"A partial page must not supply whole-result statistics");
+  const previewRows=summary.getByText("Preview rows (200)",{exact:true});
+  await previewRows.click();
+  const unit=summary.locator('th[data-field="measure"] span');
+  await unit.waitFor({state:"visible"});
+  assert.equal(await unit.innerText(), "µm²");
+  assert.equal(await unit.evaluate(element => element.dataset.lociHelp ?? element.title), "um^2");
+  assert.ok(records.child.measurements.every(row => row.measure_kind === "area" && row.measure_unit === "um^2"));
+  const pinned=await summary.locator(".measurement-preview").evaluate(async list => {
+    const row=list.querySelector("tbody tr"), label=row.querySelector('td[data-field="label"]');
+    const value=row.querySelector('td[data-field="measure"]'), header=list.querySelector('th[data-field="label"]');
+    const x=el=>el.getBoundingClientRect().x, nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const before=[x(header),x(label),x(value)];
+    list.scrollLeft=list.scrollWidth;
+    await nextFrame();
+    const after=[x(header),x(label),x(value)];
+    list.scrollLeft=0;
+    return { before, after };
+  });
+  assert.deepEqual(pinned.before.slice(0,2),pinned.after.slice(0,2),"Object heading and label stay pinned");
+  assert.ok(pinned.before[2]-pinned.after[2]>40,"Check identity while inspecting offscreen channel measurements");
+  const grid = summary.getByRole("grid", { name: "Measurements and object table" });
+  const first = grid.locator("tr[data-preview-row]").first();
+  const measurement = records.child.measurements[0];
+  assert.equal(await grid.locator('[tabindex="0"]').count(), 1);
+  const selectionBefore = await first.getAttribute("aria-selected");
+  assert.equal(measurement.index_axes, "YX");
+  assert.equal(measurement.distance_unit, "um");
+  assert.equal(await grid.locator('th[data-field="centroid_index"]').innerText(), "Centroid index (Y, X)");
+  assert.equal(await grid.locator('th[data-field="centroid_world_xyz"]').innerText(), "Centroid x, y, z (µm)");
+  await first.focus();
+  const visibleColumns = () => first.evaluate(row => {
+    const cells = Array.from(row.cells);
+    const start = cells[0].getBoundingClientRect().right, end = cells.at(-1).getBoundingClientRect().left;
+    return cells.slice(1, -1).filter(cell => {
+      const rect = cell.getBoundingClientRect();
+      return rect.left >= start - 1 && rect.right <= end + 1;
+    }).map(cell => cell.dataset.field);
+  });
+  const columns = await first.locator("td").evaluateAll(cells => cells.slice(1, -1).map(cell => cell.dataset.field));
+  const seenColumns = new Set(await visibleColumns());
+  for (let i = 0; i < columns.length; i++) {
+    await page.keyboard.press("ArrowRight");
+    for (const name of await visibleColumns()) seenColumns.add(name);
+  }
+  assert.deepEqual([...seenColumns], columns, "Every measurement column must clear both pinned controls");
+  for (let i = 0; i < columns.length; i++) await page.keyboard.press("ArrowLeft");
+  assert.equal(await first.evaluate(row => row.closest(".measurement-preview").scrollLeft), 0);
+  assert.equal(await first.getAttribute("aria-selected"), selectionBefore);
+  assert.equal(await first.evaluate(row => row === document.activeElement), true);
+  assertions.keyboard_reveals_each_complete_measurement_column_without_selecting = true;
+  await page.keyboard.press("Enter");
+  const stats = grid.getByRole("group", { name: `Channel statistics for object ${measurement.label}`, exact: true });
+  await stats.waitFor({ state: "visible" });
+  assert.equal(await first.getAttribute("aria-selected"), selectionBefore);
+  const [[channelName, channelStats]] = Object.entries(measurement.intensity);
+  const table = stats.getByRole("table", { name: channelName, exact: true });
+  const raw = await table.evaluate(element => {
+    const view = element.closest(".measurement-preview").getBoundingClientRect();
+    return Object.fromEntries(Array.from(element.tBodies[0].rows, row => {
+      const cell = row.cells[1], box = cell.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      if (range.getClientRects().length !== 1 || box.x < view.x || box.right > view.right || cell.scrollWidth > cell.clientWidth + 1)
+        throw new Error("A channel statistic wrapped or was clipped");
+      return [row.cells[0].textContent, cell.dataset.lociHelp ?? cell.title];
+    }));
+  });
+  assert.deepEqual(raw, {
+    Mean: String(channelStats.mean), Sum: String(channelStats.sum), Minimum: String(channelStats.min),
+    Maximum: String(channelStats.max), "Population SD": String(channelStats.std_population),
+  });
+  // Exact values must be readable without a tooltip or a mouse.
+  const precision = stats.getByRole("button", { name: "Full precision", exact: true });
+  await page.keyboard.press("Tab");
+  assert.equal(await precision.evaluate(el => el === document.activeElement), true);
+  await page.keyboard.press("Space");
+  await stats.locator('[aria-pressed="true"]').waitFor();
+  const displayed = await table.evaluate(element =>
+    Object.fromEntries(Array.from(element.tBodies[0].rows, row => [row.cells[0].textContent, row.cells[1].textContent])));
+  assert.deepEqual(displayed, raw);
+  const coordinates = await stats.locator("dd").allTextContents();
+  const [indexY, indexX] = measurement.centroid_index, [worldX, worldY, worldZ] = measurement.centroid_world_xyz;
+  assert.ok(coordinates.includes(`${measurement.measure} µm²`));
+  assert.ok(coordinates.includes(`Y = ${indexY}, X = ${indexX}`));
+  assert.ok(coordinates.includes(`x = ${worldX}, y = ${worldY}, z = ${worldZ} (µm)`));
+  assert.equal(await stats.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), true);
+  assert.equal(await first.getAttribute("aria-selected"), selectionBefore);
+  assertions.full_precision_exposes_measure_centroids_and_raw_values_by_keyboard = true;
+  await page.keyboard.press("Escape");
+  await stats.waitFor({ state: "detached" });
+  assert.equal(await first.evaluate(row => row === document.activeElement), true);
+  assertions.channel_statistics_match_saved_values_without_moving_selection = true;
+
+  // A macOS overlay scrollbar can take a click intended for the chevron.
+  // Check the painted cells against the pinned heading, not the scrolling thead.
+  const seventh = grid.locator('tr[data-preview-row="6"]');
+  await seventh.getByRole("button").click();
+  const opened = grid.getByRole("group", { name: `Channel statistics for object ${records.child.measurements[6].label}`, exact: true });
+  await opened.waitFor({ state: "visible" });
+  const inView = await opened.evaluate(async panel => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const viewport = panel.closest(".measurement-preview");
+    const top = viewport.querySelector("th").getBoundingClientRect().bottom;
+    const bottom = viewport.getBoundingClientRect().bottom;
+    const source = panel.closest("tr").previousElementSibling.getBoundingClientRect();
+    return source.top >= top - 1 && Array.from(panel.querySelectorAll("td")).every(cell => {
+      const rect = cell.getBoundingClientRect();
+      return rect.top >= top - 1 && rect.bottom <= bottom + 1;
+    });
+  });
+  assert.ok(inView, "Activating the chevron must keep the object and statistics on screen");
+  assert.equal(await first.getAttribute("aria-selected"), selectionBefore);
+  await page.keyboard.press("Escape");
+  await opened.waitFor({ state: "detached" });
+  assertions.channel_statistics_pointer_keeps_row_visible = true;
+  await previewRows.click();
   assert.equal(await review.getByRole("button",{name:"Explore in Statistics & objects",exact:true}).isVisible(),true);
   assert.equal(await page.getByRole("region",{name:"Export scientific data",exact:true}).count(),0);
   assert.equal(await summary.locator("details.research-preview-rows").evaluate(element=>element.open),false);
@@ -450,14 +567,14 @@ try {
     assert.equal(await review.getByText(name,{exact:true}).evaluate(element=>element.closest("details").open),false);
   const technical=review.locator("details.research-result-details");
   assert.equal(await technical.getByText(child.revision_hash,{exact:true}).count(),1);
-  const reviewStatus=page.getByRole("status").filter({hasText:/Review required before export|Review pending/});
+  const reviewStatus=page.getByRole("status").filter({hasText:/Unreviewed|Saving review…/});
   assert.equal((await reviewStatus.locator("..").innerText()).includes(child.revision_hash.slice(0,8)),false);
   await screenshot("05a-review-first-partial-calibrated-preview");
   assertions.review_first_summary_partial_coverage_units_collapsed_details=true;
   await selectResultSection(page, "Export");
   assert.equal(await page.getByRole("button", { name: "Export result", exact: true }).isEnabled(), false,
     "Correction child must be explicitly reviewed before export");
-  await selectResultSection(page, "Review"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
+  await selectResultSection(page, "Details"); await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await wait(snapshot, state => state?.results?.find(item => item.id === child.id)?.review?.disposition === "reviewed", "explicit reopened child review");
   await selectResultSection(page, "Export"); await page.getByRole("button", { name: "Export result", exact: true }).click();
   await wait(() => fs.stat(path.join(exportPath, "manifest.json")).catch(() => null), value => value?.size > 0, "atomic reviewed export");

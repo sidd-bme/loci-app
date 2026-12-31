@@ -387,7 +387,7 @@ function BoundContacts({ host, payload, resume, execute, onLocate, onCorrected, 
                   onClick={() => edit({ brush: [] })}>Clear stroke</button>
               </div>
               <output>{drawing ? "Drag on a slice, then release. Escape cancels." : draft.brush.length
-                ? `${draft.brush.length} ${draft.brush.length === 1 ? "point" : "points"} · Last XYZ ${draft.brush.at(-1)!.join(", ")}`
+                ? `${draft.brush.length} ${draft.brush.length === 1 ? "point" : "points"}. Last XYZ ${draft.brush.at(-1)!.join(", ")}`
                 : "Start a stroke or add a point at the crosshair."}</output>
             </div> : draft.sphere ? <div className="volume-contact-coordinates">
               {axes.map((axis, i) => <label key={axis}>{axis} center<input inputMode="numeric" value={draft.start[i]}

@@ -11,13 +11,18 @@ import math
 import sys
 from bisect import bisect_right
 from collections.abc import Iterable
+from copy import deepcopy
 from statistics import mean as exact_mean
-from typing import Any
+from typing import Any, NamedTuple
 
+from .file_fingerprint import identity
 from .quantitative import MAX_OBJECTS, exact_keys, integer
 from .research_project import SHA_PATTERN, ResearchProject, canonical_json, checked_id
 
 STATISTICS = ("mean", "sum", "min", "max", "std_population")
+# Retain at most one tiled projection per project. Bound the dense values as
+# well as the 100,000 rows so wide tables remain queryable without retention.
+MAX_CACHED_TILED_VALUES = 1_000_000
 REQUEST_KEYS = {
     "result_id",
     "revision_hash",
@@ -124,10 +129,12 @@ def _objects(
         def add(
             metric: str, value: Any, descriptor: dict[str, Any], nonnegative=False, target=values
         ):
-            if metric in descriptors and descriptors[metric] != descriptor:
+            # Keep one ID string per column even before the final pass fills
+            # missing metrics. Channel and compartment IDs can be long.
+            column = descriptors.setdefault(metric, descriptor)
+            if column != descriptor:
                 raise ValueError("Population has incompatible measurement kinds or units")
-            descriptors[metric] = descriptor
-            target[metric] = _number(value, metric, nonnegative=nonnegative)
+            target[column["id"]] = _number(value, metric, nonnegative=nonnegative)
 
         add(
             "voxel_count",
@@ -469,18 +476,15 @@ def _summary(rows, metric, *, _legacy_summary=False):
     }, values
 
 
-def query_population(
-    rows: Iterable[dict[str, Any]],
+def _query_prepared_population(
+    objects: list[dict[str, Any]],
+    metrics: list[dict[str, Any]],
     request: dict[str, Any],
     binding: dict[str, str],
     *,
-    shape: list[int] | None = None,
     _legacy_summary: bool = False,
-    method_metrics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Pure numeric query; caller must verify the immutable revision and source."""
     exact_keys(request, REQUEST_KEYS, "population query")
-    objects, metrics = _objects(rows, shape, method_metrics=method_metrics)
     query = _normalize(request, metrics)
     filtered = []
     filter_missing = 0
@@ -595,34 +599,80 @@ def query_population(
     }
 
 
+def query_population(
+    rows: Iterable[dict[str, Any]],
+    request: dict[str, Any],
+    binding: dict[str, str],
+    *,
+    shape: list[int] | None = None,
+    _legacy_summary: bool = False,
+    method_metrics: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Pure numeric query; caller must verify the immutable revision and source."""
+    exact_keys(request, REQUEST_KEYS, "population query")
+    objects, metrics = _objects(rows, shape, method_metrics=method_metrics)
+    return _query_prepared_population(
+        objects, metrics, request, binding, _legacy_summary=_legacy_summary
+    )
+
+
+class _PreparedPopulation(NamedTuple):
+    key: tuple
+    objects: list[dict[str, Any]]
+    metrics: list[dict[str, Any]]
+
+
+def _v2_table_stat(project: ResearchProject, table_descriptor: dict[str, Any]) -> tuple:
+    # The descriptor is validated before use. In addition to the table reader's
+    # hash checks, this invalidates byte-identical replacements.
+    path = project._artifact_file_path(table_descriptor["sha256"] + ".sqlite3")
+    return str(path), identity(path.lstat())
+
+
+def _scatter_log10(receipt: dict[str, Any]) -> dict[str, Any]:
+    """Bind the displayed sample to the same log values as gates and figures.
+
+    libm and the renderer can differ by a last bit, which matters for inclusive
+    boundaries. Keep the readout separate from raw pairs and stored workflows.
+    """
+
+    def log_value(value: float | None) -> float | None:
+        return math.log10(value) if value is not None and value > 0 else None
+
+    return {
+        axis: {
+            "min": log_value(receipt["summaries"][axis]["min"]),
+            "max": log_value(receipt["summaries"][axis]["max"]),
+            "values": [log_value(point[axis]) for point in receipt["scatter"]["points"]],
+        }
+        for axis in ("x", "y")
+    }
+
+
 def population_query(project: ResearchProject, request: dict[str, Any]) -> dict[str, Any]:
     exact_keys(request, REQUEST_KEYS, "population query")
     result_id = checked_id(request.get("result_id"))
     revision = request.get("revision_hash")
     if not isinstance(revision, str) or not SHA_PATTERN.fullmatch(revision):
         raise ValueError("Population query requires an exact result revision hash")
-    result = project.result(result_id)
+    if project.schema_version == 2:
+        # Validate the revision and grids now, deferring only the object table
+        # scan so that preparation consumes the checked rows in the same pass.
+        result = project._validate_result_record(
+            project._result_envelope(result_id),
+            check=None,
+            verify_scientific_arrays=True,
+            tiled_catalog=True,
+        )
+    else:
+        result = project.result(result_id)
     if result["revision_hash"] != revision:
         raise ValueError("Population query requires the exact result revision")
-    source = project.source(result["source_id"], verify=True)
+    source = project.verify_source_identity(result["source_id"])
     if source["sha256"] != result["source_sha256"]:
         raise ValueError("Population result source identity disagrees with registered source")
     if "labels" not in result.get("arrays", {}):
         raise ValueError("Population query requires a label-bearing measured result")
-    if result["schema"] == "loci.research-result/v1":
-        rows = result["provenance"].get("measurements")
-        if not isinstance(rows, list):
-            raise ValueError("Population query requires actual object measurements")
-        if len(rows) > MAX_OBJECTS:
-            raise ValueError("Population exceeds 100000 objects")
-    elif result["schema"] == "loci.research-result/v2":
-        from .research_tiled_store import iter_object_rows
-
-        if result["object_count"] > MAX_OBJECTS:
-            raise ValueError("Population exceeds 100000 objects")
-        rows = iter_object_rows(project, result["object_table"])
-    else:
-        raise ValueError("Unsupported population result schema")
     binding = {
         "result_id": result_id,
         "revision_hash": revision,
@@ -648,18 +698,69 @@ def population_query(project: ResearchProject, request: dict[str, Any]) -> dict[
         }
     ):
         raise ValueError("Population requires a YX or ZYX integer label array")
-    method_metrics = None
-    if "controlled_method" in result["provenance"]:
-        from .research_methods import metric_descriptors
+    if result["schema"] == "loci.research-result/v2":
+        from .research_tiled_store import iter_object_rows, validate_object_table
 
-        method_metrics = metric_descriptors(result)
-    receipt = query_population(rows, request, binding, shape=shape, method_metrics=method_metrics)
+        table_stat = _v2_table_stat(project, result["object_table"])
+    elif result["schema"] == "loci.research-result/v1":
+        table_stat = None
+    else:
+        raise ValueError("Unsupported population result schema")
+    cache_key = (result_id, revision, source["sha256"], tuple(shape), table_stat)
+    # Share one slot across all tiled revisions within the existing four-entry limit.
+    slot = "tiled" if table_stat is not None else result_id
+    pop_cache: dict[str, _PreparedPopulation] = getattr(project, "_verified_population_objects", {})
+    if not hasattr(project, "_verified_population_objects"):
+        project._verified_population_objects = pop_cache
+    cached = pop_cache.get(slot)
+    if cached is not None and cached.key != cache_key:
+        # Release old rows before materialising the next table.
+        pop_cache.pop(slot, None)
+        cached = None
+    if cached is not None:
+        if table_stat is not None:
+            validate_object_table(project, result["object_table"])
+        objects, metrics = cached.objects, cached.metrics
+    else:
+        if table_stat is None:
+            rows = result["provenance"].get("measurements")
+            if not isinstance(rows, list):
+                raise ValueError("Population query requires actual object measurements")
+            if len(rows) > MAX_OBJECTS:
+                raise ValueError("Population exceeds 100000 objects")
+        else:
+            if result["object_count"] > MAX_OBJECTS:
+                raise ValueError("Population exceeds 100000 objects")
+            rows = iter_object_rows(project, result["object_table"])
+        method_metrics = None
+        if "controlled_method" in result["provenance"]:
+            from .research_methods import metric_descriptors
+
+            method_metrics = metric_descriptors(result)
+        objects, metrics = _objects(rows, shape, method_metrics=method_metrics)
+    receipt = _query_prepared_population(objects, metrics, request, binding)
     if "object_count" in result and (
         type(result["object_count"]) is not int or result["object_count"] != receipt["total_count"]
     ):
         raise ValueError("Population object count disagrees with actual measurement rows")
-    if project.source(source["id"], verify=True)["sha256"] != source["sha256"]:
+    if table_stat is not None:
+        # Recheck bytes and sidecars even if the table changed after the scan.
+        validate_object_table(project, result["object_table"])
+        if _v2_table_stat(project, result["object_table"]) != table_stat:
+            raise ValueError("Object table changed during population query")
+    if project.verify_source_identity(source["id"])["sha256"] != source["sha256"]:
         raise ValueError("Population source changed during query")
+    if cached is None and (
+        table_stat is None or len(objects) * len(metrics) <= MAX_CACHED_TILED_VALUES
+    ):
+        if len(pop_cache) >= 4:
+            pop_cache.pop(next(iter(pop_cache)))
+        pop_cache[slot] = _PreparedPopulation(cache_key, objects, metrics)
+    # Only these bounded fields reference prepared state. A caller can edit a
+    # receipt without changing future pages, figures or their source values.
+    for field in ("metrics", "rows", "selected"):
+        receipt[field] = deepcopy(receipt[field])
+    receipt["scatter_log10"] = _scatter_log10(receipt)
     return receipt
 
 
@@ -679,7 +780,7 @@ def population_locate(project: ResearchProject, request: dict[str, Any]) -> dict
     result = project.result(result_id)
     if result["revision_hash"] != revision:
         raise ValueError("Population locate requires the exact result revision")
-    source = project.source(result["source_id"], verify=True)
+    source = project.verify_source_identity(result["source_id"])
     if source["sha256"] != result["source_sha256"]:
         raise ValueError("Population result source identity disagrees with registered source")
     label = integer(request.get("label"), "object label", 1, 0xFFFFFFFF)
@@ -747,7 +848,7 @@ def population_locate(project: ResearchProject, request: dict[str, Any]) -> dict
             raise ValueError("Label artifact changed during object location")
     if best is None:
         raise ValueError("The quantitative object has no matching pixel in this revision")
-    if project.source(source["id"], verify=True)["sha256"] != source["sha256"]:
+    if project.verify_source_identity(source["id"])["sha256"] != source["sha256"]:
         raise ValueError("Population source changed during location")
     return {
         "result_id": result_id,

@@ -235,6 +235,87 @@ def test_training_launch_uses_probed_worker_despite_user_pythonpath(target, tmp_
         assert launch(command[1:]) == "2"
 
 
+def test_missing_scheduler_id_cannot_report_a_successful_launch_or_trigger_resubmission(target):
+    import uuid
+
+    from loci_engine.research_jobs import run_job, submit_job
+
+    wb, request, client, _ = target
+    client.reconnect_id = None
+    job = submit_job(wb, request, uuid.uuid4().hex, "training_start")
+    with pytest.raises(RuntimeError, match="Reconnect"):
+        run_job(wb, job["id"])
+    assert wb.project.job(job["id"])["state"] == "failed"
+    attempt = status(wb, request)["remote"]
+    assert attempt["state"] == "unknown" and attempt["job_id"] is None
+    with pytest.raises(ValueError, match="Reconnect"):
+        examples.start(wb, request, "training_resume")
+
+    cold = Workbench(ResearchProject(wb.project.root))
+    try:
+        assert control(cold, request)["remote"]["state"] == "unknown"
+        client.reconnect_id = "928.fixture"
+        recovered = control(cold, request)["remote"]
+        assert recovered["job_id"] == "928.fixture" and recovered["state"] == "queued"
+        assert recovered["request_sha256"] == attempt["request_sha256"]
+        assert client.state.submit_calls == 1
+    finally:
+        cold.close()
+
+
+@pytest.mark.parametrize("stage", ["preparing", "unknown"])
+def test_keep_interrupted_launch_as_history_only_after_explicit_local_choice(
+    target, monkeypatch, stage, tmp_path
+):
+    from loci_engine.research_session import clone_study
+    from loci_engine.training_runs import verify_saved_copy
+
+    wb, request, client, _ = target
+
+    def interrupt(*args, **kwargs):
+        raise RuntimeError("Upload interrupted")
+
+    if stage == "preparing":
+        monkeypatch.setattr(client, "stage", interrupt)
+    else:
+        client.reconnect_id = None
+    with pytest.raises(RuntimeError, match="Upload interrupted|Reconnect"):
+        examples.start(wb, request)
+    original = status(wb, request)["remote"]
+    assert original["state"] == stage
+    with pytest.raises(ValueError, match="Reconnect or finish"):
+        verify_saved_copy(wb.project)
+    # Keeping a record is local. Neither an upload nor a cancellation is authorized.
+    monkeypatch.setattr(research_remote, "_client_factory", lambda *a: pytest.fail("network"))
+    result = control(wb, request, "archive")["remote"]
+    assert result["state"] == "archived" and result["archived_from"] == stage
+    assert result["request_sha256"] == original["request_sha256"]
+    copied = tmp_path / "history.loci-study"
+    clone_study(wb.project, copied)
+    cold = Workbench(ResearchProject(copied))
+    try:
+        verify_saved_copy(cold.project)
+        assert status(cold, request)["remote"] == result
+        for action in ("archive", "refresh", "cancel", "retrieve", "cleanup"):
+            with pytest.raises(ValueError, match="history"):
+                control(cold, request, action)
+        with pytest.raises(ValueError, match="history"):
+            examples.start(cold, request, "training_resume")
+    finally:
+        cold.close()
+
+
+def test_never_archive_an_identified_job_even_if_the_scheduler_is_unavailable(target):
+    wb, request, client, _ = target
+    examples.start(wb, request)
+    client.phase = "unknown"
+    previous = control(wb, request)["remote"]
+    assert previous["job_id"] and previous["state"] == "unknown"
+    with pytest.raises(ValueError, match="without a scheduler ID"):
+        control(wb, request, "archive")
+    assert status(wb, request)["remote"] == previous
+
+
 def test_reconnect_after_lost_submission_without_duplicate_or_test_data(target):
     wb, request, client, withheld = target
     client.state.fail_submit_once = True

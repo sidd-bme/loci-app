@@ -1,8 +1,8 @@
 # Controlled reusable methods
 
-This contract describes the controlled-method source implementation. Verification
-belongs to the exact source and packaged artifact tested. The [release status](RELEASE_STATUS.md)
-identifies published artifacts; successful import alone does not qualify a method.
+Status: product integration is being completed in the 6 November 2026 methods and
+annotation milestone. The current tested tree and actual acceptance evidence are
+recorded in [release status](RELEASE_STATUS.md); this contract alone is not qualification.
 `method_protocol.py` and `method_runtime.py` provide a bounded Core Wasm lane;
 `research_methods.py` adds native-owned packages, exact-input preflight, external
 output adoption, durable publication and cold validation. No dependency or lock
@@ -102,7 +102,7 @@ counts must agree. Incomplete/old, modified, unsuccessful or stale evidence
 refuses; receipt truth flags alone are insufficient. Every product execution resolves current local
 qualification and rights authority, then constructs its internal core approval.
 No package, renderer or agent request can supply an approval or qualification.
-Real Linux runtime QA has exercised the pinned scalar runtime profile. Product evidence
+Real Linux runtime QA passed on the exact profile recorded below. Product evidence
 validation is separate from installing native authority on a matching host;
 simulated test receipts never establish runtime acceptance for a real host.
 
@@ -297,19 +297,94 @@ Version-pinned primary API sources inspected on 30 October 2026:
 - [Memory and function type checks](https://github.com/bytecodealliance/wasmtime-py/blob/50.0.1/wasmtime/_types.py)
 - [Native library selection](https://github.com/bytecodealliance/wasmtime-py/blob/50.0.1/wasmtime/_ffi.py)
 
-## Qualification and scientific review
+## Acceptance still required
 
-The source includes `scripts/qa/controlled_method_linux.py` for an explicitly
-allocated Linux CPU qualification run. It requires the exact current protocol,
-runtime and test files, pinned installation evidence and a native worker profile.
-It records structured JUnit outcomes, exact ABI fixture outputs, hard process
-limits, native Wasm traps and compiler stress. Failed setup and probes retain a
-failed receipt. Successful evidence must pass native acceptance against the
-actual installed runtime before new execution is available.
+The lead owns actual checks, dependency provisioning and product integration.
+Authored tests cover manifest/import/start/memory refusal, immutable buffer and
+calibration identity, output labels/nonfinite values, separate approvals,
+adoption provenance, child reply tampering, actual subprocess deadline/stream
+cleanup, and optional exact-runtime Linux compilation/loops/output probes. The
+small test module is constructed from inspectable scalar Wasm instructions; its
+constant metric output checks the ABI only, not a scientific computation.
 
-The macOS packaged route supports registration, inspection, exact-input export
-and explicitly external-output adoption. It does not execute imported Wasm or
-send data to a remote service. The small scalar fixtures exercise engineering
-contracts only. Each scientific method still needs its own rights assessment,
-independent evaluation and researcher review; prediction values are never
-relabeled as measured observations.
+Before any capability is exposed: execute the authored tests, independently
+exercise compilation memory/CPU exhaustion and Wasm fuel/heap/stack/invalid
+output on the selected runtime, pin installed native identities, review approval
+issuance/revocation, integrate source grants/cancellation/atomic publication,
+verify save/restore/export and a supported packaged journey. Predictive methods
+also need separate specimen-held-out evaluation and scientific review. Static
+checks, ABI fixtures and model reference annotations cannot substitute for those
+independent requirements.
+
+## Bounded Linux qualification attempt — 30 October 2026
+
+Historical update, 6 November: the lead retrieved the original allocation's
+failed receipt, preserved under
+`.loci/evidence/2026-11-06/methods-annotations/vanda-original/receipt.json`.
+Its address-space/CPU/file-size probes passed, while compilation/execution and
+native fuel/stack/heap checks failed. The native engine reported a component-model
+async/reference-types configuration conflict. This is failed evidence, never
+qualification. The explicit C concurrency control and stricter source/JUnit/
+fixture checks above require a fresh actual run; the original artifacts remain.
+The dated queue/provisioning description below records the earlier observation.
+
+The owner's authorized Vanda lane was inspected read-only before provisioning.
+Current queue rules route `auto_free` CPU requests to `cpu_serial`; direct
+submission to that execution queue is disallowed. A task-only virtual
+environment contains Python 3.13.12, Wasmtime 50.0.1, NumPy 2.4.6 and pytest
+9.0.2. Its pip installation report repeats the official x86-64 wheel SHA-256
+above, verified against the official PyPI release metadata. No global package,
+engine environment or dependency lock was changed. Only these method modules,
+their tests and the authored synthetic qualification harness were transferred.
+
+PBS accepted job `1508341.stdct-mgmt-02` with one CPU, 2,048 MiB host RAM, zero
+GPUs and a ten-minute wall limit. The last inspection found it **queued**, without
+a hold, in `cpu_serial`. No Linux compilation, execution, trap, limit or scientific
+qualification is claimed from queue admission or provisioning. Keep that job;
+do not resubmit on a charged route solely to accelerate this check.
+
+The pending job runs `scripts/qa/controlled_method_linux.py` in its isolated
+layout. That script verifies uploaded source hashes and the installation report,
+runs both assigned test modules, performs an exact input/output/label/unit ABI
+journey, probes hard address-space/CPU/file-size refusal and native fuel/stack/
+heap behavior, and attempts a bounded 37,000-function compiler workload. It
+records the actual Python executable and native library hashes, PBS identity,
+resource limits, failures and child return codes. A successful compiler stress
+attempt is not evidence of compiler memory exhaustion; inspect its actual
+outcome and the separate hard process-limit probes.
+
+Source inspection repaired a supervisor cleanup case: an exited child leader
+can leave descendants holding pipes, so cleanup terminates the owned process
+group even after the leader exits. Two actual POSIX regressions passed on the
+local macOS host for deadline and caller-interruption cleanup. This is supervisor
+evidence only; it does not reopen local Wasm execution. The assigned files and
+new harness pass Ruff lint, formatting and whitespace checks.
+
+Private evidence is retained under
+`.loci/evidence/2026-10-30/research-program/controlled-method-vanda/`: official
+release metadata, source hashes, exact PBS script and submission output. The
+lead must retrieve the job's receipt, test logs and final scheduler resource/
+exit record before accepting or updating this pending status. This core still
+has no remote transport, source-grant, job-cancellation or atomic-publication
+integration; the supervised child is cleaned up when its caller is interrupted.
+
+
+## Fresh Linux runtime QA — 6 November 2026
+
+Job `1525689.stdct-mgmt-02` completed on the authorized free CPU queue with
+86 tests passing, zero skips, exact scalar output, nested cancellation and
+parent-death cleanup, hard address-space/CPU/file-size probes, fuel/stack/heap
+traps and a 37,000-function compiler fixture. The retained receipt is
+`.loci/evidence/2026-11-06/methods-annotations/vanda-fresh2/receipt.json`, SHA-256
+`9604d59e7dd2182c7a3fdef9a62d71e913869399bb61207cf7d31d71210d2829`.
+The product validator checked its exact current five-file source set and actual
+JUnit testcase records. It now expects pytest's real `tests.test_method_*`
+namespace; foreign module names refuse. This is an external evidence audit, not
+installation of runtime authority on this Mac or remote product transport.
+
+The earlier 2 November initialization failure and first 6 November malformed
+synthetic export-name failure remain preserved. The fixture repair derives the
+14-byte `loci_method_v1` export length, and the harness now atomically records
+setup/probe/fixture failures instead of losing the receipt. These checks establish
+bounded runtime engineering behavior for this exact environment, not correctness
+of future methods or biomedical validity.

@@ -1,4 +1,6 @@
+import { tileGroup } from "./tiles";
 import { modelSelection } from "../../shared/model-selection";
+import { isSpotiflow3D } from "../../shared/spotiflow3d";
 import { isSpotiflowId } from "../../shared/spotiflow";
 import { isMicrosamId } from "../../shared/microsam";
 import {
@@ -9,7 +11,7 @@ import {
 } from "../../shared/model-library";
 
 function isExampleId(id: string): id is ModelLibrarySelectionId {
-  return id === "cellpose-sam" || id === "stardist-2d-paper-dsb2018" || isMicrosamId(id) || isSpotiflowId(id) || isModelLibraryId(id);
+  return id === "cellpose-sam" || id === "stardist-2d-paper-dsb2018" || isMicrosamId(id) || isSpotiflowId(id) || isSpotiflow3D(id) || isModelLibraryId(id);
 }
 
 export type ModelZooExampleKind = "prediction" | "input-only";
@@ -17,6 +19,24 @@ export type ModelZooExampleKind = "prediction" | "input-only";
 export function exampleResultLabel(task: ModelLibraryTaskCategory, model?: ModelLibrarySelectionId): string {
   if (model === "organoidtracker-2") return "Nuclear positions";
   if (model === "mouse-embryo-live-3d") return "Boundary probability";
+  if (model === "axon-bf-rat") return "Axon and myelin scores";
+  if (model === "deepprofiler-cell-painting-v1") return "Similar profiles";
+  if (model === "nimbus-v1") return "Marker scores";
+  if (model?.startsWith("scsplit-")) return "Predicted components";
+  if (model === "cochlea-ribbon") return "Ribbon response";
+  if (model?.startsWith("cochlea-")) return "Foreground score";
+  if (model?.startsWith("em-mito-")) return "Mitochondria";
+  if (model === "em-platynereis-nuclei-3d") return "Nuclear score";
+  if (model === "em-platynereis-cells-3d") return "Boundary score";
+  if (model?.startsWith("mgx-boundaries-")) return "Boundary score";
+  if (model === "phase-pancreatic-unet") return "Cell foreground score";
+  if (model === "scratch-unet-v3-seed42") return "Gap score";
+  if (model === "enteric-hu-v4-1") return "Soma outlines";
+  if (model === "root-foundation-mobilesam") return "Root score";
+  if (model === "cocomasld-psr-collagen") return "Collagen score";
+  if (model === "cocomasld-psr-tissue") return "Tissue score";
+  if (model === "subcell-3d") return "Structure score";
+  if (model === "trailmap-axon-210409") return "Axon score";
   if (model === "dynacell-ipsc-nucleus") return "Predicted stain";
   if (task === "restore") return "Restored";
   if (task === "track") return "Tracks";
@@ -279,7 +299,9 @@ export function matchingPredictions(entry: Readonly<ModelLibraryEntry>, selected
   if (selected.kind !== "prediction" || selected !== BUNDLED_MODEL_ZOO_EXAMPLES[selected.modelId]) return [];
   const digest = originalDigest(selected);
   if (!digest) return [];
-  const family = modelSelection(entry).variants;
+  const family = entry.id === "stardist-2d-versatile-he" || entry.id === "instanseg-brightfield-nuclei"
+    ? [{ id: "stardist-2d-versatile-he", name: "StarDist" }, { id: "instanseg-brightfield-nuclei", name: "InstanSeg" }]
+    : tileGroup(entry.id)?.items ?? modelSelection(entry).variants;
   if (!family.some(item => item.id === selected.modelId)) return [];
   return family.flatMap(({ id, name }) => {
     if (!isExampleId(id)) return [];

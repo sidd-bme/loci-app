@@ -9,7 +9,7 @@ import { createReadStream, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
-import { fileMenuAction, selectResultSection, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
+import { selectMeasurement, fileMenuAction, selectResultSection, selectWorkbenchTool, setSelectionField } from "./workbench-qa-helpers.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "../..");
@@ -136,7 +136,7 @@ async function openResult(result) {
   if (!(await row.getAttribute("class"))?.includes("selected")) await row.click();
   await wait(() => row.getAttribute("class"), value => value?.includes("selected"), "selected exact result revision");
   await selectWorkbenchTool(page, "Info");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
 }
 async function newResult(beforeIds, kind) {
   const state = await wait(snapshot, state => state.results.some(item => !beforeIds.has(item.id)), kind + " published through visible controls");
@@ -208,7 +208,7 @@ try {
   assert.deepEqual(source.metadata.dimensions, { x: 128, y: 128, c: 2, z: 1, t: 1, s: 1 });
   assert.ok(!["RGB", "RGBA"].includes(source.metadata.sample_semantics));
   await selectWorkbenchTool(page, "Quantify");
-  await page.getByRole("button", { name: "Channels", exact: true }).click();
+  await selectMeasurement(page, "Edit channel identities");
   for (const [index, name] of [[1, "synthetic-DNA-proxy"], [2, "synthetic-raw-signal"]]) {
     await page.getByLabel(`Channel ${index} name`, { exact: true }).fill(name);
     await page.getByLabel(`Channel ${index} declaration`, { exact: true }).fill("Explicit synthetic fixture declaration; no acquired biological marker or fluorophore");
@@ -256,7 +256,7 @@ try {
   assert.deepEqual(records.parent.provenance.measurement_channels, [0]);
   assert.equal(records.parent.provenance.accepted_request.working_bytes, workingBytes);
   await selectWorkbenchTool(page, "Quantify");
-  await page.getByRole("button", { name: "Perinuclear", exact: true }).click();
+  await selectMeasurement(page, "Perinuclear enrichment");
   const perinuclear = page.getByRole("region", { name: "Perinuclear enrichment", exact: true });
   const measure = perinuclear.getByRole("button", { name: "Measure perinuclear enrichment", exact: true });
   assert.equal(await measure.isEnabled(), false, "Explicit nucleus, signal and controls are required");
@@ -287,7 +287,7 @@ try {
   await checkQc(child, "03");
   await selectResultSection(page, "Export");
   assert.equal(await page.getByRole("button", { name: "Export result", exact: true }).isEnabled(), false, "Unreviewed export must remain gated");
-  await selectResultSection(page, "Review");
+  await selectResultSection(page, "Details");
   await page.getByRole("button", { name: "Mark reviewed", exact: true }).click();
   await wait(snapshot, state => state.results.find(item => item.id === child.id)?.review?.disposition === "reviewed", "SIMULATED automated review transition only");
   await exportNative(exports[0]);

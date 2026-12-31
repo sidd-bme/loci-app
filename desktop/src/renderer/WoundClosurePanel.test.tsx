@@ -86,6 +86,33 @@ describe("native wound closure authoring", () => {
     expect(screen.getByText(/strictly increasing/u)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Preview wound closure" })).toBeDisabled(); expect(props.onPreview).not.toHaveBeenCalled();
   });
+  it("converts the displayed schedule without reinterpreting entered times or changing preview units", async () => {
+    const { props } = mount(); setup();
+    const units = screen.getByLabelText("Time unit");
+    const switchTo = (value: string) => fireEvent.change(units, { target: { value } });
+    switchTo("min");
+    expect(screen.getAllByLabelText("Actual time (min)")[1]).toHaveValue("0.25");
+    switchTo("h");
+    const end = screen.getAllByLabelText("Actual time (h)")[1];
+    fireEvent.change(end, { target: { value: "24e" } });
+    expect(units).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview wound closure" })).toBeDisabled();
+    fireEvent.change(end, { target: { value: "24.00" } });
+    expect(units).toBeEnabled();
+    switchTo("min");
+    expect(screen.getAllByLabelText("Actual time (min)")[1]).toHaveValue("1440");
+    switchTo("h");
+    expect(end).toHaveValue("24.00");
+    await preview();
+    expect(props.onPreview).toHaveBeenCalledWith({ ...defaultRequest, time_s: [0, 86400] });
+    expect(screen.getByRole("img", { name: /Closure fraction over time \(h\)/u })).toBeInTheDocument();
+    expect(screen.getByText("24 h")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Frame pages" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader")[1]).toHaveTextContent("Closure fraction");
+    switchTo("s");
+    expect(screen.getAllByLabelText("Actual time (s)")[1]).toHaveValue("86400");
+    expect(screen.getByRole("button", { name: "Save immutable report" })).toBeEnabled();
+  });
   it("binds all exact inputs before token-only save and exposes exact review/export callbacks", async () => {
     const { props } = mount({ cap: 1 }); setup(); await preview();
     expect(props.onPreview).toHaveBeenCalledWith(defaultRequest);

@@ -20,6 +20,7 @@ from .research_cytassist import (
     digest,
     read_catalog,
     section_metadata,
+    spot_totals,
     values_for,
     verified_input_paths,
     verify_inputs,
@@ -119,6 +120,26 @@ EXPORT_DICTIONARY: dict[str, Any] = {
         "y": "Unrounded hires Y coordinate (fullres_row * hires_scale).",
         "umi": "Exact integer UMI count (>= 0) from original H5 matrix, or null when excluded.",
     },
+    "region_interpretation": {
+        "covered_positions": "All capture positions whose centre lies inside or on the region.",
+        "occupied_in_tissue_spots": "In-tissue measured spots inside or on the region.",
+        "raw_feature_umi": "Exact integer UMI sum of this feature over occupied in-tissue spots.",
+        "region_library_umi": (
+            "Exact integer sum of total library UMIs across all features for the occupied "
+            "in-tissue spots in this region."
+        ),
+        "mean_umi_per_in_tissue_spot": (
+            "raw_feature_umi / occupied_in_tissue_spots; null when occupied_in_tissue_spots == 0."
+        ),
+        "compositional_per_10k_region": (
+            "10000 * raw_feature_umi / region_library_umi; null when region_library_umi == 0. "
+            "Compositional library-scaled proportion, distinct from raw counts and area density."
+        ),
+        "calibrated_area_um2": (
+            "null: Space Ranger 2 scalefactors_json.json does not declare calibrated microns/pixel."
+        ),
+        "area_density_umi_per_um2": "null when physical area is uncalibrated.",
+    },
 }
 
 REGION_FIELDS: dict[str, set[str]] = {
@@ -146,6 +167,7 @@ def _software_identity() -> dict[str, str]:
             name: _sha256_file_stable(Path(__file__).with_name(name), reject_symlink=True)[0]
             for name in (
                 "cytassist_region.py",
+                "cytassist_counts.py",
                 "research_cytassist.py",
                 "cytassist_matrix.py",
                 "json_export.py",
@@ -321,8 +343,11 @@ def _region_descriptor(
 
 
 def _load_section_annotations(
-    project: ResearchProject, db: sqlite3.Connection, section: dict[str, Any]
-) -> tuple[int, list[dict[str, Any]]]:
+    project: ResearchProject,
+    db: sqlite3.Connection,
+    section: dict[str, Any],
+    snapshot: dict[str, Any] | None = None,
+) -> tuple[int, dict[str, Any] | None]:
     source = project.source(section["source_id"], verify=True)
     if (
         source.get("source_kind") != "native"
@@ -330,32 +355,37 @@ def _load_section_annotations(
         or source["sha256"] != section["source_sha256"]
     ):
         raise ValueError("Registered histology source conflicts with section")
-    rows = db.execute(
-        "SELECT revision, record FROM documents WHERE kind='annotations' AND id=?",
-        (section["source_id"],),
-    ).fetchall()
-    if len(rows) > 1:
-        raise ValueError("Duplicate source annotation records")
-    if not rows:
-        return 0, []
-    db_revision, raw_record = rows[0]
-    envelope = parse_json(raw_record)
-    if (
-        not isinstance(envelope, dict)
-        or envelope.get("kind") != "annotations"
-        or envelope.get("id") != section["source_id"]
-        or type(envelope.get("revision")) is not int
-        or envelope["revision"] < 1
-        or envelope["revision"] != db_revision
-    ):
-        raise ValueError("Source annotation document failed verification")
-    data = envelope["data"]
+    if snapshot is not None:
+        data = snapshot["annotations"]
+        db_revision = snapshot["region"]["annotation_revision"]
+        if data["cursor"] != 0 or len(data["history"]) != 1 or len(data["history"][0]) != 1:
+            raise ValueError("Saved count must contain exactly one boundary")
+    else:
+        rows = db.execute(
+            "SELECT revision, record FROM documents WHERE kind='annotations' AND id=?",
+            (section["source_id"],),
+        ).fetchall()
+        if len(rows) > 1:
+            raise ValueError("Duplicate source annotation records")
+        if not rows:
+            return 0, None
+        db_revision, raw_record = rows[0]
+        envelope = parse_json(raw_record)
+        if (
+            not isinstance(envelope, dict)
+            or envelope.get("kind") != "annotations"
+            or envelope.get("id") != section["source_id"]
+            or type(envelope.get("revision")) is not int
+            or envelope["revision"] < 1
+            or envelope["revision"] != db_revision
+        ):
+            raise ValueError("Source annotation document failed verification")
+        data = envelope["data"]
     validate_annotation_data(data, source)
     expected_dimensions = {"x": section["width"], "y": section["height"], "z": 1, "t": 1}
     if data["dimensions"] != expected_dimensions:
         raise ValueError("Annotation grid or plane does not match this CytAssist hires H&E section")
-    current_annotations = data["history"][data["cursor"]]
-    return envelope["revision"], current_annotations
+    return db_revision, data
 
 
 def list_regions(project: ResearchProject, req: dict[str, Any]) -> dict[str, Any]:
@@ -363,7 +393,11 @@ def list_regions(project: ResearchProject, req: dict[str, Any]) -> dict[str, Any
         configure_connection(db)
         db.execute("BEGIN")
         section, _ = section_metadata(project, db, req["id"])
-        revision, annotations = _load_section_annotations(project, db, section)
+        from .cytassist_counts import count_choices
+
+        revision, data = _load_section_annotations(project, db, section)
+        annotations = data["history"][data["cursor"]] if data else []
+        counts = count_choices(db, section["id"])
         regions = [
             _region_descriptor(section, revision, item)
             for item in annotations
@@ -379,6 +413,7 @@ def list_regions(project: ResearchProject, req: dict[str, Any]) -> dict[str, Any
             "annotation_revision": revision,
             "coordinate_space": "level0-pixel-edges",
             "regions": regions,
+            **({"saved_counts": counts} if counts else {}),
         }
 
 
@@ -390,13 +425,15 @@ def _evaluate_region_in_tx(
     annotation_id: str,
     expected_revision: int,
     expected_region_sha: str,
-) -> tuple[dict[str, Any], dict[str, str], dict[str, Any]]:
+    snapshot: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, str], dict[str, Any], dict[str, Any]]:
     section, catalog_checksum = section_metadata(project, db, sid)
     private_paths = verified_input_paths(project, db, section)
 
-    revision, annotations = _load_section_annotations(project, db, section)
-    if revision != expected_revision:
+    revision, data = _load_section_annotations(project, db, section, snapshot)
+    if data is None or revision != expected_revision:
         raise ValueError("Source annotations changed; reload the selected region")
+    annotations = data["history"][data["cursor"]]
     target_annotation = next((item for item in annotations if item["id"] == annotation_id), None)
     if target_annotation is None:
         raise ValueError("Selected region does not exist on this section's registered H&E image")
@@ -433,9 +470,11 @@ def _evaluate_region_in_tx(
             section,
             private_paths,
             dict(base, state="missing_feature", summary=None, rows=[]),
+            {},
         )
 
     values = values_for(db, sid, index, len(features), barcodes, hashes)
+    totals = spot_totals(db, section, catalog_checksum, hashes, lambda: None)
     columns = {barcode: i for i, barcode in enumerate(barcodes)}
     scale = section["hires_scale"]
 
@@ -459,6 +498,7 @@ def _evaluate_region_in_tx(
     not_selected_in_tissue_count = 0
     not_selected_excluded_count = 0
     total_umi = 0
+    region_library_umi = 0
 
     for idx, barcode in enumerate(ordered_barcodes):
         tissue, ar, ac, r, c = pos[barcode]
@@ -473,7 +513,9 @@ def _evaluate_region_in_tx(
         y = float(ys[idx])
         on_boundary = bool(on_boundary_arr[idx])
         if in_tissue:
-            umi = int(values[columns[barcode]])
+            col_idx = columns[barcode]
+            umi = int(values[col_idx])
+            region_library_umi += int(totals[col_idx])
             if umi > 0:
                 positive_spots += 1
             else:
@@ -519,11 +561,47 @@ def _evaluate_region_in_tx(
         "not_selected_excluded_count": not_selected_excluded_count,
         "total_umi": total_umi,
     }
-    return (
-        section,
-        private_paths,
-        dict(base, state="measured", summary=summary, rows=rows),
+    result = dict(base, state="measured", summary=summary, rows=rows)
+    # Display settings and file locations do not change the identity of a count.
+    result["count_sha256"] = digest([section, catalog_checksum, result])
+    # Derived region interpretation stays outside count_sha256 so existing
+    # saved cytassist_count documents continue to replay identically.
+    result["interpretation"] = {
+        "covered_positions": selected_position_count,
+        "occupied_in_tissue_spots": selected_in_tissue_count,
+        "excluded_off_tissue_positions": selected_excluded_count,
+        "raw_feature_umi": total_umi,
+        "region_library_umi": region_library_umi,
+        "mean_umi_per_in_tissue_spot": (
+            total_umi / selected_in_tissue_count if selected_in_tissue_count > 0 else None
+        ),
+        "compositional_per_10k_region": (
+            10_000.0 * total_umi / region_library_umi if region_library_umi > 0 else None
+        ),
+        "compositional_basis": (
+            "10,000 * region raw UMI / region total library UMI across occupied in-tissue spots; "
+            "compositional display depends on region library depth and is distinct from raw counts"
+        ),
+        "calibrated_area_um2": None,
+        "area_density_umi_per_um2": None,
+        "area_density_basis": (
+            "undefined: Space Ranger 2 scalefactors_json.json does not declare calibrated "
+            "microns per pixel"
+        ),
+    }
+    boundary = dict(data, history=[[target_annotation]], cursor=0)
+    return section, private_paths, result, boundary
+
+
+def _requested_region(project, db, req, sid, feature_id, annotation_id, revision, region_sha):
+    if "count_sha256" in req:
+        from .cytassist_counts import read_count
+
+        return read_count(project, db, sid, feature_id, req)
+    section, paths, result, _ = _evaluate_region_in_tx(
+        project, db, sid, feature_id, annotation_id, revision, region_sha
     )
+    return section, paths, result, {}
 
 
 def query_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, Any]:
@@ -537,8 +615,8 @@ def query_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, Any
     with project.connection() as db:
         configure_connection(db)
         db.execute("BEGIN")
-        _, _, result = _evaluate_region_in_tx(
-            project, db, sid, feature_id, annotation_id, expected_revision, expected_region_sha
+        _, _, result, _ = _requested_region(
+            project, db, req, sid, feature_id, annotation_id, expected_revision, expected_region_sha
         )
         return result
 
@@ -563,8 +641,8 @@ def export_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, An
         # Hold the SQLite writer reservation through publication so the screened
         # annotation and section revision cannot change after evaluation.
         db.execute("BEGIN IMMEDIATE")
-        section, private_paths, evaluated = _evaluate_region_in_tx(
-            project, db, sid, feature_id, annotation_id, expected_revision, expected_region_sha
+        section, private_paths, evaluated, saved_provenance = _requested_region(
+            project, db, req, sid, feature_id, annotation_id, expected_revision, expected_region_sha
         )
         if section["source_id"] != source_id or section["source_sha256"] != source_sha256:
             raise ValueError("Selected section does not match the bound H&E image identity")
@@ -600,6 +678,7 @@ def export_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, An
             "dictionary": EXPORT_DICTIONARY,
             "provenance": {
                 "project_id": project.meta["project_id"],
+                **saved_provenance,
                 "section": {
                     "id": section["id"],
                     "library_id": section["library_id"],
@@ -654,6 +733,11 @@ def export_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, An
                 "unit": "UMI",
             },
             "summary": evaluated["summary"],
+            **(
+                {"interpretation": evaluated["interpretation"]}
+                if "interpretation" in evaluated
+                else {}
+            ),
             "observations": observations_out,
         }
         content_sha256 = digest(body)
@@ -704,7 +788,10 @@ def export_region(project: ResearchProject, req: dict[str, Any]) -> dict[str, An
 
 
 def dispatch_region(project: ResearchProject, action: str, req: dict[str, Any]) -> dict[str, Any]:
-    if action not in REGION_FIELDS or set(req) != REGION_FIELDS[action]:
+    fields = REGION_FIELDS.get(action)
+    if fields and action in {"region", "region_export"} and "count_sha256" in req:
+        fields = fields | {"count_sha256"}
+    if not fields or set(req) != fields:
         raise ValueError("Invalid CytAssist region operation or fields")
     if action == "regions":
         return list_regions(project, req)

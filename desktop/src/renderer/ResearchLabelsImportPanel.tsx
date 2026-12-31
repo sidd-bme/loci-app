@@ -1,4 +1,5 @@
 import { type Ref, useEffect, useId, useRef, useState } from "react";
+import { memorySize, RECIPE_BUDGETS } from "../shared/recipe-resources";
 import type {
   ResearchDesktopApi,
   ResearchLabelsImportPreview,
@@ -129,8 +130,9 @@ function handoffMatchesCurrent(item: ResearchUsamHandoffRecord, source: Research
     sameUsamSelection(item.selection, selection);
 }
 
-export function ResearchLabelsImportPanel({ api, source, selection, workingBytes, scope, busy, onBusy, onResult, navigationIntent, usamDisclosureRef }: {
+export function ResearchLabelsImportPanel({ api, source, selection, workingBytes, onWorkingBytesChange, scope, busy, onBusy, onResult, navigationIntent, usamDisclosureRef }: {
   api: ResearchDesktopApi; source: ResearchSource; selection: ResearchSelection; workingBytes: number; scope: string;
+  onWorkingBytesChange?: (bytes: number) => void;
   busy: boolean; onBusy: (message: string | null, owner: string) => void;
   onResult: (result: ResearchResult, measurements: Array<Record<string, unknown>> | undefined, isCurrent: () => boolean) => Promise<void>;
   navigationIntent?: () => number;
@@ -364,6 +366,16 @@ export function ResearchLabelsImportPanel({ api, source, selection, workingBytes
 
   return <section className="research-label-import research-panel" aria-label="Import external labels">
     <h3>External labels</h3>
+    {!reason && !checked && <p>{selection.z_stop === undefined
+      ? `XY plane at Z ${selection.z + 1}`
+      : `3D volume on Z ${selection.z + 1}–${selection.z_stop}`}, {selection.width} × {selection.height} px</p>}
+    {onWorkingBytesChange && <label>Memory allowance
+      <select aria-label="Label import memory allowance" disabled={locked} value={workingBytes}
+        onChange={(event) => onWorkingBytesChange(Number(event.target.value))}>
+        {[...new Set([...RECIPE_BUDGETS, workingBytes])].sort((a, b) => a - b).map((bytes) =>
+          <option key={bytes} value={bytes}>{memorySize(bytes)}</option>)}
+      </select>
+    </label>}
     <button type="button" disabled={locked || Boolean(reason) || !api.labelsImportPreview} onClick={() => void choose()}>Import labels</button>
     <details ref={usamDisclosureRef} open={usamOpen} onToggle={(event) => setUsamOpen(event.currentTarget.open)}>
       <summary>μSAM (standalone)</summary>
@@ -412,14 +424,14 @@ export function ResearchLabelsImportPanel({ api, source, selection, workingBytes
     {error && <p role="alert">{error}</p>}
     {checked && <>
       <img className="research-label-import-preview" src={checked.image}
-        alt={checked.axes === "ZYX" ? `Checked label overlay on the volume’s middle XY plane, source Z ${checked.preview!.source_z}` : "Checked label overlay on the selected source plane"}
+        alt={checked.axes === "ZYX" ? `Checked label overlay on the volume’s middle XY plane, Z ${checked.preview!.source_z + 1} (source index ${checked.preview!.source_z})` : "Checked label overlay on the selected source plane"}
         width={checked.preview_width} height={checked.preview_height} />
-      {checked.axes === "ZYX" && <p>Preview: middle XY plane only, source Z {checked.preview!.source_z}, plane {checked.preview!.index + 1} of {checked.shape[0]}.</p>}
+      {checked.axes === "ZYX" && <p>Only the middle plane is shown. Z {checked.preview!.source_z + 1} is plane {checked.preview!.index + 1} of {checked.shape[0]}.</p>}
       <dl className="research-label-import-metadata">
         <div><dt>Label file</dt><dd>{checked.file_name}</dd></div>
         <div><dt>Objects</dt><dd>{checked.object_count.toLocaleString()}{checked.object_count === 0 ? ", empty population" : ""}</dd></div>
         <div><dt>Input</dt><dd>{checked.original_dtype}, {checked.shape.join(" × ")} {checked.axes}</dd></div>
-        <div><dt>Source grid</dt><dd>{source.name}, native level 0, T {selection.t} / C {selection.c} / Z {selection.z}{selection.z_stop !== undefined ? `–${selection.z_stop - 1} inclusive` : ""}</dd></div>
+        <div><dt>Source grid (indices from 0)</dt><dd>{source.name}, native level 0, T {selection.t} / C {selection.c} / Z {selection.z}{selection.z_stop !== undefined ? `–${selection.z_stop - 1} inclusive` : ""}</dd></div>
         <div><dt>Measurement channel</dt><dd>{checked.measurement_channel.name}, raw source values</dd></div>
         {checked.handoff && (
           <>

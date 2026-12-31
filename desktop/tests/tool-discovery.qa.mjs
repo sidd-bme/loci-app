@@ -246,7 +246,7 @@ async function draft(restore) {
   const panel = page.locator(".source-annotations"), coords = panel.locator(".annotation-coordinate-entry");
   const binding = panel.locator(".annotation-draft-binding"), field = panel.getByLabel("Annotation label");
   const checkPoint = n => expect(coords.getByRole("status")).toHaveText(
-    n + " placed · Last point X " + points[n - 1].x + ", Y " + points[n - 1].y);
+    n + " placed. Last point X " + points[n - 1].x + ", Y " + points[n - 1].y);
   if (restore) {
     await panel.locator(".annotation-kept-drafts > summary").click();
     await role("button", "Restore Distance, Z 1, T 1", panel).click();

@@ -22,7 +22,7 @@
   color: var(--ink-muted);
   cursor: pointer;
   text-align: left;
-  transition-property: scale, background-color, color;
+  transition-property: background-color, color;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -32,7 +32,7 @@
   color: var(--ink-secondary);
 }
 
-.loci-job-center__trigger:active { scale: 0.96; }
+.loci-job-center__trigger:active { box-shadow: var(--shadow-press); transition-duration: var(--motion-press); }
 
 .loci-job-center__trigger-icon {
   display: inline-flex;
@@ -88,46 +88,6 @@
 
 @keyframes loci-job-spin {
   to { transform: rotate(360deg); }
-}
-
-.loci-job-progress {
-  position: relative;
-  display: block;
-  flex: 1 1 auto;
-  min-width: 72px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--graphite-750);
-}
-
-.loci-job-progress.is-compact {
-  flex: 0 1 64px;
-  min-width: 30px;
-  max-width: 64px;
-  height: 3px;
-}
-
-.loci-job-progress > span {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--processing);
-  transform: scaleX(var(--loci-job-progress, 0));
-  transform-origin: left center;
-  transition-property: transform;
-  transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
-
-.loci-job-progress.is-indeterminate > span {
-  width: 38%;
-  animation: loci-job-progress 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
-@keyframes loci-job-progress {
-  0% { transform: translateX(-115%); }
-  100% { transform: translateX(365%); }
 }
 
 .loci-job-drawer {
@@ -216,7 +176,7 @@
   background: transparent;
   color: var(--ink-muted);
   cursor: pointer;
-  transition-property: scale, background-color, color;
+  transition-property: background-color, color;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -226,7 +186,7 @@
   color: var(--ink);
 }
 
-.loci-job-drawer__close:active { scale: 0.96; }
+.loci-job-drawer__close:active { box-shadow: var(--shadow-press); transition-duration: var(--motion-press); }
 
 .loci-job-drawer__content {
   display: grid;
@@ -363,24 +323,6 @@
 
 .loci-job-row__cancelling { color: var(--warning); }
 
-.loci-job-row__progress {
-  display: flex;
-  align-items: center;
-  max-width: 360px;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.loci-job-row__progress:empty { display: none; }
-
-.loci-job-row__progress > span:last-child:not(:first-child) {
-  flex: 0 0 30px;
-  color: var(--ink-muted);
-  font-size: var(--type-2xs);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
 .loci-job-row__body > .loci-job-row__action-error { color: var(--error); }
 
 .loci-job-row__actions {
@@ -405,7 +347,7 @@
   cursor: pointer;
   font-size: var(--type-xs);
   font-weight: 590;
-  transition-property: scale, background-color, color, box-shadow, opacity;
+  transition-property: background-color, color, box-shadow, opacity;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -416,7 +358,7 @@
   box-shadow: var(--shadow-control-hover);
 }
 
-.loci-job-row__actions button:active:not(:disabled) { scale: 0.96; }
+.loci-job-row__actions button:active:not(:disabled) { box-shadow: var(--shadow-press); transition-duration: var(--motion-press); }
 
 .loci-job-row__actions button:disabled {
   cursor: default;
@@ -451,11 +393,9 @@
 @media (prefers-reduced-motion: reduce) {
   .loci-job-center__trigger,
   .loci-job-center__chevron,
-  .loci-job-progress > span,
   .loci-job-drawer,
   .loci-job-drawer__close,
   .loci-job-row__actions button { transition-duration: 0s; }
 
-  .loci-job-center__spinner,
-  .loci-job-progress.is-indeterminate > span { animation: none; }
+  .loci-job-center__spinner { animation: none; }
 }

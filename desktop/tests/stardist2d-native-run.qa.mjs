@@ -209,7 +209,8 @@ async function journey() {
     await openAtlasAction(page, "stardist-2d-versatile-fluo", "Run on this plane", fromZoo ? async zoo => {
       report.stage = "Set up runtime and selected checkpoint from Model Zoo";
       report.catalog = await downloadFromZoo(page, zoo, output, {
-        variant: { label: "StarDist checkpoint", id: modelId }, storage: /StarDist 2D/, runtime: true, checkBackground: paper,
+        variant: { label: "StarDist checkpoint", id: modelId },
+        storage: paper ? /StarDist 2D · DSB 2018/ : /StarDist 2D · Versatile fluorescence/, runtime: true, checkBackground: paper,
       });
     } : undefined);
     if (!fromZoo) {

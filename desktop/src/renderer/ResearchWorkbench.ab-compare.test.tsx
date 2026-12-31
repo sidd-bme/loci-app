@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { Profiler } from "react";
 import {
   act,
   cleanup,
@@ -11,6 +12,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import ResearchWorkbench from "./ResearchWorkbench";
+import { SourceComparison } from "./SourceComparison";
+import { DEFAULT_PREFERENCES } from "./preferences";
+import * as viewerCamera from "./viewer-camera";
 import { dropPanelOutside, panelDropPoint } from "./panel-pointer.test-utils";
 import type { DisplayInspectorBinding, DisplayInspectorOwnerApi } from "../shared/display-inspector-api";
 import type {
@@ -310,6 +314,32 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     expect(saved.state.selection.c).toBe(1);
   });
 
+  it("compares a single image with two independent contrast settings without changing the original", async () => {
+    const snapshot = structuredClone(twoSourceSnapshot);
+    snapshot.sources = snapshot.sources.slice(0, 1);
+    const api = mockApi(snapshot);
+    render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Compare A/B" }));
+    const a = await screen.findByLabelText("Pane A display");
+    const b = await screen.findByLabelText("Pane B display");
+    const before = await within(a).findByLabelText("DAPI gamma");
+    const after = await within(b).findByLabelText("DAPI gamma");
+    expect(before).toHaveValue("1");
+    fireEvent.change(after, { target: { value: "1.5" } });
+    fireEvent.blur(after);
+    await waitFor(() => expect(vi.mocked(api.execute).mock.calls.some(([op, request, lane]) =>
+      op === "viewer_tile" && lane && "viewer_lane" in lane && lane.viewer_lane === "comparison-b" &&
+      (request as { channels: Array<{ gamma: number }> }).channels[0].gamma === 1.5,
+    )).toBe(true));
+    expect(before).toHaveValue("1");
+    expect(after).toHaveValue("1.5");
+    expect(screen.getByRole("checkbox", { name: "Link pan and zoom" })).toBeEnabled();
+    expect(screen.queryByLabelText("Pinned Source B")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Exit A/B" }));
+    expect(vi.mocked(api.execute).mock.calls.filter(([op, body]) => op === "save_source_view" &&
+      (body as { state?: { channels?: Array<{ gamma: number }> } }).state?.channels?.[0]?.gamma === 1.5)).toHaveLength(0);
+  });
+
   it("renders Compare A/B toggle button when multiple sources are available", async () => {
     const api = mockApi();
     render(<ResearchWorkbench api={api} onBack={vi.fn()} />);
@@ -362,7 +392,11 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     ).toBeEnabled());
 
     const matchBtn = screen.getByRole("button", { name: /Match display \(A → B\)/i });
+    const b = within(screen.getByLabelText("Pane B display"));
+    fireEvent.click(b.getByRole("button", { name: "Solo" }));
+    expect(b.getByRole("button", { name: "Restore" })).toBeEnabled();
     fireEvent.click(matchBtn);
+    expect(b.queryByRole("button", { name: "Restore" })).toBeNull();
 
     await waitFor(() => {
       expect(
@@ -376,6 +410,18 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
         expect.objectContaining({ channel: 1, high: 65535, color: "#ff0000" }),
       ]));
     });
+    const displayB = screen.getByLabelText("Pane B channel view");
+    fireEvent.change(displayB, { target: { value: "0" } });
+    expect(screen.queryByText(/Display settings matched/)).toBeNull();
+    fireEvent.click(matchBtn);
+    expect(screen.getByText(/Display settings matched/)).toBeInTheDocument();
+    const gammaA = within(screen.getByLabelText("Pane A display")).getByLabelText("DAPI gamma");
+    fireEvent.change(gammaA, { target: { value: "1.6" } });
+    fireEvent.blur(gammaA);
+    expect(screen.queryByText(/Display settings matched/)).toBeNull();
+    fireEvent.click(b.getByRole("button", { name: "Solo" }));
+    fireEvent.change(displayB, { target: { value: "all" } });
+    expect(b.queryByRole("button", { name: "Restore" })).toBeNull();
   });
 
   it("does not link distinct sources based on matching dimensions", async () => {
@@ -422,6 +468,85 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
       expect(cameraA.scale).toBeGreaterThan(before.scale);
       expect(cameraB).toEqual(cameraA);
     });
+  });
+
+  it("plans both linked panes once per pan frame and keeps the final view when unlinked", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const nextFrame = () => act(async () => { vi.advanceTimersToNextFrame(); });
+    const source = twoSourceSnapshot.sources[0];
+    const toolbar = document.createElement("div");
+    const plans = vi.spyOn(viewerCamera, "visibleTiles");
+    const commits = vi.fn();
+    await act(async () => {
+      render(<Profiler id="comparison" onRender={commits}>
+        <SourceComparison api={mockApi()} sources={[source]} initialSourceId={source.id}
+          activeView={null} preferences={DEFAULT_PREFERENCES} inspector={null}
+          toolbar={toolbar} onDisplay={vi.fn()} onError={vi.fn()} />
+      </Profiler>);
+    });
+    const [a, b] = screen.getAllByLabelText(`Image viewer: ${source.name}`);
+    const link = within(toolbar).getByLabelText("Link pan and zoom");
+    fireEvent.click(link);
+    fireEvent.keyDown(a, { key: "1" });
+    await nextFrame();
+    await nextFrame();
+    expect(a).toHaveAttribute("data-prepared", "true");
+    expect(b).toHaveAttribute("data-prepared", "true");
+    const camera = (pane: HTMLElement) => JSON.parse(pane.dataset.camera!);
+    const start = camera(a);
+    const canvas = a.querySelector("canvas")!;
+    const pointer = (i: number) => ({ pointerId: 7, button: 0, clientX: 100 + i, clientY: 100 - i });
+    fireEvent.pointerDown(canvas, pointer(0));
+    plans.mockClear();
+    commits.mockClear();
+    for (let i = 1; i <= 24; i++) fireEvent.pointerMove(canvas, pointer(i));
+    expect(plans).not.toHaveBeenCalled();
+    expect(commits).not.toHaveBeenCalled();
+    await nextFrame();
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(commits).toHaveBeenCalledTimes(1);
+    expect(camera(a)).toEqual({ ...start, x: start.x - 24, y: start.y + 24 });
+    expect(camera(b)).toEqual(camera(a));
+    canvasContext.drawImage.mockClear();
+    for (let i = 25; i <= 48; i++) fireEvent.pointerMove(canvas, pointer(i));
+    await nextFrame();
+    expect(canvasContext.drawImage).toHaveBeenCalled();
+    expect(plans).toHaveBeenCalledTimes(4);
+    expect(commits).toHaveBeenCalledTimes(2);
+    expect(camera(b)).toEqual({ ...start, x: start.x - 48, y: start.y + 48 });
+    fireEvent.pointerUp(canvas, pointer(49));
+    expect(camera(a)).toEqual({ ...start, x: start.x - 49, y: start.y + 49 });
+    expect(camera(b)).toEqual(camera(a));
+    expect(plans).toHaveBeenCalledTimes(6);
+    expect(commits).toHaveBeenCalledTimes(3);
+    expect(plans.mock.calls.slice(-2).map(([, camera]) => camera))
+      .toEqual([a, b].map(pane => JSON.parse(pane.dataset.rasterCamera!)));
+    // The follower can take ownership without losing the rest of its drag.
+    const other = b.querySelector("canvas")!;
+    fireEvent.pointerDown(other, pointer(49));
+    fireEvent.pointerMove(other, pointer(40));
+    await nextFrame();
+    expect(camera(a)).toEqual({ ...start, x: start.x - 40, y: start.y + 40 });
+    fireEvent.pointerMove(other, pointer(32));
+    fireEvent.pointerUp(other, pointer(30));
+    expect(camera(a)).toEqual({ ...start, x: start.x - 30, y: start.y + 30 });
+    // An unlinked pane keeps its local view and cannot receive queued work.
+    fireEvent.pointerDown(other, pointer(30));
+    fireEvent.pointerMove(other, pointer(20));
+    fireEvent.click(link);
+    const end = camera(a);
+    fireEvent.pointerUp(other, pointer(10));
+    await nextFrame();
+    expect(camera(b)).toEqual(end);
+    fireEvent.pointerDown(other, pointer(0));
+    fireEvent.pointerMove(other, pointer(10));
+    fireEvent.pointerUp(other, pointer(15));
+    expect(camera(b)).toEqual({ ...end, x: end.x - 15, y: end.y + 15 });
+    expect(camera(a)).toEqual(end);
+    fireEvent.keyDown(b, { key: "ArrowRight" });
+    expect(camera(b)).toEqual({ ...end, x: end.x + 65, y: end.y + 15 });
+    expect(camera(a)).toEqual(end);
   });
 
   it("keeps the initiating linked camera when an unequal receiving pane clamps its view", async () => {
@@ -785,7 +910,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     });
     const toolbar = within(screen.getByLabelText("A/B image comparison toolbar"));
     await act(async () => {
-      fireEvent.change(toolbar.getByLabelText("Pinned Source B"), {
+      fireEvent.change(screen.getByLabelText("Pinned Source B"), {
         target: { value: twoSourceSnapshot.sources[0].id },
       });
     });
@@ -860,7 +985,7 @@ describe("Milestone 5B: A/B Image Viewing in ResearchWorkbench", () => {
     expect(within(paneB).getByText("Beyond native, smoothed")).toBeVisible();
 
     // Exit A/B and verify main workbench pane retains its Nearest pixel choice.
-    fireEvent.click(toolbar.getByRole("button", { name: "Exit A/B" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit A/B" }));
     await paintSource();
     const restoredMain = screen.getByLabelText(viewerLabel);
     const restoredCtx = preparedContext(restoredMain);

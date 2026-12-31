@@ -46,9 +46,11 @@ export type RuntimeInfo = {
   pinned: boolean;
   retained?: number;
 };
-export type SetupSnapshot = {
+export type SetupPreferences = {
   entry: "installer" | "first" | "existing" | "configured";
   saved: SetupChoice | null;
+};
+export type SetupSnapshot = SetupPreferences & {
   runtime: RuntimeInfo;
   inventory: ActiveInventory | null;
   device: string;
@@ -64,6 +66,7 @@ export type ModelStorage = {
   incomplete: boolean;
 };
 export interface SetupApi {
+  preferences(): Promise<SetupPreferences>;
   storage?(): Promise<ModelStorage>;
   downloads?(): Promise<{ sha256: string; received: number; total: number }[]>;
   read(): Promise<SetupSnapshot>;

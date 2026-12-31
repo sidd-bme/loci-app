@@ -1,5 +1,35 @@
 {
   "schema": "loci.workbench-guide/v1",
+  "commands": {
+    "instrument": {
+      "label": "Data Analysis",
+      "detail": "Open data",
+      "description": "Compare NanoDrop One spectra, plate readings or RDML and RDES amplification and melting traces. Use loci instrument inspect FILE in the terminal.",
+      "keywords": "spectrum spectra absorbance ratio wavelength nanodrop instrument data analysis concentrations CSV TSV A260 A280 A230 plate reader microplate Gen5 BioTek EnSight Kaleido SparkControl Tecan gain wells kinetic endpoint fluorescence RDES RDML qPCR RT-PCR Cq Tm amplification melting reaction",
+      "requires": "none"
+    },
+    "molecular": {
+      "label": "Molecular data",
+      "detail": "Open file",
+      "description": "Open AnnData (.h5ad), Xenium, a saved boundary comparison or a Visium HD feature_slice.h5 file. Use loci molecular FILE in the terminal.",
+      "keywords": "10x molecular RNA gene expression spatial transcriptomics AnnData H5AD Xenium cell boundary comparison reassignment transcript marker PCA UMAP count barcode feature slice H5 Visium HD bins scales regions SpatialData",
+      "requires": "none"
+    },
+    "transmitted": {
+      "label": "Transmitted light",
+      "detail": "Segment",
+      "description": "Choose the imaging modality, measure a cell diameter and inspect cell outlines before saving.",
+      "keywords": "transmitted light brightfield bright field phase contrast diameter seed segmentation",
+      "requires": "image"
+    },
+    "training": {
+      "label": "Train & adapt",
+      "detail": "Examples",
+      "description": "Review examples, train a model and compare it with a reference on held-out fields.",
+      "keywords": "train training adapt fine tune finetuning examples manual labels holdout evaluation",
+      "requires": "none"
+    }
+  },
   "tools": {
     "Display": {
       "label": "Image & channels",
@@ -211,6 +241,7 @@
       "keywords": "microsam segment anything prompt rectangle mask micro sam usam prompts",
       "requires": "image",
       "operations": [
+        "microsam_prompts",
         "microsam_preview",
         "microsam_segment"
       ],
@@ -244,6 +275,81 @@
       ],
       "models": [
         "livecell-phase-contrast"
+      ]
+    },
+    "Image models": {
+      "label": "Image models",
+      "group": "Analyze",
+      "description": "Find nuclei in H&E, measure bands and cells, map structures and reduce noise.",
+      "keywords": "model zoo plantseg gonuclear embryo restoration noise2void n2v gelgenie western blot gel electrophoresis biapy nuclei mitochondria electron microscopy H&E histology StarDist InstanSeg deepd3 spines dendrites unet gap DeepProfiler Cell Painting similarity Nimbus multiplex marker scores TRAILMAP axons enteric Hu rhizotron roots PSR collagen tissue liver CoCoMASLD SubCellSeg tagged phase contrast pancreatic NAFNet denoise",
+      "requires": "image",
+      "operations": [
+        "specialist_predict",
+        "nimbus_score",
+        "cell_painting_profile"
+      ],
+      "models": [
+        "plantseg-stem-2d",
+        "plantseg-ovules-2d",
+        "plantseg-ovule-nuclei-3d",
+        "plantseg-ovules-ds2-3d",
+        "plantseg-stem-3d",
+        "plantseg-lateral-root-3d",
+        "gonuclear-plant-3d",
+        "mouse-embryo-fixed-3d",
+        "gelgenie-universal-v1",
+        "gelgenie-finetuned-v1",
+        "biapy-multiresunet-cells",
+        "biapy-multiresunet-nuclei",
+        "biapy-multiresunet-mitochondria",
+        "biapy-resunetpp-cells",
+        "biapy-resunetpp-nuclei",
+        "biapy-resunetpp-mitochondria",
+        "n2v2-sem-torch",
+        "n2v-sem-torch",
+        "n2v-hagen-torch",
+        "n2v-mouse-nuclei-torch",
+        "structn2v-convallaria-torch",
+        "nafnet-nuclei",
+        "nafnet-planaria",
+        "nafnet-poisson-gaussian",
+        "nafnet-tribolium",
+        "dncnn-gray-blind",
+        "axon-bf-rat",
+        "phase-pancreatic-unet",
+        "scsplit-htlif24",
+        "scsplit-htt24",
+        "cochlea-ihc",
+        "cochlea-sgn",
+        "cochlea-ihc-lowres",
+        "cochlea-sgn-lowres",
+        "cochlea-ribbon",
+        "em-mito-2d",
+        "em-mito-3d",
+        "em-platynereis-cells-3d",
+        "em-platynereis-nuclei-3d",
+        "mgx-boundaries-2d",
+        "mgx-boundaries-fine-3d",
+        "mgx-boundaries-3d",
+        "mgx-boundaries-light-3d",
+        "scratch-unet-v3-seed42",
+        "root-foundation-mobilesam",
+        "enteric-hu-v4-1",
+        "trailmap-axon-210409",
+        "cocomasld-psr-collagen",
+        "cocomasld-psr-tissue",
+        "subcell-3d",
+        "deepd3-8f-mixed",
+        "deepd3-16f-mixed",
+        "deepd3-32f-mixed",
+        "deepd3-8f-94nm",
+        "deepd3-16f-94nm",
+        "deepd3-32f-94nm",
+        "mitosegnet",
+        "stardist-2d-versatile-he",
+        "instanseg-brightfield-nuclei",
+        "nimbus-v1",
+        "deepprofiler-cell-painting-v1"
       ]
     },
     "Embryo boundaries": {
@@ -291,12 +397,15 @@
     "Detected points": {
       "label": "Detected points",
       "group": "Analyze",
-      "description": "Inspect subpixel spot detections on their registered image plane and count them inside reviewed objects.",
-      "keywords": "Spotiflow live cells fluo_live General HybISS synthetic synth_complex detections subpixel puncta spots CSV count spots detect foci localize",
+      "description": "Inspect spots on their source planes. Set a response cutoff across Z or count 2D detections inside reviewed objects.",
+      "keywords": "Spotiflow live cells fluo_live General HybISS synthetic synth_complex detections subpixel puncta spots CSV count spots detect foci localize 3D stack LoG peak cutoff",
       "requires": "image",
       "operations": [
         "spotiflow_preview",
-        "spotiflow_object_counts"
+        "spotiflow3d_run",
+        "spotiflow_object_counts",
+        "puncta_preview",
+        "puncta_run"
       ],
       "models": [
         "spotiflow-fluo-live"
@@ -305,8 +414,8 @@
     "Spatial expression": {
       "label": "Spatial expression",
       "group": "Analyze",
-      "description": "Register and inspect 10x CytAssist FFPE Space Ranger 2 spot expression on a native hires H&E PNG without altering source pixels.",
-      "keywords": "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics RNA gene expression",
+      "description": "Open tissue_hires_image.png to register a 10x CytAssist FFPE section and inspect spots on H&E.",
+      "keywords": "10x CytAssist FFPE Visium Space Ranger gene UMI spot H&E transcriptomics RNA gene expression barcode count",
       "requires": "image",
       "operations": [],
       "models": []
@@ -350,11 +459,13 @@
         "organoid_positions_preview",
         "organoidtracker_links",
         "track_results",
+        "trackastra_compare",
         "tracking_result",
         "correct_tracks"
       ],
       "models": [
-        "organoidtracker-2"
+        "organoidtracker-2",
+        "trackastra-general-2d"
       ]
     },
     "Wound": {
@@ -385,9 +496,9 @@
       "models": []
     },
     "Info": {
-      "label": "Review & export",
+      "label": "Details & export",
       "group": "Results",
-      "description": "Inspect provenance, record a review decision and export the selected result revision.",
+      "description": "Find measurements and methods, export data or record a decision for the selected revision.",
       "keywords": "save figure image png tiff csv table methods history provenance review export results",
       "requires": "image",
       "operations": [
@@ -416,7 +527,7 @@
     "Population": {
       "label": "Statistics & objects",
       "group": "Results",
-      "description": "Explore all objects in one exact result with linked measurements, distributions and image selection.",
+      "description": "Plot measurements, filter the object table and locate individual objects on the source image.",
       "keywords": "explore objects population scatter histogram filter area intensity measurements plot chart gate distribution statistics histogram objects",
       "requires": "image",
       "operations": [
@@ -494,10 +605,455 @@
       "group": "View",
       "advanced": true,
       "description": "Convert a study image to an open microscopy format or import a supported vendor file.",
-      "keywords": "import convert file format CZI Zeiss LIF Leica ND2 Nikon bio formats ome tiff",
+      "keywords": "open import convert file format CZI Zeiss LIF Leica ND2 Nikon bio formats bioformats ome tiff lambda scan wavelength emission spectrum",
       "requires": "none",
       "operations": [],
       "models": []
     }
+  },
+  "agent_models": {
+    "care_planaria_restore": [
+      {
+        "id": "care-planaria-3d",
+        "sha256": "429e400ad7da95c34a1c1d636d29a18094e400f3ab5321bbb07e5a04fd488b41",
+        "declaration": "planaria-nuclear-fluorescence"
+      }
+    ],
+    "cell_painting_profile": [
+      {
+        "id": "deepprofiler-cell-painting-v1",
+        "sha256": "87b756f579336d606fd3d387b04bd2d422f9d410e5635a5d6b2cda7615833e73",
+        "declaration": "cell-painting"
+      }
+    ],
+    "dynacell_preview": [
+      {
+        "id": "dynacell-ipsc-nucleus",
+        "sha256": "58b222f92978b50647d547e5fd69edaafa2d2c5854fbc7f7324e9bcf8835051d",
+        "declaration": "healthy-unperturbed-ipsc-phase3d"
+      }
+    ],
+    "embryo_boundary_predict": [
+      {
+        "id": "mouse-embryo-live-3d",
+        "sha256": "dc267bebbd34da4a66ae55c15a4e056ae883f0bcc30176e5548625491690baf7",
+        "declaration": "live-mouse-embryo-membrane"
+      }
+    ],
+    "instanseg_segment": [
+      {
+        "id": "instanseg-fluorescence",
+        "sha256": "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e"
+      }
+    ],
+    "livecell_segment": [
+      {
+        "id": "livecell-phase-contrast",
+        "sha256": "4453051c9604d68390b1a61b24a8d947f5af380e4f90c6065d8430b89150ef5c"
+      }
+    ],
+    "microsam_preview": [
+      {
+        "id": "micro-sam-vit-t-lm",
+        "sha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a"
+      },
+      {
+        "id": "micro-sam-vit-b-lm",
+        "sha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
+      },
+      {
+        "id": "micro-sam-vit-l-lm",
+        "sha256": "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0"
+      },
+      {
+        "id": "micro-sam-vit-t-em-organelles",
+        "sha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258"
+      },
+      {
+        "id": "micro-sam-vit-b-em-organelles",
+        "sha256": "0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac"
+      },
+      {
+        "id": "micro-sam-vit-l-em-organelles",
+        "sha256": "90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8"
+      }
+    ],
+    "microsam_prompts": [
+      {
+        "id": "micro-sam-vit-t-lm",
+        "sha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a"
+      },
+      {
+        "id": "micro-sam-vit-b-lm",
+        "sha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
+      },
+      {
+        "id": "micro-sam-vit-l-lm",
+        "sha256": "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0"
+      },
+      {
+        "id": "micro-sam-vit-t-em-organelles",
+        "sha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258"
+      },
+      {
+        "id": "micro-sam-vit-b-em-organelles",
+        "sha256": "0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac"
+      },
+      {
+        "id": "micro-sam-vit-l-em-organelles",
+        "sha256": "90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8"
+      }
+    ],
+    "microsam_segment": [
+      {
+        "id": "micro-sam-vit-t-lm",
+        "sha256": "32b92ab64959088878a1cc3e52b9b64aaa0ba4b24c98e9959746d7390bec7b7a"
+      },
+      {
+        "id": "micro-sam-vit-b-lm",
+        "sha256": "ffe862fa5b58d78375506041faf0eb3927ced5b5391e8be383e6d7ac07aed924"
+      },
+      {
+        "id": "micro-sam-vit-l-lm",
+        "sha256": "cf8dfed81398808d2463e40f1520e8f285a1822bff1fe2f5517a0c35aedbe9e0"
+      },
+      {
+        "id": "micro-sam-vit-t-em-organelles",
+        "sha256": "3bc964e07d284cbd88d2c2c92b39d3565376f6fe1cac635474978000d2c57258"
+      },
+      {
+        "id": "micro-sam-vit-b-em-organelles",
+        "sha256": "0e08dd7bf3761df3f2440dcf74b3bc7156dd3c61ced65e838c845dd06102a7ac"
+      },
+      {
+        "id": "micro-sam-vit-l-em-organelles",
+        "sha256": "90f436ceb160b8b8edc8f688c4015a27fde3c2a1b7bf2d40c1a438fb669557e8"
+      }
+    ],
+    "mindgrab_preview": [
+      {
+        "id": "mindgrab",
+        "sha256": "8eaa48ae5db22215dd26fd5a75ede993a5b5f678ee7fa48b07cbf48f3a79a69d",
+        "declaration": "structural-head-mri"
+      }
+    ],
+    "nimbus_score": [
+      {
+        "id": "nimbus-v1",
+        "sha256": "0651a3852fbafc03be415a1ec80ef947cc1913a081cf0bc649301ade887a82a9",
+        "declaration": "single-field-multiplex"
+      }
+    ],
+    "organoid_positions_preview": [
+      {
+        "id": "organoidtracker-2",
+        "sha256": "4f9848c2d34b8dc699ab26f2262ffc5140caae71e4053133bbcaeba056245c4f"
+      }
+    ],
+    "plantseg_segment": [
+      {
+        "id": "plantseg-ovules-ds1x",
+        "sha256": "9fd5bdb05f01b6eb284c2aac278570a5563dab5c2356d044a95e4c2df179d308"
+      }
+    ],
+    "specialist_predict": [
+      {
+        "id": "plantseg-stem-2d",
+        "sha256": "ce597fc8299061e6d7192ecbe342b142fdbc90664f1f8367039998ee0090e281"
+      },
+      {
+        "id": "plantseg-ovules-2d",
+        "sha256": "4163e310baf0a826640b9a7016b3f2fe2cb6ac38e310b479d9cfee23085c5534"
+      },
+      {
+        "id": "plantseg-ovule-nuclei-3d",
+        "sha256": "a02824ac1a3ac43122ba6345804664be7d70124ac23b07cd1c488818b61895ef"
+      },
+      {
+        "id": "plantseg-ovules-ds2-3d",
+        "sha256": "0f11cbd0608d12ef161892586408c6ec1a074f1f27ea6afef9d1ceece3dd3c1f"
+      },
+      {
+        "id": "plantseg-stem-3d",
+        "sha256": "636ceb89e6f798fe27b1c4c5ef237dee6815443b0d23915b850624270d91fa76"
+      },
+      {
+        "id": "plantseg-lateral-root-3d",
+        "sha256": "b8acbc7a6125bc5fc9109ca5126511e04d78dfebf6f983a8bf7f591ccdcb18a0"
+      },
+      {
+        "id": "gonuclear-plant-3d",
+        "sha256": "fd115b1cfd908774d4289bc78e944cec1ab58458d0aae6eb5792b4477be0e2fc"
+      },
+      {
+        "id": "mouse-embryo-fixed-3d",
+        "sha256": "c7c73485fd17273f8018e7e8ba76c030d7b0c8553a242ac1303b23904f6303ef"
+      },
+      {
+        "id": "gelgenie-universal-v1",
+        "sha256": "fcdca2fc286b1f00b9656fcd023756754d40cd4c62b1de83cbf3341bf0f7dfeb"
+      },
+      {
+        "id": "gelgenie-finetuned-v1",
+        "sha256": "a3d0f3a86bdc07bec601fc46eedc08ab8d69b085ee7c1cd887620032bdfa8a76"
+      },
+      {
+        "id": "biapy-multiresunet-cells",
+        "sha256": "30ab8d038e2513aee92a56fc3c108a543eaaafb78965b28f17f02ecf7d115bf5"
+      },
+      {
+        "id": "biapy-multiresunet-nuclei",
+        "sha256": "59b3995453fe36af4873426f960517b31b2cf3824ba1ddaf7be5457b2b062179"
+      },
+      {
+        "id": "biapy-multiresunet-mitochondria",
+        "sha256": "1f55da54ad583ee6789629fff9c944b8dcc2640be86e4f9516fa25e9e52564e8"
+      },
+      {
+        "id": "biapy-resunetpp-cells",
+        "sha256": "8d125cd45204865f488319e7a7e0652cf72b059bc8e95431b7b6299ae76024d2"
+      },
+      {
+        "id": "biapy-resunetpp-nuclei",
+        "sha256": "e3192d8997965d56c5125f7cef67b6d5feb564a67ad93a7dea32701cfbfc40a1"
+      },
+      {
+        "id": "biapy-resunetpp-mitochondria",
+        "sha256": "561cc54223cad951335c19d134655928ede35e2941b040bc5eae2af0f9fc72a8"
+      },
+      {
+        "id": "n2v2-sem-torch",
+        "sha256": "5daa0ad850701f8123645906d7a19f763debdaadb613155511bf69fdd82320ae"
+      },
+      {
+        "id": "n2v-sem-torch",
+        "sha256": "ad866a1d83747aa841eba0b0adaf6a937da496cf862d3cfdd192f3d383688b29"
+      },
+      {
+        "id": "n2v-hagen-torch",
+        "sha256": "263fbaa122240d538f288f4d1125c9a4260d00151ad23f465c4deb1b8913458f"
+      },
+      {
+        "id": "n2v-mouse-nuclei-torch",
+        "sha256": "bc5673a4c202e6b4e1f6b52a998f05159d1c72b8a10026792f42eb78c4ca10e9"
+      },
+      {
+        "id": "structn2v-convallaria-torch",
+        "sha256": "0009d1eee7f1ed8f7387b020d539626db40ebac190b621d94f47de54d4396369"
+      },
+      {
+        "id": "nafnet-nuclei",
+        "sha256": "beb83f1e761835567860cb9df678e944a53cfa600b612d7b7eb8ec28061044c8"
+      },
+      {
+        "id": "nafnet-planaria",
+        "sha256": "18eb15a0209fb9c6a9d06e9ce9cb7d0f797955409f7418f63856239778dea1df"
+      },
+      {
+        "id": "nafnet-poisson-gaussian",
+        "sha256": "085befb2c2a9812a6b6225934cc267b9c0c588ba755059212d6923fabe5baba3"
+      },
+      {
+        "id": "nafnet-tribolium",
+        "sha256": "162978b88e5f8a84b2291722f896ded849974babaf448b311f169ec2bc7c646c"
+      },
+      {
+        "id": "dncnn-gray-blind",
+        "sha256": "c1bc1ade186a645dc58291df87232f3827ab69ece6f85f12c3441cb2c44c6e66"
+      },
+      {
+        "id": "axon-bf-rat",
+        "sha256": "4bbffb3500575b36b272825ba66f53c591ae71b265f854bf2d106de14984e8a5",
+        "declaration": "rat-osmium-brightfield"
+      },
+      {
+        "id": "phase-pancreatic-unet",
+        "sha256": "4f9f5dd9bbb0eb71eae15928abe24dcbba951c525373f862d19f33ce52d035e4",
+        "declaration": "pancreatic-phase-contrast"
+      },
+      {
+        "id": "scsplit-htlif24",
+        "sha256": "077e584cbdc7055a8c40f7817cd8bbb0bf66f4a4cd3d153010c2c1c2e2f73adf",
+        "declaration": "hela-microtubules-centromeres"
+      },
+      {
+        "id": "scsplit-htt24",
+        "sha256": "712c41d4a0cebb2646a6853320bd3a1ad5eb82807c1a549a3a1bcb39db8f07ea",
+        "declaration": "ferret-grasp65-sox2"
+      },
+      {
+        "id": "cochlea-ihc",
+        "sha256": "8c345996ea30256eb479553b0121a4f2ea978d11b596c19477881b67f8174a09"
+      },
+      {
+        "id": "cochlea-sgn",
+        "sha256": "fb25affdbf7b05d9ea02458e44125866ceb93dadcc35389ae7d2c7c368887f52"
+      },
+      {
+        "id": "cochlea-ihc-lowres",
+        "sha256": "77785144b839af15f95f2542946f04fab86061dd793a76798fdd8169eee60014"
+      },
+      {
+        "id": "cochlea-sgn-lowres",
+        "sha256": "2fe193929460a5933550b087c8221950fb92fcf313bb695d94e7c40fed7c0e17"
+      },
+      {
+        "id": "cochlea-ribbon",
+        "sha256": "37c435e34665df08b67673835f5fa0e69388d99fe3a46717f5d052a19a749856"
+      },
+      {
+        "id": "em-mito-2d",
+        "sha256": "c305b673303e58cdd9f0617346240d260ff68cc5abb32186f63d52bee7d70d1f"
+      },
+      {
+        "id": "em-mito-3d",
+        "sha256": "8863a1e7e3d75b5d82ea07761dc384338cdb6789155e325a4102bbd2585792d8"
+      },
+      {
+        "id": "em-platynereis-cells-3d",
+        "sha256": "0e91d6567ee59c2b1b583519b91329e4e8ec6cccb374cda8107d5ec3c6d745c2"
+      },
+      {
+        "id": "em-platynereis-nuclei-3d",
+        "sha256": "01974431956ec3ad4b82260bda191d489be7d23cd3141383f03e7a9d17c8617d"
+      },
+      {
+        "id": "mgx-boundaries-2d",
+        "sha256": "f761d9d739ca4b41fc8f2f1ebc8f88f056323d7acea338ea16296dc148954f84"
+      },
+      {
+        "id": "mgx-boundaries-fine-3d",
+        "sha256": "837c643c258940cdccdf9a571a6027f874deb8ee3db5bf3f5507b5797df2790c"
+      },
+      {
+        "id": "mgx-boundaries-3d",
+        "sha256": "b2916afc686fdbb2e2613659a5f962227bf48fb604a8cf394ebe4b5fbf9a4951"
+      },
+      {
+        "id": "mgx-boundaries-light-3d",
+        "sha256": "a38a231a5ccfcf8210705625f14c7e98a13d2804d804c4a6134014d004960b74"
+      },
+      {
+        "id": "scratch-unet-v3-seed42",
+        "sha256": "107e9d7e46fd37424567c84db577b971bcd6f27b72f648e1b3a1938eea01c23f"
+      },
+      {
+        "id": "root-foundation-mobilesam",
+        "sha256": "a9c34bd8313d8c2792c98963205bbfd66ea34f8a73658f5ca797cb232823b48b",
+        "declaration": "rhizotron-roots"
+      },
+      {
+        "id": "enteric-hu-v4-1",
+        "sha256": "fa89975f04605ac2bdfc99c6e287030b28d8aa8615dd0d73ae83624d0e64c9ef",
+        "declaration": "enteric-hu"
+      },
+      {
+        "id": "trailmap-axon-210409",
+        "sha256": "8d181a8ada8348ce57c9efd5672ee3911da610566b8a200bfcc6cac363a1dc59"
+      },
+      {
+        "id": "cocomasld-psr-collagen",
+        "sha256": "e75e500c96109d57b244616cccc9802d59fc8e5b17a0a2977f74d0d3cb691e4f",
+        "declaration": "liver-psr-40x"
+      },
+      {
+        "id": "cocomasld-psr-tissue",
+        "sha256": "962c673175e7ee36db8798093c5a3db4bad38d46f00dc052660fe8d0ef7e7986",
+        "declaration": "liver-psr-40x"
+      },
+      {
+        "id": "subcell-3d",
+        "sha256": "858689a3c2fcdf84422c5b375011ad2d822bd8fc556e2ebe48b49603fef89300",
+        "declaration": "tagged-fluorescence"
+      },
+      {
+        "id": "deepd3-8f-mixed",
+        "sha256": "717e0a5b22a953be227c535d6d315a1acca1cb5cf2fe3d56f2524548091095b6"
+      },
+      {
+        "id": "deepd3-16f-mixed",
+        "sha256": "5afdf636baf49570c7146cad6a4ad2cec16aac2b2c3f56d4676be46049377bcf"
+      },
+      {
+        "id": "deepd3-32f-mixed",
+        "sha256": "5d1bc0351b99418df45488d81d4d022022ccc175002b9e2ece9d17dd8891b49c"
+      },
+      {
+        "id": "deepd3-8f-94nm",
+        "sha256": "35cefbdf9979f7c9c20d4877458944655af96b7c556f4b1cc4742c92212bba0e"
+      },
+      {
+        "id": "deepd3-16f-94nm",
+        "sha256": "e5db07c59378c6ad7ff503f997f012ae3fb145ab4a33630a18947e069d63f15f"
+      },
+      {
+        "id": "deepd3-32f-94nm",
+        "sha256": "3f6a76aaf35ec30e08caea3d1c3c33c9e30a751a305256a286fcf489c8c97c34"
+      },
+      {
+        "id": "mitosegnet",
+        "sha256": "6269a1cbfc95d550e416c1ab33fb9ebc3e2b725525dea5610d144bc7a84855fa"
+      },
+      {
+        "id": "stardist-2d-versatile-he",
+        "sha256": "f1696ef0631bd7e1c0e5c0d3017e2b4c6a95e284c6aab9c22fc2f08317817b28",
+        "declaration": "hematoxylin-eosin"
+      },
+      {
+        "id": "instanseg-brightfield-nuclei",
+        "sha256": "427aa9cfe961b6d0012e2abf6befc6a9f76398db5d28dc2302ad911327d1c448",
+        "declaration": "hematoxylin-eosin"
+      }
+    ],
+    "spotiflow3d_run": [
+      {
+        "id": "spotiflow-synth-3d",
+        "sha256": "2468125c8c1a8bb6f6364f439d50ff08e24a15e6fa4c0c2cf43b26667393038b"
+      },
+      {
+        "id": "spotiflow-smfish-3d",
+        "sha256": "a6c79f767eaddff7e4c85ba370b370ffdb752829ea0a06d7ca71e5556b554775"
+      }
+    ],
+    "spotiflow_preview": [
+      {
+        "id": "spotiflow-fluo-live",
+        "sha256": "4d29f6874bc6ecbcacf760e2fb34d3547c0ec899ad449415fcbfd8637f32e729"
+      },
+      {
+        "id": "spotiflow-general",
+        "sha256": "1da93a8282fedab697dbb9f5c24f623e452063b296ffaad9becd0afdc7bd2797"
+      },
+      {
+        "id": "spotiflow-hybiss",
+        "sha256": "d6221339a104cddfac77b3b8a1014bd316a7060934d69bc078f5a653cb72658b"
+      },
+      {
+        "id": "spotiflow-synth-complex",
+        "sha256": "e47cf86a4d0ec5defa7712d8ac33b988a843c66428e9e2a4333a5697d52c1c97"
+      }
+    ],
+    "stardist2d_segment": [
+      {
+        "id": "stardist-2d-versatile-fluo",
+        "sha256": "4ad678d0758eed6e55625f1b5ae30771e59adb79f1239e09b9772eac8846c3dd"
+      },
+      {
+        "id": "stardist-2d-paper-dsb2018",
+        "sha256": "4c11cf68512341d9e8ce3d1278c64ceb8ac400582739f85fcab079a2e82840d2"
+      }
+    ],
+    "tapenade_segment": [
+      {
+        "id": "stardist-tapenade-3d",
+        "sha256": "c1b109a685254396838640b0f1dc48a8f5fda9a5a053ff17b23dac8703888ac8"
+      }
+    ],
+    "trackastra_compare": [
+      {
+        "id": "trackastra-general-2d",
+        "sha256": "35cefd8634860d1dd43bcdcbdef7ae0caa24445f19bcfd35ec6b19039f2cd876"
+      }
+    ]
   }
 }

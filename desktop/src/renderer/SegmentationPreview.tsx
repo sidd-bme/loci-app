@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { INSTANSEG_MODEL_ID, INSTANSEG_WEIGHTS_SHA256 } from "../shared/instanseg";
-import { isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, type MicrosamId } from "../shared/microsam";
+import { checkBoxMask, type BoxMask } from "./microsam-comparison";
+import { isMicrosamId, MICROSAM_ID, MICROSAM_VARIANTS, type MicrosamId, type MicrosamRequest } from "../shared/microsam";
 import { PLANTSEG_WEIGHTS } from "../shared/plantseg";
 import { TAPENADE_ARCHIVE_SHA256, TAPENADE_MODEL_ID } from "../shared/tapenade";
 import type { ResearchSelection } from "../shared/research-contracts";
@@ -116,6 +117,7 @@ export function SegmentationPreview({
   jobs,
   descriptionId,
   onActiveChange,
+  onBoxMask,
 }: {
   model: PreviewModel;
   request: SelectionRequest;
@@ -123,6 +125,7 @@ export function SegmentationPreview({
   jobs: SegmentationPreviewJobs;
   descriptionId?: string;
   onActiveChange?: (active: boolean) => void;
+  onBoxMask?: (mask: BoxMask | null) => void;
 }) {
   const [active, setActive] = useState(false),
     [error, setError] = useState<{ binding: string; message: string } | null>(null);
@@ -154,12 +157,21 @@ export function SegmentationPreview({
     setActive(true);
     onActiveChangeRef.current?.(true);
     setDisplay(null);
+    onBoxMask?.(null);
     setError(null);
     try {
       const reply = await jobs.run(model, request, key);
       if (live.current && current.current === binding && reply) {
         const value = checkedSegmentationPreview(model, request, key, reply);
-        if (value) setDisplay({ binding, value });
+        if (value) {
+          if (model === "microsam" && onBoxMask) {
+            const mask = await checkBoxMask(request as MicrosamRequest, reply);
+            if (!live.current || current.current !== binding || pending.current !== key) return;
+            if (value.views[0].objects_on_plane !== Number(mask.count > 0)) throw new Error("The µSAM mask count changed.");
+            onBoxMask(mask);
+          }
+          setDisplay({ binding, value });
+        }
       }
     } catch (e) {
       if (live.current && current.current === binding)
@@ -176,6 +188,11 @@ export function SegmentationPreview({
   }
   return (
     <div className="research-preview">
+      {(model === "tapenade" || model === "plantseg") && (
+        <p role="status">{active
+          ? "Processing the selected volume for preview. This can take several minutes."
+          : "Preview processes the selected volume and shows one plane. Saving runs the model again."}</p>
+      )}
       <button type="button" aria-describedby={descriptionId} disabled={disabled || active} onClick={() => void preview()}>
         Preview segmentation
       </button>

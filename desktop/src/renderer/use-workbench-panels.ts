@@ -5,25 +5,27 @@ type Panels = {
   compact: boolean;
   active: Panel | null;
   wide: Record<Panel, boolean>;
+  data: Record<Panel, boolean>;
 };
 
-function changePanel(current: Panels, panel: Panel, action: SetStateAction<boolean>): Panels {
-  const hidden = current.compact ? current.active !== panel : !current.wide[panel];
+function changePanel(current: Panels, layout: "data" | "wide", panel: Panel, action: SetStateAction<boolean>): Panels {
+  const hidden = current.compact ? current.active !== panel : !current[layout][panel];
   const next = typeof action === "function" ? action(hidden) : action;
   if (next === hidden) return current;
   return current.compact
     ? { ...current, active: next ? null : panel }
-    : { ...current, wide: { ...current.wide, [panel]: !next } };
+    : { ...current, [layout]: { ...current[layout], [panel]: !next } };
 }
 
-/** A snapped Windows view starts with the image. Keep wide preferences and
+/** A split view starts with the image. Keep wide preferences and
  * mounted controls intact so returning to the previous layout preserves drafts. */
-export function useWorkbenchPanels() {
+export function useWorkbenchPanels(dataOnly = false) {
+  const layout = dataOnly ? "data" : "wide";
   const [state, set] = useState<Panels>({
-    compact: false, active: null, wide: { sources: true, tools: true },
+    compact: false, active: null, wide: { sources: true, tools: true }, data: { sources: false, tools: false },
   });
   useLayoutEffect(() => {
-    if (window.loci?.platform !== "win32" || !window.matchMedia) return;
+    if (!window.matchMedia || (window.loci?.platform !== "win32" && window.loci?.platform !== "darwin")) return;
     const size = window.matchMedia("(min-width: 580px) and (max-width: 979px)");
     function sync() {
       const compact = size.matches;
@@ -37,13 +39,13 @@ export function useWorkbenchPanels() {
     return () => size.removeEventListener("change", sync);
   }, []);
   const setSourcesHidden = useCallback((action: SetStateAction<boolean>) =>
-    set(old => changePanel(old, "sources", action)), []);
+    set(old => changePanel(old, layout, "sources", action)), [layout]);
   const setToolsHidden = useCallback((action: SetStateAction<boolean>) =>
-    set(old => changePanel(old, "tools", action)), []);
+    set(old => changePanel(old, layout, "tools", action)), [layout]);
   return {
     compactPanels: state.compact,
-    sourcesHidden: state.compact ? state.active !== "sources" : !state.wide.sources,
-    toolsHidden: state.compact ? state.active !== "tools" : !state.wide.tools,
+    sourcesHidden: state.compact ? state.active !== "sources" : !state[layout].sources,
+    toolsHidden: state.compact ? state.active !== "tools" : !state[layout].tools,
     setSourcesHidden, setToolsHidden,
   };
 }

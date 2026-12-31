@@ -1,0 +1,98 @@
+{
+  "modelId": "cochlea-ihc-lowres",
+  "modelVersion": "BioImage.IO confused-cow v0 · CochleaNet 1",
+  "kind": "prediction",
+  "subject": "Myosin VIIa in a cleared cochlea, light-sheet fluorescence.",
+  "attribution": "Lennart Roos, Aleyna Miraç Diniz et al. (2026), CochleaNet confused-cow. Loci selected a native XY view, adjusted display contrast and rendered the scores.",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "licenseNotice": "MIT License\n\nCochleaNet package authors: Lennart Roos, Aleyna Miraç Diniz, Elisabeth Koert,\nMartin Schilling, Mara Uhl, Anupriya Thirumalai, Mostafa Aakhte, Kathrin Kusch,\nJan Huisken, Tobias Moser and Constantin Pape.\n\nPermission is hereby granted, free of charge, to any person obtaining\na copy of this software and associated documentation files (the\n\"Software\"), to deal in the Software without restriction, including\nwithout limitation the rights to use, copy, modify, merge, publish,\ndistribute, sublicense, and/or sell copies of the Software, and to\npermit persons to whom the Software is furnished to do so, subject to\nthe following conditions:\n\nThe above copyright notice and this permission notice shall be\nincluded in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.\nIN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,\nTORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE\nSOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "sourceUrl": "https://bioimage.io/#/artifacts/confused-cow/v0",
+  "sourceAssetUrl": "https://hypha.aicell.io/bioimage-io/artifacts/confused-cow/files/test_input.npy?version=v0",
+  "sourceFiles": {
+    "rdf.yaml": "62becd8e3f1a01c155818acbd1cbff98438ebcdff916f4572d47fe0a15d315dc",
+    "README.md": "839281b3d9a5ea5b8b39e0a99f760e76cebfe2a3ac8c2c14cd5250bbbb7ee739",
+    "test_input.npy": "d973868be53b51df9c7179f069891619fe39ecd642db7eeb2c01f958de1a3b5a",
+    "test_output.npy": "c51ef14c236a7aafc9cf5b994fbe3eaa7fe29ba7d476f482a3fe83e295fb7ea3",
+    "sample_input.tif": "65e363514271c6fa87477812af8a9db7438fa924b06f06ad4cbf5edc15cb51ef"
+  },
+  "sourceScope": "The test tensor and matching TIFF are part of the MIT BioImage.IO package. The sample identity and independence from training are unverified.",
+  "publicationUrl": "https://doi.org/10.1016/j.ymthe.2026.10.025",
+  "modelPublicationUrl": "https://doi.org/10.1016/j.ymthe.2026.10.025",
+  "imageLabel": "Myosin VIIa fluorescence",
+  "comparisonLabel": "Inner hair cell score",
+  "displayTransform": "Native 160 × 160 XY view at X 4, Y 48, Z 16 (zero-based). Grayscale uses an asinh window from 168 to 11700 with scale 1100. Turquoise shows unthresholded foreground scores. No projection or resampling.",
+  "predictionOrigin": "Loci ran the pinned 3D U-Net on the complete test block. Review edges against the raw signal. Touching cells may merge. The scores do not identify individual cells or counts.",
+  "modelLicense": "MIT",
+  "modelArtifactId": "confused-cow",
+  "modelUrl": "https://hypha.aicell.io/bioimage-io/artifacts/confused-cow/files/rdf.yaml?version=v0",
+  "modelSource": "https://hypha.aicell.io/bioimage-io/artifacts/confused-cow/files/weights.pt?version=v0",
+  "modelRdfSha256": "62becd8e3f1a01c155818acbd1cbff98438ebcdff916f4572d47fe0a15d315dc",
+  "modelCheckpointSha256": "77785144b839af15f95f2542946f04fab86061dd793a76798fdd8169eee60014",
+  "modelWeightsBytes": 85445721,
+  "sourceAxes": "BCZYX",
+  "sourceShape": [
+    1,
+    1,
+    32,
+    256,
+    256
+  ],
+  "sourceDtype": "float32",
+  "sourceSpacingZYXum": [
+    3.0,
+    1.887779,
+    1.887779
+  ],
+  "calibrationSource": "Test input axes declared in the BioImage.IO v0 descriptor.",
+  "inputPixelSha256": "ef1d5ad363cb7617c529eff0baf5887641b4576038d2c8879db2e6d8b5be6418",
+  "scoreSha256": {
+    "foreground": "8b9c223e75c3ba0641f5ccfb95581627a13ee9b9214120d8db627adeadb84714",
+    "center_distance": "63bbe62b681103a4370b94a93f8a6e684b72ae473c08632942feb5bd9685fe76",
+    "boundary_distance": "1ea6ffade01866b93d7bc42fdcf0027181fe471b588597aff291068bbcc9f9e4"
+  },
+  "zeroBasedZ": 16,
+  "cropYXHW": [
+    48,
+    4,
+    160,
+    160
+  ],
+  "processing": "One native ZYX block. Standardize by block mean and population SD + 1e-6. No resampling. Review edges within the published 8 × 32 × 32 ZYX voxel halo. Uncalibrated foreground and normalized center and boundary distances. Review distances inside cells only. No watershed, instances or counts.",
+  "reproduction": "scripts/qa/verify_cochlea.py renders C-order ZYX float32 volumes. Display RGB is rounded to nearest even and encoded losslessly. The thumbnail duplicates the overlay.",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "torch": "2.13.0",
+    "torchGit": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0",
+    "tifffile": "2026.8.23"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "files": {
+    "original.webp": {
+      "sha256": "b113c10f0330496bbca9ef16d75e2f779af640ca2f0a4dd773a81f47965aac7e",
+      "dimensionsXY": [
+        160,
+        160
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "570506be7aa8cb0710f212b6bec8946c54bf8c7ac3cbaac0305a38a66ea18318",
+      "dimensionsXY": [
+        160,
+        160
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "570506be7aa8cb0710f212b6bec8946c54bf8c7ac3cbaac0305a38a66ea18318",
+      "dimensionsXY": [
+        160,
+        160
+      ]
+    }
+  }
+}

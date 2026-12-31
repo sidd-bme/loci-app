@@ -1,0 +1,127 @@
+{
+  "modelId": "root-foundation-mobilesam",
+  "modelVersion": "1.0.0",
+  "kind": "prediction",
+  "subject": "Papaya roots in soil, PRMI minirhizotron field",
+  "attribution": "Weihuang Xu et al., PRMI (2022), CC0. Loci added the score tint and reduced the thumbnail. Root Foundation Model by Abraham Smith, Sotiris Lamprinidis, Agata Wlaszczyk and Jens Petersen (2026), CC BY 4.0.",
+  "imageLicense": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sourceUrl": "https://doi.org/10.5061/dryad.2v6wwpzp4",
+  "publicationUrl": "https://doi.org/10.64898/2026.05.14.725129",
+  "publicationStatus": "Model preprint on bioRxiv.",
+  "displayTransform": "Full RGB field. Cyan opacity increases with the predicted root score. No threshold, tracing or cleanup.",
+  "predictionOrigin": "Loci ran MobileSAM on the first PRMI papaya test field. The model trained on this dataset. Scores are uncalibrated and can miss fine roots or include soil.",
+  "imageLabel": "Minirhizotron",
+  "comparisonLabel": "Root score",
+  "dataset": "PRMI: A dataset of minirhizotron images for diverse plant root study",
+  "datasetCreators": [
+    "Weihuang Xu",
+    "Guohao Yu",
+    "Yiming Cui",
+    "Romain Gloaguen",
+    "Alina Zare",
+    "Jason Bonnette",
+    "Joel Reyes-Cabrera",
+    "Ashish Rajurkar",
+    "Diane Rowland",
+    "Roser Matamala",
+    "Julie D. Jastrow",
+    "Thomas E. Juenger",
+    "Felix B. Fritschi"
+  ],
+  "sourceArchive": "PRMI_official.zip",
+  "sourceAssetUrl": "https://zenodo.org/api/records/5974905/files/PRMI_official.zip/content",
+  "sourceMember": "PRMI_official/test/images/Papaya_736x552_DPI150/Papaya_T095_L013_2013.08.09_104223_CIV_DPI150.jpg",
+  "sourceDeflate": {
+    "byteRangeInclusive": [
+      8791257707,
+      8791322677
+    ]
+  },
+  "sourceFiles": {
+    "Papaya_T095_L013_2013.08.09_104223_CIV_DPI150.jpg": "697b083c1dc9aa6cc13b07736dfe182244ff83912183da27f010ae68ba56a23e",
+    "raw.tif": "80ebcc2ba3d8a34eb9e7e5a97134dfbcb6d43d8cb4facf2484e7fea122438f62",
+    "foreground.tif": "89ada14d091f866ae9a877ca2b14eb60289c40614f096ddf326a8205108d3e74"
+  },
+  "trainingOverlap": "Tube T095 appears in the papaya test split only. The released fit includes all nine datasets. Exact training image membership is unverified.",
+  "partitionUrl": "https://zenodo.org/api/records/5974905/files/README/content",
+  "modelAuthor": "Abraham Smith, Sotiris Lamprinidis, Agata Wlaszczyk and Jens Petersen",
+  "modelArtifactId": "zenodo-20180274",
+  "modelSource": "https://zenodo.org/api/records/20180274/files/mb_sam_vit_t_foundation_allin_pretrained_checkpoint_best.pth/content",
+  "modelRecord": "https://zenodo.org/records/20180274",
+  "modelLicense": "CC-BY-4.0",
+  "modelLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "modelWeightsBytes": 40747868,
+  "modelWeightsSha256": "a9c34bd8313d8c2792c98963205bbfd66ea34f8a73658f5ca797cb232823b48b",
+  "weightsSha256": "a9c34bd8313d8c2792c98963205bbfd66ea34f8a73658f5ca797cb232823b48b",
+  "predictionRunReceiptSha256": "021a8673d547835d3ce4556c7e5a3c820807654ebb340bffa5207dbf91659199",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "platform": "Darwin",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torch_git": "cf30153c4c131c8164ee7798e5022d810682e2cb",
+    "numpy": "2.4.6",
+    "tifffile": "2026.8.23",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "predictionSettings": {
+    "processing": "One native uint8 RGB field, 256–1024 px per axis. Center on black at 1024 × 1024, divide by 255 and normalize RGB with ImageNet means and standard deviations. Prompt-free MobileSAM, first mask logits bilinearly upsampled to 1024 × 1024, crop to source and apply sigmoid. Uncalibrated root foreground scores. Review soil artifacts, missed fine roots and merged roots. No count or length.",
+    "device": "cpu",
+    "threads": 1,
+    "threshold": null
+  },
+  "sourceAxes": "YXS",
+  "sourceSamples": "RGB",
+  "sourceShapeYX": [
+    552,
+    736
+  ],
+  "sourceDtype": "uint8",
+  "sourcePixelArraySha256": "7f5c61f0fe9b2ec45162acbf63961c5a58caa58ab9cc16a71166581f83504bb9",
+  "scoreArraySha256": {
+    "foreground": "403fb757432609d5b006c6ae42b47db3fba6e5b89625f05407e78bc9566e9c23"
+  },
+  "arrayHashBasis": "C order. Native YXS uint8 RGB and YX little-endian float32 scores.",
+  "cropYXHW": [
+    0,
+    0,
+    552,
+    736
+  ],
+  "calibration": "150 dpi in the source and PRMI metadata. No physical measurement.",
+  "displayOverlay": {
+    "tintRgb": [
+      0,
+      210,
+      231
+    ],
+    "opacityPerScore": 0.75,
+    "mapping": "Round to nearest, ties to even."
+  },
+  "cardDisplay": "Native pair and half-size Lanczos overlay thumbnail, lossless WebP.",
+  "files": {
+    "original.webp": {
+      "sha256": "c24e8a3c232b09cd02af76a6be78e8843990c2ba7e3130d74ee37ca0f67cadb6",
+      "dimensionsXY": [
+        736,
+        552
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "7f10a4c0f68a85370744ae5e6f0c8f971f97b942e79897303cc9047e9b679815",
+      "dimensionsXY": [
+        736,
+        552
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "356a990f85fa0694f02bbea01d2e67ae17d5668246d3241bf5d751c7ae8dc29d",
+      "dimensionsXY": [
+        368,
+        276
+      ]
+    }
+  }
+}

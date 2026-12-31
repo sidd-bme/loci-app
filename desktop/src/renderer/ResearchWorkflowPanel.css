@@ -91,13 +91,13 @@
 .workflow-feedback:empty { display: none; }
 .workflow-feedback { display: flex; flex-direction: column; gap: 10px; }
 .workflow-error { color: var(--error) !important; overflow-wrap: anywhere; }
-.workflow-feedback > .workflow-error { background: var(--error-wash); padding: 12px; border-left: 1px solid var(--error); }
+.workflow-feedback > .workflow-error { background: var(--error-wash); padding: 12px; }
 .workflow-notice { color: var(--mineral-bright) !important; }
 .workflow-execution { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line-strong); padding: 16px 0 0; }
 .workflow-panel button.workflow-run { color: var(--action-foreground); background: var(--action-background); border-color: var(--action-background); white-space: nowrap; font-weight: 600; }
 .research-workbench .workflow-panel button.workflow-run:hover:not(:disabled),
 .workflow-panel button.workflow-run:hover:not(:disabled) { color: var(--action-foreground); background: var(--action-hover); border-color: var(--action-hover); }
-.workflow-outdated { color: var(--warning) !important; background: var(--warning-wash); border-left: 1px solid var(--warning); padding: 10px 12px; }
+.workflow-outdated { color: var(--warning) !important; background: var(--warning-wash); padding: 10px 12px; }
 .workflow-batch { border-top: 1px solid var(--line-strong); padding-top: 16px; }
 .workflow-batch summary { cursor: pointer; color: var(--ink-secondary); padding: 4px 0; }
 .workflow-batch[open] > :not(summary) { margin-top: 12px; }

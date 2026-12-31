@@ -122,7 +122,7 @@ export function ResearchPortabilityPanel({
         typeof receipt.member_count === "number"
           ? `, ${receipt.member_count} members`
           : ""
-      }${receipt.indexed_result_crops_included === true ? ", includes raw result crops, labels and object measurements" : ""}.`,
+      }${receipt.boundary_fields_included === true ? ", includes saved molecular fields" : ""}${receipt.indexed_result_crops_included === true ? ", includes raw result crops, labels and object measurements" : ""}.`,
     );
   };
 

@@ -1,0 +1,91 @@
+{
+  "modelId": "plantseg-lateral-root-3d",
+  "modelVersion": "BioImage.IO thoughtful-turtle v0 · Zenodo 7765026",
+  "kind": "prediction",
+  "subject": "Arabidopsis lateral root primordium in a light-sheet stack",
+  "attribution": "Adrian Wolny and Lorenzo Cerrone, 3D UNet Lateral Root Primordia Cells.",
+  "imageLicense": "MIT",
+  "licenseUrl": "https://opensource.org/license/mit/",
+  "sourceUrl": "https://doi.org/10.5281/zenodo.7765026",
+  "publicationUrl": "https://doi.org/10.7554/eLife.57613",
+  "displayTransform": "Native XY at Z index 45 (zero-based). Grayscale spans 6 to 41 input units. Green shows the cell wall score from 0 to 1 over faint grayscale.",
+  "predictionOrigin": "Loci ran the 3D U-Net on the publisher’s complete test input. Scores are uncalibrated and may be less reliable at the edges.",
+  "sourceAssetUrl": "https://zenodo.org/records/7765026/files/test_input.npy",
+  "sourceFiles": {
+    "test_input.npy": "38060473430bdf2a3023ecc17175b0354c1bd22fae66d359935f50d6f6db62a8",
+    "test_output.npy": "5248d96e6e02d6b8285fa4c813bbeba9dd2bbe97b84a0ced033fa2000c3bb0ad"
+  },
+  "sourceMd5": "e614aab6ef18e9fb65e1522b0848a8b2",
+  "sourceScope": "The Zenodo record lists this test input under the release licence. The training reference gives context. The original acquisition and split of this example are unverified.",
+  "trainingReferenceUrl": "https://osf.io/uzq3w/",
+  "modelLicense": "MIT",
+  "modelRdfUrl": "https://hypha.aicell.io/bioimage-io/artifacts/thoughtful-turtle/files/rdf.yaml?version=v0",
+  "modelRdfSha256": "b2ff75cc8d7926b5dfb4781411ed97d585f08f974c38151e53795f04c2fba665",
+  "modelCheckpointSha256": "b8acbc7a6125bc5fc9109ca5126511e04d78dfebf6f983a8bf7f591ccdcb18a0",
+  "engineRevision": "b5ba2db53c38e52c0adeb91160b5092f2b605a2d",
+  "runtimeVersions": {
+    "python": "3.12.13",
+    "machine": "arm64",
+    "torch": "2.13.0",
+    "torchvision": "0.28.0",
+    "numpy": "2.4.6",
+    "Pillow": "13.0.0",
+    "libwebp": "1.6.0"
+  },
+  "device": "cpu",
+  "threads": 1,
+  "sourceAxes": "ZYX",
+  "sourceShape": [
+    100,
+    128,
+    128
+  ],
+  "sourceDtype": "float32",
+  "zeroBasedZ": 45,
+  "cropYXHW": [
+    0,
+    0,
+    128,
+    128
+  ],
+  "displayWindow": [
+    6,
+    41
+  ],
+  "displayPower": 1,
+  "scoreRgb": {
+    "wall": [
+      139,
+      197,
+      87
+    ]
+  },
+  "scoreSha256": {
+    "wall": "56aa5b289cec72a055e53639abf0b83d576ea8a1353276cb0c46858f9ced6b4d"
+  },
+  "reproduction": "scripts/qa/gallery_tissue.py replays the complete block. Map hashes cover C-order little-endian float32 scores. The view adds each score times its RGB triplet to 32 times the windowed grayscale fraction, then rounds to uint8. Thumbnails fit within 320 × 320 using Lanczos.",
+  "licenseNotice": "MIT License\n\nCopyright the model record authors, Adrian Wolny and Lorenzo Cerrone.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+  "files": {
+    "original.webp": {
+      "sha256": "d66e32dc9c6eae9df0dc709fa6624175b1ef012d9e44e47a0f82ef952436ad96",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "overlay.webp": {
+      "sha256": "6b80b5fbd01f98602175eafe640ef9b78c9b74903c441f96dc74a531325bceb1",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    },
+    "thumbnail.webp": {
+      "sha256": "6b80b5fbd01f98602175eafe640ef9b78c9b74903c441f96dc74a531325bceb1",
+      "dimensionsXY": [
+        128,
+        128
+      ]
+    }
+  }
+}
