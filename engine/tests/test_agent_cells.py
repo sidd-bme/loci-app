@@ -82,7 +82,10 @@ def test_exact_cells_stdio(study, tmp_path):
         assert (
             receipt["schema"] == "loci.agent-policy/v9" and receipt["saved_table_sha256"] == digest
         )
-        assert any(table["table_id"] in path.read_text() for path in bundle.rglob("SKILL.md"))
+        assert any(
+            table["table_id"] in path.read_text(encoding="utf-8")
+            for path in bundle.rglob("SKILL.md")
+        )
         server = json.loads((bundle / "mcp-config.json").read_text())["mcpServers"]["loci-research"]
 
         async def inspect(revoke=False):

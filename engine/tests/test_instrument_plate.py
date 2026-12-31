@@ -85,7 +85,7 @@ def test_addresses_and_missing_states_survive_three_different_grid_orders(plate)
     assert fields[0]["column"] == 11 and fields[2]["column"] == 4
     assert fields[1]["value"] == "0" and fields[-1]["value"] == "<0.1"
     for entry in (primary, reference):
-        lines = plate.read_text().splitlines()
+        lines = plate.read_text(encoding="utf-8").splitlines()
         for field in entry["reported"]:
             assert lines[field["row"] - 1].split("\t")[field["column"] - 1] == (
                 field["value"] or ""
@@ -227,7 +227,7 @@ def test_portable_plate_map_and_exact_measurements_match_the_saved_frame(plate, 
         assert svg.attrib["data-selected"] == "B3" and svg.attrib["data-compare"] == "A3"
         wells = {g.attrib["data-well"]: g.attrib for g in svg.iter() if "data-well" in g.attrib}
         assert len(wells) == 96
-        lines = plate.read_text().splitlines()
+        lines = plate.read_text(encoding="utf-8").splitlines()
         entries = list(csv.DictReader(io.StringIO(z.read("measurements.csv").decode())))
         assert len(entries) == 288
         for item in entries:
