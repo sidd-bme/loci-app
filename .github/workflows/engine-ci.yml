@@ -40,11 +40,11 @@ jobs:
         env:
           LOCI_ENGINE_TEST_SUITE: ${{ matrix.suite }}
         run: |
-          # Exercise the real CPU kernels on the shorter shard. Keep core free
-          # of optional ML dependencies so it still tests the basic install.
+          # The Cellpose extra pins both Torch and torchvision for InstanSeg.
+          # Keep the core shard on the basic install.
           extras=(--extra dev --extra onnx)
           if [[ "$LOCI_ENGINE_TEST_SUITE" == quantitative ]]; then
-            extras+=(--extra livecell)
+            extras+=(--extra cellpose)
           fi
           uv sync --frozen "${extras[@]}"
       - name: Static checks
