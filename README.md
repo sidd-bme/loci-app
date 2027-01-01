@@ -82,9 +82,11 @@ Adjust per-channel contrast, compare views side by side, or detach panels onto a
 ## Model Zoo
 
 <p align="center">
-  <a href="https://sidd-bme.github.io/loci-app/models.html">
-    <img src="site/media/motion/models.webp" width="100%" alt="Loci Model Zoo in Black theme showing credited input and overlay previews for Cellpose-SAM, microSAM, StarDist 2D, BioImage.IO Nuclei Boundary ONNX, PUMA tissue nnU-Net fold 4, and LIVECell.">
+  <a href="docs/media/model-zoo-179.png">
+    <img src="docs/media/model-zoo-179.png" width="100%" alt="Loci Model Zoo with image and task filters above six segmentation previews for Cellpose, μSAM, StarDist, BioImage.IO, PUMA and LIVECell.">
   </a>
+  <br>
+  <sub>Development preview · Build 179 · Browse by model family and switch between original images and predicted outlines.</sub>
 </p>
 
 - **Inspect before downloading:** Model cards show expected inputs, licence terms, and credited input/output previews up front. Loci does not fetch weights or execute external model code silently.
@@ -222,7 +224,7 @@ Workbench captures on this page show real public microscopy, histology, MRI, spa
 - **Plate kinetics (`site/media/gallery/kinetics.png`, build 152):** Benchling, Inc., Allotropy (2023), Agilent Gen5 absorbance example, MIT Licence ([full notice](https://sidd-bme.github.io/loci-app/media/notices/Allotropy-MIT.txt)).
 - **Whole-slide histology (`site/media/whole-slide.webp`, build 79):** Aperio `CMU-1.svs`, [OpenSlide test data](https://openslide.cs.cmu.edu/download/openslide-testdata/Aperio/), CC0.
 - **Channel figure (`site/media/channel-figure.webp`):** AICS Microscopy &amp; Image Analysis Team, Allen Institute for Cell Science, Thirstrup et al. (2018), [BBBC034v1](https://bbbc.broadinstitute.org/BBBC034), CC BY 4.0.
-- **Model Zoo grid (`site/media/motion/models.webp`, build 152):** Credited examples from BBBC034v1 (CC BY 4.0), Marzec et al. (CC BY 4.0), BBBC038v1 (CC0), Pape / Zenodo 6647674 (CC BY 4.0), PUMA v5 melanoma dataset (CC0), and Paul &amp; Wang / Zenodo 25233833 (CC BY 4.0) with predictions from their respective published models. Model weights remain governed by their publishers’ licences.
+- **Model Zoo grid (`docs/media/model-zoo-179.png`, build 179):** Credited examples from BBBC034v1 (CC BY 4.0), Marzec et al. (CC BY 4.0), BBBC038v1 (CC0), Pape / Zenodo 6647674 (CC BY 4.0), PUMA v5 melanoma dataset (CC0), and Paul &amp; Wang / Zenodo 25233833 (CC BY 4.0) with predictions from their respective published models. Model weights remain governed by their publishers’ licences.
 
 </details>
 
